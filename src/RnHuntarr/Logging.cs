@@ -23,6 +23,7 @@ public static partial class Logging
         lc.MinimumLevel.ControlledBy(level)
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
+            .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning) // one line per *arr request otherwise
             .Enrich.FromLogContext();
         if (console) lc.WriteTo.Console(formatter);
 

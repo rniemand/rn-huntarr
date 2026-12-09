@@ -1,0 +1,8 @@
+{
+  "appName": "Lidarr",
+  "instanceName": "Lidarr",
+  "version": "2.10.3.4602",
+  "isDocker": true,
+  "branch": "master",
+  "urlBase": ""
+}

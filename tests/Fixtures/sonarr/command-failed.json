@@ -1,0 +1,13 @@
+{
+  "name": "EpisodeSearch",
+  "commandName": "Episode Search",
+  "body": { "episodeIds": [345, 346], "sendUpdatesToClient": true, "name": "EpisodeSearch", "trigger": "manual" },
+  "priority": "normal",
+  "status": "failed",
+  "queued": "2026-12-09T10:00:00Z",
+  "trigger": "manual",
+  "stateChangeTime": "2026-12-09T10:00:00Z",
+  "sendUpdatesToClient": true,
+  "updateScheduledTask": true,
+  "id": 9876
+}

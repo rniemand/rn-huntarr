@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr;
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using Serilog;
 using Serilog.Core;
@@ -26,6 +27,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
 builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
 builder.Services.AddSingleton<SettingsChanged>();
+ArrClientFactory.Register(builder.Services);
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;

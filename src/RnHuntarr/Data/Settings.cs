@@ -132,7 +132,7 @@ public sealed class Instance : SearchSettings
     [Required(ErrorMessage = "Required."), StringLength(100, ErrorMessage = "At most {1} characters.")]
     public string Name { get; set; } = "";
     /// <summary>Trimmed, trailing / and \ stripped (§5.1).</summary>
-    public string ApiUrl { get; set => field = value.Trim().TrimEnd('/', '\\'); } = "";
+    public string ApiUrl { get; set => field = NormalizeUrl(value); } = "";
     /// <summary>Write-only over the API (SEC-07): never serialised, only <see cref="HasApiKey"/>.</summary>
     [JsonIgnore, StringLength(200, ErrorMessage = "At most {1} characters.")] public string ApiKey { get; set; } = "";
     public bool HasApiKey => ApiKey.Length > 0;
@@ -144,7 +144,12 @@ public sealed class Instance : SearchSettings
     public override IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         foreach (var r in base.Validate(context)) yield return r;
-        if (ApiUrl.Length > 0 && !(Uri.TryCreate(ApiUrl, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https")))
+        if (ApiUrl.Length > 0 && !IsHttpUrl(ApiUrl))
             yield return new("Must be an http:// or https:// URL.", [nameof(ApiUrl)]);
     }
+
+    public static string NormalizeUrl(string url) => url.Trim().TrimEnd('/', '\\');
+
+    public static bool IsHttpUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
 }

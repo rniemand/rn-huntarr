@@ -1,0 +1,8 @@
+{
+  "appName": "Readarr",
+  "instanceName": "Readarr",
+  "version": "0.4.10.2734",
+  "isDocker": true,
+  "branch": "develop",
+  "urlBase": ""
+}

@@ -14,7 +14,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | done |
 | S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | done |
 | S04 | Settings & instance API | M0 Foundation | done |
-| S05 | *arr HTTP client + test connection | M0 Foundation | todo |
+| S05 | *arr HTTP client + test connection | M0 Foundation | done |
 | S06 | Supervisor + instance loop skeleton, run-now, pause | M1 Engine | todo |
 | S07 | Hunt bookkeeping: state, cap, queue gate, history/stats writes, candidate selector | M1 Engine | todo |
 | S08 | Radarr strategies | M1 Engine | todo |
@@ -251,6 +251,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S05:** `Arr/ArrClient.cs`: `ArrClient` is created per use by `ArrClientFactory.Create(instance, general)`, which picks the named HttpClient `arr` or `arr-no-ssl-verify` by `ssl_verify`. Both have no HttpClient timeout; `api_timeout` is a per-request CancellationTokenSource on the injected `TimeProvider`, so fake-clock tests drive timeouts, back-offs and command polling. A timeout surfaces as `TimeoutException`; caller cancellation stays `OperationCanceledException` (HUNT-27).
+- **S05:** HUNT-26 retries apply to `GetPage` only, and only to transient errors (no response, timeout, 5xx); 4xx is not retried. `WaitForCommand` waits *then* polls, `attempts` times; a failed poll counts as an attempt; `completed` → Completed, `failed`/`aborted` → Failed. `PostCommand` throws if the response has no command id, so HUNT-23 bookkeeping only runs for accepted commands.
+- **S05 (SEC-09):** redirects are not followed (a 3xx becomes "Redirected (302); enter the final URL instead"). Test-connection returns 200 `{success, message, version}` for every probe outcome and 400 only for bad input. Messages come from `ArrErrors.Describe` and never echo response bodies. A stored key (`instance_id`) is only reused when the request's app and URL match the saved instance, so it can't be sent to a new host; changing the URL means re-entering the key. A server reporting a different `appName` (e.g. Sonarr when testing Radarr) fails the test. Test-connection uses the full `api_timeout` (up to 600 s); revisit if the UI needs a shorter cap.
+- **S05:** `System.Net.Http.HttpClient` logs are at Warning (otherwise one INFO line per request). `ArrClient` logs each request at DEBUG (key is in a header, never in the URL) and retries at WARNING.
+- **S05 fixtures:** `tests/Fixtures/<app>/` are hand-written in the current API shapes (see its README), not recordings. S08+ should replace or extend them with real recordings; nothing here was checked against a live *arr yet. The DNS, refused and 404 messages were checked against real sockets.
 - **S04:** PUT and POST bodies are **partial**: the request's fields are overlaid on the current value (POST: on the app defaults, CFG-02), then validated as a whole. Unknown and read-only fields (`has_api_key`, `id`) are ignored, so the UI can send back what it got. Type errors and `null` for a non-nullable field are 400s for that field (`RespectNullableAnnotations`). Errors use the standard `ValidationProblem` shape: `{"errors": {"field": ["message"]}}`; the 10th instance reports under the key `instances`.
 - **S04:** `api_key` is write-only (SEC-07): responses carry `has_api_key` only. On PUT, `api_key` absent or `null` keeps the stored key; a string (including `""`) replaces it. The instance PUT can't change `id`, `app`, `paused` or `cap_override`; those belong to the pause/resume (S06) and cap-override (S26) endpoints.
 - **S04:** New instances are named `<App> N` with the lowest free N unless a name is given. Name and `api_url` uniqueness are case-insensitive among the app's non-deleted instances; empty URLs may repeat. Soft delete sets `deleted_at` and blanks the stored key; the name, URL and slot become free again. Enums are serialised as lowercase strings (`"sonarr"`).

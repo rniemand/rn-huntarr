@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using Serilog.Core;
 using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
@@ -24,6 +25,7 @@ public static class SettingsEndpoints
 
     public static void MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {
+        MapTestConnection(app);
         app.MapGet("/api/settings/general", (HuntarrDb db) => db.GeneralSettings.Single());
         app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed) =>
         {
@@ -109,6 +111,41 @@ public static class SettingsEndpoints
             return Results.NoContent();
         });
     }
+
+    public sealed record TestConnectionRequest(string? App, string? ApiUrl, string? ApiKey, Guid? InstanceId);
+
+    public sealed record TestConnectionResult(bool Success, string Message, string? Version = null);
+
+    /// <summary>§16 test-connection: probes system/status with the given (or stored) key (SEC-09).</summary>
+    private static void MapTestConnection(IEndpointRouteBuilder app) =>
+        app.MapPost("/api/instances/test-connection", async (TestConnectionRequest req, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            var type = ParseApp(req.App ?? "");
+            if (type is null) errors["app"] = ["Unknown app."];
+            var url = Instance.NormalizeUrl(req.ApiUrl ?? "");
+            if (!Instance.IsHttpUrl(url)) errors["api_url"] = ["Must be an http:// or https:// URL."];
+
+            var key = req.ApiKey ?? "";
+            // The stored key is only sent to the instance's saved URL, so it can't be pointed at another host.
+            if (key.Length == 0 && req.InstanceId is { } id && Find(db, id) is { } stored
+                && stored.App == type && string.Equals(stored.ApiUrl, url, StringComparison.OrdinalIgnoreCase))
+                key = stored.ApiKey;
+            if (key.Length == 0) errors["api_key"] = ["Enter the API key (a saved key is only reused for the saved URL)."];
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            try
+            {
+                var status = await arr.Create(type!.Value, url, key, db.GeneralSettings.Single()).GetSystemStatus(ct);
+                if (status.AppName is { } name && !string.Equals(name, type.ToString(), StringComparison.OrdinalIgnoreCase))
+                    return Results.Ok(new TestConnectionResult(false, $"This server is {name}, not {type}.", status.Version));
+                return Results.Ok(new TestConnectionResult(true, $"Connected to {type} {status.Version}.", status.Version));
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Ok(new TestConnectionResult(false, ArrErrors.Describe(e, type!.Value)));
+            }
+        });
 
     private static ArrApp? ParseApp(string app) => AppsByName.TryGetValue(app, out var a) ? a : null;
 

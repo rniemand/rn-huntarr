@@ -1,0 +1,4 @@
+[
+  { "artistId": 3, "albumId": 40, "title": "Example Artist - Example Album (2020) [FLAC]", "size": 412316860, "sizeleft": 0, "timeleft": "00:00:00", "status": "completed", "id": 2001 },
+  { "artistId": 5, "albumId": 77, "title": "Other Artist - Second Album (2018) [MP3]", "size": 104857600, "sizeleft": 52428800, "timeleft": "00:03:10", "status": "downloading", "id": 2002 }
+]

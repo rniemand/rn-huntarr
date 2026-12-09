@@ -1,0 +1,11 @@
+{
+  "page": 2,
+  "pageSize": 2,
+  "sortKey": "airDateUtc",
+  "sortDirection": "descending",
+  "totalRecords": 5,
+  "records": [
+    { "seriesId": 12, "episodeFileId": 0, "seasonNumber": 1, "episodeNumber": 3, "title": "Third", "airDateUtc": "2020-01-15T02:00:00Z", "hasFile": false, "monitored": true, "id": 345 },
+    { "seriesId": 12, "episodeFileId": 0, "seasonNumber": 1, "episodeNumber": 4, "title": "Fourth", "airDateUtc": "2020-01-22T02:00:00Z", "hasFile": false, "monitored": true, "id": 346 }
+  ]
+}

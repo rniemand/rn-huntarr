@@ -1,0 +1,180 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Arr;
+
+public sealed record SystemStatus(string? AppName, string? Version);
+
+public sealed record Page<T>(int TotalRecords, List<T> Records);
+
+public sealed record CommandStatus(int Id, string? Name, string? Status);
+
+public enum CommandOutcome { NotWaited, Completed, Failed, TimedOut }
+
+/// <summary>
+/// Talks to one *arr instance's REST API (HUNT-25): sends X-Api-Key and our User-Agent, applies api_timeout per
+/// request. TLS verification and redirects are decided by the HttpClient it's given (see <see cref="ArrClientFactory"/>).
+/// </summary>
+public sealed class ArrClient
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly string UserAgent = $"rn-huntarr/{SystemEndpoints.Version.Split('+')[0]}";
+
+    private readonly HttpClient _http;
+    private readonly Uri _base;
+    private readonly string _apiKey;
+    private readonly TimeSpan _timeout;
+    private readonly TimeProvider _clock;
+    private readonly ILogger _log;
+
+    public ArrClient(HttpClient http, ArrApp app, string apiUrl, string apiKey, TimeSpan timeout, TimeProvider clock, ILogger? log = null)
+    {
+        _http = http;
+        _base = new Uri($"{apiUrl.TrimEnd('/')}/api/{ApiVersion(app)}/");
+        _apiKey = apiKey;
+        _timeout = timeout;
+        _clock = clock;
+        _log = log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+    }
+
+    public static string ApiVersion(ArrApp app) => app is ArrApp.Sonarr or ArrApp.Radarr ? "v3" : "v1";
+
+    /// <summary>HUNT-04 connection check.</summary>
+    public Task<SystemStatus> GetSystemStatus(CancellationToken ct) => Get<SystemStatus>("system/status", ct);
+
+    /// <summary>§8.2: <c>totalRecords</c> of the paged queue, or the list length for the v1 list shape.</summary>
+    public async Task<int> GetQueueSize(CancellationToken ct)
+    {
+        var queue = await Get<JsonElement>("queue?page=1&pageSize=1", ct);
+        return queue.ValueKind == JsonValueKind.Array ? queue.GetArrayLength() : queue.GetProperty("totalRecords").GetInt32();
+    }
+
+    /// <summary>One page of a paged list. HUNT-26: retried up to 2 more times, 3 s apart (6 s after a timeout).</summary>
+    public async Task<Page<T>> GetPage<T>(string path, int page, int pageSize, CancellationToken ct)
+    {
+        var url = $"{path}{(path.Contains('?') ? '&' : '?')}page={page}&pageSize={pageSize}";
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await Get<Page<T>>(url, ct);
+            }
+            catch (Exception e) when (attempt < 3 && IsTransient(e) && !ct.IsCancellationRequested)
+            {
+                var wait = TimeSpan.FromSeconds(e is TimeoutException ? 6 : 3);
+                _log.LogWarning("GET {Path} page {Page} failed ({Error}); retry {Attempt} of 2 in {Wait} s",
+                    path, page, e.Message, attempt, wait.TotalSeconds);
+                await Task.Delay(wait, _clock, ct);
+            }
+        }
+    }
+
+    /// <summary>Sends a command; returns its id. A response without an id is an error (HUNT-23 counts only accepted commands).</summary>
+    public async Task<int> PostCommand(object command, CancellationToken ct)
+    {
+        var status = await Send<CommandStatus>(HttpMethod.Post, "command", command, ct);
+        return status.Id > 0 ? status.Id : throw new JsonException("The command response has no id.");
+    }
+
+    /// <summary>
+    /// HUNT-24: polls the command every <paramref name="delaySeconds"/> up to <paramref name="attempts"/> times.
+    /// Poll errors count as an attempt. Cancellation throws (HUNT-27).
+    /// </summary>
+    public async Task<CommandOutcome> WaitForCommand(int id, int delaySeconds, int attempts, CancellationToken ct)
+    {
+        if (delaySeconds <= 0 || attempts <= 0) return CommandOutcome.NotWaited;
+        for (var i = 0; i < attempts; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(delaySeconds), _clock, ct);
+            try
+            {
+                switch ((await Get<CommandStatus>($"command/{id}", ct)).Status?.ToLowerInvariant())
+                {
+                    case "completed": return CommandOutcome.Completed;
+                    case "failed" or "aborted": return CommandOutcome.Failed;
+                }
+            }
+            catch (Exception e) when (e is HttpRequestException or TimeoutException or JsonException)
+            {
+                _log.LogDebug("Polling command {Id} failed: {Error}", id, e.Message);
+            }
+        }
+        return CommandOutcome.TimedOut;
+    }
+
+    public Task<T> Get<T>(string path, CancellationToken ct) => Send<T>(HttpMethod.Get, path, null, ct);
+
+    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        using var timeout = new CancellationTokenSource(_timeout, _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        using var request = new HttpRequestMessage(method, new Uri(_base, path));
+        request.Headers.Add("X-Api-Key", _apiKey);
+        request.Headers.UserAgent.ParseAdd(UserAgent);
+        if (body is not null) request.Content = JsonContent.Create(body, options: Json);
+        _log.LogDebug("{Method} {Url}", method, request.RequestUri);
+        try
+        {
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<T>(Json, linked.Token) ?? throw new JsonException("Empty response.");
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No response within {_timeout.TotalSeconds:0} s.");
+        }
+    }
+
+    private static bool IsTransient(Exception e) =>
+        e is TimeoutException || e is HttpRequestException h && (h.StatusCode is null || (int)h.StatusCode >= 500);
+}
+
+/// <summary>Turns client exceptions into messages safe to show the user (SEC-09: no response bodies echoed).</summary>
+public static class ArrErrors
+{
+    public static string Describe(Exception e, ArrApp app) => e switch
+    {
+        TimeoutException => $"Timed out: {e.Message}",
+        HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "The host name could not be resolved (DNS).",
+        HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } => "Connection refused or host unreachable.",
+        HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } =>
+            "SSL/TLS error. Check the certificate, or turn off 'Verify SSL certificates'.",
+        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized } => "Unauthorized (401): the API key is wrong.",
+        HttpRequestException { StatusCode: HttpStatusCode.Forbidden } => "Forbidden (403): the server refused access.",
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => $"Not found (404): this URL is not a {app} API.",
+        HttpRequestException { StatusCode: { } c } when (int)c >= 500 => $"{app} returned a server error ({(int)c}).",
+        HttpRequestException { StatusCode: { } c } when (int)c is >= 300 and < 400 => $"Redirected ({(int)c}); enter the final URL instead.",
+        HttpRequestException { StatusCode: { } c } => $"Unexpected response ({(int)c}).",
+        HttpRequestException => "Could not connect.",
+        JsonException or NotSupportedException => $"The response is not from a {app} API.",
+        _ => "Unexpected error.",
+    };
+}
+
+/// <summary>Creates an <see cref="ArrClient"/> for an instance using the general settings (HUNT-25).</summary>
+public sealed class ArrClientFactory(IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs)
+{
+    public const string Verified = "arr";
+    public const string Unverified = "arr-no-ssl-verify";
+
+    public ArrClient Create(ArrApp app, string apiUrl, string apiKey, GeneralSettings general) =>
+        new(http.CreateClient(general.SslVerify ? Verified : Unverified), app, apiUrl, apiKey,
+            TimeSpan.FromSeconds(general.ApiTimeout), clock, logs.CreateLogger<ArrClient>());
+
+    public ArrClient Create(Instance instance, GeneralSettings general) => Create(instance.App, instance.ApiUrl, instance.ApiKey, general);
+
+    public static void Register(IServiceCollection services)
+    {
+        foreach (var (name, verify) in new[] { (Verified, true), (Unverified, false) })
+            services.AddHttpClient(name, c => c.Timeout = Timeout.InfiniteTimeSpan) // per-request timeout in ArrClient
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = false, // SEC-09: don't follow a server to somewhere else
+                    SslOptions = verify ? new() : new() { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+                });
+        services.AddSingleton<ArrClientFactory>();
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "appName": "Sonarr",
+  "instanceName": "Sonarr",
+  "version": "4.0.14.2939",
+  "buildTime": "2025-03-01T10:00:00Z",
+  "isDebug": false,
+  "isProduction": true,
+  "isDocker": true,
+  "osName": "ubuntu",
+  "branch": "main",
+  "authentication": "forms",
+  "urlBase": "",
+  "runtimeVersion": "6.0.35",
+  "runtimeName": ".NET"
+}

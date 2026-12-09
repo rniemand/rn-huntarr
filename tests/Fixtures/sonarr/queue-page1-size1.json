@@ -1,0 +1,25 @@
+{
+  "page": 1,
+  "pageSize": 1,
+  "sortKey": "timeleft",
+  "sortDirection": "ascending",
+  "totalRecords": 7,
+  "records": [
+    {
+      "seriesId": 12,
+      "episodeId": 345,
+      "size": 1503238553,
+      "title": "Example.Show.S01E02.1080p.WEB.h264-GROUP",
+      "sizeleft": 751619276,
+      "timeleft": "00:12:31",
+      "status": "downloading",
+      "trackedDownloadStatus": "ok",
+      "trackedDownloadState": "downloading",
+      "statusMessages": [],
+      "downloadId": "0123456789ABCDEF0123456789ABCDEF01234567",
+      "protocol": "torrent",
+      "downloadClient": "qBittorrent",
+      "id": 1001
+    }
+  ]
+}
