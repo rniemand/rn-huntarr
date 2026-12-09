@@ -1,0 +1,184 @@
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Engine;
+
+public enum HuntOperation { Missing, Upgrade }
+
+/// <summary>A history line for a command: e.g. "Show - S01E02 - Title" with key "episode:123".</summary>
+public sealed record HistoryItem(string DisplayName, string EntityKey);
+
+/// <summary>Per-app search strategies (§6.3). Each sends its commands through <see cref="HuntContext.Search"/>.</summary>
+public interface IHuntStrategy
+{
+    ArrApp App { get; }
+    Task HuntMissing(HuntContext hunt, CancellationToken ct);
+    Task HuntUpgrade(HuntContext hunt, CancellationToken ct);
+}
+
+/// <summary>HUNT-20/28: filter first, then sample at random.</summary>
+public static class CandidateSelector
+{
+    public static List<T> Select<T>(IEnumerable<T> candidates, int count, Random random, Func<T, bool> eligible)
+    {
+        if (count <= 0) return [];
+        var pool = candidates.Where(eligible).ToArray();
+        random.Shuffle(pool);
+        return pool.Take(count).ToList();
+    }
+}
+
+/// <summary>
+/// One cycle's hunt bookkeeping for one instance: per-item state (§7), the hourly cap (§8.1), history (HIST-01) and
+/// stats (STAT-01). Not thread-safe; a cycle is sequential.
+/// </summary>
+public sealed class HuntContext(
+    HuntarrDb db, Instance instance, GeneralSettings general, ArrClient client, TimeProvider clock, Random random, ILogger log)
+{
+    private HashSet<string>? _recent;
+    private bool _capStopLogged;
+
+    public Instance Instance => instance;
+    public GeneralSettings General => general;
+    public ArrClient Client => client;
+    public Random Random => random;
+    public DateTimeOffset Now => clock.GetUtcNow();
+
+    /// <summary>Items searched this cycle, by operation, and commands sent.</summary>
+    public int MissingItems { get; private set; }
+    public int UpgradeItems { get; private set; }
+    public int Commands { get; private set; }
+
+    /// <summary>CAP-05.</summary>
+    public int CapLimit => instance.CapOverride ?? instance.HourlyCap;
+
+    /// <summary>CAP-01: the current local clock hour, as UTC.</summary>
+    public DateTime HourStart()
+    {
+        var local = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone);
+        return new DateTimeOffset(local.Year, local.Month, local.Day, local.Hour, 0, 0, local.Offset).UtcDateTime;
+    }
+
+    public int CommandsThisHour()
+    {
+        var hour = HourStart();
+        return db.HourlyCaps.Where(c => c.InstanceId == instance.Id && c.HourStart == hour).Select(c => c.Commands).FirstOrDefault();
+    }
+
+    /// <summary>CAP-02: checked before hunting and before every command.</summary>
+    public bool CanSendCommand() => CommandsThisHour() < CapLimit;
+
+    /// <summary>STATE-02: searched less than research_after_hours ago. Keys look like "episode:123".</summary>
+    public bool IsRecent(string key)
+    {
+        if (_recent is null)
+        {
+            var cutoff = (clock.GetUtcNow() - TimeSpan.FromHours(general.ResearchAfterHours)).UtcDateTime;
+            _recent = db.SearchedEntities.Where(s => s.InstanceId == instance.Id && s.LastSearchedAt > cutoff)
+                .Select(s => s.EntityType + ":" + s.EntityKey).ToHashSet();
+        }
+        return _recent.Contains(key);
+    }
+
+    /// <summary>
+    /// HUNT-20/21/22/28: drops unmonitored (when monitored_only), future or undated (when skip_future, or
+    /// <paramref name="skipFuture"/> overrides it) and recently searched candidates, then samples <paramref name="count"/>.
+    /// </summary>
+    public List<T> Select<T>(IEnumerable<T> candidates, int count, Func<T, string> key,
+        Func<T, bool>? monitored = null, Func<T, DateTimeOffset?>? released = null, bool? skipFuture = null)
+    {
+        var now = Now;
+        var dropFuture = released is not null && (skipFuture ?? instance.SkipFuture);
+        return CandidateSelector.Select(candidates, count, random, c =>
+            (!instance.MonitoredOnly || monitored is null || monitored(c))
+            && (!dropFuture || released!(c) is { } date && date <= now)
+            && !IsRecent(key(c)));
+    }
+
+    /// <summary>
+    /// Sends one search command if the cap allows (CAP-02), records it (HUNT-23) and, if asked, waits for it (HUNT-24).
+    /// Returns false when the cap is used up: the strategy should stop; the rest waits for the next cycle.
+    /// </summary>
+    public async Task<bool> Search(HuntOperation op, object command, int items, IReadOnlyCollection<string> searched,
+        IReadOnlyCollection<HistoryItem> history, bool wait, CancellationToken ct)
+    {
+        if (!CanSendCommand())
+        {
+            if (!_capStopLogged) log.LogInformation("Hourly cap reached ({Limit}); the rest waits for the next cycle", CapLimit);
+            _capStopLogged = true;
+            return false;
+        }
+        var id = await client.PostCommand(command, ct);
+        RecordCommand(op, items, searched, history);
+        if (wait)
+        {
+            var outcome = await client.WaitForCommand(id, general.CommandWaitDelay, general.CommandWaitAttempts, ct);
+            if (outcome is CommandOutcome.Failed or CommandOutcome.TimedOut) log.LogWarning("Search command {Id} {Outcome}", id, outcome);
+            else log.LogDebug("Search command {Id} {Outcome}", id, outcome);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// HUNT-23, in one transaction: mark each key searched (STATE-03), append history, add <paramref name="items"/> to
+    /// the hunted/upgraded stat, and count one command (plus its items) in this hour's cap bucket.
+    /// </summary>
+    public void RecordCommand(HuntOperation op, int items, IReadOnlyCollection<string> searched, IReadOnlyCollection<HistoryItem> history)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var id = instance.Id;
+        foreach (var group in searched.Distinct().Select(SplitKey).GroupBy(k => k.Type))
+        {
+            var keys = group.Select(k => k.Key).ToList();
+            var existing = db.SearchedEntities
+                .Where(s => s.InstanceId == id && s.EntityType == group.Key && keys.Contains(s.EntityKey))
+                .ToDictionary(s => s.EntityKey);
+            foreach (var key in keys)
+            {
+                if (existing.TryGetValue(key, out var row)) (row.LastSearchedAt, row.SearchCount) = (now, row.SearchCount + 1);
+                else db.SearchedEntities.Add(new() { InstanceId = id, EntityType = group.Key, EntityKey = key, LastSearchedAt = now, SearchCount = 1 });
+            }
+        }
+
+        var operation = op == HuntOperation.Missing ? "missing" : "upgrade";
+        var app = instance.App.ToString().ToLowerInvariant();
+        db.History.AddRange(history.Select(h => new HistoryEntry
+        {
+            Timestamp = now, DisplayName = h.DisplayName, EntityKey = h.EntityKey, InstanceId = id,
+            App = app, Operation = operation, ItemsInCommand = items,
+        }));
+
+        var stats = db.Stats.Find(id) ?? db.Stats.Add(new() { InstanceId = id }).Entity;
+        if (op == HuntOperation.Missing) stats.Hunted += items;
+        else stats.Upgraded += items;
+
+        var hour = HourStart();
+        var cap = db.HourlyCaps.Find(id, hour) ?? db.HourlyCaps.Add(new() { InstanceId = id, HourStart = hour }).Entity;
+        var before = cap.Commands;
+        cap.Commands++;
+        cap.Items += items;
+
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
+
+        _recent?.UnionWith(searched);
+        Commands++;
+        if (op == HuntOperation.Missing) MissingItems += items;
+        else UpgradeItems += items;
+
+        // CAP-03
+        var limit = CapLimit;
+        var warnAt = (int)Math.Ceiling(limit * 0.8);
+        if (before < warnAt && cap.Commands >= warnAt && cap.Commands < limit)
+            log.LogWarning("{Instance} used {Used} of {Limit} search commands this hour (80%)", instance.Name, cap.Commands, limit);
+        if (before < limit && cap.Commands >= limit)
+            log.LogWarning("{Instance} hourly cap reached {Used} of {Limit}", instance.Name, cap.Commands, limit);
+    }
+
+    private static (string Type, string Key) SplitKey(string key)
+    {
+        var colon = key.IndexOf(':');
+        if (colon <= 0 || colon == key.Length - 1) throw new ArgumentException($"Entity key '{key}' must look like 'type:id'.", nameof(key));
+        return (key[..colon], key[(colon + 1)..]);
+    }
+}

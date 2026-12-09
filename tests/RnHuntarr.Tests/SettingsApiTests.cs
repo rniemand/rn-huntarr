@@ -247,6 +247,30 @@ public sealed class SettingsApiTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Delete_removes_state_stats_and_caps_but_keeps_history()
+    {
+        var id = await CreateSonarr();
+        var keep = await CreateSonarr();
+        var db = Db();
+        foreach (var i in new[] { id, keep })
+        {
+            db.SearchedEntities.Add(new() { InstanceId = i, EntityType = "episode", EntityKey = "1", LastSearchedAt = DateTime.UtcNow, SearchCount = 1 });
+            db.Stats.Add(new() { InstanceId = i, Hunted = 3 });
+            db.HourlyCaps.Add(new() { InstanceId = i, HourStart = new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc), Commands = 1 });
+            db.History.Add(new() { InstanceId = i, DisplayName = "x", EntityKey = "episode:1", App = "sonarr", Operation = "missing" });
+        }
+        db.SaveChanges();
+
+        await Send(HttpMethod.Delete, $"/api/instances/{id}");
+
+        var after = Db(); // CFG-07, STATE-08
+        Assert.Equal([keep], after.SearchedEntities.Select(s => s.InstanceId));
+        Assert.Equal([keep], after.Stats.Select(s => s.InstanceId));
+        Assert.Equal([keep], after.HourlyCaps.Select(s => s.InstanceId));
+        Assert.Equal(2, after.History.Count());
+    }
+
+    [Fact]
     public async Task List_returns_live_instances_of_the_app_only()
     {
         var a = await CreateSonarr(new { name = "B" });

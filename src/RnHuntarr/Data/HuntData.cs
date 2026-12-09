@@ -1,0 +1,49 @@
+namespace RnHuntarr.Data;
+
+// All timestamps are UTC DateTime (HuntarrDb marks them UTC on read): SQLite compares them as text, which EF
+// can translate, unlike DateTimeOffset.
+
+/// <summary>STATE-01: one row per item or group searched on an instance.</summary>
+public sealed class SearchedEntity
+{
+    public Guid InstanceId { get; set; }
+    /// <summary>episode, season, series, movie, album, artist, book, author.</summary>
+    public string EntityType { get; set; } = "";
+    /// <summary>The id part, e.g. "123" or "12_3" for a season.</summary>
+    public string EntityKey { get; set; } = "";
+    public DateTime LastSearchedAt { get; set; }
+    public int SearchCount { get; set; }
+}
+
+/// <summary>CAP-01: search commands and items sent per instance per clock hour.</summary>
+public sealed class HourlyCap
+{
+    public Guid InstanceId { get; set; }
+    public DateTime HourStart { get; set; }
+    public int Commands { get; set; }
+    public int Items { get; set; }
+}
+
+/// <summary>HIST-01: one row per item (or group) a command searched.</summary>
+public sealed class HistoryEntry
+{
+    public long Id { get; set; }
+    public DateTime Timestamp { get; set; }
+    public string DisplayName { get; set; } = "";
+    /// <summary>Full key, e.g. "episode:123".</summary>
+    public string EntityKey { get; set; } = "";
+    public Guid InstanceId { get; set; }
+    /// <summary>sonarr, radarr, lidarr, readarr or swaparr.</summary>
+    public string App { get; set; } = "";
+    /// <summary>missing, upgrade or swaparr_removed.</summary>
+    public string Operation { get; set; } = "";
+    public int ItemsInCommand { get; set; }
+}
+
+/// <summary>STAT-01: lifetime item counters per instance.</summary>
+public sealed class InstanceStats
+{
+    public Guid InstanceId { get; set; }
+    public long Hunted { get; set; }
+    public long Upgraded { get; set; }
+}

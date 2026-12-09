@@ -10,6 +10,10 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<SwaparrSettings> SwaparrSettings => Set<SwaparrSettings>();
     public DbSet<AppDefaults> AppDefaults => Set<AppDefaults>();
     public DbSet<Instance> Instances => Set<Instance>();
+    public DbSet<SearchedEntity> SearchedEntities => Set<SearchedEntity>();
+    public DbSet<HourlyCap> HourlyCaps => Set<HourlyCap>();
+    public DbSet<HistoryEntry> History => Set<HistoryEntry>();
+    public DbSet<InstanceStats> Stats => Set<InstanceStats>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -17,12 +21,19 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<SwaparrSettings>().ToTable("swaparr_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<AppDefaults>().ToTable("app_defaults").HasKey(d => d.App);
         b.Entity<Instance>().ToTable("instances");
+        b.Entity<SearchedEntity>().ToTable("searched_entities").HasKey(s => new { s.InstanceId, s.EntityType, s.EntityKey });
+        b.Entity<HourlyCap>().ToTable("hourly_caps").HasKey(c => new { c.InstanceId, c.HourStart });
+        b.Entity<HistoryEntry>().ToTable("history");
+        b.Entity<InstanceStats>().ToTable("stats").HasKey(s => s.InstanceId);
 
         foreach (var entity in b.Model.GetEntityTypes())
         {
             foreach (var p in entity.GetProperties())
             {
                 p.SetColumnName(JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name));
+                if (p.ClrType == typeof(DateTime))
+                    p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTime, DateTime>(
+                        v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc)));
                 if (p.ClrType == typeof(ArrApp))
                     p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<ArrApp, string>(
                         v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ArrApp>(v, true)));

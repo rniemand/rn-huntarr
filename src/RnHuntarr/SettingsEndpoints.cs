@@ -102,8 +102,11 @@ public static class SettingsEndpoints
         app.MapDelete("/api/instances/{id:guid}", (Guid id, HuntarrDb db, TimeProvider clock, SettingsChanged changed) =>
         {
             if (Find(db, id) is not { } current) return Results.NotFound();
-            // CFG-07: soft delete keeps the row for history names. State, strikes and stats rows are removed by
-            // the slices that add those tables (S07, S24).
+            // CFG-07 / STATE-08: soft delete keeps the row (and history) for history names; state, stats and caps go.
+            // Swaparr strikes (S24) must be removed here too.
+            db.SearchedEntities.Where(s => s.InstanceId == id).ExecuteDelete();
+            db.Stats.Where(s => s.InstanceId == id).ExecuteDelete();
+            db.HourlyCaps.Where(c => c.InstanceId == id).ExecuteDelete();
             current.DeletedAt = clock.GetUtcNow();
             current.ApiKey = ""; // nothing needs the key any more
             db.SaveChanges();

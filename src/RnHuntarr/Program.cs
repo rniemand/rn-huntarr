@@ -30,7 +30,7 @@ builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Co
 builder.Services.AddSingleton<SettingsChanged>();
 ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton(Random.Shared);
-builder.Services.AddSingleton<IHuntStep, NoHunting>();
+builder.Services.AddSingleton<IHuntStep, HuntStep>();
 builder.Services.AddSingleton<Supervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s

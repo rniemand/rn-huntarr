@@ -125,6 +125,73 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("general_settings", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("app");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("EntityKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("entity_key");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemsInCommand")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("items_in_command");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("operation");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("timestamp");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("history", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.HourlyCap", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("HourStart")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("hour_start");
+
+                    b.Property<int>("Commands")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("commands");
+
+                    b.Property<int>("Items")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("items");
+
+                    b.HasKey("InstanceId", "HourStart");
+
+                    b.ToTable("hourly_caps", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Instance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -217,6 +284,53 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("instances", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.InstanceStats", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<long>("Hunted")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("hunted");
+
+                    b.Property<long>("Upgraded")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("upgraded");
+
+                    b.HasKey("InstanceId");
+
+                    b.ToTable("stats", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.SearchedEntity", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("EntityType")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("EntityKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("entity_key");
+
+                    b.Property<DateTime>("LastSearchedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_searched_at");
+
+                    b.Property<int>("SearchCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("search_count");
+
+                    b.HasKey("InstanceId", "EntityType", "EntityKey");
+
+                    b.ToTable("searched_entities", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SwaparrSettings", b =>

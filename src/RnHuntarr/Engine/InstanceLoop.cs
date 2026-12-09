@@ -21,13 +21,6 @@ public interface IHuntStep
     Task<string?> RunAsync(Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct);
 }
 
-/// <summary>Placeholder until S07 adds the hunt bookkeeping.</summary>
-public sealed class NoHunting : IHuntStep
-{
-    public Task<string?> RunAsync(Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct) =>
-        Task.FromResult<string?>(null);
-}
-
 /// <summary>Wakes a waiting loop early: "run now" or "settings changed". Signals that arrive while nobody waits are kept.</summary>
 public sealed class Wakeup
 {

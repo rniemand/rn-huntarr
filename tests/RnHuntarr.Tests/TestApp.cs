@@ -38,8 +38,8 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     }
 }
 
-/// <summary>A Random whose <c>Next(min, max)</c> comes from a function (which may throw).</summary>
+/// <summary>A Random whose <c>Next(min, max)</c> comes from a function (which may throw), clamped to the range.</summary>
 public sealed class TestRandom(Func<int> next) : Random
 {
-    public override int Next(int minValue, int maxValue) => next();
+    public override int Next(int minValue, int maxValue) => maxValue > minValue ? Math.Clamp(next(), minValue, maxValue - 1) : minValue;
 }
