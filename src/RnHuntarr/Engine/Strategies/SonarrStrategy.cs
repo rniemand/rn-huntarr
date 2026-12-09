@@ -4,40 +4,85 @@ namespace RnHuntarr.Engine.Strategies;
 
 /// <summary>
 /// Sonarr (§6.3). <c>episodes</c> mode: HUNT-SN-1 missing and HUNT-SN-4 upgrade, sampled from random pages of
-/// <c>wanted/missing</c> / <c>wanted/cutoff</c>, one <c>EpisodeSearch</c> per series, waiting for each.
+/// <c>wanted/missing</c> / <c>wanted/cutoff</c>, one <c>EpisodeSearch</c> per series. <c>season_packs</c> mode:
+/// HUNT-SN-2 missing and HUNT-SN-5 upgrade, one <c>SeasonSearch</c> per season. Every search is waited for.
 /// </summary>
 public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 {
     public const int PageSize = 100;
     public const int MaxPages = 3;
+    public const int AllPageSize = 1000;
 
     public ArrApp App => ArrApp.Sonarr;
 
     public Task HuntMissing(HuntContext hunt, CancellationToken ct) => hunt.Instance.MissingMode switch
     {
-        "episodes" or null => Episodes(hunt, HuntOperation.Missing, "wanted/missing", hunt.Instance.MissingCount, null, ct),
+        "episodes" or null => EpisodesMissing(hunt, ct),
+        "season_packs" => SeasonPacksMissing(hunt, ct),
         var mode => NotYet(mode),
     };
 
     public Task HuntUpgrade(HuntContext hunt, CancellationToken ct) => hunt.Instance.UpgradeMode switch
     {
-        // HUNT-SN-4: unaired upgrades are always dropped, whatever skip_future says.
-        "episodes" or null => Episodes(hunt, HuntOperation.Upgrade, "wanted/cutoff", hunt.Instance.UpgradeCount, true, ct),
+        "episodes" or null => EpisodesUpgrade(hunt, ct),
+        "season_packs" => SeasonPacksUpgrade(hunt, ct),
         var mode => NotYet(mode),
     };
 
-    // shortcut: season_packs (S10) and shows (S11) are not built yet; remove when they land.
+    // shortcut: shows (S11) is not built yet; remove when it lands.
     private Task NotYet(string mode)
     {
         log.LogWarning("Sonarr mode {Mode} is not available yet; nothing searched", mode);
         return Task.CompletedTask;
     }
 
+    private static async Task EpisodesMissing(HuntContext hunt, CancellationToken ct) =>
+        await SearchBySeries(hunt, HuntOperation.Missing, await SamplePages(hunt, "wanted/missing", hunt.Instance.MissingCount, null, ct), ct);
+
+    // HUNT-SN-4: unaired upgrades are always dropped, whatever skip_future says.
+    private static async Task EpisodesUpgrade(HuntContext hunt, CancellationToken ct) =>
+        await SearchBySeries(hunt, HuntOperation.Upgrade, await SamplePages(hunt, "wanted/cutoff", hunt.Instance.UpgradeCount, true, ct), ct);
+
     /// <summary>
-    /// Fetches random pages (up to <see cref="MaxPages"/>) until enough eligible episodes are found (HUNT-28), then
-    /// searches them grouped by series.
+    /// HUNT-SN-2: all of wanted/missing, monitored and (when skip_future) aired episodes only, grouped into seasons; a
+    /// season with no aired missing episode is left out (DEF-09). Samples missing_count seasons not searched recently.
     /// </summary>
-    private static async Task Episodes(HuntContext hunt, HuntOperation op, string path, int count, bool? skipFuture, CancellationToken ct)
+    private static async Task SeasonPacksMissing(HuntContext hunt, CancellationToken ct)
+    {
+        var all = await hunt.Client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct);
+        var now = hunt.Now;
+        var episodes = all.Where(e => !hunt.Instance.MonitoredOnly || Monitored(e))
+            .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now);
+        var seasons = hunt.Select(Seasons(episodes), hunt.Instance.MissingCount, s => s.Key);
+        foreach (var season in seasons)
+        {
+            var first = season.Episodes[0];
+            var name = $"{SeriesTitle(first)} - Season {first.SeasonNumber} (contains {season.Episodes.Count} missing episodes)";
+            if (!await SearchSeason(hunt, HuntOperation.Missing, season, name, ct)) return;
+        }
+    }
+
+    /// <summary>
+    /// HUNT-SN-5: samples 10 × upgrade_count aired cutoff-unmet episodes from random pages, groups them into seasons,
+    /// drops recently searched seasons (DEF-09) and searches upgrade_count of them.
+    /// </summary>
+    private static async Task SeasonPacksUpgrade(HuntContext hunt, CancellationToken ct)
+    {
+        var sample = await SamplePages(hunt, "wanted/cutoff", 10 * hunt.Instance.UpgradeCount, true, ct);
+        var seasons = hunt.Select(Seasons(sample), hunt.Instance.UpgradeCount, s => s.Key);
+        foreach (var season in seasons)
+        {
+            var first = season.Episodes[0];
+            var name = $"{SeriesTitle(first)} - S{first.SeasonNumber:00} - COMPLETE SEASON PACK";
+            if (!await SearchSeason(hunt, HuntOperation.Upgrade, season, name, ct)) return;
+        }
+    }
+
+    /// <summary>
+    /// Fetches random pages (up to <see cref="MaxPages"/>) until <paramref name="count"/> eligible episodes are found
+    /// (HUNT-28), and returns a random sample of them.
+    /// </summary>
+    private static async Task<List<Episode>> SamplePages(HuntContext hunt, string path, int count, bool? skipFuture, CancellationToken ct)
     {
         var url = path + "?includeSeries=true";
         var total = (await hunt.Client.GetPage<Episode>(url, 1, 1, ct)).TotalRecords;
@@ -49,10 +94,14 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         foreach (var page in pages.Take(MaxPages))
         {
             candidates.AddRange((await hunt.Client.GetPage<Episode>(url, page, PageSize, ct)).Records);
-            picked = hunt.Select(candidates, count, Key, e => e.Monitored && e.Series?.Monitored != false, e => e.AirDateUtc, skipFuture);
+            picked = hunt.Select(candidates, count, Key, Monitored, e => e.AirDateUtc, skipFuture);
             if (picked.Count >= count) break;
         }
+        return picked;
+    }
 
+    private static async Task SearchBySeries(HuntContext hunt, HuntOperation op, List<Episode> picked, CancellationToken ct)
+    {
         foreach (var series in picked.GroupBy(e => e.SeriesId))
         {
             var episodes = series.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
@@ -63,10 +112,30 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         }
     }
 
+    /// <summary>One SeasonSearch; records the season key and every episode, one history entry for the season.</summary>
+    private static Task<bool> SearchSeason(HuntContext hunt, HuntOperation op, Season season, string name, CancellationToken ct)
+    {
+        var first = season.Episodes[0];
+        var command = new { name = "SeasonSearch", seriesId = first.SeriesId, seasonNumber = first.SeasonNumber };
+        return hunt.Search(op, command, season.Episodes.Count, [season.Key, .. season.Episodes.Select(Key)],
+            [new HistoryItem(name, season.Key)], wait: true, ct);
+    }
+
+    public sealed record Season(string Key, List<Episode> Episodes);
+
+    private static List<Season> Seasons(IEnumerable<Episode> episodes) =>
+        episodes.GroupBy(e => (e.SeriesId, e.SeasonNumber))
+            .Select(g => new Season($"season:{g.Key.SeriesId}_{g.Key.SeasonNumber}", g.OrderBy(e => e.EpisodeNumber).ToList()))
+            .ToList();
+
+    private static bool Monitored(Episode e) => e.Monitored && e.Series?.Monitored != false;
+
+    private static string SeriesTitle(Episode e) => e.Series?.Title ?? $"Series {e.SeriesId}";
+
     private static string Key(Episode e) => $"episode:{e.Id}";
 
     public static string Name(Episode e) =>
-        $"{e.Series?.Title ?? $"Series {e.SeriesId}"} - S{e.SeasonNumber:00}E{e.EpisodeNumber:00}{(string.IsNullOrEmpty(e.Title) ? "" : $" - {e.Title}")}";
+        $"{SeriesTitle(e)} - S{e.SeasonNumber:00}E{e.EpisodeNumber:00}{(string.IsNullOrEmpty(e.Title) ? "" : $" - {e.Title}")}";
 
     public sealed record Episode(
         int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored, Series? Series);

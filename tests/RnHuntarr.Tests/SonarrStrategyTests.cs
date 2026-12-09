@@ -206,12 +206,117 @@ public sealed class SonarrStrategyTests : IDisposable
     }
 
     [Fact]
-    public async Task Other_modes_search_nothing_yet()
+    public async Task Shows_mode_searches_nothing_yet()
     {
-        (_h.Instance.MissingMode, _h.Instance.UpgradeMode) = ("season_packs", "season_packs");
+        _h.Instance.MissingMode = "shows";
         await Missing();
-        await Upgrade();
         Assert.Empty(_h.Arr.Requests);
+    }
+
+    // --- season_packs (HUNT-SN-2, HUNT-SN-5) -----------------------------------------------------------------------
+
+    private List<JsonObject> Commands(string name) => _h.Commands.Where(c => c["name"]!.GetValue<string>() == name).ToList();
+
+    private static (int Series, int Season) SeasonOf(JsonObject c) => (c["seriesId"]!.GetValue<int>(), c["seasonNumber"]!.GetValue<int>());
+
+    [Fact]
+    public async Task Season_packs_missing_searches_each_season_once_and_records_it()
+    {
+        _h.Instance.MissingMode = "season_packs";
+        await Missing();
+
+        // fixture: Family Guy S01 (4 episodes) and S24 (3 episodes); all pages read at 1000
+        Assert.Equal(["wanted/missing?includeSeries=true&page=1&pageSize=1000"], _h.Gets.Where(g => g.StartsWith("wanted")));
+        Assert.Equal([(1, 1), (1, 24)], Commands("SeasonSearch").Select(SeasonOf).Order());
+        Assert.Equal(2, _h.Gets.Count(g => g.StartsWith("command/"))); // waited (HUNT-24)
+
+        var db = _h.Db();
+        Assert.Equal(["Family Guy - Season 1 (contains 4 missing episodes)", "Family Guy - Season 24 (contains 3 missing episodes)"],
+            db.History.Select(h => h.DisplayName).Order());
+        Assert.Equal(["season:1_1", "season:1_24"], db.History.Select(h => h.EntityKey).Order());
+        Assert.Equal(7, db.Stats.Single().Hunted);
+        Assert.Equal((2, 7), (db.HourlyCaps.Single().Commands, db.HourlyCaps.Single().Items));
+        Assert.Equal(9, db.SearchedEntities.Count()); // two season keys + seven episodes
+    }
+
+    [Fact]
+    public async Task Season_packs_missing_samples_missing_count_seasons()
+    {
+        (_h.Instance.MissingMode, _h.Instance.MissingCount) = ("season_packs", 1);
+        await Missing();
+        Assert.Single(Commands("SeasonSearch"));
+    }
+
+    [Fact]
+    public async Task Season_packs_missing_leaves_out_a_season_with_only_unaired_episodes()
+    {
+        _h.Instance.MissingMode = "season_packs";
+        foreach (var e in _lists["wanted/missing"].Skip(4)) e["airDateUtc"] = "2027-02-01T00:00:00Z";
+        _lists["wanted/missing"][0]["airDateUtc"] = "2027-02-01T00:00:00Z"; // S01 keeps 3 aired
+        await Missing();
+
+        Assert.Equal([(1, 1)], Commands("SeasonSearch").Select(SeasonOf)); // DEF-09: S24 excluded
+        Assert.Equal("Family Guy - Season 1 (contains 3 missing episodes)", _h.Db().History.Single().DisplayName);
+
+        _h.Instance.SkipFuture = false;
+        _h.Clock.Advance(TimeSpan.FromDays(30));
+        await Missing();
+        Assert.Contains((1, 24), Commands("SeasonSearch").Select(SeasonOf));
+    }
+
+    [Fact]
+    public async Task Season_packs_missing_skips_a_recently_searched_season()
+    {
+        _h.Instance.MissingMode = "season_packs";
+        _h.Hunt().RecordCommand(Engine.HuntOperation.Missing, 1, ["season:1_24"], []);
+        await Missing();
+        Assert.Equal([(1, 1)], Commands("SeasonSearch").Select(SeasonOf));
+    }
+
+    [Fact]
+    public async Task Season_packs_missing_drops_unmonitored_episodes_and_series()
+    {
+        _h.Instance.MissingMode = "season_packs";
+        foreach (var e in _lists["wanted/missing"].Take(4)) e["monitored"] = false;
+        foreach (var e in _lists["wanted/missing"].Skip(4)) MoveToSeries(e, 9, "Off Air", monitored: false);
+        await Missing();
+        Assert.Empty(_h.Commands);
+    }
+
+    [Fact]
+    public async Task Season_packs_upgrade_searches_the_season_with_one_history_entry()
+    {
+        _h.Instance.UpgradeMode = "season_packs";
+        await Upgrade();
+
+        Assert.Equal([(2, 1)], Commands("SeasonSearch").Select(SeasonOf));
+        var db = _h.Db();
+        var entry = db.History.Single();
+        Assert.Equal(("The Big Bang Theory - S01 - COMPLETE SEASON PACK", "season:2_1", "upgrade"), (entry.DisplayName, entry.EntityKey, entry.Operation));
+        Assert.Equal(1, db.Stats.Single().Upgraded);
+        Assert.Equal(["episode:518", "season:2_1"], db.SearchedEntities.AsEnumerable().Select(e => $"{e.EntityType}:{e.EntityKey}").Order());
+    }
+
+    [Fact]
+    public async Task Season_packs_upgrade_skips_a_recently_searched_season()
+    {
+        _h.Instance.UpgradeMode = "season_packs";
+        _h.Hunt().RecordCommand(Engine.HuntOperation.Upgrade, 1, ["season:2_1"], []);
+        await Upgrade();
+        Assert.Empty(_h.Commands); // DEF-09: upstream would search it again
+    }
+
+    [Fact]
+    public async Task Season_packs_upgrade_samples_ten_times_upgrade_count_episodes()
+    {
+        Generate(300, _ => true); // one season (Family Guy S01), 3 pages
+        _lists["wanted/cutoff"] = _lists["wanted/missing"];
+        (_h.Instance.UpgradeMode, _h.Instance.UpgradeCount) = ("season_packs", 2);
+        await Upgrade();
+
+        Assert.Equal(1, PageFetches("wanted/cutoff")); // 20 needed, a page of 100 is enough
+        Assert.Equal([(1, 1)], Commands("SeasonSearch").Select(SeasonOf));
+        Assert.Equal(20, _h.Db().Stats.Single().Upgraded); // the sampled episodes, not the whole season
     }
 
     public void Dispose() => _h.Dispose();
