@@ -13,6 +13,7 @@
   import Settings from './pages/Settings.svelte';
   import User from './pages/User.svelte';
   import Swaparr from './pages/Swaparr.svelte';
+  import Scheduling from './pages/Scheduling.svelte';
   import type { AppName } from './lib/settings';
 
   let loadError = $state('');
@@ -39,7 +40,6 @@
 
   const apps: Record<string, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr' };
   const pages: Record<string, string> = {
-    '/scheduling': 'Scheduling',
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
 </script>
@@ -64,6 +64,8 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
+    {:else if route.path === '/scheduling'}
+      <Scheduling />
     {:else if route.path === '/swaparr'}
       <Swaparr />
     {:else if route.path === '/settings'}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { get, post, message } from '../lib/api';
+  import { api, get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
@@ -48,6 +48,8 @@
   const runInstance = (i: InstanceStatus) => act(() => post(`/api/run-now/instance/${i.instance_id}`), `Started a cycle for ${i.name}.`);
   const runApp = (app: AppName) => act(() => post(`/api/run-now/${app}`), `Started a cycle for every enabled ${appTitles[app]} instance.`);
   const pause = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/pause`), `Paused ${i.name}.`);
+  const clearOverride = (i: InstanceStatus) =>
+    act(() => api('DELETE', `/api/instances/${i.instance_id}/cap-override`), `${i.name} is back to its configured API limit.`);
   const resume = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/resume`), `Resumed ${i.name}.`);
 
   function resetStats(app?: AppName) {
@@ -129,7 +131,10 @@
                 <div class="cap small" title={`${cap.items_this_hour} items searched this hour`}>
                   <span>
                     {cap.commands_this_hour} / {cap.limit} searches this hour
-                    {#if cap.cap_override !== null}<span class="badge warn">scheduled limit</span>{/if}
+                    {#if cap.cap_override !== null}
+                      <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
+                      <button type="button" class="link small" onclick={() => clearOverride(i)}>Clear</button>
+                    {/if}
                   </span>
                   <div class="bar {level(cap)}" role="meter" aria-label="Searches this hour" aria-valuemin="0"
                     aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}>

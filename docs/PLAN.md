@@ -36,7 +36,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S24 | Swaparr engine | M4 Ops | done |
 | S25 | Swaparr API + page | M4 Ops | done |
 | S26 | Scheduler engine + API | M4 Ops | done |
-| S27 | Scheduling page | M4 Ops | todo |
+| S27 | Scheduling page | M4 Ops | done |
 | S28 | OpenAPI, integration tests, hardening pass | M4 Ops | todo |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
@@ -250,6 +250,10 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S27:** `ui/src/pages/Scheduling.svelte`: add form (hour/minute selects defaulting to the next full server hour, weekday checkboxes, action select with the SCHED-02 labels and API limits 5–100, target select with All / each configured app / each instance from `/api/status`), server clock and zone next to the pickers (SCHED-09), schedules table (time, days, action, target, last run, on/off toggle via partial PUT, Delete with confirm, UI-06), "Scheduled API limits in effect" with Clear, and the execution history. Home's cap line now reads "5 (scheduled) · configured 20" with a Clear button (SCHED-02).
+- **S27 server clock:** the browser's own zone may differ from the server's, and the zone id may be a Windows name `Intl` rejects (S26 note). So the page takes the UTC offset from `server_time`, keeps its own skew, and shows the server's wall clock with the UTC getters; the zone id is shown as text only. Shortcut: the offset is fixed at page load, so a DST change while the page stays open shows the old offset until reload.
+- **S27 verified** in the browser: added "API limit 5 · Wed · Radarr Dead" for the current server minute; it fired on the next check (history "success", Last run 2026-12-09, override list "5 (scheduled) · configured 20"); Home showed the same and its Clear put the limit back to 20; the on/off toggle saved; an invalid action showed one labelled error; Delete with confirm left the empty state. Two run entries from S26/S27 checks stay in the dev DB's history.
 
 - **S26:** `Data/Schedule.cs` (`schedules`, `schedule_runs`; migration `Schedules`), `Engine/Scheduler.cs` (hosted service: a check at start-up and then every 60 s; public `Tick` for tests), `Engine/ScheduleEndpoints.cs` (CRUD, history, `DELETE /api/instances/{id}/cap-override`). Actions set `paused`/`cap_override` on the targeted live instances, never `enabled` (DEF-02) or `hourly_cap` (D-11), then publish SettingsChanged so loops reload. Rules in SPEC D-25.
 - **S26 for S27:** `/api/system/info` reports the time zone as the OS id, which is a Windows name (e.g. "Alberta Standard Time") on a Windows dev box but the IANA name in the Docker image (TZ). The Scheduling page should show it as text and not feed it to `Intl`.
