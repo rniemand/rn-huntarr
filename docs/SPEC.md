@@ -159,7 +159,7 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 | Key | Default | UI | Notes |
 |---|---|---|---|
 | `research_after_hours` | 168 | Stateful Management → "Search an item again after N hours" (1–8760) | Per-item re-eligibility (D-4, §7) |
-| `auth_mode` | `login` (D-9) | Security → Login / Local Bypass / No Login | Replaces upstream's two flags `local_access_bypass` / `proxy_auth_bypass` |
+| `auth_mode` | `login` (D-9) | Security → Login / Local Bypass / No Login (values `login` \| `local_bypass` \| `no_login`) | Replaces upstream's two flags `local_access_bypass` / `proxy_auth_bypass` |
 | `trusted_proxies` | `[]` | Security → "Trusted proxy IPs/CIDRs" | Only these may set `X-Forwarded-For` (SEC-04) |
 | `ssl_verify` | true | "Verify SSL certificates" | Applies to all *arr calls |
 | `api_timeout` | 120 s | Advanced, 10–600 | Per *arr request |
@@ -498,6 +498,7 @@ Agreed with the project owner on 2026-12-09.
 | D-12 | Swaparr: **global thresholds + per-instance opt-in** | §5.1, §5.3, §9 |
 | D-13 | Scheduler pause stops hunts **and** Swaparr for the instance (decided by spec author) | HUNT-03 |
 | D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
+| D-15 | `auth_mode` stored/sent as `login` \| `local_bypass` \| `no_login` (decided during S02) | §5.2, AUTH-01 |
 
 ### Remaining open questions
 

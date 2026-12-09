@@ -1,0 +1,147 @@
+using System.ComponentModel.DataAnnotations;
+using System.Net;
+
+namespace RnHuntarr.Data;
+
+public enum ArrApp { Sonarr, Radarr, Lidarr, Readarr }
+
+/// <summary>§5.2 general settings; a single row (Id = 1). Property initialisers are the built-in defaults.</summary>
+public sealed class GeneralSettings : IValidatableObject
+{
+    public int Id { get; set; } = 1;
+
+    [Range(1, 8760, ErrorMessage = RangeMsg)] public int ResearchAfterHours { get; set; } = 168;
+    [AllowedValues("login", "local_bypass", "no_login", ErrorMessage = "Must be login, local_bypass or no_login.")]
+    public string AuthMode { get; set; } = "login";
+    public List<string> TrustedProxies { get; set; } = [];
+    public bool SslVerify { get; set; } = true;
+    [Range(10, 600, ErrorMessage = RangeMsg)] public int ApiTimeout { get; set; } = 120;
+    [Range(1, int.MaxValue, ErrorMessage = MinMsg)] public int CommandWaitDelay { get; set; } = 1;
+    [Range(1, int.MaxValue, ErrorMessage = MinMsg)] public int CommandWaitAttempts { get; set; } = 600;
+    [Range(-1, int.MaxValue, ErrorMessage = MinMsg)] public int MaxDownloadQueueSize { get; set; } = -1;
+    public bool DebugMode { get; set; }
+    [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
+
+    internal const string RangeMsg = "Must be between {1} and {2}.";
+    internal const string MinMsg = "Must be at least {1}.";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        foreach (var p in TrustedProxies.Where(p => !IPAddress.TryParse(p, out _) && !IPNetwork.TryParse(p, out _)))
+            yield return new($"'{p}' is not an IP address or CIDR.", [nameof(TrustedProxies)]);
+    }
+}
+
+/// <summary>§5.3 Swaparr settings; a single row (Id = 1).</summary>
+public sealed class SwaparrSettings
+{
+    public int Id { get; set; } = 1;
+
+    public bool Enabled { get; set; }
+    [Range(1, 10, ErrorMessage = GeneralSettings.RangeMsg)] public int MaxStrikes { get; set; } = 3;
+    [RegularExpression(@"^[1-9]\d*[mhd]$", ErrorMessage = "Use <number><m|h|d>, e.g. 2h.")]
+    public string MaxDownloadTime { get; set; } = "2h";
+    [RegularExpression(@"(?i)^\d+(\.\d+)?(B|KB|MB|GB|TB)$", ErrorMessage = "Use <number><B|KB|MB|GB|TB>, e.g. 25GB.")]
+    public string IgnoreAboveSize { get; set; } = "25GB";
+    public bool RemoveFromClient { get; set; } = true;
+    public bool DryRun { get; set; }
+}
+
+/// <summary>§5.1 search settings shared by app defaults and instances (D-5).</summary>
+public abstract class SearchSettings : IValidatableObject
+{
+    public ArrApp App { get; set; }
+
+    [Range(60, 604800, ErrorMessage = GeneralSettings.RangeMsg)] public int SleepDuration { get; set; } = 900;
+    [Range(1, 500, ErrorMessage = GeneralSettings.RangeMsg)] public int HourlyCap { get; set; } = 20;
+    public bool MonitoredOnly { get; set; } = true;
+    [Range(0, 100, ErrorMessage = GeneralSettings.RangeMsg)] public int MissingCount { get; set; } = 1;
+    [Range(0, 100, ErrorMessage = GeneralSettings.RangeMsg)] public int UpgradeCount { get; set; }
+    public bool SkipFuture { get; set; } = true;
+    [Range(-1, int.MaxValue, ErrorMessage = GeneralSettings.MinMsg)] public int? MaxDownloadQueueSize { get; set; }
+    public bool SwaparrEnabled { get; set; }
+
+    // App-specific (§5.1); null for apps that don't have the key. The first allowed value is the default.
+    public string? MissingMode { get; set; }
+    public string? UpgradeMode { get; set; }
+    public string? ReleaseType { get; set; }
+
+    private static readonly Dictionary<ArrApp, (string[]? Missing, string[]? Upgrade, string[]? Release)> Modes = new()
+    {
+        [ArrApp.Sonarr] = (["episodes", "season_packs", "shows"], ["episodes", "season_packs"], null),
+        [ArrApp.Radarr] = (null, null, ["physical", "digital", "cinema"]),
+        [ArrApp.Lidarr] = (["artist", "album"], null, null),
+        [ArrApp.Readarr] = (null, null, null),
+    };
+
+    protected void ApplyAppModeDefaults()
+    {
+        var m = Modes[App];
+        (MissingMode, UpgradeMode, ReleaseType) = (m.Missing?[0], m.Upgrade?[0], m.Release?[0]);
+    }
+
+    /// <summary>Copies every search setting (and the app) onto <paramref name="target"/>.</summary>
+    public void CopySearchSettingsTo(SearchSettings target)
+    {
+        foreach (var p in typeof(SearchSettings).GetProperties())
+            p.SetValue(target, p.GetValue(this));
+    }
+
+    public virtual IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if (!Modes.TryGetValue(App, out var m))
+        {
+            yield return new("Unknown app.", [nameof(App)]);
+            yield break;
+        }
+        foreach (var (value, allowed, field) in new[] {
+            (MissingMode, m.Missing, nameof(MissingMode)),
+            (UpgradeMode, m.Upgrade, nameof(UpgradeMode)),
+            (ReleaseType, m.Release, nameof(ReleaseType)) })
+        {
+            if (allowed is null && value is not null)
+                yield return new($"Not used by {App}; leave empty.", [field]);
+            else if (allowed is not null && !allowed.Contains(value))
+                yield return new($"Must be one of: {string.Join(", ", allowed)}.", [field]);
+        }
+    }
+}
+
+/// <summary>Per-app defaults a new instance is created from (D-5, CFG-02).</summary>
+public sealed class AppDefaults : SearchSettings
+{
+    public static AppDefaults BuiltIn(ArrApp app)
+    {
+        var d = new AppDefaults { App = app };
+        d.ApplyAppModeDefaults();
+        return d;
+    }
+
+    public Instance NewInstance(string name)
+    {
+        var i = new Instance { Name = name };
+        CopySearchSettingsTo(i);
+        return i;
+    }
+}
+
+public sealed class Instance : SearchSettings
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    [Required(ErrorMessage = "Required."), StringLength(100, ErrorMessage = "At most {1} characters.")]
+    public string Name { get; set; } = "";
+    /// <summary>Trimmed, trailing / and \ stripped (§5.1).</summary>
+    public string ApiUrl { get; set => field = value.Trim().TrimEnd('/', '\\'); } = "";
+    [StringLength(200, ErrorMessage = "At most {1} characters.")] public string ApiKey { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public bool Paused { get; set; }
+    [Range(1, 500, ErrorMessage = GeneralSettings.RangeMsg)] public int? CapOverride { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    public override IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        foreach (var r in base.Validate(context)) yield return r;
+        if (ApiUrl.Length > 0 && !(Uri.TryCreate(ApiUrl, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https")))
+            yield return new("Must be an http:// or https:// URL.", [nameof(ApiUrl)]);
+    }
+}

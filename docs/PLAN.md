@@ -11,7 +11,7 @@ and this plan disagree, the spec wins; fix the plan.
 | # | Slice | Milestone | Status |
 |---|---|---|---|
 | S01 | Solution scaffold, health, CI | M0 Foundation | done |
-| S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | todo |
+| S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | done |
 | S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | todo |
 | S04 | Settings & instance API | M0 Foundation | todo |
 | S05 | *arr HTTP client + test connection | M0 Foundation | todo |
@@ -251,6 +251,13 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S02:** Persistence is **EF Core 10 + SQLite** (`Microsoft.EntityFrameworkCore.Sqlite`); migrations live in `src/RnHuntarr/Data/Migrations`, created with the repo-local tool (`dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/RnHuntarr --output-dir Data/Migrations`). `HuntarrDb.Initialize()` runs `Migrate()` at startup and inserts any missing settings rows with built-in defaults. Tables and columns are snake_case (set in `OnModelCreating`); `ArrApp` is stored as a lowercase string; `trusted_proxies` is a JSON text column.
+- **S02 convention:** when a later migration adds a settings column, give it the built-in default in the migration (`defaultValue:`), not EF's `0/false`, so existing rows get the right value (CFG-02).
+- **S02:** CFG-02 is implemented as: built-in defaults = C# property initialisers; missing `general_settings`/`swaparr_settings`/`app_defaults` rows are re-seeded from them; a new instance copies its app's defaults (`AppDefaults.NewInstance`). Filling *partial API input* from those defaults is S04's job.
+- **S02:** Validation is DataAnnotations + `IValidatableObject`, run through `SettingsValidator.Validate`, which returns `{snake_case_field: [messages]}` for S04's 400 responses. App-specific keys that don't apply to an app must be `null` (e.g. `release_type` on Sonarr is an error, not ignored). Limits not in the spec, chosen for SEC-11: `name` 1–100 chars, `api_key` ≤ 200 chars, `cap_override` 1–500 (same as `hourly_cap`), `max_download_time` number must be ≥ 1, `ignore_above_size` unit is case-insensitive. `api_url` is normalised in its setter (trim, strip trailing `/` `\`).
+- **S02:** `auth_mode` values are `login | local_bypass | no_login` (SPEC §5.2 updated). `command_wait_delay/attempts` keep §5.2's min 1, so HUNT-24's "≤ 0 = don't wait" can only come from code, not settings.
+- **S02 for S07+:** `instances.deleted_at` is a `DateTimeOffset` stored as TEXT; EF's SQLite provider can't translate ordering/comparison on `DateTimeOffset`. Fine for null checks; for time-compared columns (`last_searched_at`, `hour_start`, history timestamps) use `DateTime` UTC or unix seconds.
+- **S02:** Package versions are pinned (EF/ASP.NET 10.0.16). Instance names are not unique in the schema; S04 enforces uniqueness among non-deleted instances in code so a soft-deleted name can be reused.
 - **S01:** License is **MIT** (owner decision, OPS-07). `global.json` pins SDK 10.0.x (`latestFeature`) because .NET 11 SDKs may also be installed. `Directory.Build.props` sets `TreatWarningsAsErrors` so "no warnings" is enforced by the build. Solution uses the `.slnx` format.
 - **S01:** API JSON is `snake_case` globally (`ConfigureHttpJsonOptions`), matching the spec's field names (`has_api_key`, `commands_this_hour`, …).
 - **S01:** `TimeProvider` is registered as a DI singleton; later slices take it from DI so tests can swap in `FakeTimeProvider`. Endpoint tests use `WebApplicationFactory<Program>` with `CONFIG_DIR` pointed at a temp dir.
