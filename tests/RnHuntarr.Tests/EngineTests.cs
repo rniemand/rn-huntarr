@@ -27,7 +27,7 @@ public sealed class EngineTests : IAsyncDisposable
     {
         _app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<IHuntStep>(_hunt)), _clock, () => _jitter());
         _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json(Fixture("sonarr/system-status.json")) : Status(HttpStatusCode.NotFound));
-        _http = _app.CreateClient();
+        _http = _app.Api();
     }
 
     private Supervisor Supervisor => _app.Services.GetRequiredService<Supervisor>();

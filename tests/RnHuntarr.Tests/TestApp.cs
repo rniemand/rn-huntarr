@@ -1,5 +1,8 @@
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,9 +14,13 @@ namespace RnHuntarr.Tests;
 /// The real host on a throw-away CONFIG_DIR. *arr calls go to <see cref="Arr"/> (never the network). With a
 /// <paramref name="clock"/>, the engine runs on fake time and start-up jitter comes from <paramref name="jitterMs"/>.
 /// </summary>
-public sealed class TestApp(Action<IServiceCollection>? configureServices = null, FakeTimeProvider? clock = null, Func<int>? jitterMs = null)
+public sealed class TestApp(Action<IServiceCollection>? configureServices = null, FakeTimeProvider? clock = null, Func<int>? jitterMs = null,
+    Dictionary<string, string>? settings = null)
     : WebApplicationFactory<Program>
 {
+    public const string Username = "tester";
+    public const string Password = "test-password-123";
+
     public string ConfigDir { get; } = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", Guid.NewGuid().ToString("N"));
     public FakeArr Arr { get; } = new(clock);
     public FakeHttpClientFactory Clients => field ??= new(Arr);
@@ -21,6 +28,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
+        foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
         builder.ConfigureServices(s =>
         {
             s.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(Clients));
@@ -28,6 +36,16 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
             if (jitterMs is not null) s.Replace(ServiceDescriptor.Singleton<Random>(new TestRandom(jitterMs)));
             configureServices?.Invoke(s);
         });
+    }
+
+    /// <summary>
+    /// A client that keeps cookies and sends the CSRF header like the UI does. With <paramref name="signIn"/> its first
+    /// request runs setup (or login, if the account exists) as <see cref="Username"/>.
+    /// </summary>
+    public HttpClient Api(bool signIn = true, CookieContainer? jar = null)
+    {
+        jar ??= new CookieContainer();
+        return CreateDefaultClient(new CsrfHandler(jar, signIn), new CookieContainerHandler(jar));
     }
 
     public override async ValueTask DisposeAsync()
@@ -42,4 +60,36 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
 public sealed class TestRandom(Func<int> next) : Random
 {
     public override int Next(int minValue, int maxValue) => maxValue > minValue ? Math.Clamp(next(), minValue, maxValue - 1) : minValue;
+}
+
+/// <summary>Echoes the XSRF-TOKEN cookie in X-CSRF-Token (fetching one first if needed); optionally signs in first.</summary>
+public sealed class CsrfHandler(CookieContainer jar, bool signIn) : DelegatingHandler
+{
+    private bool _ready = !signIn;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var root = new Uri(request.RequestUri!.GetLeftPart(UriPartial.Authority));
+        if (!_ready)
+        {
+            _ready = true;
+            var credentials = JsonContent.Create(new { username = TestApp.Username, password = TestApp.Password });
+            var setup = await SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(root, "/api/auth/setup")) { Content = credentials }, ct);
+            if (setup.StatusCode == HttpStatusCode.Conflict)
+                setup = await SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(root, "/api/auth/login"))
+                {
+                    Content = JsonContent.Create(new { username = TestApp.Username, password = TestApp.Password }),
+                }, ct);
+            setup.EnsureSuccessStatusCode();
+        }
+        if (request.Method != HttpMethod.Get && request.Method != HttpMethod.Head)
+        {
+            if (Token(root) is null) await base.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(root, "/api/auth/mode")), ct);
+            request.Headers.Remove("X-CSRF-Token");
+            if (Token(root) is { } token) request.Headers.Add("X-CSRF-Token", token);
+        }
+        return await base.SendAsync(request, ct);
+    }
+
+    private string? Token(Uri root) => jar.GetCookies(root)["XSRF-TOKEN"]?.Value;
 }

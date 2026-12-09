@@ -18,7 +18,7 @@ public sealed class SettingsApiTests : IAsyncDisposable
 
     public SettingsApiTests()
     {
-        _http = _app.CreateClient();
+        _http = _app.Api();
         _app.Services.GetRequiredService<SettingsChanged>().Changed += id => _changes.Add(id);
     }
 

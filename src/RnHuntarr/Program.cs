@@ -28,6 +28,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
 builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
 builder.Services.AddSingleton<SettingsChanged>();
+Auth.Register(builder.Services, configDir);
 ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton(Random.Shared);
 builder.Services.AddSingleton<IHuntStep, HuntStep>();
@@ -50,13 +51,17 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
     db.Initialize();
+    Auth.ResetIfRequested(app.Configuration, db, app.Logger);
     levelSwitch.ApplyDebugMode(db.GeneralSettings.Single().DebugMode);
 }
 app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}", SystemEndpoints.Version, configDir);
 
+Auth.UseAuth(app);
+app.MapAuthEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
+app.MapPages();
 
 app.Run();
 

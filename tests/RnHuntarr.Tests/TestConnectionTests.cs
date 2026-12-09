@@ -16,7 +16,7 @@ public sealed class TestConnectionTests : IAsyncDisposable
     public TestConnectionTests()
     {
         (_arr, _clients) = (_app.Arr, _app.Clients);
-        _http = _app.CreateClient();
+        _http = _app.Api();
         _arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json(Fixture("sonarr/system-status.json")) : Status(HttpStatusCode.NotFound));
     }
 

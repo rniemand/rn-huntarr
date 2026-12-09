@@ -14,6 +14,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<HourlyCap> HourlyCaps => Set<HourlyCap>();
     public DbSet<HistoryEntry> History => Set<HistoryEntry>();
     public DbSet<InstanceStats> Stats => Set<InstanceStats>();
+    public DbSet<User> Users => Set<User>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -25,6 +26,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<HourlyCap>().ToTable("hourly_caps").HasKey(c => new { c.InstanceId, c.HourStart });
         b.Entity<HistoryEntry>().ToTable("history");
         b.Entity<InstanceStats>().ToTable("stats").HasKey(s => s.InstanceId);
+        b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())
         {

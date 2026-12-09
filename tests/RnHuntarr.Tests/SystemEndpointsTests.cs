@@ -16,7 +16,7 @@ public sealed class SystemEndpointsTests : IAsyncDisposable
     [Fact]
     public async Task Ping_returns_ok()
     {
-        var body = await _factory.CreateClient().GetStringAsync("/ping");
+        var body = await _factory.Api().GetStringAsync("/ping");
         Assert.Equal("""{"status":"OK"}""", body);
     }
 
@@ -31,7 +31,7 @@ public sealed class SystemEndpointsTests : IAsyncDisposable
     [Fact]
     public async Task System_info_reports_version_time_tz_and_uptime()
     {
-        var client = _factory.CreateClient();
+        var client = _factory.Api();
         _clock.Advance(TimeSpan.FromSeconds(90));
 
         using var doc = JsonDocument.Parse(await client.GetStringAsync("/api/system/info"));

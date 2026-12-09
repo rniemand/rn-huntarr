@@ -16,7 +16,7 @@ public static class SystemEndpoints
 
     public static void MapSystemEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/ping", () => new { Status = "OK" });
+        app.MapGet("/ping", () => new { Status = "OK" }).AllowAnonymous();
 
         app.MapGet("/api/system/info", (TimeProvider clock, StartupInfo startup) =>
         {

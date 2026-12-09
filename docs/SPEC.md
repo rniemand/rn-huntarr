@@ -501,6 +501,7 @@ Agreed with the project owner on 2026-12-09.
 | D-15 | `auth_mode` stored/sent as `login` \| `local_bypass` \| `no_login` (decided during S02) | §5.2, AUTH-01 |
 | D-16 | A settings change wakes a sleeping loop only to re-plan its sleep (next cycle = last cycle end + `sleep_duration`); it never starts a hunt by itself (decided during S06) | CFG-06, HUNT-11 |
 | D-17 | Sonarr's `wanted/missing` and `wanted/cutoff` return only monitored episodes unless `monitored=false`, which returns only unmonitored ones; there is no "all". With `monitored_only = false` the Sonarr `episodes` mode therefore still searches monitored episodes only (the series-monitored filter is lifted). Found against Sonarr 4.0.20 during S09 | HUNT-21, HUNT-SN-1, HUNT-SN-4 |
+| D-18 | Sessions are self-contained Data Protection cookies (key ring in `{CONFIG_DIR}/data-protection`), checked on every request against the account's security stamp (so RESET_AUTH and later password changes end them) and a 30-day sign-in time; sliding 7 days. Passwords: bcrypt cost 12 with SHA-384 pre-hash (no 72-byte limit). CSRF: ASP.NET antiforgery, token in a readable `XSRF-TOKEN` cookie echoed as `X-CSRF-Token` on every non-GET request, **including login and setup**; failure → 400. Login/setup rate limit: 5 per minute per client IP → 429 (decided during S12) | AUTH-03, SEC-01, SEC-02, SEC-03, SEC-05, SEC-08 |
 
 ### Remaining open questions
 
