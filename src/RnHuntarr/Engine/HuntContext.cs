@@ -42,6 +42,7 @@ public sealed class HuntContext(
     public GeneralSettings General => general;
     public ArrClient Client => client;
     public Random Random => random;
+    public TimeProvider Clock => clock;
     public DateTimeOffset Now => clock.GetUtcNow();
 
     /// <summary>Items searched this cycle, by operation, and commands sent.</summary>

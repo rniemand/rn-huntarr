@@ -27,7 +27,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S15 | Home dashboard (status, stats, caps, run-now, pause) | M2 MVP | done |
 | S16 | Log streaming (SSE) + Logs page | M2 MVP | done |
 | S17 | Docker image | M2 MVP | done |
-| S18 | Lidarr strategies | M3 Breadth | todo |
+| S18 | Lidarr strategies | M3 Breadth | done |
 | S19 | Readarr strategies | M3 Breadth | todo |
 | S20 | History API + page + retention | M3 Breadth | todo |
 | S21 | Settings page + state summary/reset | M3 Breadth | todo |
@@ -250,6 +250,9 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S18:** `Engine/Strategies/LidarrStrategy.cs` reads all of `wanted/missing` / `wanted/cutoff` (`includeArtist=true`, `monitored=true` when monitored_only, 1000 per page). Monitored = album **and** embedded artist (HUNT-21); future/undated dropped on `releaseDate` (D-6). **Artist mode:** albums are filtered with the artist key as the cool-down key (so a recent artist drops out whole), grouped by artist, then `missing_count` artists are sampled; one `ArtistSearch` per artist, no wait, 0.1 s gap on `TimeProvider` (`HuntContext.Clock` added); history `<Artist>` with `items_in_command` = albums covered; records `artist:{id}` and each covered `album:{id}`. **Album mode / upgrade:** one `AlbumSearch` for the batch, +1 per album, history `<Artist> - <Album>` per album. Upgrade has no future filter (cutoff-unmet albums already have files). Decisions in SPEC D-19.
+- **S18 verified live** against a throw-away `linuxserver/lidarr` (**Lidarr 3.1.6**, not v2; two artists, 8 missing albums): artist mode with count 1 → `ArtistSearch` for Massive Attack completed, "Searched 5 missing"; album mode with count 2 → one `AlbumSearch` [1, 2] (Portishead) completed, Massive Attack's albums skipped as recently searched; stats `hunted` 7. Cutoff and upgrade were not checked live (no files in the library).
 
 - **S17:** `Dockerfile` (node:22-alpine UI build → SDK 10 `dotnet publish -a $TARGETARCH` on `$BUILDPLATFORM`, so arm64 is cross-compiled, not emulated → `mcr.microsoft.com/dotnet/aspnet:10.0`, Ubuntu 24.04 with tzdata + ICU). The runtime stage has no `RUN`, so the CI arm64 build needs QEMU only for the manifest. `ASPNETCORE_HTTP_PORTS` is cleared so `PORT` alone decides the port. Healthcheck uses bash `/dev/tcp` (no curl in the image).
 - **S17 entrypoint** (`docker/entrypoint.sh`, `.gitattributes` keeps it LF): `umask 077` (files 0600, dirs 0700, SEC-10). As root: refuse `PUID`/`PGID` 0, `chown -R` + `chmod -R go-rwx` `/config`, then `setpriv` to `PUID:PGID` (default 1000:1000). With `user:`: exit with a clear message if `/config` isn't writable (otherwise SQLite crashes with "unable to open database file").

@@ -497,11 +497,12 @@ Agreed with the project owner on 2026-12-09.
 | D-11 | Scheduled "API limit" sets a **temporary override**; the configured cap is kept | SCHED-02, CAP-05 |
 | D-12 | Swaparr: **global thresholds + per-instance opt-in** | §5.1, §5.3, §9 |
 | D-13 | Scheduler pause stops hunts **and** Swaparr for the instance (decided by spec author) | HUNT-03 |
-| D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
+| D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4; live checks so far ran on Sonarr 4.0.20, Radarr 7.0.3, Lidarr 3.1.6); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
 | D-15 | `auth_mode` stored/sent as `login` \| `local_bypass` \| `no_login` (decided during S02) | §5.2, AUTH-01 |
 | D-16 | A settings change wakes a sleeping loop only to re-plan its sleep (next cycle = last cycle end + `sleep_duration`); it never starts a hunt by itself (decided during S06) | CFG-06, HUNT-11 |
 | D-17 | Sonarr's `wanted/missing` and `wanted/cutoff` return only monitored episodes unless `monitored=false`, which returns only unmonitored ones; there is no "all". With `monitored_only = false` the Sonarr `episodes` mode therefore still searches monitored episodes only (the series-monitored filter is lifted). Found against Sonarr 4.0.20 during S09 | HUNT-21, HUNT-SN-1, HUNT-SN-4 |
 | D-18 | Sessions are self-contained Data Protection cookies (key ring in `{CONFIG_DIR}/data-protection`), checked on every request against the account's security stamp (so RESET_AUTH and later password changes end them) and a 30-day sign-in time; sliding 7 days. Passwords: bcrypt cost 12 with SHA-384 pre-hash (no 72-byte limit). CSRF: ASP.NET antiforgery, token in a readable `XSRF-TOKEN` cookie echoed as `X-CSRF-Token` on every non-GET request, **including login and setup**; failure → 400. Login/setup rate limit: 5 per minute per client IP → 429 (decided during S12) | AUTH-03, SEC-01, SEC-02, SEC-03, SEC-05, SEC-08 |
+| D-19 | Lidarr's `wanted/missing` / `wanted/cutoff` behave like Sonarr's (D-17): monitored albums only unless `monitored=false`. With `monitored_only = false` Lidarr therefore still searches monitored albums only (the artist-monitored filter is lifted). In `artist` mode the cool-down is checked on the artist key only; an `ArtistSearch` counts (STAT-01) and records the artist's released, monitored missing albums. Found against Lidarr 3.1.6 during S18 | HUNT-21, HUNT-LI-1, STAT-01 |
 
 ### Remaining open questions
 

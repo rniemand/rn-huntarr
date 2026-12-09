@@ -1,0 +1,179 @@
+using System.Text.Json.Nodes;
+using RnHuntarr.Data;
+using RnHuntarr.Engine;
+using RnHuntarr.Engine.Strategies;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>
+/// S18 Lidarr strategies against <c>wanted/missing</c> recorded from Lidarr 3.1.6: Portishead (artist 1) misses albums
+/// 1, 2, 3; Massive Attack (artist 2) misses 4–8. <c>wanted/cutoff</c> is hand-made in the same shape (albums 1, 2, 6).
+/// </summary>
+public sealed class LidarrStrategyTests : IDisposable
+{
+    private readonly HuntHarness _h = new(ArrApp.Lidarr);
+    private readonly LidarrStrategy _lidarr = new();
+    private readonly Dictionary<string, string> _fixtures = new()
+    {
+        ["wanted/missing"] = Fixture("lidarr/wanted-missing.json"),
+        ["wanted/cutoff"] = Fixture("lidarr/wanted-cutoff.json"),
+    };
+
+    public LidarrStrategyTests()
+    {
+        (_h.Instance.MissingCount, _h.Instance.UpgradeCount) = (10, 10);
+        _h.Route = path => _fixtures.TryGetValue(path.Split('?')[0], out var json) ? Json(json) : null;
+    }
+
+    public void Dispose() => _h.Dispose();
+
+    private async Task Run(Func<HuntContext, CancellationToken, Task> step)
+    {
+        async Task<bool> Wrapped() { await step(_h.Hunt(), default); return true; }
+        await Drive(_h.Clock, Wrapped(), TimeSpan.FromMilliseconds(50)); // the 0.1 s gap between artist searches
+    }
+
+    private Task Missing() => Run(_lidarr.HuntMissing);
+    private Task Upgrade() => Run(_lidarr.HuntUpgrade);
+
+    private List<int> ArtistSearches => _h.Commands.Select(c =>
+    {
+        Assert.Equal("ArtistSearch", c["name"]!.GetValue<string>());
+        return c["artistId"]!.GetValue<int>();
+    }).ToList();
+
+    private int[] AlbumSearch => Assert.Single(_h.Commands, c => c["name"]!.GetValue<string>() == "AlbumSearch")["albumIds"]!
+        .AsArray().Select(i => i!.GetValue<int>()).Order().ToArray();
+
+    private List<string> Keys => _h.Db().SearchedEntities.AsEnumerable().Select(s => $"{s.EntityType}:{s.EntityKey}").Order().ToList();
+
+    private void EditAlbums(Func<JsonObject, bool> which, Action<JsonObject> edit)
+    {
+        var root = JsonNode.Parse(_fixtures["wanted/missing"])!;
+        foreach (var album in root["records"]!.AsArray().Select(a => a!.AsObject()).Where(which)) edit(album);
+        _fixtures["wanted/missing"] = root.ToJsonString();
+    }
+
+    private static Func<JsonObject, bool> Id(params int[] ids) => a => ids.Contains(a["id"]!.GetValue<int>());
+
+    private static Func<JsonObject, bool> OfArtist(int id) => a => a["artistId"]!.GetValue<int>() == id;
+
+    // --- missing, artist mode (HUNT-LI-1) ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Artist_mode_searches_each_artist_and_counts_its_albums()
+    {
+        await Missing();
+
+        Assert.Equal(["wanted/missing?includeArtist=true&monitored=true&page=1&pageSize=1000"], _h.Gets);
+        Assert.Equal([1, 2], ArtistSearches.Order());
+        var db = _h.Db();
+        Assert.Equal(["Massive Attack", "Portishead"], db.History.Select(h => h.DisplayName).Order());
+        Assert.Equal([3, 5], db.History.OrderBy(h => h.DisplayName).Select(h => h.ItemsInCommand).Reverse()); // Portishead 3, Massive Attack 5
+        Assert.Equal(8, db.Stats.Single().Hunted); // STAT-01: + albums covered
+        Assert.Equal(2, db.HourlyCaps.Single().Commands);
+        Assert.Equal(["album:1", "album:2", "album:3", "album:4", "album:5", "album:6", "album:7", "album:8", "artist:1", "artist:2"], Keys);
+    }
+
+    [Fact]
+    public async Task Artist_mode_samples_artists_and_skips_recently_searched_ones()
+    {
+        _h.Instance.MissingCount = 1;
+        await Missing();
+        await Missing();
+        await Missing(); // both artists in cool-down now
+
+        Assert.Equal([1, 2], ArtistSearches.Order());
+    }
+
+    [Fact]
+    public async Task Artist_mode_drops_unmonitored_artists_unless_monitored_only_is_off()
+    {
+        EditAlbums(OfArtist(2), a => a["artist"]!["monitored"] = false);
+        await Missing();
+        Assert.Equal([1], ArtistSearches);
+
+        _h.Instance.MonitoredOnly = false;
+        _h.Clock.Advance(TimeSpan.FromDays(30)); // past the cool-down
+        await Missing();
+        Assert.Equal([1, 1, 2], ArtistSearches.Order());
+        Assert.EndsWith("wanted/missing?includeArtist=true&page=1&pageSize=1000", _h.Gets[^1]);
+    }
+
+    [Fact]
+    public async Task Artist_mode_counts_only_released_albums_and_skips_artists_with_none()
+    {
+        EditAlbums(Id(3), a => a["releaseDate"] = "2027-03-01T00:00:00Z");
+        EditAlbums(Id(1), a => a.Remove("releaseDate")); // undated counts as future (D-6)
+        EditAlbums(OfArtist(2), a => a["releaseDate"] = "2027-01-01T00:00:00Z");
+
+        await Missing();
+
+        Assert.Equal([1], ArtistSearches);
+        Assert.Equal(1, _h.Db().Stats.Single().Hunted); // Dummy only
+        Assert.Equal(["album:2", "artist:1"], Keys);
+    }
+
+    [Fact]
+    public async Task Artist_mode_stops_when_the_hourly_cap_runs_out()
+    {
+        _h.Instance.HourlyCap = 1;
+        await Missing();
+        Assert.Single(ArtistSearches);
+    }
+
+    // --- missing, album mode (HUNT-LI-2) ----------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Album_mode_sends_one_album_search_and_counts_each_album()
+    {
+        (_h.Instance.MissingMode, _h.Instance.MissingCount) = ("album", 3);
+        await Missing();
+
+        Assert.Equal(3, AlbumSearch.Length);
+        var db = _h.Db();
+        Assert.Equal(3, db.Stats.Single().Hunted); // DEF-04: +1 per album, not per batch
+        Assert.Equal(1, db.HourlyCaps.Single().Commands);
+        Assert.All(db.History, h => Assert.Matches("^(Portishead|Massive Attack) - ", h.DisplayName));
+        Assert.Equal(3, db.History.Count());
+        Assert.All(Keys, k => Assert.StartsWith("album:", k));
+    }
+
+    [Fact]
+    public async Task Album_mode_skips_recently_searched_and_future_albums()
+    {
+        (_h.Instance.MissingMode, _h.Instance.MissingCount) = ("album", 5);
+        EditAlbums(Id(8), a => a["releaseDate"] = "2027-03-01T00:00:00Z");
+        await Missing();
+        await Missing();
+
+        var searched = _h.Commands.SelectMany(c => c["albumIds"]!.AsArray().Select(i => i!.GetValue<int>())).Order();
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], searched); // 7 eligible, none twice, 8 never
+        Assert.Contains("Portishead - Dummy", _h.Db().History.Select(h => h.DisplayName));
+    }
+
+    // --- upgrade (HUNT-LI-3) ----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Upgrade_sends_one_album_search_for_the_cutoff_unmet_albums()
+    {
+        await Upgrade();
+
+        Assert.Equal(["wanted/cutoff?includeArtist=true&monitored=true&page=1&pageSize=1000"], _h.Gets);
+        Assert.Equal([1, 2, 6], AlbumSearch);
+        var db = _h.Db();
+        Assert.Equal(3, db.Stats.Single().Upgraded);
+        Assert.Equal(["Massive Attack - Blue Lines", "Portishead - Dummy", "Portishead - Portishead"], db.History.Select(h => h.DisplayName).Order());
+        Assert.All(db.History, h => Assert.Equal("upgrade", h.Operation));
+    }
+
+    [Fact]
+    public async Task Nothing_eligible_sends_nothing()
+    {
+        _h.Instance.MissingMode = "album";
+        EditAlbums(_ => true, a => a["monitored"] = false);
+        await Missing();
+        Assert.Empty(_h.Commands);
+    }
+}
