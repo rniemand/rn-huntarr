@@ -6,6 +6,8 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public fields: Record<string, string[]> = {},
+    /** The parsed error body, for flags such as `two_factor_required`. */
+    public data: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -30,7 +32,7 @@ function cookie(name: string): string | null {
 
 async function toError(res: Response): Promise<ApiError> {
   if (res.status === 429) return new ApiError(429, 'Too many attempts. Wait a minute and try again.');
-  let body: { error?: string; title?: string; errors?: Record<string, string[]> } = {};
+  let body: { error?: string; title?: string; errors?: Record<string, string[]>; [key: string]: unknown } = {};
   try {
     body = await res.json();
   } catch {
@@ -38,7 +40,7 @@ async function toError(res: Response): Promise<ApiError> {
   }
   const fields = body.errors ?? {};
   const first = Object.values(fields)[0]?.[0];
-  return new ApiError(res.status, body.error ?? first ?? body.title ?? `Request failed (${res.status}).`, fields);
+  return new ApiError(res.status, body.error ?? first ?? body.title ?? `Request failed (${res.status}).`, fields, body);
 }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {

@@ -2,8 +2,9 @@
   import { post, put, message, ApiError } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { session, refreshSession, type AuthMode } from '../lib/session.svelte';
+  import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
 
-  // AUTH-02 wizard: account → auth mode → 2FA (placeholder until S23) → done.
+  // AUTH-02 wizard: account → auth mode → optional 2FA → done.
   type Step = 'account' | 'mode' | 'twofa' | 'done';
   const steps: Step[] = ['account', 'mode', 'twofa', 'done'];
   const titles: Record<Step, string> = { account: 'Account', mode: 'Sign-in', twofa: 'Two-factor', done: 'Done' };
@@ -111,8 +112,9 @@
         <button class="primary" disabled={busy}>Continue</button>
       </form>
     {:else if step === 'twofa'}
-      <p class="muted">Two-factor sign-in will be available on the User page in a later version.</p>
-      <button class="primary" onclick={() => (step = 'done')}>Skip for now</button>
+      <p class="muted">Optional: ask for a code from an authenticator app at every sign-in. You can also do this later on the User page.</p>
+      <TwoFactorSetup ondone={() => (step = 'done')} />
+      <button class="link" onclick={() => (step = 'done')}>Skip for now</button>
     {:else}
       <p>All set. Next, add your first *arr instance.</p>
       <button class="primary" onclick={finish}>Go to Home</button>

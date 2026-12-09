@@ -11,6 +11,7 @@
   import Logs from './pages/Logs.svelte';
   import History from './pages/History.svelte';
   import Settings from './pages/Settings.svelte';
+  import User from './pages/User.svelte';
   import type { AppName } from './lib/settings';
 
   let loadError = $state('');
@@ -39,7 +40,6 @@
   const pages: Record<string, string> = {
     '/swaparr': 'Swaparr',
     '/scheduling': 'Scheduling',
-    '/user': 'User',
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
 </script>
@@ -62,6 +62,8 @@
       {#key appMatch[1]}
         <AppPage app={appMatch[1] as AppName} />
       {/key}
+    {:else if route.path === '/user' && session.mode === 'login'}
+      <User />
     {:else if route.path === '/settings'}
       <Settings />
     {:else if route.path === '/history'}

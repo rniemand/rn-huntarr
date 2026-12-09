@@ -60,6 +60,7 @@ app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}"
 
 Auth.UseAuth(app);
 app.MapAuthEndpoints();
+app.MapUserEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapEngineEndpoints();

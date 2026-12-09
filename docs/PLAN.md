@@ -32,7 +32,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S20 | History API + page + retention | M3 Breadth | done |
 | S21 | Settings page + state summary/reset | M3 Breadth | done |
 | S22 | Local-bypass & no-login modes | M3 Breadth | done |
-| S23 | User page + TOTP 2FA | M3 Breadth | todo |
+| S23 | User page + TOTP 2FA | M3 Breadth | done |
 | S24 | Swaparr engine | M4 Ops | todo |
 | S25 | Swaparr API + page | M4 Ops | todo |
 | S26 | Scheduler engine + API | M4 Ops | todo |
@@ -250,6 +250,10 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S23:** `Totp.cs` (own RFC 6238 + base32, checked against the RFC appendix B vectors), `UserEndpoints.cs` (`GET /api/user`, `PUT /username`, `PUT /password`, `POST /2fa/setup|verify|disable`), login's code step in `Auth.cs`, migration `TwoFactor` (`totp_secret`, `totp_pending_secret`, `totp_last_step`). New dependency **QRCoder 1.9.0** (MIT) for the QR PNG; rules in SPEC D-22. UI: `TwoFactorSetup.svelte` shared by the User page and the wizard's 2FA step (now real, still skippable); Login swaps to a code field when the server says `two_factor_required`; `ApiError.data` carries the error body.
+- **S23 tests:** `TestSocket` (an `IStartupFilter` in TestApp.cs, moved from AuthModeTests) gives each test client its own address so the shared 5-per-minute limit doesn't trip multi-step tests. Totp: RFC vectors, base32, drift edges (±1 step only), replay/junk. API: login without/with wrong/right code and replay from another client, no hint before the password is right, verify/disable rules, password change ending the other session, username change re-issuing the cookie, 403 for bypassed requests.
+- **S23 verified** in the browser: User page → set up → code from the shown key → On; sign out → sign in asks for the code, rejects 000000, accepts the current one. Dev account left with 2FA off.
 
 - **S22:** `ClientAddress.cs` (pure: `Resolve(socket, forwarded, xForwardedFor, trusted)` → `(client, mayBeLocal)`, `IsLocal`) and `Auth.ClientAndBypass`, a middleware between authentication and authorization. It reads general settings once per request, replaces `Connection.RemoteIpAddress` with the resolved client (so the login rate limit and "failed sign-in" logs see the real client behind a trusted proxy), and, when there is no session, signs the request in as a fixed bypass principal (`NameIdentifier = bypass`, no name) in No-login mode, or in Local-bypass mode for a local client. Rules in SPEC D-21. **Deviation from the plan:** not ASP.NET's Forwarded Headers middleware, because its `KnownProxies`/`KnownNetworks` are fixed at start-up while `trusted_proxies` is a live setting. IPv4-mapped IPv6 addresses are treated as IPv4; a plain IP in `trusted_proxies` means /32 or /128.
 - **S22 UI:** Layout already hid User and Sign out outside Login mode (S13). The "takes effect in a later version" notes are gone (Setup, Settings); Settings shows which ranges count as local and the trusted-proxy hint for Local bypass; saving Settings calls `refreshSession()`, so a new mode applies at once (Login → sign-in page; no account → wizard).

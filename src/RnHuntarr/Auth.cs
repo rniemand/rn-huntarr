@@ -12,7 +12,7 @@ namespace RnHuntarr;
 
 public sealed record AuthModeInfo(string Mode, bool Authenticated, bool SetupRequired, string? Username);
 
-public sealed record Credentials(string? Username, string? Password);
+public sealed record Credentials(string? Username, string? Password, string? Code = null);
 
 /// <summary>
 /// S12 auth core: one account, cookie sessions (AUTH-03, SEC-03), antiforgery header (SEC-05), login rate limit
@@ -41,7 +41,7 @@ public static class Auth
 
     public static string HashPassword(string password) => BCrypt.Net.BCrypt.EnhancedHashPassword(password, BCrypt.Net.HashType.SHA384, 12);
 
-    private static bool Verify(string password, string hash) => BCrypt.Net.BCrypt.EnhancedVerify(password, hash, BCrypt.Net.HashType.SHA384);
+    internal static bool Verify(string password, string hash) => BCrypt.Net.BCrypt.EnhancedVerify(password, hash, BCrypt.Net.HashType.SHA384);
 
     public static void Register(IServiceCollection services, string configDir)
     {
@@ -262,6 +262,19 @@ public static class Auth
                 logs.CreateLogger("RnHuntarr.Auth").LogWarning("Failed sign-in from {Address}", ctx.Connection.RemoteIpAddress);
                 return Results.Json(new { error = BadLogin }, statusCode: StatusCodes.Status401Unauthorized);
             }
+            if (user!.TotpSecret is { } secret) // AUTH-03: the password was right; now the code, as a distinct answer
+            {
+                if (string.IsNullOrWhiteSpace(body.Code))
+                    return Results.Json(new { error = "Enter the code from your authenticator app.", two_factor_required = true },
+                        statusCode: StatusCodes.Status401Unauthorized);
+                if (Totp.Verify(secret, body.Code, clock.GetUtcNow(), user.TotpLastStep) is not { } step)
+                {
+                    logs.CreateLogger("RnHuntarr.Auth").LogWarning("Wrong two-factor code from {Address}", ctx.Connection.RemoteIpAddress);
+                    return Results.Json(new { error = "That code is not valid. Try the current one.", two_factor_required = true },
+                        statusCode: StatusCodes.Status401Unauthorized);
+                }
+                await db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.TotpLastStep, step));
+            }
             await SignIn(ctx, user!, clock);
             return Results.Ok(new { username = user!.Username });
         }).RequireRateLimiting(LoginLimit);
@@ -275,7 +288,7 @@ public static class Auth
         });
     }
 
-    private static async Task SignIn(HttpContext ctx, User user, TimeProvider clock)
+    internal static async Task SignIn(HttpContext ctx, User user, TimeProvider clock)
     {
         var identity = new ClaimsIdentity(
         [

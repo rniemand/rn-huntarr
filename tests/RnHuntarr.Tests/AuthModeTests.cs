@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using RnHuntarr.Data;
 
@@ -65,23 +63,10 @@ public sealed class ClientAddressTests
 /// <summary>S22: the modes end to end (AUTH-01, AUTH-02, AUTH-05). The socket address comes from a test header.</summary>
 public sealed class AuthModeTests : IAsyncDisposable
 {
-    private const string TestIp = "X-Test-Socket";
-    private readonly TestApp _app = new(s => s.AddSingleton<IStartupFilter, SocketFromHeader>());
+    private const string TestIp = TestSocket.Header;
+    private readonly TestApp _app = new(s => s.AddSingleton<IStartupFilter, TestSocket>());
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
-
-    private sealed class SocketFromHeader : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use((HttpContext ctx, Func<Task> n) =>
-            {
-                if (ctx.Request.Headers[TestIp].ToString() is { Length: > 0 } ip) ctx.Connection.RemoteIpAddress = IPAddress.Parse(ip);
-                return n();
-            });
-            next(app);
-        };
-    }
 
     private void Settings(string mode, params string[] trusted)
     {

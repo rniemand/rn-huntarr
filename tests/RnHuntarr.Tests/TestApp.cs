@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.Data.Sqlite;
@@ -92,4 +94,20 @@ public sealed class CsrfHandler(CookieContainer jar, bool signIn) : DelegatingHa
     }
 
     private string? Token(Uri root) => jar.GetCookies(root)["XSRF-TOKEN"]?.Value;
+}
+
+/// <summary>Sets the socket address from the <see cref="Header"/> request header (test hosts have none), for per-client IPs.</summary>
+public sealed class TestSocket : IStartupFilter
+{
+    public const string Header = "X-Test-Socket";
+
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+    {
+        app.Use((HttpContext ctx, Func<Task> n) =>
+        {
+            if (ctx.Request.Headers[Header].ToString() is { Length: > 0 } ip) ctx.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+            return n();
+        });
+        next(app);
+    };
 }
