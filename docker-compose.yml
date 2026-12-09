@@ -1,0 +1,14 @@
+services:
+  rn-huntarr:
+    build: .
+    image: rn-huntarr:local
+    container_name: rn-huntarr
+    ports:
+      - "9705:9705"
+    volumes:
+      - ./config:/config
+    environment:
+      - TZ=Europe/Amsterdam
+      - PUID=1000
+      - PGID=1000
+    restart: unless-stopped

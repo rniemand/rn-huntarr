@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/config/
+src/RnHuntarr/wwwroot/
+tests/
+docs/
+.git/
+.github/
+.claude/
+.vs/

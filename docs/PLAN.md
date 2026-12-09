@@ -26,7 +26,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S14 | Apps page (defaults + instances) | M2 MVP | done |
 | S15 | Home dashboard (status, stats, caps, run-now, pause) | M2 MVP | done |
 | S16 | Log streaming (SSE) + Logs page | M2 MVP | done |
-| S17 | Docker image | M2 MVP | todo |
+| S17 | Docker image | M2 MVP | done |
 | S18 | Lidarr strategies | M3 Breadth | todo |
 | S19 | Readarr strategies | M3 Breadth | todo |
 | S20 | History API + page + retention | M3 Breadth | todo |
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S17:** `Dockerfile` (node:22-alpine UI build → SDK 10 `dotnet publish -a $TARGETARCH` on `$BUILDPLATFORM`, so arm64 is cross-compiled, not emulated → `mcr.microsoft.com/dotnet/aspnet:10.0`, Ubuntu 24.04 with tzdata + ICU). The runtime stage has no `RUN`, so the CI arm64 build needs QEMU only for the manifest. `ASPNETCORE_HTTP_PORTS` is cleared so `PORT` alone decides the port. Healthcheck uses bash `/dev/tcp` (no curl in the image).
+- **S17 entrypoint** (`docker/entrypoint.sh`, `.gitattributes` keeps it LF): `umask 077` (files 0600, dirs 0700, SEC-10). As root: refuse `PUID`/`PGID` 0, `chown -R` + `chmod -R go-rwx` `/config`, then `setpriv` to `PUID:PGID` (default 1000:1000). With `user:`: exit with a clear message if `/config` isn't writable (otherwise SQLite crashes with "unable to open database file").
+- **S17 CI:** a `docker` job builds linux/amd64 + linux/arm64 with Buildx and the GHA cache but **doesn't push**: no registry chosen yet (ghcr.io would be the obvious one; owner decision). `docker-compose.yml` in the repo builds from the checkout.
+- **S17 verified** locally with Docker 29.10.1 (amd64 only; arm64 is left to CI): `docker compose up` → healthy, `GET /api/auth/mode` `setup_required: true` and `/setup` serves the UI; setup → `docker compose restart` → still signed in with the same account (data and key ring persist); process uid 1000, `/config` files `0600`, dirs `0700`; `TZ=Europe/Amsterdam` shows in `/api/system/info` and log times; `user: 1234:1234` on a pre-chowned volume works, and on a root-owned one exits with the message; `PUID=0` refused; `docker stop` takes 1 s. **Idle memory: ~66 MB, ~0.4 % CPU** (no instances; S28 measures 36 instances). Image ~365 MB uncompressed.
 
 - **S16:** `LogEndpoints.cs`: `GET /api/logs/stream?app=all|system|<app>&instance=<id>` (session required). `LogTail` polls the newest `{stem}*.log` once a second (read-only, `FileShare.ReadWrite|Delete`), returns complete lines only (≤ 100 per file per poll), drains the old file before following a roll-over, and restarts at 0 on truncation. Backlog: the last 5 KB of each file, merged by line timestamp, trimmed to 5 KB total, first cut-off line dropped. `all` mode prefixes `[SYSTEM]`, `[SONARR]`, … (Swaparr included). Each line is one `data:` event; `: keep-alive` after 15 s of silence; 11th open stream → 429 (count per host, not static). Streams end on client disconnect or `ApplicationStopping` (ARCH-06). Bad `app` → 400, unknown instance → 404.
 - **S16 instance filter:** `instance=<id>` resolves to that instance's app log (so `app` must be `all` or that app, else 400) and keeps entries tagged ` - [<name>] `; continuation lines (stack traces) follow their entry. Names are matched as text, so a renamed instance's older lines no longer match; deleted instances can still be filtered.

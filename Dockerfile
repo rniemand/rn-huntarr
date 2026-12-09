@@ -1,0 +1,35 @@
+# OPS-01: node builds the UI, the SDK publishes for the target arch (cross-compiled, no emulation), the runtime image runs it.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
+WORKDIR /src/ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci
+COPY ui/ ./
+RUN npm run build
+
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG TARGETARCH
+WORKDIR /src
+COPY global.json Directory.Build.props ./
+COPY src/RnHuntarr/RnHuntarr.csproj src/RnHuntarr/
+RUN dotnet restore src/RnHuntarr -a $TARGETARCH
+COPY src/ src/
+COPY --from=ui /src/src/RnHuntarr/wwwroot src/RnHuntarr/wwwroot
+RUN dotnet publish src/RnHuntarr -c Release -a $TARGETARCH --no-restore -o /app
+
+# The aspnet image ships tzdata and ICU; setpriv (util-linux) drops privileges in the entrypoint.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+ENV PORT=9705 \
+    CONFIG_DIR=/config \
+    ASPNETCORE_HTTP_PORTS= \
+    PUID=1000 \
+    PGID=1000
+WORKDIR /app
+COPY --from=build /app ./
+COPY --chmod=755 docker/entrypoint.sh /entrypoint.sh
+VOLUME /config
+EXPOSE 9705
+# No curl in the image: bash's /dev/tcp is enough for GET /ping.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT} && printf 'GET /ping HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"OK\"' <&3"]
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["dotnet", "/app/RnHuntarr.dll"]
