@@ -12,7 +12,7 @@ namespace RnHuntarr;
 public static partial class Logging
 {
     /// <summary>Log apps with their own file (LOG-01). Events without one of these go to rn-huntarr.log.</summary>
-    public static readonly string[] Apps = ["sonarr", "radarr", "lidarr", "readarr", "swaparr"];
+    public static readonly string[] Apps = ["sonarr", "radarr", "lidarr", "swaparr"];
     public const string SystemLog = "rn-huntarr";
     public const string AppProperty = "App";
     public const string InstanceProperty = "Instance";

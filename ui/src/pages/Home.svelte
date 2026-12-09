@@ -8,7 +8,7 @@
   interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
   interface Cap { instance_id: string; commands_this_hour: number; items_this_hour: number; limit: number; hourly_cap: number; cap_override: number | null }
 
-  const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr', 'readarr'];
+  const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
   let statuses = $state<InstanceStatus[] | null>(null);
   let stats = $state<Stats | null>(null);
   let caps = $state<Record<string, Cap>>({});

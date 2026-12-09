@@ -30,7 +30,7 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 
 | Area | Summary |
 |---|---|
-| Supported apps | Sonarr (v3 API), Radarr (v3), Lidarr (v1), Readarr (v1) |
+| Supported apps | Sonarr (v3 API), Radarr (v3), Lidarr (v1). Readarr (v1) dropped from v1 (D-20) |
 | Multi-instance | Up to 9 instances per app, each with its **own** connection and search settings (D-5) |
 | Hunt engine | One independent loop per instance; missing + upgrade hunts each cycle |
 | Search strategies | Sonarr: episodes / season packs / shows; Lidarr: artist / album; Radarr release-date type |
@@ -63,7 +63,7 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 
 | Term | Meaning |
 |---|---|
-| **App / app type** | One of `sonarr`, `radarr`, `lidarr`, `readarr` (deferred: `whisparr`, `eros`). Plus pseudo-apps `swaparr`, `general`. |
+| **App / app type** | One of `sonarr`, `radarr`, `lidarr` (dropped: `readarr`, D-20; deferred: `whisparr`, `eros`). Plus pseudo-apps `swaparr`, `general`. |
 | **Instance** | One configured server of an app type (name, URL, API key, enabled). |
 | **Cycle** | One pass of an instance's loop (hunt + Swaparr), followed by a sleep. |
 | **Missing** | Monitored item with no file (*arr "Wanted → Missing"). |
@@ -109,7 +109,7 @@ with vanilla JS that calls a JSON API.
 
 ## 5. Configuration model
 
-### 5.1 Instance settings (sonarr, radarr, lidarr, readarr)
+### 5.1 Instance settings (sonarr, radarr, lidarr)
 
 **Decision D-5:** every search setting is **per instance** (upstream: per app, shared by all instances). So a
 1080p and a 4K Sonarr can be tuned separately. Each app type also has an *app defaults* record with the same
@@ -143,7 +143,7 @@ App-specific instance keys:
 | Sonarr | `upgrade_mode` | `episodes` | `episodes` \| `season_packs` |
 | Radarr | `release_type` | `physical` | `physical`→`physicalRelease`, `digital`→`digitalRelease`, `cinema`→`inCinemas` date used for the "future" test |
 | Lidarr | `missing_mode` | `artist` | `artist` \| `album` — unit = artist / album |
-| Readarr | *(none)* | | Missing unit = **author** (HUNT-RD-1); upgrade unit = book |
+| Readarr *(dropped, D-20)* | *(none)* | | Missing unit = **author** (HUNT-RD-1); upgrade unit = book |
 
 Upstream key names (for reference only, no import — D-7): `hunt_missing_items|movies|books`, `hunt_upgrade_items|movies|books`, `hunt_missing_mode` (values `seasons_packs` → now `season_packs`), `skip_future_episodes|releases`.
 
@@ -265,7 +265,7 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **HUNT-LI-2 Missing, `album` mode:** fetch and filter as LI-1, drop recently searched album IDs; sample `missing_count`; **one** `AlbumSearch {albumIds:[…]}` for the batch; history "`<Artist> - <Album>`" per album. Stats MUST be +1 per album (upstream increments once per batch — DEF-04).
 - **HUNT-LI-3 Upgrade:** all `wanted/cutoff` albums (paged), monitored filter, drop processed, sample `upgrade_count`, one `AlbumSearch`; `upgraded`; history per album.
 
-#### Readarr (`/api/v1`)
+#### Readarr (`/api/v1`) — *Dropped from v1 (D-20); spec kept for a maintained fork*
 
 - **HUNT-RD-1 Missing:** fetch `wanted/missing` (paged); group by `authorId`; drop processed authors; sample `missing_count` **authors**; per author `POST command {name:"BookSearch", bookIds:[all that author's missing books]}`; mark author processed; history "`<Author> - <Book>`" per book; `hunted` +1 per book. Monitored (book + author) and future filter on `releaseDate`. UI label MUST say "authors per cycle" (upstream says "books" — misleading). The author **and** each book searched are recorded as searched.
 - **HUNT-RD-2 Upgrade:** `wanted/cutoff`, future filter (D-6), drop processed, sample `upgrade_count`, `BookSearch`, `upgraded`, history "`<Author> - <Book>`".
@@ -370,7 +370,7 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 
 ## 13. Logs — `LOG`
 
-- **LOG-01** Separate log files per app (`sonarr.log`, `radarr.log`, `lidarr.log`, `readarr.log`, `swaparr.log`) plus system log (`rn-huntarr.log`); each line carries the instance name; format `YYYY-MM-DD HH:MM:SS - <logger> - LEVEL - message`; also to stdout. Level INFO, DEBUG when `debug_mode`.
+- **LOG-01** Separate log files per app (`sonarr.log`, `radarr.log`, `lidarr.log`, `swaparr.log`) plus system log (`rn-huntarr.log`); each line carries the instance name; format `YYYY-MM-DD HH:MM:SS - <logger> - LEVEL - message`; also to stdout. Level INFO, DEBUG when `debug_mode`.
 - **LOG-02** MUST rotate (default 10 MB × 5 files per log) — upstream never rotates.
 - **LOG-03** `GET /api/logs/stream?app=all|system|<app>&instance=<id>?` Server-Sent Events: on connect send the last ~5 KB, then tail new lines (≤100 lines per read), prefix `[APP]` in `all` mode, keep-alive comment every ~15 s, max 10 concurrent streams (429 beyond), `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
 - **LOG-04** UI Logs page: app selector (All, each app, Swaparr, System), instance filter, level filter, connection status indicator, auto-scroll toggle, client-side search with result count and clear, clear view button, level colouring. Lines MUST be rendered as text.
@@ -456,7 +456,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 
 ## 17. Web UI — `UI`
 
-- **UI-01** Single-page app with left sidebar: **Home**, **Apps** (sub-nav: Sonarr, Radarr, Lidarr, Readarr), **Swaparr**, **History**, **Logs**, **Scheduling**, **Settings**, **User** (hidden in bypass modes), version in footer.
+- **UI-01** Single-page app with left sidebar: **Home**, **Apps** (sub-nav: Sonarr, Radarr, Lidarr), **Swaparr**, **History**, **Logs**, **Scheduling**, **Settings**, **User** (hidden in bypass modes), version in footer.
 - **UI-02** App page per app: "App defaults" form plus one card per instance. Each instance card: connection (name, URL, API key write-only, enabled toggle, **Test Connection** with inline result + version), its Search Settings and Additional Options (§5.1), status line (online, state, next cycle, cap usage), **Run now**, **Reset state**, remove. **Add Instance** (max 9) pre-fills from app defaults or "copy from…". Every field has a help tooltip.
 - **UI-03** Save/Reset buttons enabled only when the form is dirty; warn on navigating away with unsaved changes.
 - **UI-04** Settings page: System (debug, server time/TZ), Stateful Management (re-search hours + summary + reset all), Security (auth mode, trusted proxies, SSL verify), Advanced (§5.2), History retention.
@@ -475,7 +475,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-03** No import of newtarr/Huntarr config (D-7). A fresh start opens the setup wizard.
 - **OPS-04** Resource use: idle CPU ≈ 0; memory SHOULD stay < 150 MB with 4 apps × 9 instances.
 - **OPS-05** Reasonable load on *arr: never fetch full libraries more often than once per cycle per instance; prefer `wanted/*` endpoints with random-page sampling.
-- **OPS-06** xUnit tests for every selection strategy, the cap/state logic and the Swaparr decision table, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr/Readarr containers (Testcontainers) in CI.
+- **OPS-06** xUnit tests for every selection strategy, the cap/state logic and the Swaparr decision table, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr containers (Testcontainers) in CI.
 - **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
 
 ## 19. Decisions
@@ -485,7 +485,7 @@ Agreed with the project owner on 2026-12-09.
 | ID | Decision | Affects |
 |---|---|---|
 | D-1 | Stack: **.NET (C#)**, ASP.NET Core + hosted services + SQLite | ARCH-07/08, OPS-01/02 |
-| D-2 | Apps in v1: **Sonarr, Radarr, Lidarr, Readarr**. Whisparr v2/v3 deferred (spec kept, marked *Deferred*) | §2, §6.3 |
+| D-2 | Apps in v1: **Sonarr, Radarr, Lidarr, Readarr** (Readarr later dropped, D-20). Whisparr v2/v3 deferred (spec kept, marked *Deferred*) | §2, §6.3 |
 | D-3 | Hourly cap counts **search commands sent**; items searched shown alongside | §8.1, HUNT-23 |
 | D-4 | Re-search is **per item**, N hours after its last search (no global wipe) | §7 |
 | D-5 | Search settings, sleep and hourly cap are **per instance**; app-level defaults seed new instances; one loop per instance | §5.1, §6.1, §8.1 |
@@ -503,14 +503,15 @@ Agreed with the project owner on 2026-12-09.
 | D-17 | Sonarr's `wanted/missing` and `wanted/cutoff` return only monitored episodes unless `monitored=false`, which returns only unmonitored ones; there is no "all". With `monitored_only = false` the Sonarr `episodes` mode therefore still searches monitored episodes only (the series-monitored filter is lifted). Found against Sonarr 4.0.20 during S09 | HUNT-21, HUNT-SN-1, HUNT-SN-4 |
 | D-18 | Sessions are self-contained Data Protection cookies (key ring in `{CONFIG_DIR}/data-protection`), checked on every request against the account's security stamp (so RESET_AUTH and later password changes end them) and a 30-day sign-in time; sliding 7 days. Passwords: bcrypt cost 12 with SHA-384 pre-hash (no 72-byte limit). CSRF: ASP.NET antiforgery, token in a readable `XSRF-TOKEN` cookie echoed as `X-CSRF-Token` on every non-GET request, **including login and setup**; failure → 400. Login/setup rate limit: 5 per minute per client IP → 429 (decided during S12) | AUTH-03, SEC-01, SEC-02, SEC-03, SEC-05, SEC-08 |
 | D-19 | Lidarr's `wanted/missing` / `wanted/cutoff` behave like Sonarr's (D-17): monitored albums only unless `monitored=false`. With `monitored_only = false` Lidarr therefore still searches monitored albums only (the artist-monitored filter is lifted). In `artist` mode the cool-down is checked on the artist key only; an `ArtistSearch` counts (STAT-01) and records the artist's released, monitored missing albums. Found against Lidarr 3.1.6 during S18 | HUNT-21, HUNT-LI-1, STAT-01 |
+| D-20 | **Readarr dropped from v1** (resolves Q-7). The last images (0.4.18/0.4.19, June 2025) can't add authors or books because their metadata server (`api.bookinfo.club`) is gone, so nothing could be tested. The `readarr` enum value and any existing rows stay (no migration); the API answers 404 for it, the engine never runs a Readarr instance, and the UI doesn't show it. §6.3 Readarr is kept for a maintained fork. Owner decision during S19 | §2, D-2, §6.3, Q-7 |
 
 ### Remaining open questions
 
-- **Q-7** Readarr is retired upstream; it stays in v1 per D-2 but MAY be dropped if it proves hard to test (no maintained images).
+None.
 
 ## 20. Suggested delivery phases
 
 1. **Core:** SQLite schema + settings, instance loops, Sonarr & Radarr hunts (all modes), per-item state, hourly cap, queue limit, run-now, logs, Login auth + setup wizard, minimal UI (apps + home + logs), Docker.
-2. **Breadth:** Lidarr, Readarr; History; Stats dashboard; Settings page; local-bypass and no-login modes; 2FA.
+2. **Breadth:** Lidarr; History; Stats dashboard; Settings page; local-bypass and no-login modes; 2FA.
 3. **Ops:** Swaparr, Scheduler, security hardening review (§14.1), OpenAPI.
 4. **Later:** Whisparr v2/v3 (D-2), notifications (D-8), metrics.

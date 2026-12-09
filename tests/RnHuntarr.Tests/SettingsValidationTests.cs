@@ -150,4 +150,15 @@ public class SettingsValidationTests
         Assert.Contains("hourly_cap", errors.Keys);
         Assert.Contains("missing_mode", errors.Keys);
     }
+
+    [Fact]
+    public void A_leftover_readarr_instance_is_never_runnable() // D-20
+    {
+        var readarr = AppDefaults.BuiltIn(ArrApp.Readarr).NewInstance("Readarr 1");
+        (readarr.ApiUrl, readarr.ApiKey) = ("http://readarr:8787", "key");
+        Assert.False(Engine.InstanceLoop.IsRunnable(readarr));
+        var lidarr = AppDefaults.BuiltIn(ArrApp.Lidarr).NewInstance("Lidarr 1");
+        (lidarr.ApiUrl, lidarr.ApiKey) = ("http://lidarr:8686", "key");
+        Assert.True(Engine.InstanceLoop.IsRunnable(lidarr));
+    }
 }

@@ -78,7 +78,7 @@ public sealed class Supervisor(
         using (var scope = scopes.CreateScope())
             wanted = scope.ServiceProvider.GetRequiredService<HuntarrDb>().Instances.AsNoTracking()
                 .Where(i => i.DeletedAt == null && i.Enabled && i.ApiUrl != "" && i.ApiKey != "")
-                .Select(i => new { i.Id, i.App }).AsEnumerable().Select(i => (i.Id, i.App)).ToList();
+                .Select(i => new { i.Id, i.App }).AsEnumerable().Where(i => ArrApps.Supported.Contains(i.App)).Select(i => (i.Id, i.App)).ToList();
 
         foreach (var (id, h) in _loops)
         {

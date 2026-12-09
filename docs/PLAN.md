@@ -28,7 +28,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S16 | Log streaming (SSE) + Logs page | M2 MVP | done |
 | S17 | Docker image | M2 MVP | done |
 | S18 | Lidarr strategies | M3 Breadth | done |
-| S19 | Readarr strategies | M3 Breadth | todo |
+| S19 | Readarr strategies | M3 Breadth | skip |
 | S20 | History API + page + retention | M3 Breadth | todo |
 | S21 | Settings page + state summary/reset | M3 Breadth | todo |
 | S22 | Local-bypass & no-login modes | M3 Breadth | todo |
@@ -250,6 +250,8 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S19 skipped: Readarr dropped (owner decision, SPEC D-20, resolves Q-7).** `lscr.io/linuxserver/readarr:develop` has no amd64 manifest any more; the newest tags are `0.4.18-develop` / `0.4.19-nightly` from June 2025, and hotio's are gone. 0.4.18.2805 starts, but every author lookup fails (`api.bookinfo.club` no longer resolves), so its wanted lists can only be empty. Instead of a strategy: `ArrApps.Supported` (Sonarr, Radarr, Lidarr) now drives `ParseApp` (so `/api/apps/readarr/*`, run-now and test-connection answer 404/400), `GET /api/stats`, the Supervisor and `InstanceLoop.IsRunnable`; `Logging.Apps` has no `readarr` file; the UI's `AppName`, sidebar, Home, App routes and Logs sources drop it. The `Readarr` enum value, its `app_defaults` row and the v1 API version stay, so no migration; `/api/status` and `/api/hourly-caps` would still list a leftover Readarr instance (the UI ignores it). To bring it back with a maintained fork: add it to `ArrApps.Supported` and the UI lists, then implement §6.3 Readarr.
 
 - **S18:** `Engine/Strategies/LidarrStrategy.cs` reads all of `wanted/missing` / `wanted/cutoff` (`includeArtist=true`, `monitored=true` when monitored_only, 1000 per page). Monitored = album **and** embedded artist (HUNT-21); future/undated dropped on `releaseDate` (D-6). **Artist mode:** albums are filtered with the artist key as the cool-down key (so a recent artist drops out whole), grouped by artist, then `missing_count` artists are sampled; one `ArtistSearch` per artist, no wait, 0.1 s gap on `TimeProvider` (`HuntContext.Clock` added); history `<Artist>` with `items_in_command` = albums covered; records `artist:{id}` and each covered `album:{id}`. **Album mode / upgrade:** one `AlbumSearch` for the batch, +1 per album, history `<Artist> - <Album>` per album. Upgrade has no future filter (cutoff-unmet albums already have files). Decisions in SPEC D-19.
 - **S18 verified live** against a throw-away `linuxserver/lidarr` (**Lidarr 3.1.6**, not v2; two artists, 8 missing albums): artist mode with count 1 → `ArtistSearch` for Massive Attack completed, "Searched 5 missing"; album mode with count 2 → one `AlbumSearch` [1, 2] (Portishead) completed, Massive Attack's albums skipped as recently searched; stats `hunted` 7. Cutoff and upgrade were not checked live (no files in the library).

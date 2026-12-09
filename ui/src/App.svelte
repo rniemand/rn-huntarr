@@ -33,7 +33,7 @@
     }
   });
 
-  const apps: Record<string, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr', readarr: 'Readarr' };
+  const apps: Record<string, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr' };
   const pages: Record<string, string> = {
     '/swaparr': 'Swaparr',
     '/history': 'History',

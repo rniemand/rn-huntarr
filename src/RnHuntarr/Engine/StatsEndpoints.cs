@@ -22,7 +22,7 @@ public static class StatsEndpoints
         {
             var instances = db.Instances.AsNoTracking().Where(i => i.DeletedAt == null).Select(i => new { i.Id, i.App }).ToList();
             var stats = db.Stats.AsNoTracking().ToDictionary(s => s.InstanceId);
-            var apps = Enum.GetValues<ArrApp>().ToDictionary(a => a.ToString().ToLowerInvariant(), a =>
+            var apps = ArrApps.Supported.ToDictionary(a => a.ToString().ToLowerInvariant(), a =>
             {
                 var counts = instances.Where(i => i.App == a).ToDictionary(i => i.Id,
                     i => stats.TryGetValue(i.Id, out var s) ? new CountsDto(s.Hunted, s.Upgraded) : new CountsDto(0, 0));

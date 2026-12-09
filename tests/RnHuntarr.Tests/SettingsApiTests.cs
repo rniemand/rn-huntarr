@@ -119,6 +119,8 @@ public sealed class SettingsApiTests : IAsyncDisposable
     [InlineData("/api/apps/whisparr/defaults")]
     [InlineData("/api/apps/0/defaults")]
     [InlineData("/api/apps/whisparr/instances")]
+    [InlineData("/api/apps/readarr/defaults")] // dropped from v1 (D-20)
+    [InlineData("/api/apps/readarr/instances")]
     public async Task Unknown_app_is_404(string url) =>
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, url)).Status);
 

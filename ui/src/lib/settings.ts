@@ -1,8 +1,8 @@
 // Instance and app-default settings (SPEC §5.1): types, field definitions with help text, and helpers.
 
-export type AppName = 'sonarr' | 'radarr' | 'lidarr' | 'readarr';
+export type AppName = 'sonarr' | 'radarr' | 'lidarr';
 
-export const appTitles: Record<AppName, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr', readarr: 'Readarr' };
+export const appTitles: Record<AppName, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr' };
 
 export interface SearchSettings {
   app: AppName;
@@ -38,7 +38,6 @@ const unit: Record<AppName, [string, string]> = {
   sonarr: ['units (see missing mode)', 'episodes or seasons (see upgrade mode)'],
   radarr: ['movies', 'movies'],
   lidarr: ['units (see missing mode)', 'albums'],
-  readarr: ['authors', 'books'],
 };
 
 /** The search settings shown for an app, in display order. */

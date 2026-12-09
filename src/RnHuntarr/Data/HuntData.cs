@@ -33,7 +33,7 @@ public sealed class HistoryEntry
     /// <summary>Full key, e.g. "episode:123".</summary>
     public string EntityKey { get; set; } = "";
     public Guid InstanceId { get; set; }
-    /// <summary>sonarr, radarr, lidarr, readarr or swaparr.</summary>
+    /// <summary>sonarr, radarr, lidarr or swaparr (readarr in older rows).</summary>
     public string App { get; set; } = "";
     /// <summary>missing, upgrade or swaparr_removed.</summary>
     public string Operation { get; set; } = "";

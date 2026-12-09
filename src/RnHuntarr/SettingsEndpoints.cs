@@ -21,7 +21,7 @@ public static class SettingsEndpoints
     public const int MaxInstancesPerApp = 9; // CFG-04
 
     private static readonly Dictionary<string, ArrApp> AppsByName =
-        Enum.GetValues<ArrApp>().ToDictionary(a => a.ToString().ToLowerInvariant());
+        ArrApps.Supported.ToDictionary(a => a.ToString().ToLowerInvariant());
 
     public static void MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {

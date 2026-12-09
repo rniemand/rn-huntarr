@@ -53,7 +53,7 @@ public sealed class StatsEndpointsTests : IAsyncDisposable
         Assert.Equal(5, sonarr.GetProperty("instances").GetProperty(s1.ToString()).GetProperty("hunted").GetInt64());
         Assert.Equal(4, apps.GetProperty("radarr").GetProperty("upgraded").GetInt64());
         Assert.Empty(apps.GetProperty("lidarr").GetProperty("instances").EnumerateObject()); // unconfigured app still listed
-        Assert.True(apps.TryGetProperty("readarr", out _));
+        Assert.False(apps.TryGetProperty("readarr", out _)); // dropped from v1 (D-20)
 
         var fresh = await Create("lidarr");
         Assert.Equal(0, (await Json("/api/stats")).GetProperty("apps").GetProperty("lidarr").GetProperty("instances")

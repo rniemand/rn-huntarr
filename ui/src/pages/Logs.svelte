@@ -6,7 +6,7 @@
 
   // LOG-04: live view of GET /api/logs/stream (LOG-03). Lines are plain text, never HTML.
   const sources: [string, string][] = [
-    ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'], ['readarr', 'Readarr'],
+    ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'],
     ['swaparr', 'Swaparr'], ['system', 'System'],
   ];
   const levels = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];

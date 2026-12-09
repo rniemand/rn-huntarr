@@ -6,6 +6,15 @@ namespace RnHuntarr.Data;
 
 public enum ArrApp { Sonarr, Radarr, Lidarr, Readarr }
 
+/// <summary>
+/// The apps the API, engine and UI offer. Readarr stays in the enum, and its rows in the DB, but was dropped from v1:
+/// no maintained build can add books any more (Q-7, D-20).
+/// </summary>
+public static class ArrApps
+{
+    public static readonly ArrApp[] Supported = [ArrApp.Sonarr, ArrApp.Radarr, ArrApp.Lidarr];
+}
+
 /// <summary>§5.2 general settings; a single row (Id = 1). Property initialisers are the built-in defaults.</summary>
 public sealed class GeneralSettings : IValidatableObject
 {

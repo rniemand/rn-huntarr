@@ -73,7 +73,8 @@ public sealed class InstanceLoop(
     public InstanceStatus Status { get => _status; private set => _status = value; }
 
     /// <summary>Instances that get a loop (ARCH-03).</summary>
-    public static bool IsRunnable(Instance i) => i.DeletedAt is null && i.Enabled && i.ApiUrl.Length > 0 && i.ApiKey.Length > 0;
+    public static bool IsRunnable(Instance i) =>
+        i.DeletedAt is null && i.Enabled && i.ApiUrl.Length > 0 && i.ApiKey.Length > 0 && ArrApps.Supported.Contains(i.App);
 
     public async Task Run(CancellationToken ct)
     {
