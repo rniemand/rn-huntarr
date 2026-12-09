@@ -34,28 +34,10 @@ public static class StatsEndpoints
         // STAT-02: an instance, an app, or everything (no body fields).
         app.MapPost("/api/stats/reset", async (HttpRequest request, HuntarrDb db) =>
         {
-            // The body is optional, so it is read by hand: a JSON parameter would not match a request without one.
-            StatsResetRequest? body;
-            try
-            {
-                body = request.HasJsonContentType() ? await request.ReadFromJsonAsync<StatsResetRequest>() : null;
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["body"] = ["Not valid JSON."] });
-            }
+            var (error, ids) = await ReadResetScope(request, db);
+            if (error is not null) return error;
             var query = db.Stats.AsQueryable();
-            if (body?.InstanceId is { } id)
-            {
-                query = query.Where(s => s.InstanceId == id);
-            }
-            else if (body?.App is { } name)
-            {
-                if (SettingsEndpoints.ParseApp(name) is not { } a)
-                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["app"] = ["Unknown app."] });
-                var ids = db.Instances.Where(i => i.App == a).Select(i => i.Id).ToList();
-                query = query.Where(s => ids.Contains(s.InstanceId));
-            }
+            if (ids is not null) query = query.Where(s => ids.Contains(s.InstanceId));
             await query.ExecuteDeleteAsync();
             return Results.NoContent();
         });
@@ -72,5 +54,27 @@ public static class StatsEndpoints
                     return new HourlyCapDto(i.Id, i.App, cap?.Commands ?? 0, cap?.Items ?? 0, i.CapOverride ?? i.HourlyCap, i.HourlyCap, i.CapOverride);
                 });
         });
+    }
+
+    /// <summary>
+    /// The scope of a reset (STAT-02, STATE-05): body <c>{instance_id}</c>, <c>{app}</c>, or none for everything (ids null).
+    /// The body is optional, so it is read by hand: a JSON parameter would not match a request without one.
+    /// </summary>
+    internal static async Task<(IResult? Error, List<Guid>? Ids)> ReadResetScope(HttpRequest request, HuntarrDb db)
+    {
+        StatsResetRequest? body;
+        try
+        {
+            body = request.HasJsonContentType() ? await request.ReadFromJsonAsync<StatsResetRequest>() : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return (Results.ValidationProblem(new Dictionary<string, string[]> { ["body"] = ["Not valid JSON."] }), null);
+        }
+        if (body?.InstanceId is { } id) return (null, [id]);
+        if (body?.App is not { } name) return (null, null);
+        if (SettingsEndpoints.ParseApp(name) is not { } a)
+            return (Results.ValidationProblem(new Dictionary<string, string[]> { ["app"] = ["Unknown app."] }), null);
+        return (null, db.Instances.Where(i => i.App == a).Select(i => i.Id).ToList());
     }
 }

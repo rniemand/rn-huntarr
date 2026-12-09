@@ -29,10 +29,10 @@ export interface Instance extends SearchSettings {
   cap_override: number | null;
 }
 
-export type Field =
-  | { key: keyof SearchSettings; label: string; help: string; type: 'int'; min: number; max?: number; nullable?: boolean }
-  | { key: keyof SearchSettings; label: string; help: string; type: 'bool' }
-  | { key: keyof SearchSettings; label: string; help: string; type: 'select'; options: [string, string][] };
+export type Field<K extends string = keyof SearchSettings> =
+  | { key: K; label: string; help: string; type: 'int'; min: number; max?: number; nullable?: boolean }
+  | { key: K; label: string; help: string; type: 'bool' }
+  | { key: K; label: string; help: string; type: 'select'; options: [string, string][] };
 
 const unit: Record<AppName, [string, string]> = {
   sonarr: ['units (see missing mode)', 'episodes or seasons (see upgrade mode)'],
@@ -100,7 +100,7 @@ export function same(a: unknown, b: unknown): boolean {
 }
 
 /** Client-side checks for number fields, so obvious mistakes show before saving (the server checks again, CFG-01). */
-export function checkFields(fields: Field[], value: SearchSettings): Record<string, string[]> {
+export function checkFields<K extends string>(fields: Field<K>[], value: Record<K, unknown>): Record<string, string[]> {
   const errors: Record<string, string[]> = {};
   for (const f of fields) {
     if (f.type !== 'int') continue;

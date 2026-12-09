@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Field, SearchSettings } from '../lib/settings';
+  import type { Field } from '../lib/settings';
   import Help from './Help.svelte';
 
   let {
@@ -7,7 +7,7 @@
     value = $bindable(),
     errors = {},
     idPrefix,
-  }: { fields: Field[]; value: SearchSettings; errors?: Record<string, string[]>; idPrefix: string } = $props();
+  }: { fields: Field<string>[]; value: Record<string, any>; errors?: Record<string, string[]>; idPrefix: string } = $props();
 </script>
 
 <div class="fields">

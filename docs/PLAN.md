@@ -30,7 +30,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S18 | Lidarr strategies | M3 Breadth | done |
 | S19 | Readarr strategies | M3 Breadth | skip |
 | S20 | History API + page + retention | M3 Breadth | done |
-| S21 | Settings page + state summary/reset | M3 Breadth | todo |
+| S21 | Settings page + state summary/reset | M3 Breadth | done |
 | S22 | Local-bypass & no-login modes | M3 Breadth | todo |
 | S23 | User page + TOTP 2FA | M3 Breadth | todo |
 | S24 | Swaparr engine | M4 Ops | todo |
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S21:** `Engine/StateEndpoints.cs`. `GET /api/state/summary` → `{research_after_hours, instances: [{instance_id, app, name, tracked, in_cooldown, next_eligible_at}]}` for every live, supported instance (zeros without rows). STATE-06's "oldest/next item becoming eligible" is one value: `next_eligible_at` = oldest in-cool-down `last_searched_at` + `research_after_hours` (null when nothing is cooling). `POST /api/state/reset` (body `{instance_id}` / `{app}` / none = all) → `{deleted: n}`. The body parsing is shared with `/api/stats/reset` as `StatsEndpoints.ReadResetScope` (stats reset still answers 204).
+- **S21 pruning:** `HistoryPruner` became `DailyPruner` (own file): `PruneHistory` (HIST-05) plus `PruneState` (STATE-07: rows older than max(`research_after_hours`, 30 days)), at start-up and every 24 h.
+- **S21 UI:** `pages/Settings.svelte` is one form (Save/Reset only when dirty, leave-warning via `setDirty('settings')`, client checks + server field errors) with fieldsets System (verbose logging; server time, TZ, version), Stateful management (re-search hours, per-instance summary table, Reset all state with confirm), Security (sign-in mode with the No-login warning and the "takes effect in a later version" note until S22, SSL verify, trusted proxies as a textarea: one per line, commas or spaces also split), Advanced (timeout, command wait delay/attempts, max queue) and History (retention days). `SearchFields`/`Field`/`checkFields` are now generic over the key type so this page reuses them. Instance cards on the Apps page got **Reset state** (confirm, shows the number of items forgotten). The per-instance summary (STATE-06) is shown in the Settings table only, not on each card.
+- **S21 verified** in the browser on the dev DB: 9999 hours → "Must be between 1 and 8760." and Save blocked; 72 + proxy `not-an-ip` → server error under the field; `172.18.0.0/16` → "Saved." and the API returns both values; Reset all state and the card's Reset state each asked first and reported 0 items (the dev DB had none; counts are covered by tests). Dev settings restored to defaults afterwards.
 
 - **S20:** `HistoryEndpoints.cs`. `GET /api/history?app=&instance_id=&search=&page=&page_size=` → `{entries, total_entries, total_pages, current_page}`; each entry has `id, timestamp, display_name, entity_key, instance_id, instance_name, app, operation, items_in_command, how_long_ago`. `app` is a supported app or `swaparr` (else 400). Newest first (`timestamp`, then `id`). Search lowers the term and matches `display_name`, `entity_key` (the "ID" column) and instance names (matched in memory, then filtered by id); SQLite `lower()` only folds ASCII (shortcut comment). `page_size` clamps to the largest allowed size not above the request (min 10, default 20); `page` clamps to 1..`total_pages`, and an empty result is page 1 of 1. Instance names are joined at read time, with `(deleted)` for soft-deleted instances (CFG-05/07). `DELETE /api/history?app=&instance_id=` → `{deleted: n}`. Snake-case query names need `[FromQuery(Name = …)]` in minimal APIs (camelCase parameters don't bind `page_size`).
 - **S20 retention:** `HistoryPruner` (hosted service) deletes rows older than `history_retention_days` at start-up and then every 24 h on `TimeProvider`; errors are logged and retried next day. S21 can fold STATE-07 pruning into it. Migration `HistoryIndexes` adds `history(timestamp)` and `history(instance_id)`.

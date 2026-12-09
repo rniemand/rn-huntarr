@@ -83,35 +83,3 @@ public static class HistoryEndpoints
         };
     }
 }
-
-/// <summary>HIST-05: deletes history older than <c>history_retention_days</c> at start-up and then once a day.</summary>
-public sealed class HistoryPruner(IServiceScopeFactory scopes, TimeProvider clock, ILogger<HistoryPruner> log) : BackgroundService
-{
-    public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
-
-    protected override async Task ExecuteAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                using var scope = scopes.CreateScope();
-                var removed = await Prune(scope.ServiceProvider.GetRequiredService<HuntarrDb>(), clock, ct);
-                if (removed > 0) log.LogInformation("Pruned {Count} history entries past retention", removed);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                log.LogError(e, "History prune failed; retrying in a day");
-            }
-            try { await Task.Delay(Interval, clock, ct); }
-            catch (OperationCanceledException) { return; }
-        }
-    }
-
-    public static async Task<int> Prune(HuntarrDb db, TimeProvider clock, CancellationToken ct = default)
-    {
-        var days = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).HistoryRetentionDays;
-        var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-days);
-        return await db.History.Where(h => h.Timestamp < cutoff).ExecuteDeleteAsync(ct);
-    }
-}

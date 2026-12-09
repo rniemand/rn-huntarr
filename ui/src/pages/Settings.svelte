@@ -1,0 +1,226 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { get, post, put, message, ApiError } from '../lib/api';
+  import { setDirty } from '../lib/dirty.svelte';
+  import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
+  import SearchFields from '../components/SearchFields.svelte';
+  import Help from '../components/Help.svelte';
+
+  // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
+  interface General {
+    research_after_hours: number;
+    auth_mode: 'login' | 'local_bypass' | 'no_login';
+    trusted_proxies: string[];
+    ssl_verify: boolean;
+    api_timeout: number;
+    command_wait_delay: number;
+    command_wait_attempts: number;
+    max_download_queue_size: number;
+    debug_mode: boolean;
+    history_retention_days: number;
+  }
+  interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
+  interface Summary { research_after_hours: number; instances: StateRow[] }
+  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number }
+
+  type Key = keyof General;
+  const system: Field<Key>[] = [
+    { key: 'debug_mode', label: 'Enable verbose logging', type: 'bool',
+      help: 'Log at DEBUG level instead of INFO. Takes effect as soon as you save.' },
+  ];
+  const stateful: Field<Key>[] = [
+    { key: 'research_after_hours', label: 'Search an item again after (hours)', type: 'int', min: 1, max: 8760,
+      help: 'After an item is searched, it is skipped for this many hours (1 to 8760). Changes apply to every item at once.' },
+  ];
+  const security: Field<Key>[] = [
+    { key: 'auth_mode', label: 'Sign-in', type: 'select',
+      help: 'Login: everyone signs in. Local bypass: no sign-in from your home network. No login: only behind a proxy that does its own sign-in.',
+      options: [['login', 'Login'], ['local_bypass', 'Local bypass'], ['no_login', 'No login']] },
+    { key: 'ssl_verify', label: 'Verify SSL certificates', type: 'bool',
+      help: 'Check the HTTPS certificates of your *arr apps. Turn off only for self-signed certificates.' },
+  ];
+  const advanced: Field<Key>[] = [
+    { key: 'api_timeout', label: 'API timeout (seconds)', type: 'int', min: 10, max: 600,
+      help: 'How long to wait for each *arr request (10 to 600 seconds).' },
+    { key: 'command_wait_delay', label: 'Command check interval (seconds)', type: 'int', min: 1,
+      help: 'How often to ask an *arr whether a search command has finished.' },
+    { key: 'command_wait_attempts', label: 'Command check attempts', type: 'int', min: 1,
+      help: 'How many times to check a search command before giving up on waiting for it.' },
+    { key: 'max_download_queue_size', label: 'Max download queue', type: 'int', min: -1,
+      help: 'Skip a cycle while the download queue has at least this many items. -1 turns the check off. Instances can override it.' },
+  ];
+  const retention: Field<Key>[] = [
+    { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,
+      help: 'History older than this is deleted once a day (1 to 3650 days).' },
+  ];
+  const allFields = [...system, ...stateful, ...security, ...advanced, ...retention];
+
+  let saved = $state<General | null>(null);
+  let draft = $state<General | null>(null);
+  let proxies = $state(''); // trusted_proxies, one per line
+  let info = $state<SystemInfo | null>(null);
+  let summary = $state<Summary | null>(null);
+  let loadError = $state('');
+  let errors = $state<Record<string, string[]>>({});
+  let status = $state('');
+  let stateNote = $state('');
+  let busy = $state(false);
+
+  const proxyList = (text: string) => text.split(/[\s,]+/).map((p) => p.trim()).filter(Boolean);
+  const current = $derived(draft ? normalise({ ...draft, trusted_proxies: proxyList(proxies) }) : null);
+  const local = $derived(draft ? checkFields(allFields, draft) : {});
+  const dirty = $derived(!!current && !!saved && !same(current, saved));
+  $effect(() => setDirty('settings', dirty));
+  onDestroy(() => setDirty('settings', false));
+
+  function take(general: General) {
+    saved = general;
+    draft = structuredClone(general);
+    proxies = general.trusted_proxies.join('\n');
+  }
+
+  async function loadSummary() {
+    try {
+      summary = await get<Summary>('/api/state/summary');
+    } catch (e) {
+      stateNote = message(e);
+    }
+  }
+
+  Promise.all([get<General>('/api/settings/general'), get<SystemInfo>('/api/system/info')])
+    .then(([g, i]) => {
+      take(g);
+      info = i;
+    })
+    .catch((e) => (loadError = message(e)));
+  loadSummary();
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    errors = {};
+    status = '';
+    try {
+      take(await put<General>('/api/settings/general', current));
+      status = 'Saved.';
+      loadSummary(); // the cool-down length may have changed
+    } catch (e) {
+      status = message(e);
+      if (e instanceof ApiError) errors = e.fields;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function reset() {
+    if (saved) take(saved);
+    errors = {};
+    status = '';
+  }
+
+  async function resetAllState() {
+    if (!confirm('Reset the search state of every instance? Every item becomes eligible to be searched again.')) return;
+    try {
+      const r = await post<{ deleted: number }>('/api/state/reset');
+      stateNote = `Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).`;
+    } catch (e) {
+      stateNote = message(e);
+    }
+    loadSummary();
+  }
+
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  const fieldErrors = $derived({ ...local, ...errors });
+</script>
+
+<h1>Settings</h1>
+
+{#if loadError}
+  <p class="error">{loadError}</p>
+{:else if !draft}
+  <p class="muted">Loading…</p>
+{:else}
+  <form class="settings" onsubmit={save}>
+    <fieldset>
+      <legend>System</legend>
+      <SearchFields fields={system} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      {#if info}
+        <p class="muted small">
+          Server time {new Date(info.server_time).toLocaleString()} · time zone {info.timezone} · version {info.version}
+        </p>
+      {/if}
+    </fieldset>
+
+    <fieldset>
+      <legend>Stateful management</legend>
+      <SearchFields fields={stateful} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      {#if summary}
+        {#if summary.instances.length === 0}
+          <p class="muted small">No instances yet.</p>
+        {:else}
+          <div class="table-wrap">
+            <table class="small">
+              <thead><tr><th>Instance</th><th>Tracked items</th><th>In cool-down</th><th>Next item eligible</th></tr></thead>
+              <tbody>
+                {#each summary.instances as row (row.instance_id)}
+                  <tr>
+                    <td>{appTitles[row.app] ?? row.app} · {row.name}</td>
+                    <td>{row.tracked}</td>
+                    <td>{row.in_cooldown}</td>
+                    <td>{when(row.next_eligible_at)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      {/if}
+      <div class="actions">
+        <button type="button" class="danger" onclick={resetAllState}>Reset all state</button>
+        {#if stateNote}<span class="small" role="status">{stateNote}</span>{/if}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Security</legend>
+      <SearchFields fields={security} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      {#if draft.auth_mode === 'no_login'}
+        <p class="warning">Anyone who can reach this address gets full control, including your *arr API keys. Only choose this behind an authenticating proxy.</p>
+      {/if}
+      {#if draft.auth_mode !== 'login'}
+        <p class="muted small">This version still asks everyone to sign in; the choice takes effect in a later version.</p>
+      {/if}
+      <label class="field" for="settings-trusted_proxies">
+        <span>Trusted proxy IPs/CIDRs <Help text="Reverse proxies allowed to tell rn-huntarr the real client address (X-Forwarded-For). One per line, e.g. 172.18.0.0/16. Leave empty if you use no proxy." /></span>
+        <textarea id="settings-trusted_proxies" rows="3" bind:value={proxies} placeholder="One per line"></textarea>
+      </label>
+      {#if fieldErrors.trusted_proxies}<p class="error small">{fieldErrors.trusted_proxies[0]}</p>{/if}
+    </fieldset>
+
+    <fieldset>
+      <legend>Advanced</legend>
+      <SearchFields fields={advanced} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+
+    <fieldset>
+      <legend>History</legend>
+      <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+
+    <div class="actions save-bar">
+      <button class="primary" disabled={!dirty || busy || Object.keys(local).length > 0}>Save</button>
+      <button type="button" disabled={!dirty || busy} onclick={reset}>Reset</button>
+      {#if status}<span class="small" class:error={status !== 'Saved.'} role="status">{status}</span>{/if}
+    </div>
+  </form>
+{/if}
+
+<style>
+  .settings { gap: 1rem; max-width: 60rem; }
+  .table-wrap { overflow-x: auto; margin-top: 0.75rem; }
+  textarea {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: 0.5rem 0.6rem; font: inherit; resize: vertical;
+  }
+  .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0; }
+</style>

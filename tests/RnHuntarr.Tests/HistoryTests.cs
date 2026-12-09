@@ -172,7 +172,7 @@ public sealed class HistoryPruneTests : IDisposable
             db.History.Add(new HistoryEntry { Timestamp = now.AddDays(-days), DisplayName = name, InstanceId = _h.Instance.Id, App = "sonarr", Operation = "missing" });
         db.SaveChanges();
 
-        Assert.Equal(2, await HistoryPruner.Prune(_h.Db(), _h.Clock));
+        Assert.Equal(2, await DailyPruner.PruneHistory(_h.Db(), _h.Clock));
         Assert.Equal(["edge", "fresh"], _h.Db().History.Select(h => h.DisplayName).Order());
     }
 

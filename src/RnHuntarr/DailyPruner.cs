@@ -1,0 +1,50 @@
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Data;
+
+namespace RnHuntarr;
+
+/// <summary>
+/// Daily clean-up, at start-up and then every 24 h: history past <c>history_retention_days</c> (HIST-05) and
+/// searched-item rows that no longer affect selection (STATE-07).
+/// </summary>
+public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock, ILogger<DailyPruner> log) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
+    public static readonly TimeSpan MinStateAge = TimeSpan.FromDays(30);
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+                var (history, state) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct));
+                if (history + state > 0) log.LogInformation("Pruned {History} history entries and {State} searched-item rows", history, state);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                log.LogError(e, "Daily prune failed; retrying in a day");
+            }
+            try { await Task.Delay(Interval, clock, ct); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
+    public static async Task<int> PruneHistory(HuntarrDb db, TimeProvider clock, CancellationToken ct = default)
+    {
+        var days = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).HistoryRetentionDays;
+        var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-days);
+        return await db.History.Where(h => h.Timestamp < cutoff).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>STATE-07: rows older than max(research_after_hours, 30 days).</summary>
+    public static async Task<int> PruneState(HuntarrDb db, TimeProvider clock, CancellationToken ct = default)
+    {
+        var hours = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours;
+        var age = TimeSpan.FromHours(hours) > MinStateAge ? TimeSpan.FromHours(hours) : MinStateAge;
+        var cutoff = (clock.GetUtcNow() - age).UtcDateTime;
+        return await db.SearchedEntities.Where(s => s.LastSearchedAt < cutoff).ExecuteDeleteAsync(ct);
+    }
+}

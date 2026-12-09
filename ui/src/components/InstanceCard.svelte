@@ -98,6 +98,15 @@
     });
   }
 
+  function resetState() {
+    // STATE-05 / UI-06
+    if (!confirm(`Reset the search state of ${base.name}? Every item becomes eligible to be searched again.`)) return;
+    run(async () => {
+      const r = await post<{ deleted: number }>('/api/state/reset', { instance_id: base.id });
+      note = { ok: true, text: `Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).` };
+    });
+  }
+
   function remove() {
     // UI-06: destructive actions ask first.
     if (!confirm(`Remove ${base.name}? Its search state and stats are deleted; its history stays.`)) return;
@@ -181,6 +190,8 @@
     {#if !isNew}
       <button type="button" disabled={busy || dirty || !base.enabled} onclick={runNow}
         title={dirty ? 'Save first' : 'Start a cycle now'}>Run now</button>
+      <button type="button" disabled={busy} onclick={resetState}
+        title="Forget which items were searched recently, so all become eligible again">Reset state</button>
       <button type="button" class="danger" disabled={busy} onclick={remove}>Remove</button>
     {/if}
     {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
