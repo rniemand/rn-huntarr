@@ -8,6 +8,7 @@
   import Home from './pages/Home.svelte';
   import Placeholder from './pages/Placeholder.svelte';
   import AppPage from './pages/AppPage.svelte';
+  import Logs from './pages/Logs.svelte';
   import type { AppName } from './lib/settings';
 
   let loadError = $state('');
@@ -36,7 +37,6 @@
   const pages: Record<string, string> = {
     '/swaparr': 'Swaparr',
     '/history': 'History',
-    '/logs': 'Logs',
     '/scheduling': 'Scheduling',
     '/settings': 'Settings',
     '/user': 'User',
@@ -62,6 +62,8 @@
       {#key appMatch[1]}
         <AppPage app={appMatch[1] as AppName} />
       {/key}
+    {:else if route.path === '/logs'}
+      <Logs />
     {:else if pages[route.path]}
       <Placeholder title={pages[route.path]} />
     {:else}

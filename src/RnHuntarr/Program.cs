@@ -62,6 +62,7 @@ app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
 app.MapStatsEndpoints();
+app.MapLogEndpoints();
 app.MapPages();
 
 app.Run();

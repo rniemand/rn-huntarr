@@ -25,7 +25,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S13 | Svelte UI shell + login/setup pages | M2 MVP | done |
 | S14 | Apps page (defaults + instances) | M2 MVP | done |
 | S15 | Home dashboard (status, stats, caps, run-now, pause) | M2 MVP | done |
-| S16 | Log streaming (SSE) + Logs page | M2 MVP | todo |
+| S16 | Log streaming (SSE) + Logs page | M2 MVP | done |
 | S17 | Docker image | M2 MVP | todo |
 | S18 | Lidarr strategies | M3 Breadth | todo |
 | S19 | Readarr strategies | M3 Breadth | todo |
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S16:** `LogEndpoints.cs`: `GET /api/logs/stream?app=all|system|<app>&instance=<id>` (session required). `LogTail` polls the newest `{stem}*.log` once a second (read-only, `FileShare.ReadWrite|Delete`), returns complete lines only (≤ 100 per file per poll), drains the old file before following a roll-over, and restarts at 0 on truncation. Backlog: the last 5 KB of each file, merged by line timestamp, trimmed to 5 KB total, first cut-off line dropped. `all` mode prefixes `[SYSTEM]`, `[SONARR]`, … (Swaparr included). Each line is one `data:` event; `: keep-alive` after 15 s of silence; 11th open stream → 429 (count per host, not static). Streams end on client disconnect or `ApplicationStopping` (ARCH-06). Bad `app` → 400, unknown instance → 404.
+- **S16 instance filter:** `instance=<id>` resolves to that instance's app log (so `app` must be `all` or that app, else 400) and keeps entries tagged ` - [<name>] `; continuation lines (stack traces) follow their entry. Names are matched as text, so a renamed instance's older lines no longer match; deleted instances can still be filtered.
+- **S16 UI:** `pages/Logs.svelte` (`EventSource`): source (All, 4 apps, Swaparr, System), instance (from `/api/status`, loaded once per visit), minimum level, search with match count + clear, auto-scroll, clear view, Live/Reconnecting/Disconnected badge (a refused stream re-checks the session, then retries in 5 s). Level filter and search are client-side; keeps the last 5000 lines; rendered as text in a `<pre>`.
+- **S16 verified** in the browser on a fresh dev DB: backlog of the system log on open, live `[RADARR]` lines from an unreachable Radarr instance after Run now, Radarr + instance + "Warnings and errors" showed only the Offline line, search "next cycle" → 1 matching. The 429 limit is covered by a test, not checked by hand.
 
 - **S15:** `Engine/StatsEndpoints.cs`: `GET /api/stats` (all four apps always present, every live instance listed, zeros without a stats row), `POST /api/stats/reset` (`{instance_id}` / `{app}` / no body = all; body read by hand because a JSON parameter makes routing skip body-less requests, which then hit the page fallback as 404), `GET /api/hourly-caps` (`commands_this_hour`, `items_this_hour`, `limit` = override or cap, plus `hourly_cap` and `cap_override`). `HuntContext.HourStartOf(clock)` is the one place that computes the cap bucket.
 - **S15 UI:** `pages/Home.svelte` polls status, stats and caps every 30 s and 3 s after any action. Per app card: totals, Run now (all enabled), Reset counters (confirm). Per instance row: Online / Offline / Disabled / Paused / Not checked yet badge, hunting now / next cycle, hunted & upgraded, cap bar (green, amber ≥ 80 %, red at limit; "scheduled limit" badge when `cap_override` is set), Run now, Pause/Resume, last result. Unconfigured apps are dimmed with an "Add an instance" link.
