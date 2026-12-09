@@ -10,7 +10,7 @@ and this plan disagree, the spec wins; fix the plan.
 
 | # | Slice | Milestone | Status |
 |---|---|---|---|
-| S01 | Solution scaffold, health, CI | M0 Foundation | todo |
+| S01 | Solution scaffold, health, CI | M0 Foundation | done |
 | S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | todo |
 | S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | todo |
 | S04 | Settings & instance API | M0 Foundation | todo |
@@ -251,4 +251,7 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
-- *(none yet)*
+- **S01:** License is **MIT** (owner decision, OPS-07). `global.json` pins SDK 10.0.x (`latestFeature`) because .NET 11 SDKs may also be installed. `Directory.Build.props` sets `TreatWarningsAsErrors` so "no warnings" is enforced by the build. Solution uses the `.slnx` format.
+- **S01:** API JSON is `snake_case` globally (`ConfigureHttpJsonOptions`), matching the spec's field names (`has_api_key`, `commands_this_hour`, …).
+- **S01:** `TimeProvider` is registered as a DI singleton; later slices take it from DI so tests can swap in `FakeTimeProvider`. Endpoint tests use `WebApplicationFactory<Program>` with `CONFIG_DIR` pointed at a temp dir.
+- **S01 follow-up (S17/S27):** `/api/system/info` `timezone` is `TimeZoneInfo.Local.Id`, which is IANA on Linux/Docker but a Windows ID (e.g. "Alberta Standard Time") on Windows dev boxes. Fine for the container; convert if Windows ever matters.
