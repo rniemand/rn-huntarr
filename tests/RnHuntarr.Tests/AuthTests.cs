@@ -152,6 +152,22 @@ public sealed class AuthTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Sessions_survive_a_restart_because_the_key_ring_is_persisted()
+    {
+        var jar = new CookieContainer();
+        string dir;
+        await using (var first = new TestApp { KeepConfigDir = true })
+        {
+            dir = first.ConfigDir;
+            Assert.Equal(HttpStatusCode.OK, (await first.Api(jar: jar).GetAsync("/api/status")).StatusCode);
+        }
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(dir, "data-protection"), "key-*.xml")); // SEC-01: generated and kept
+
+        await using var second = new TestApp(configDir: dir); // same CONFIG_DIR, a new process' worth of services
+        Assert.Equal(HttpStatusCode.OK, (await second.Api(signIn: false, jar: jar).GetAsync("/api/status")).StatusCode); // SEC-03
+    }
+
+    [Fact]
     public async Task Login_is_rate_limited()
     {
         var client = _app.Api(signIn: false);

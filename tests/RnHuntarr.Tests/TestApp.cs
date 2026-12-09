@@ -17,13 +17,16 @@ namespace RnHuntarr.Tests;
 /// <paramref name="clock"/>, the engine runs on fake time and start-up jitter comes from <paramref name="jitterMs"/>.
 /// </summary>
 public sealed class TestApp(Action<IServiceCollection>? configureServices = null, FakeTimeProvider? clock = null, Func<int>? jitterMs = null,
-    Dictionary<string, string>? settings = null)
+    Dictionary<string, string>? settings = null, string? configDir = null)
     : WebApplicationFactory<Program>
 {
     public const string Username = "tester";
     public const string Password = "test-password-123";
 
-    public string ConfigDir { get; } = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", Guid.NewGuid().ToString("N"));
+    public string ConfigDir { get; } = configDir ?? Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", Guid.NewGuid().ToString("N"));
+
+    /// <summary>Leave CONFIG_DIR on disposal, so a second TestApp can start on it (a restart).</summary>
+    public bool KeepConfigDir { get; set; }
     public FakeArr Arr { get; } = new(clock);
     public FakeHttpClientFactory Clients => field ??= new(Arr);
 
@@ -54,7 +57,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     {
         await base.DisposeAsync();
         SqliteConnection.ClearAllPools(); // pooled connections keep the db file open on Windows
-        if (Directory.Exists(ConfigDir)) Directory.Delete(ConfigDir, recursive: true);
+        if (!KeepConfigDir && Directory.Exists(ConfigDir)) Directory.Delete(ConfigDir, recursive: true);
     }
 }
 

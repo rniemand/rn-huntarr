@@ -48,6 +48,14 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.RespectNullableAnnotations = true; // SEC-11: null is not a valid value for a non-nullable field
 });
 
+// §16: the API description, so it can be scripted. Behind sign-in like the rest of /api.
+builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
+{
+    doc.Info = new() { Title = "rn-huntarr API", Version = SystemEndpoints.Version.Split('+')[0],
+        Description = "Session cookie auth (POST /api/auth/login); non-GET requests need the X-CSRF-Token header echoing the XSRF-TOKEN cookie." };
+    return Task.CompletedTask;
+}));
+
 var app = builder.Build();
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
 
@@ -61,6 +69,7 @@ using (var scope = app.Services.CreateScope())
 app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}", SystemEndpoints.Version, configDir);
 
 Auth.UseAuth(app);
+app.MapOpenApi("/api/openapi.json");
 app.MapAuthEndpoints();
 app.MapUserEndpoints();
 app.MapSystemEndpoints();

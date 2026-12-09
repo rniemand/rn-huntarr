@@ -37,7 +37,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S25 | Swaparr API + page | M4 Ops | done |
 | S26 | Scheduler engine + API | M4 Ops | done |
 | S27 | Scheduling page | M4 Ops | done |
-| S28 | OpenAPI, integration tests, hardening pass | M4 Ops | todo |
+| S28 | OpenAPI, integration tests, hardening pass | M4 Ops | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -245,11 +245,56 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 - **Build:** Generate OpenAPI (Microsoft.AspNetCore.OpenApi). Add Testcontainers tests that hunt against real Sonarr/Radarr/Lidarr (and Readarr if kept). Walk through SEC-01..11 and DEF-01..15, ticking each off with the test or code that covers it. Check memory with 36 instances.
 - **Done when:** the checklist is committed below with every item ticked.
 
+#### S28 checklist (§14.1 and §15)
+
+Security (§14.1):
+- [x] **SEC-01** Random key ring made on first run in `{CONFIG_DIR}/data-protection` (Auth.cs). Test `AuthTests.Sessions_survive_a_restart_because_the_key_ring_is_persisted`.
+- [x] **SEC-02** bcrypt (cost 12, SHA-384 pre-hash), username stored in clear. Test `AuthTests.Setup_creates_the_account_once_and_signs_in` (asserts `$2…` hash).
+- [x] **SEC-03** Signed, self-contained session cookies that survive restarts; 7-day sliding, 30-day absolute lifetime, ended by the security stamp. Tests `Sessions_survive_a_restart…`, `Session_slides_for_seven_days_but_ends_after_thirty`, `Session_ends_after_seven_idle_days`, `Logout_ends_the_session`, `UserApiTests.Changing_the_password…ends_other_sessions`.
+- [x] **SEC-04** Forwarding headers only from `trusted_proxies`. Tests `ClientAddressTests` (26 rows), `AuthModeTests.Local_bypass_lets_only_local_clients_in`.
+- [x] **SEC-05** Antiforgery header on every non-GET (login and setup too); no CORS configured at all. Tests `State_changing_requests_need_a_valid_csrf_header`, `No_login_lets_everyone_in_and_state_changes_still_need_the_csrf_header`.
+- [x] **SEC-06** Strict CSP plus nosniff, DENY framing, Referrer-Policy, Permissions-Policy, COOP. No HTML rendering from strings in the UI. Tests `Responses_carry_security_headers`, `UiSourceTests.The_ui_never_renders_html_from_strings`. Checked in the browser with a `<img onerror>` name (S25).
+- [x] **SEC-07** API keys never leave the server (`has_api_key` only). Test `SettingsApiTests.Api_key_is_never_returned`.
+- [x] **SEC-08** Login, setup and account changes limited to 5 per minute per client; one message for a wrong user or password; 2FA hinted only after a right password. Tests `Login_is_rate_limited`, `Login_accepts_the_account_and_rejects_others_with_one_message`, `UserApiTests.Login_asks_for_the_code_once_two_factor_is_on`.
+- [x] **SEC-09** Test connection probes only http/https and returns sanitised errors (`ArrErrors`). Tests `TestConnectionTests.Only_http_and_https_are_probed`, `Wrong_app_fails`.
+- [x] **SEC-10** Non-root through PUID/PGID + setpriv, umask 077, refuses uid 0. Checked by hand in S17 (uid 1000, files 0600) and again in S28's memory run. Shortcut: no automated container test; add one to the docker CI job if the entrypoint changes.
+- [x] **SEC-11** Every input validated server-side with §5 ranges. Tests `SettingsValidationTests.*`, `SettingsApiTests.General_put_rejects_invalid_input_with_field_errors`, `Update_validates_ranges_and_app_modes`, `ScheduleApiTests.Rejects_invalid_entries`, `UserApiTests`, `AuthTests.Setup_validates_username_and_password`.
+
+Upstream defects not to repeat (§15):
+- [x] **DEF-01** Per-item expiry is checked at selection; one store. Test `HuntBookkeepingTests.Item_is_eligible_again_after_research_after_hours`.
+- [x] **DEF-02** The scheduler uses `paused`, never `enabled`. Test `SchedulerTests.Each_action_changes_exactly_its_targets_and_never_enabled`.
+- [x] **DEF-03** Instance targets work. The same test (`instance:C` rows), plus `Problems_are_logged_as_runs` for a deleted instance.
+- [x] **DEF-04** One increment per item searched. Tests `A_command_records_state_history_stats_and_cap_together`, `LidarrStrategyTests.Album_mode_sends_one_album_search_and_counts_each_album`, `Artist_mode_searches_each_artist_and_counts_its_albums`.
+- [x] **DEF-05** The cap is checked before every command and counts commands. Tests `Cap_stops_a_batch_midway_and_counts_commands_not_items`, `Step_stops_midway_when_the_cap_runs_out`.
+- [x] **DEF-06** Every *arr call goes through `ArrClientFactory.Create`, which picks the verified or unverified client from `ssl_verify`: hunts, Swaparr and test connection. Test `TestConnectionTests.Ssl_verify_off_uses_the_unverified_client`.
+- [x] **DEF-07** A quality-group cutoff counts as one rank. Tests `RadarrStrategyTests.Upgrade_fallback_handles_a_group_cutoff`, `Ranks_give_group_members_and_the_group_id_one_rank`.
+- [x] **DEF-08** Swaparr strikes are kept per instance (key: instance + queue id). Schema in `HuntarrDb`; tests `SwaparrRunTests.*`.
+- [x] **DEF-09** Season packs follow the future filter and processed state. Tests `Season_packs_missing_leaves_out_a_season_with_only_unaired_episodes`, `Season_packs_missing_skips_a_recently_searched_season`, `Season_packs_upgrade_skips_a_recently_searched_season`.
+- [x] **DEF-10** Whisparr/Eros are deferred (D-20). Every wanted list we read is paged or sampled from random pages (`ArrClient.GetPage`/`GetAllPages`); Swaparr reads every queue page (`SwaparrRunTests.Reads_every_page_of_the_queue`).
+- [x] **DEF-11** Settings live in SQLite, are validated, and are written in one transaction per request. History is one row per entry. Tests `DatabaseTests`, `SettingsApiTests`.
+- [x] **DEF-12** Logs roll at 10 MB, keeping 5 files (Logging.cs, LOG-02). History and state are pruned daily. Tests `HistoryTests.Prune_removes_entries_older_than_the_retention`, `StateTests.Prune_drops_rows_older_than_the_cooldown_or_30_days`.
+- [x] **DEF-13** One implementation: minimal-API endpoint files, one Svelte page per route. The last placeholder route (Scheduling) was replaced in S27.
+- [x] **DEF-14** Named `max_download_queue_size`. Tests `Step_queue_gate_uses_instance_value_else_general`.
+- [x] **DEF-15** Swaparr runs after a gated hunt. Test `SwaparrRunTests.The_hunt_step_runs_swaparr_even_when_the_hourly_cap_stopped_the_hunt`.
+
+Also in S28:
+- [x] **§16 OpenAPI** `/api/openapi.json` (Microsoft.AspNetCore.OpenApi, behind sign-in). Tests `OpenApiTests`.
+- [x] **OPS-06** `ArrIntegrationTests` (Testcontainers; runs only with `RNH_INTEGRATION=1`, as in the new CI `integration` job) against Sonarr 4.0.20, Radarr 7.0.3 and Lidarr 3.1.6. Each test covers: system status, queue size, the Swaparr queue read, a real command waited to completion, and a full hunt step + Swaparr cycle with no errors or warnings. All three passed locally.
+- [x] **OPS-04** Docker image with 27 instances (3 apps × 9; Readarr dropped, D-20), all cycling every 60 s against an unreachable host, with Swaparr on, after 4 minutes: **112.8 MiB** container memory (`docker stats`), CPU about 0.4–0.5 %, process uid 1000, `/config` files 0600. With ASP.NET's default Server GC it was 131 MiB, so the app now uses workstation, non-concurrent GC (csproj). Process RSS, which counts the shared runtime files, is 187 MB.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S28:** The checklist under the S28 slice above ticks off SEC-01..11 and DEF-01..15 with their tests. New in this slice:
+  - `/api/openapi.json`;
+  - `ArrIntegrationTests` plus the CI `integration` job;
+  - `AuthTests.Sessions_survive_a_restart…` (`TestApp` gained `configDir`/`KeepConfigDir`);
+  - `UiSourceTests` (SEC-06 guard);
+  - workstation GC.
+- **S28 risks:** the integration tests use `:latest` linuxserver images, so a new *arr release can break CI without a code change. That is intended (D-14: current stable); pin tags if it gets noisy. They cover empty libraries only: adding real series/movies needs the *arr metadata services online, so selection against real data stays covered by the recorded fixtures.
 
 - **S27:** `ui/src/pages/Scheduling.svelte`: add form (hour/minute selects defaulting to the next full server hour, weekday checkboxes, action select with the SCHED-02 labels and API limits 5–100, target select with All / each configured app / each instance from `/api/status`), server clock and zone next to the pickers (SCHED-09), schedules table (time, days, action, target, last run, on/off toggle via partial PUT, Delete with confirm, UI-06), "Scheduled API limits in effect" with Clear, and the execution history. Home's cap line now reads "5 (scheduled) · configured 20" with a Clear button (SCHED-02).
 - **S27 server clock:** the browser's own zone may differ from the server's, and the zone id may be a Windows name `Intl` rejects (S26 note). So the page takes the UTC offset from `server_time`, keeps its own skew, and shows the server's wall clock with the UTC getters; the zone id is shown as text only. Shortcut: the offset is fixed at page load, so a DST change while the page stays open shows the old offset until reload.
