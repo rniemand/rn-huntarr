@@ -1,6 +1,6 @@
 # rn-huntarr — Product Specification & Requirements
 
-**Status:** Draft v4 (decisions applied, see §19) · **Date:** 2026-12-09
+**Status:** Draft v5 (decisions applied, see §19) · **Date:** 2026-12-09
 **Source analysed:** [elfhosted/newtarr](https://github.com/elfhosted/newtarr) @ `adfd605` (a fork of Huntarr v6.6.3, Python/Flask, ~37k lines incl. UI)
 
 This document describes *what* the replacement must do. It captures every user-facing feature of the reference
@@ -151,8 +151,8 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 - **CFG-02** Unknown/missing settings fall back to app defaults, then built-in defaults (forward-compatible upgrades via DB migrations).
 - **CFG-04** Max 9 instances per app; an app may have 0 instances (app then shows "not configured").
 - **CFG-05** Instances are keyed by `id`; renaming keeps their history, state and stats.
-- **CFG-07** Deleting an instance soft-deletes it: its loop, state (STATE-08), strikes and stats are removed; its history stays until retention, shown as "`<name>` (deleted)".
 - **CFG-06** Changing an instance's `sleep_duration` takes effect at its next sleep; editing URL/key takes effect at its next cycle.
+- **CFG-07** Deleting an instance soft-deletes it: its loop, state (STATE-08), strikes and stats are removed; its history stays until retention, shown as "`<name>` (deleted)".
 
 ### 5.2 General settings (`general`)
 
@@ -209,7 +209,8 @@ Each cycle, in order:
 
 Errors inside one step MUST be logged and MUST NOT abort the other steps or other instances.
 - **HUNT-12** Saving an instance whose `api_url` matches another instance of the same app type MUST be rejected (it would double-search).
-- **HUNT-13** "Run now" starts a cycle immediately but does not bypass the hourly cap or queue limit.
+- **HUNT-13** "Run now" starts a cycle immediately but does not bypass the hourly cap or queue limit. If the instance is mid-cycle it is a no-op (the API reports `already_running`); if it is paused it is rejected.
+- **HUNT-14** A newly started loop (app start, instance enabled/created) runs its first cycle after a random 0–30 s delay, so instances don't all hit their *arrs at once after a restart.
 
 ### 6.2 Common hunt rules
 
@@ -303,11 +304,11 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 ### 8.1 Hourly cap — `CAP`
 
 - **CAP-00** The cap is **per instance** (D-5) and counts **search commands sent** to that *arr (D-3): one `EpisodeSearch`/`SeasonSearch`/`MoviesSearch`/`AlbumSearch`/`ArtistSearch`/`BookSearch` = 1, however many items it covers. (Upstream: per app type, counting items — one season pack could eat the whole cap.)
-- **CAP-01** Counters are bucketed by clock hour (store `hour_start` with the count) so the bucket rolls over at :00 without a reset job and survives restarts.
+- **CAP-01** Counters are bucketed by clock hour (store `hour_start` with the count) so the bucket rolls over at :00 without a reset job and survives restarts. The bucket also counts items searched (for CAP-04 display only).
 - **CAP-02** Checked before hunting **and** before every search command; when exhausted the batch stops (fixes DEF-05). Remaining items wait for the next cycle.
 - **CAP-03** Log a warning at 80 % and when reached.
-- **CAP-05** Effective cap = `cap_override` if set (SCHED-02), else the instance's `hourly_cap`.
 - **CAP-04** `GET /api/hourly-caps` → per instance `{instance_id, app, commands_this_hour, items_this_hour, limit}`; dashboard shows "commands N / limit" (and items searched) per instance with colour states (normal / ≥80 % / reached), refreshed every 30 s or pushed.
+- **CAP-05** Effective cap = `cap_override` if set (SCHED-02), else the instance's `hourly_cap`.
 
 ### 8.2 Queue limit — see HUNT-06. Queue size = `totalRecords` of `GET queue?page=1&pageSize=1` (Sonarr/Radarr) or `totalRecords` / list length for Lidarr/Readarr v1 (whichever the response shape gives).
 
@@ -336,7 +337,7 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 - **SWAP-06** `dry_run` MUST log "Would Remove"/"Would Re-remove" and never delete.
 - **SWAP-07** API: `GET /api/swaparr/status` → `{enabled, settings, statistics:{instance_id:{total_tracked, currently_striked, removed}}}`; `GET|PUT /api/settings/swaparr`; `POST /api/swaparr/reset {instance_id?}` clears strikes (one instance or all).
 - **SWAP-08** UI: Swaparr page with settings form, "Beta – only for torrent users" note, and a status table per instance listing currently tracked items (name, status, strikes, last strike), with each instance's opt-in toggle. Item names MUST be rendered as text (XSS, §14.1).
-- **SWAP-09** Swaparr removals MUST be written to History under app `swaparr` (the history store supports it; upstream never writes) and to the Swaparr stat.
+- **SWAP-09** Swaparr removals MUST be written to History under app `swaparr` (the history store supports it; upstream never writes) and counted in the per-instance `removed` statistic (SWAP-07).
 
 ---
 
@@ -364,8 +365,8 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 - **SCHED-05** Enable/disable MUST NOT destroy the user's own per-instance `enabled` choices (upstream flips every instance's `enabled` flag, so "enable" re-enables instances the user had deliberately disabled — DEF-02). Use the separate `paused` flag (§5.1); the dashboard also offers Pause/Resume per instance.
 - **SCHED-06** Keep an in-memory (SHOULD be persisted) execution log of the last 50 runs `{timestamp, id, action, target, status: success|error|skipped|info, message}`; `GET /api/schedules/history`.
 - **SCHED-07** API: CRUD on `/api/schedules` (validated).
-- **SCHED-09** Schedule times use the container timezone (`TZ`); the UI shows the server time and zone next to the pickers.
 - **SCHED-08** UI Scheduling page: hour/minute pickers, day checkboxes, action select, app/instance select (populated from configured instances), Add button, list of schedules with delete, empty state, execution history.
+- **SCHED-09** Schedule times use the container timezone (`TZ`); the UI shows the server time and zone next to the pickers.
 
 ## 13. Logs — `LOG`
 
@@ -385,8 +386,8 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 - **AUTH-02** First run (no user) → **Setup** wizard: create account (username ≥3 chars, password ≥8 chars, confirm) → choose auth mode (default Login) → optional 2FA → done. The wizard MUST also run when No-login is later switched back to Login with no user.
 - **AUTH-03** Login: username + password (+ 6-digit TOTP if enabled); response distinguishes "2FA required"; session cookie `HttpOnly`, `SameSite=Lax`, sliding 7-day expiry, 30-day absolute lifetime (SEC-03); logout clears it. Unauthenticated page requests → redirect to `/login`; API → 401 JSON.
 - **AUTH-04** User page: change username (requires password), change password (requires current), enable 2FA (QR code + secret with copy button, verify code to activate), disable 2FA (requires password **and** current code).
-- **AUTH-06** Recovery: starting the container with env `RESET_AUTH=true` deletes the user (incl. 2FA), sets `auth_mode=login` and reopens the setup wizard; all other settings are kept. Logged as a warning; the env var must be removed afterwards.
 - **AUTH-05** In bypass modes the UI hides the user menu (`GET /api/auth/mode` → `{mode, authenticated}`).
+- **AUTH-06** Recovery: starting the container with env `RESET_AUTH=true` deletes the user (incl. 2FA), sets `auth_mode=login` and reopens the setup wizard; all other settings are kept. Logged as a warning; the env var must be removed afterwards.
 
 ### 14.1 Security requirements (from upstream audit — must be fixed, not ported)
 
@@ -474,8 +475,8 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-03** No import of newtarr/Huntarr config (D-7). A fresh start opens the setup wizard.
 - **OPS-04** Resource use: idle CPU ≈ 0; memory SHOULD stay < 150 MB with 4 apps × 9 instances.
 - **OPS-05** Reasonable load on *arr: never fetch full libraries more often than once per cycle per instance; prefer `wanted/*` endpoints with random-page sampling.
-- **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
 - **OPS-06** xUnit tests for every selection strategy, the cap/state logic and the Swaparr decision table, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr/Readarr containers (Testcontainers) in CI.
+- **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
 
 ## 19. Decisions
 

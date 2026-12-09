@@ -1,0 +1,254 @@
+# rn-huntarr — Implementation plan
+
+Breaks [SPEC.md](SPEC.md) into small slices. Each slice is one branch and one PR. It should be reviewable in one sitting,
+leave `main` green, and add something that can be demoed or tested. Requirement IDs refer to the spec. If the spec
+and this plan disagree, the spec wins; fix the plan.
+
+**Status legend:** `todo` · `doing` · `done` · `skip`
+
+## Progress
+
+| # | Slice | Milestone | Status |
+|---|---|---|---|
+| S01 | Solution scaffold, health, CI | M0 Foundation | todo |
+| S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | todo |
+| S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | todo |
+| S04 | Settings & instance API | M0 Foundation | todo |
+| S05 | *arr HTTP client + test connection | M0 Foundation | todo |
+| S06 | Supervisor + instance loop skeleton, run-now, pause | M1 Engine | todo |
+| S07 | Hunt bookkeeping: state, cap, queue gate, history/stats writes, candidate selector | M1 Engine | todo |
+| S08 | Radarr strategies | M1 Engine | todo |
+| S09 | Sonarr `episodes` (missing + upgrade) | M1 Engine | todo |
+| S10 | Sonarr `season_packs` (missing + upgrade) | M1 Engine | todo |
+| S11 | Sonarr `shows` missing | M1 Engine | todo |
+| S12 | Auth core: setup, login, sessions, CSRF, headers | M2 MVP | todo |
+| S13 | Svelte UI shell + login/setup pages | M2 MVP | todo |
+| S14 | Apps page (defaults + instances) | M2 MVP | todo |
+| S15 | Home dashboard (status, stats, caps, run-now, pause) | M2 MVP | todo |
+| S16 | Log streaming (SSE) + Logs page | M2 MVP | todo |
+| S17 | Docker image | M2 MVP | todo |
+| S18 | Lidarr strategies | M3 Breadth | todo |
+| S19 | Readarr strategies | M3 Breadth | todo |
+| S20 | History API + page + retention | M3 Breadth | todo |
+| S21 | Settings page + state summary/reset | M3 Breadth | todo |
+| S22 | Local-bypass & no-login modes | M3 Breadth | todo |
+| S23 | User page + TOTP 2FA | M3 Breadth | todo |
+| S24 | Swaparr engine | M4 Ops | todo |
+| S25 | Swaparr API + page | M4 Ops | todo |
+| S26 | Scheduler engine + API | M4 Ops | todo |
+| S27 | Scheduling page | M4 Ops | todo |
+| S28 | OpenAPI, integration tests, hardening pass | M4 Ops | todo |
+
+The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
+
+## Conventions (apply to every slice)
+
+- **Layout:** `src/RnHuntarr` (ASP.NET Core host + engine), `tests/RnHuntarr.Tests` (xUnit), `ui/` (Svelte 5 + Vite, built into the host's `wwwroot`). Split into more projects only when it pays off.
+- **Branch:** `slice/SNN-short-name`. Commit messages cite requirement IDs.
+- **Tests:** every new piece of non-trivial logic gets xUnit tests (OPS-06). Use recorded *arr JSON fixtures in `tests/Fixtures/<app>/` with a fake `HttpMessageHandler`, and a fake clock (`TimeProvider`) for anything time-based.
+- **Definition of done:** `dotnet build` with no warnings, `dotnet test` green, `npm run build` (once `ui/` exists) green, this file's status and Notes updated, and the spec updated if behaviour was decided or changed.
+- **No upstream code** (OPS-07): implement from the spec only.
+
+---
+
+## M0 — Foundation
+
+### S01 Solution scaffold, health, CI
+- **Spec:** ARCH-01, ARCH-04, ARCH-07, OPS-07, `/ping`, `/api/system/info`
+- **Build:** .NET 10 solution with the layout above. Config dir from `CONFIG_DIR` (default `/config`, `./config` in Development). Port from `PORT` (default 9705). `GET /ping` → `{"status":"OK"}`. `GET /api/system/info` → version, server time, TZ, uptime. GitHub Actions workflow: build + test. `.editorconfig`, `.gitignore`. Pick a LICENSE (ask the owner; OPS-07).
+- **Done when:** `dotnet run` serves `/ping`; CI runs on PRs.
+
+### S02 SQLite schema, migrations, settings model + validation
+- **Spec:** ARCH-08, §5.1–5.3, CFG-01, CFG-02, SEC-11
+- **Build:** SQLite at `{CONFIG_DIR}/rn-huntarr.db` with versioned migrations (EF Core recommended; record the choice in Notes). Tables: `general_settings`, `swaparr_settings`, `app_defaults`, `instances` (all §5.1 keys + app-specific keys, `deleted_at`). Typed settings records with built-in defaults and range validation that returns field-level errors. Seed defaults on first run. Writes are transactional.
+- **Done when:** unit tests cover every range in §5 and the default fallback (CFG-02); a fresh start creates the DB.
+
+### S03 Logging
+- **Spec:** LOG-01, LOG-02, LOG-05, CFG-10, `debug_mode`
+- **Build:** Serilog, one file per app plus `rn-huntarr.log` under `{CONFIG_DIR}/logs/`, plus stdout. Line format per LOG-01, with the instance name on each line. Rotate at 10 MB, keeping 5 files. A redaction enricher masks API keys. Level switch (`LoggingLevelSwitch`) driven by `debug_mode`.
+- **Done when:** a test proves redaction; toggling debug changes the level without restart.
+
+### S04 Settings & instance API
+- **Spec:** §16 settings/apps/instances rows, CFG-04, CFG-05, CFG-06 (signal only), CFG-07, HUNT-12, STATE-08, SEC-07, SEC-11
+- **Build:** `GET/PUT /api/settings/general`, `GET/PUT /api/settings/swaparr`, `GET/PUT /api/apps/{app}/defaults`, `GET/POST /api/apps/{app}/instances`, `GET/PUT/DELETE /api/instances/{id}`. Validation errors are 400 with field errors. The API key is never returned (only `has_api_key`). Enforce max 9 instances, unique name, and unique `api_url` per app. Delete is a soft delete: it removes state, strikes and stats but keeps history. Publish a "settings changed" in-process event for S06.
+- **Done when:** API tests cover create/update/delete, duplicate URL, the 10th instance, and key masking. No auth yet; the API is local dev only until S12.
+
+### S05 *arr HTTP client + test connection
+- **Spec:** HUNT-04, HUNT-24, HUNT-25, HUNT-26, §8.2, SEC-09, `POST /api/instances/test-connection`
+- **Build:** a typed `ArrClient` per instance (API version by app: v3 Sonarr/Radarr, v1 Lidarr/Readarr). It sends `X-Api-Key` and a User-Agent, and honours `api_timeout` and `ssl_verify` (named `HttpClient` handlers for verify on/off). Helpers:
+  - `GetSystemStatus`
+  - `GetQueueSize`
+  - `GetPaged<T>` with retry/back-off
+  - `PostCommand`
+  - `WaitForCommand`, which polls and is cancellable
+
+  The test-connection endpoint accepts http/https only and maps errors to friendly messages (DNS, refused, 401, 403, 404, 5xx, timeout). With `instance_id`, it reuses the stored key.
+- **Done when:** fixture tests cover the error mapping, paging retry, and command poll outcomes.
+
+## M1 — Engine
+
+### S06 Supervisor + instance loop skeleton
+- **Spec:** ARCH-02, ARCH-03, ARCH-05, ARCH-06, HUNT-01, HUNT-03, HUNT-04, HUNT-10, HUNT-11, HUNT-13, HUNT-14, HUNT-27, RESET-01, CFG-06, `GET /api/status`, pause/resume endpoints
+- **Build:**
+  - **Supervisor:** a `BackgroundService` that reconciles loops against enabled instances that have a URL and key. It runs on the settings-changed event and every 15 s, and restarts crashed loops with back-off.
+  - **Instance loop:** jitter on start, reload settings, pause gate, connection check, then a hunt step (a no-op hook for now), then record the result and next-cycle time, then an interruptible sleep. Sleep wakes on shutdown, run-now, or a settings change.
+  - **In-memory status per instance:** idle/running/sleeping, online, last result, next cycle.
+  - **Endpoints:**
+    - `POST /api/run-now/{app}` and `POST /api/run-now/instance/{id}`, returning `already_running` when mid-cycle
+    - `POST /api/instances/{id}/pause` and `/resume`
+    - `GET /api/status`
+  - **Shutdown:** clean within 10 s.
+- **Done when:** tests use a fake clock and fake client to show start/stop on enable/disable/delete, crash restart, run-now wake, a paused instance idling, and shutdown.
+
+### S07 Hunt bookkeeping
+- **Spec:** §7 STATE-01–04, §8.1 CAP-00–03 and CAP-05, HUNT-05–08, HUNT-20–23, HUNT-28, HIST-01 (write), STAT-01 (write), OPS-05
+- **Build:**
+  - **Tables:** `searched_entities`, `hourly_caps` (`instance_id`, `hour_start`, `commands`, `items`), `history`, `stats`.
+  - **`HuntContext`:** one per cycle. Strategies call `CanSendCommand()` and `RecordCommand(items[], operation, displayNames)`. These do the HUNT-23 work in one transaction and enforce the cap before each command.
+  - **Shared `CandidateSelector`:** filters monitored, future/undated and recently searched, then random-samples (HUNT-28). It takes an injectable `Random`.
+  - **Loop wiring:**
+    - HUNT-05: cap gate
+    - HUNT-06: queue gate (instance override, else general)
+    - HUNT-07/08: missing and upgrade dispatch to the per-app strategy interface
+  - **Logging:** warn at 80 % and at 100 % of the cap (CAP-03).
+- **Done when:** unit tests cover cap rollover at :00, the cap stopping a batch mid-way, cap override precedence, re-eligibility after N hours, select-after-filter count, and the queue gate including the "error → proceed" case.
+
+### S08 Radarr strategies
+- **Spec:** HUNT-RA-1, HUNT-RA-2 (DEF-07), HUNT-22 (`release_type`)
+- **Build:** Missing and upgrade strategies. Prefer `wanted/missing` and `wanted/cutoff` when available, falling back to `movie` (+ `qualityprofile` rank calculation with group ids). Verify against current Radarr v5 and note which path was used.
+- **Done when:** fixture tests cover each `release_type`, undated movies, and a group-id cutoff. A manual run against a real Radarr triggers a search and shows it in its History.
+
+### S09 Sonarr `episodes`
+- **Spec:** HUNT-SN-1, HUNT-SN-4, HUNT-21 (series monitored)
+- **Build:** Random-page sampling of `wanted/missing` and `wanted/cutoff` with `includeSeries=true` (max 3 pages). Group by series, one `EpisodeSearch` per series, then wait.
+- **Done when:** fixture tests cover the page top-up, unaired upgrades being dropped, and one cap unit per series command.
+
+### S10 Sonarr `season_packs`
+- **Spec:** HUNT-SN-2, HUNT-SN-5, DEF-09
+- **Build:** Missing: group all wanted/missing into seasons, apply `skip_future`, `SeasonSearch`. Upgrade: sample 10 × `upgrade_count`, group, skip recent seasons. Both record the season key and each episode.
+- **Done when:** tests cover a future-only season being excluded and a recently searched season being skipped.
+
+### S11 Sonarr `shows`
+- **Spec:** HUNT-SN-3
+- **Build:** Shuffle monitored series and inspect at most 50 per cycle. Run an `EpisodeSearch` for the missing aired episodes of each sampled series, and record the series and its episodes.
+- **Done when:** tests cover the 50-series inspection cap and the series key in cooldown.
+
+## M2 — MVP (auth, UI, Docker)
+
+### S12 Auth core
+- **Spec:** AUTH-01 (Login mode only), AUTH-02, AUTH-03, AUTH-06, OPS-03, SEC-01, SEC-02, SEC-03, SEC-05, SEC-06 (headers/CSP), SEC-08
+- **Build:**
+  - **Credentials:** a `user` table with password hashing (argon2id or bcrypt).
+  - **Sessions:** cookie auth with the Data Protection key ring persisted to `{CONFIG_DIR}/data-protection`. Sessions are persisted, with a 7-day sliding and 30-day absolute lifetime.
+  - **Endpoints:** `POST /api/auth/setup` (only when no user exists), `login`, `logout`, `GET /api/auth/mode`.
+  - **Request handling:** unauthenticated API → 401; pages → `/login`; open paths are `/ping`, static assets, login and setup.
+  - **Protection:** antiforgery token via header on all state-changing requests, a login rate limiter, and security headers + CSP.
+  - **Recovery:** `RESET_AUTH=true` handling.
+- **Done when:** tests cover setup-once, login and bad login (generic error), 401 vs redirect, CSRF rejection, and the reset flag.
+
+### S13 Svelte UI shell
+- **Spec:** UI-01, UI-05, AUTH-02 (wizard UI), AUTH-03 (login UI), SEC-06
+- **Build:** `ui/` with Svelte 5 + Vite + TypeScript, built into `wwwroot`. In dev, Vite proxies `/api`. Add a sidebar router, dark theme, responsive layout, and an API client that sends the CSRF header and handles 401. Add the Login page and the Setup wizard (account → auth mode → 2FA placeholder → done). There must be no `{@html}` anywhere.
+- **Done when:** the fresh DB → setup → login → empty Home flow works in the browser.
+
+### S14 Apps page
+- **Spec:** UI-02, UI-03, UI-06, CFG-01 (field errors shown)
+- **Build:** One page per app with an App-defaults form and instance cards:
+  - connection fields (write-only key)
+  - Test Connection
+  - search settings (app-specific modes)
+  - Add (prefilled from defaults, or "copy from…") and Remove (with confirmation)
+  - a status line
+  - Run now and Reset state (Reset state can be wired after S21)
+
+  Save is enabled only when the form is dirty, and leaving with unsaved changes warns. Every field has a tooltip.
+- **Done when:** a Sonarr instance can be configured, tested and saved, and its loop starts.
+
+### S15 Home dashboard
+- **Spec:** STAT-02, STAT-03, STAT-04, CAP-04, RESET-02, SCHED-05 (Pause/Resume buttons)
+- **Build:** `GET /api/stats` and `POST /api/stats/reset`, and `GET /api/hourly-caps`. Home shows one card per app (dimmed if unconfigured) and one row per instance:
+  - status (online/offline/disabled/paused) and loop state
+  - next cycle
+  - hunted/upgraded counts
+  - a cap meter that shows the override when one is set
+  - Run now, Pause and Resume
+
+  The page polls every 30 s.
+- **Done when:** a real cycle visibly updates the counters and the cap meter.
+
+### S16 Log streaming + Logs page
+- **Spec:** LOG-03, LOG-04
+- **Build:** An SSE endpoint that tails the per-app files. It sends about 5 KB of backlog, an `[APP]` prefix in `all` mode, an instance filter, a 15 s keep-alive, and returns 429 past 10 streams. Logs page: app/instance/level filters, connection indicator, auto-scroll, search with count, clear, and level colouring, all rendered as text.
+- **Done when:** lines from a running loop appear live, and the 11th stream gets 429.
+
+### S17 Docker image
+- **Spec:** OPS-01, OPS-02, OPS-04, SEC-10
+- **Build:** A multi-stage Dockerfile (node build → dotnet publish → runtime image with tzdata and ICU). The entrypoint chowns `/config` to `PUID:PGID` and drops privileges (works with `user:` too). Files are `0600`. Add a healthcheck on `/ping`, a multi-arch build in CI (amd64/arm64), and an example `docker-compose.yml` in the README.
+- **Done when:** `docker compose up` → setup wizard on :9705; data survives restart; the process is non-root; idle memory is measured and noted.
+
+## M3 — Breadth
+
+### S18 Lidarr strategies
+- **Spec:** HUNT-LI-1, HUNT-LI-2 (DEF-04), HUNT-LI-3, §8.2 v1 queue shape
+- **Done when:** fixture tests cover artist and album modes, stats are +1 per album, and the artist and album keys are recorded.
+
+### S19 Readarr strategies
+- **Spec:** HUNT-RD-1, HUNT-RD-2, Q-7
+- **Note:** if no maintained Readarr image works for testing, propose dropping it (Q-7) instead of shipping untested code.
+- **Done when:** fixture tests pass, the UI says "authors per cycle", and the author and book keys are recorded.
+
+### S20 History
+- **Spec:** HIST-02, HIST-03, HIST-04, HIST-05, CFG-07 ("(deleted)" names)
+- **Build:**
+  - **API:** filtering, search, page sizes and clamping, plus a `how_long_ago` field.
+  - **Retention:** a daily prune hosted service.
+  - **History page:** filters, search, page size, table, pagination, Clear (with confirmation), and empty and loading states.
+- **Done when:** tests cover search across instance names, clamping, and the prune.
+
+### S21 Settings page + state management
+- **Spec:** UI-04, STATE-05, STATE-06, STATE-07, STAT-02 (reset UI)
+- **Build:** `GET /api/state/summary` and `POST /api/state/reset` (all/app/instance), with STATE-07 pruning folded into the daily job. Settings page sections: System, Stateful Management, Security (mode select can be wired in S22), Advanced, and History retention. Also wire "Reset state" on the Apps page.
+- **Done when:** a reset at each scope is covered by tests, and the summary numbers match the DB.
+
+### S22 Local-bypass & no-login modes
+- **Spec:** AUTH-01 (all modes), AUTH-05, SEC-04, `trusted_proxies`
+- **Build:** Configure Forwarded Headers with only `trusted_proxies`. A local-network check covers the listed v4 and v6 ranges, and a request with forwarding headers from an untrusted proxy is never local. The No-login warning appears in the UI; the user menu is hidden in bypass modes; switching back to Login with no user reopens the wizard.
+- **Done when:** a table-driven test covers IPs × forwarded-header × trusted-proxy combinations.
+
+### S23 User page + 2FA
+- **Spec:** AUTH-04, AUTH-03 (TOTP at login), AUTH-02 (wizard 2FA step)
+- **Build:** Change username and password, and set up TOTP (QR code, secret with copy, verify) plus disable (needs password and code). Login asks for the code when 2FA is on.
+- **Done when:** tests cover TOTP verify with a clock window, the "2FA required" login response, and disable needing both factors.
+
+## M4 — Ops
+
+### S24 Swaparr engine
+- **Spec:** SWAP-01–06, SWAP-09, HUNT-09, DEF-08, DEF-15, D-12, D-13
+- **Build:** Fetch and normalise the queue (v3 and v1 shapes), keep per-instance strikes and removed-items tables, apply the SWAP-05 decision table, and support dry run. Write history (app `swaparr`) and the `removed` stat. It runs at the end of each cycle even when hunting was gated, and not when paused.
+- **Done when:** a table-driven test covers every SWAP-05 branch plus the grace timer, re-remove, and dry run.
+
+### S25 Swaparr API + page
+- **Spec:** SWAP-07, SWAP-08, UI-06
+- **Done when:** the status table shows tracked items per instance, the opt-in toggle works, and reset (one/all) works with confirmation.
+
+### S26 Scheduler engine + API
+- **Spec:** SCHED-01–07, SCHED-09, CAP-05, D-11, `DELETE /api/instances/{id}/cap-override`
+- **Build:** A schedules table with validated CRUD. A 60 s hosted service fires each entry inside its [time, time+4 min) window, at most once per day, with the last-fired date persisted. Actions: pause, resume, `api-N` sets `cap_override`, and `restore-cap` clears it. Targets: global, app, or instance. The persisted execution log keeps the last 50 runs. Times use the TZ.
+- **Done when:** fake-clock tests cover the window, no double fire across a restart, each action × target, and that `enabled` is untouched (DEF-02).
+
+### S27 Scheduling page
+- **Spec:** SCHED-08, SCHED-09, SCHED-02 (UI shows override vs configured)
+- **Done when:** a schedule can be added and deleted, the execution history shows, and server time and zone appear next to the pickers.
+
+### S28 OpenAPI, integration tests, hardening
+- **Spec:** §16 (`/api/openapi.json`), OPS-06 (Testcontainers), §14.1 checklist, OPS-04
+- **Build:** Generate OpenAPI (Microsoft.AspNetCore.OpenApi). Add Testcontainers tests that hunt against real Sonarr/Radarr/Lidarr (and Readarr if kept). Walk through SEC-01..11 and DEF-01..15, ticking each off with the test or code that covers it. Check memory with 36 instances.
+- **Done when:** the checklist is committed below with every item ticked.
+
+---
+
+## Notes
+
+Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- *(none yet)*
