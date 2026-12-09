@@ -9,7 +9,10 @@ public sealed class FakeArr(TimeProvider? clock = null) : HttpMessageHandler
 {
     public sealed record Request(HttpMethod Method, string Url, string? ApiKey, string? UserAgent, string? Body, DateTimeOffset At);
 
-    public List<Request> Requests { get; } = [];
+    private readonly List<Request> _requests = [];
+
+    /// <summary>A snapshot; safe to read while loops are sending.</summary>
+    public IReadOnlyList<Request> Requests { get { lock (_requests) return _requests.ToArray(); } }
 
     /// <summary>Gets the path and query after <c>/api/vN/</c>, returns the response (or throws).</summary>
     public Func<string, CancellationToken, Task<HttpResponseMessage>> Respond { get; set; } =
@@ -17,11 +20,12 @@ public sealed class FakeArr(TimeProvider? clock = null) : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        Requests.Add(new(request.Method, request.RequestUri!.ToString(),
+        var entry = new Request(request.Method, request.RequestUri!.ToString(),
             request.Headers.TryGetValues("X-Api-Key", out var k) ? k.Single() : null,
             request.Headers.UserAgent.ToString(),
             request.Content is null ? null : await request.Content.ReadAsStringAsync(ct),
-            (clock ?? TimeProvider.System).GetUtcNow()));
+            (clock ?? TimeProvider.System).GetUtcNow());
+        lock (_requests) _requests.Add(entry);
         var path = request.RequestUri.PathAndQuery;
         var api = path.IndexOf("/api/v", StringComparison.Ordinal);
         return await Respond(api >= 0 ? path[(path.IndexOf('/', api + 6) + 1)..] : path, ct);
@@ -49,11 +53,13 @@ public sealed class FakeArr(TimeProvider? clock = null) : HttpMessageHandler
 /// <summary>Hands out HttpClients over a <see cref="FakeArr"/> and records which named client was asked for.</summary>
 public sealed class FakeHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
 {
-    public List<string> Names { get; } = [];
+    private readonly List<string> _names = [];
+
+    public IReadOnlyList<string> Names { get { lock (_names) return _names.ToArray(); } }
 
     public HttpClient CreateClient(string name)
     {
-        Names.Add(name);
+        lock (_names) _names.Add(name);
         return new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
     }
 }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using RnHuntarr;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Engine;
 using Serilog;
 using Serilog.Core;
 
@@ -28,6 +29,11 @@ builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimePr
 builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
 builder.Services.AddSingleton<SettingsChanged>();
 ArrClientFactory.Register(builder.Services);
+builder.Services.AddSingleton(Random.Shared);
+builder.Services.AddSingleton<IHuntStep, NoHunting>();
+builder.Services.AddSingleton<Supervisor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -48,6 +54,7 @@ app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}"
 
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
+app.MapEngineEndpoints();
 
 app.Run();
 

@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -10,15 +8,14 @@ namespace RnHuntarr.Tests;
 public sealed class TestConnectionTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
-    private readonly FakeArr _arr = new();
+    private readonly TestApp _app = new(jitterMs: () => 30_000); // keep loops of saved instances quiet
+    private readonly FakeArr _arr;
     private readonly FakeHttpClientFactory _clients;
-    private readonly TestApp _app;
     private readonly HttpClient _http;
 
     public TestConnectionTests()
     {
-        _clients = new FakeHttpClientFactory(_arr);
-        _app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(_clients)));
+        (_arr, _clients) = (_app.Arr, _app.Clients);
         _http = _app.CreateClient();
         _arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json(Fixture("sonarr/system-status.json")) : Status(HttpStatusCode.NotFound));
     }

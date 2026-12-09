@@ -147,7 +147,7 @@ public static class SettingsEndpoints
             }
         });
 
-    private static ArrApp? ParseApp(string app) => AppsByName.TryGetValue(app, out var a) ? a : null;
+    internal static ArrApp? ParseApp(string app) => AppsByName.TryGetValue(app, out var a) ? a : null;
 
     private static IQueryable<Instance> Live(HuntarrDb db, ArrApp app) => db.Instances.Where(i => i.App == app && i.DeletedAt == null);
 

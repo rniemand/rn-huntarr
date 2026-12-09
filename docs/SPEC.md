@@ -151,7 +151,7 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 - **CFG-02** Unknown/missing settings fall back to app defaults, then built-in defaults (forward-compatible upgrades via DB migrations).
 - **CFG-04** Max 9 instances per app; an app may have 0 instances (app then shows "not configured").
 - **CFG-05** Instances are keyed by `id`; renaming keeps their history, state and stats.
-- **CFG-06** Changing an instance's `sleep_duration` takes effect at its next sleep; editing URL/key takes effect at its next cycle.
+- **CFG-06** Changing an instance's `sleep_duration` takes effect immediately: a sleeping loop re-plans its next cycle as last cycle end + the new value (D-16). Editing URL/key takes effect at its next cycle.
 - **CFG-07** Deleting an instance soft-deletes it: its loop, state (STATE-08), strikes and stats are removed; its history stays until retention, shown as "`<name>` (deleted)".
 
 ### 5.2 General settings (`general`)
@@ -499,6 +499,7 @@ Agreed with the project owner on 2026-12-09.
 | D-13 | Scheduler pause stops hunts **and** Swaparr for the instance (decided by spec author) | HUNT-03 |
 | D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
 | D-15 | `auth_mode` stored/sent as `login` \| `local_bypass` \| `no_login` (decided during S02) | §5.2, AUTH-01 |
+| D-16 | A settings change wakes a sleeping loop only to re-plan its sleep (next cycle = last cycle end + `sleep_duration`); it never starts a hunt by itself (decided during S06) | CFG-06, HUNT-11 |
 
 ### Remaining open questions
 
