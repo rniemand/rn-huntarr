@@ -438,6 +438,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("queued_since");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
                     b.Property<int>("Strikes")
                         .HasColumnType("INTEGER")
                         .HasColumnName("strikes");

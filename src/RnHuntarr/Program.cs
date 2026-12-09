@@ -68,6 +68,7 @@ app.MapStatsEndpoints();
 app.MapLogEndpoints();
 app.MapHistoryEndpoints();
 app.MapStateEndpoints();
+app.MapSwaparrEndpoints();
 app.MapPages();
 
 app.Run();

@@ -56,6 +56,8 @@ public sealed class SwaparrStrike
     public Guid InstanceId { get; set; }
     public long QueueId { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>The queue status seen on the last run (SWAP-08 table).</summary>
+    public string Status { get; set; } = "";
     public int Strikes { get; set; }
     /// <summary>SWAP-05 step 4: when the item was first seen queued (the 1-hour grace timer).</summary>
     public DateTime? QueuedSince { get; set; }

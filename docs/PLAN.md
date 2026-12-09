@@ -34,7 +34,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S22 | Local-bypass & no-login modes | M3 Breadth | done |
 | S23 | User page + TOTP 2FA | M3 Breadth | done |
 | S24 | Swaparr engine | M4 Ops | done |
-| S25 | Swaparr API + page | M4 Ops | todo |
+| S25 | Swaparr API + page | M4 Ops | done |
 | S26 | Scheduler engine + API | M4 Ops | todo |
 | S27 | Scheduling page | M4 Ops | todo |
 | S28 | OpenAPI, integration tests, hardening pass | M4 Ops | todo |
@@ -250,6 +250,10 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S25:** `Engine/SwaparrEndpoints.cs` (status, reset; reset reuses `StatsEndpoints.ReadResetScope`); `swaparr_strikes.status` column (migration `SwaparrStatus`), refreshed on every run along with the name. `ui/src/pages/Swaparr.svelte`: Beta note, settings form (the two text thresholds are checked client-side with the server's patterns), Save/Reset with unsaved-changes tracking, per-instance card with opt-in toggle, counts, tracked-items table (names as text), "Reset strikes" per instance and "Reset all strikes", both confirmed (UI-06). Rules in SPEC D-24.
+- **S25 found:** `structuredClone` throws on a `$state` proxy; take a copy of fetched data before assigning it to state (as Settings does via `take`).
+- **S25 verified** in the browser with three strike rows seeded into the dev DB (one named `<img src=x onerror=…>`, shown as text): opt-in toggle saved, `2 hours` rejected with the format hint and Save disabled, `90m` saved, per-instance reset with confirm → "Reset (3 items forgotten)". Dev settings put back (2h, opt-in off).
 
 - **S24:** `Engine/Swaparr.cs`: pure `Decide` (SWAP-05), `SwapLimits` (parses §5.3 with fallbacks), `FetchQueue`/`Normalise` (SWAP-01/02, paged and bare-list shapes), `RunAsync` (strikes, SWAP-04 clean-up, removal + blocklist, re-remove, dry run, history + stats). Tables `swaparr_strikes` (instance + queue id) and `swaparr_removed` (instance + hash of name/size), column `stats.swaparr_removed` (migration `Swaparr`). `ArrClient.Delete`. Wired at the end of `HuntStep.RunAsync` (the hunt part moved to `Hunt`), so it runs after cap/queue gates and never when paused (the loop stops earlier). Logs go to `swaparr.log` via a nested app scope (tested: the inner scope wins). Instance DELETE also clears its strikes and removed-items. Rules in SPEC D-23.
 - **S24 for S25:** `GET /api/swaparr/status` can read `swaparr_strikes` (total_tracked = rows, currently_striked = rows with strikes > 0) and `stats.swaparr_removed`; reset = delete the instance's (or all) `swaparr_strikes` rows. Keep `swaparr_removed` on reset, so re-remove keeps working (decide in S25).

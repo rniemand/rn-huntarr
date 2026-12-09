@@ -105,6 +105,7 @@ public sealed class Swaparr(HuntarrDb db, TimeProvider clock, ILogger log)
         foreach (var item in items)
         {
             byId.TryGetValue(item.Id, out var strike);
+            if (strike is not null) (strike.Name, strike.Status) = (item.Name, item.Status);
             var hash = item.Hash;
             var recent = removed.TryGetValue(hash, out var previous) && previous.RemovedAt >= reRemoveAfter;
             var decision = Decide(item, strike, recent, limits, now);
@@ -146,7 +147,7 @@ public sealed class Swaparr(HuntarrDb db, TimeProvider clock, ILogger log)
             SwaparrStrike Track()
             {
                 if (strike is not null) return strike;
-                strike = new SwaparrStrike { InstanceId = instance.Id, QueueId = item.Id, Name = item.Name };
+                strike = new SwaparrStrike { InstanceId = instance.Id, QueueId = item.Id, Name = item.Name, Status = item.Status };
                 db.SwaparrStrikes.Add(strike);
                 return byId[item.Id] = strike;
             }
@@ -154,7 +155,6 @@ public sealed class Swaparr(HuntarrDb db, TimeProvider clock, ILogger log)
             void AddStrike()
             {
                 var s = Track();
-                s.Name = item.Name;
                 s.Strikes++;
                 s.FirstStrikeAt ??= now;
                 s.LastStrikeAt = now;
