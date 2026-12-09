@@ -52,8 +52,10 @@ public sealed class HuntContext(
     /// <summary>CAP-05.</summary>
     public int CapLimit => instance.CapOverride ?? instance.HourlyCap;
 
-    /// <summary>CAP-01: the current local clock hour, as UTC.</summary>
-    public DateTime HourStart()
+    public DateTime HourStart() => HourStartOf(clock);
+
+    /// <summary>CAP-01: the current local clock hour, as UTC (the key of the hourly_caps bucket).</summary>
+    public static DateTime HourStartOf(TimeProvider clock)
     {
         var local = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone);
         return new DateTimeOffset(local.Year, local.Month, local.Day, local.Hour, 0, 0, local.Offset).UtcDateTime;

@@ -114,3 +114,35 @@ button.danger { color: var(--error); border-color: color-mix(in srgb, var(--erro
   background: #0b0e12; border: 1px solid var(--border); color: var(--text); font-size: 0.8rem; line-height: 1.35;
   white-space: normal; text-align: left;
 }
+
+/* Home dashboard. */
+.page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.apps { display: grid; gap: 1rem; }
+.app-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
+.app-card h2 { font-size: 1.15rem; margin: 0; }
+.app-card .spacer { flex: 1; }
+.app-card.unconfigured { opacity: 0.55; }
+.instance-row {
+  display: grid; grid-template-columns: minmax(12rem, 2fr) minmax(8rem, 1fr) minmax(10rem, 1.5fr) auto;
+  align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 0; border-top: 1px solid var(--border);
+}
+.instance-row .who { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; }
+.instance-row .who a { color: var(--text); text-decoration: none; }
+.instance-row .numbers { display: flex; flex-direction: column; }
+.instance-row .cap { display: flex; flex-direction: column; gap: 0.2rem; }
+.instance-row .row-actions { display: flex; gap: 0.5rem; }
+.instance-row .last { grid-column: 1 / -1; margin: 0; }
+.badge { font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--border); }
+.badge.good { color: #56d364; border-color: #2f6f3a; }
+.badge.bad { color: var(--error); border-color: #7a2f2b; }
+.badge.warn { color: var(--warning); border-color: #6b5520; }
+.badge.muted { color: var(--muted); }
+.bar { height: 0.45rem; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.bar span { display: block; height: 100%; }
+.bar.good span { background: #3fb950; }
+.bar.warn span { background: var(--warning); }
+.bar.bad span { background: var(--error); }
+@media (max-width: 768px) {
+  .instance-row { grid-template-columns: 1fr 1fr; }
+  .instance-row .who, .instance-row .row-actions { grid-column: 1 / -1; }
+}

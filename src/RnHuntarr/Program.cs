@@ -61,6 +61,7 @@ app.MapAuthEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
+app.MapStatsEndpoints();
 app.MapPages();
 
 app.Run();

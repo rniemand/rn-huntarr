@@ -1,47 +1,155 @@
 <script lang="ts">
-  import { get, message } from '../lib/api';
+  import { onDestroy } from 'svelte';
+  import { get, post, message } from '../lib/api';
+  import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
 
-  interface Status {
-    instance_id: string;
-    app: string;
-    name: string;
-    state: string;
-    online: boolean | null;
-    last_result: string | null;
+  // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
+  interface Counts { hunted: number; upgraded: number }
+  interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
+  interface Cap { instance_id: string; commands_this_hour: number; items_this_hour: number; limit: number; hourly_cap: number; cap_override: number | null }
+
+  const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr', 'readarr'];
+  let statuses = $state<InstanceStatus[] | null>(null);
+  let stats = $state<Stats | null>(null);
+  let caps = $state<Record<string, Cap>>({});
+  let error = $state('');
+  let note = $state('');
+
+  async function load() {
+    try {
+      const [s, st, c] = await Promise.all([
+        get<InstanceStatus[]>('/api/status'),
+        get<Stats>('/api/stats'),
+        get<Cap[]>('/api/hourly-caps'),
+      ]);
+      [statuses, stats, caps] = [s, st, Object.fromEntries(c.map((x) => [x.instance_id, x]))];
+      error = '';
+    } catch (e) {
+      error = message(e);
+    }
   }
 
-  let instances = $state<Status[] | null>(null);
-  let error = $state('');
+  load();
+  const timer = setInterval(load, 30_000);
+  onDestroy(() => clearInterval(timer));
 
-  get<Status[]>('/api/status')
-    .then((s) => (instances = s))
-    .catch((e) => (error = message(e)));
+  async function act(action: () => Promise<unknown>, done: string) {
+    note = '';
+    try {
+      await action();
+      note = done;
+    } catch (e) {
+      note = message(e);
+    }
+    await load();
+    setTimeout(load, 3000); // a started cycle usually finishes within seconds
+  }
+
+  const runInstance = (i: InstanceStatus) => act(() => post(`/api/run-now/instance/${i.instance_id}`), `Started a cycle for ${i.name}.`);
+  const runApp = (app: AppName) => act(() => post(`/api/run-now/${app}`), `Started a cycle for every enabled ${appTitles[app]} instance.`);
+  const pause = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/pause`), `Paused ${i.name}.`);
+  const resume = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/resume`), `Resumed ${i.name}.`);
+
+  function resetStats(app?: AppName) {
+    const what = app ? `${appTitles[app]} counters` : 'all counters';
+    if (!confirm(`Reset ${what} to zero? This cannot be undone.`)) return;
+    act(() => post('/api/stats/reset', app ? { app } : {}), `Reset ${what}.`);
+  }
+
+  function connection(i: InstanceStatus): [string, string] {
+    if (!i.enabled) return ['Disabled', 'muted'];
+    if (i.paused) return ['Paused', 'warn'];
+    if (i.online === false) return ['Offline', 'bad'];
+    if (i.online) return ['Online', 'good'];
+    return ['Not checked yet', 'muted'];
+  }
+
+  function loop(i: InstanceStatus): string {
+    if (!i.enabled || i.paused) return '';
+    if (i.state === 'running') return 'hunting now';
+    if (i.state === 'sleeping' && i.next_cycle_at) return `next cycle ${time(i.next_cycle_at)}`;
+    return i.state;
+  }
+
+  function time(iso: string): string {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function level(cap: Cap): string {
+    return cap.commands_this_hour >= cap.limit ? 'bad' : cap.commands_this_hour >= cap.limit * 0.8 ? 'warn' : 'good';
+  }
+
+  const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
 </script>
 
-<h1>Home</h1>
+<div class="page-head">
+  <h1>Home</h1>
+  <button class="link small" onclick={() => resetStats()}>Reset all counters</button>
+</div>
+{#if note}<p class="small" role="status">{note}</p>{/if}
+
 {#if error}
   <p class="error">{error}</p>
-{:else if instances === null}
+{:else if statuses === null || stats === null}
   <p class="muted">Loading…</p>
-{:else if instances.length === 0}
-  <div class="card">
-    <p>No instances yet.</p>
-    <p class="muted">Add a Sonarr, Radarr, Lidarr or Readarr instance under <a href="/apps/sonarr">Apps</a>.</p>
-  </div>
 {:else}
-  <div class="card">
-    <table>
-      <thead><tr><th>Instance</th><th>App</th><th>State</th><th>Last result</th></tr></thead>
-      <tbody>
-        {#each instances as i (i.instance_id)}
-          <tr>
-            <td>{i.name}</td>
-            <td>{i.app}</td>
-            <td>{i.state}{i.online === false ? ' (offline)' : ''}</td>
-            <td class="muted">{i.last_result ?? '—'}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+  <div class="apps">
+    {#each appOrder as app (app)}
+      {@const rows = byApp[app]}
+      {@const totals = stats.apps[app]}
+      <section class="card app-card" class:unconfigured={rows.length === 0}>
+        <header>
+          <h2>{appTitles[app]}</h2>
+          {#if rows.length}
+            <span class="muted small">{totals.hunted} hunted · {totals.upgraded} upgraded</span>
+            <span class="spacer"></span>
+            <button onclick={() => runApp(app)} disabled={!rows.some((r) => r.enabled && !r.paused)}>Run now</button>
+            <button class="link small" onclick={() => resetStats(app)}>Reset counters</button>
+          {/if}
+        </header>
+
+        {#if rows.length === 0}
+          <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
+        {:else}
+          {#each rows as i (i.instance_id)}
+            {@const [label, tone] = connection(i)}
+            {@const cap = caps[i.instance_id]}
+            {@const counts = totals.instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
+            <div class="instance-row">
+              <div class="who">
+                <a href={`/apps/${app}`}><strong>{i.name}</strong></a>
+                <span class="badge {tone}">{label}</span>
+                <span class="muted small">{loop(i)}</span>
+              </div>
+              <div class="numbers small">
+                <span title="Items searched for missing (STAT-01)">{counts.hunted} hunted</span>
+                <span title="Items searched for upgrades">{counts.upgraded} upgraded</span>
+              </div>
+              {#if cap}
+                <div class="cap small" title={`${cap.items_this_hour} items searched this hour`}>
+                  <span>
+                    {cap.commands_this_hour} / {cap.limit} searches this hour
+                    {#if cap.cap_override !== null}<span class="badge warn">scheduled limit</span>{/if}
+                  </span>
+                  <div class="bar {level(cap)}" role="meter" aria-label="Searches this hour" aria-valuemin="0"
+                    aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}>
+                    <span style:width={`${Math.min(100, (100 * cap.commands_this_hour) / cap.limit)}%`}></span>
+                  </div>
+                </div>
+              {/if}
+              <div class="row-actions">
+                <button onclick={() => runInstance(i)} disabled={!i.enabled || i.paused || i.state === 'running'}>Run now</button>
+                {#if i.paused}
+                  <button onclick={() => resume(i)}>Resume</button>
+                {:else}
+                  <button onclick={() => pause(i)} disabled={!i.enabled}>Pause</button>
+                {/if}
+              </div>
+              {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
+            </div>
+          {/each}
+        {/if}
+      </section>
+    {/each}
   </div>
 {/if}
