@@ -18,7 +18,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S06 | Supervisor + instance loop skeleton, run-now, pause | M1 Engine | done |
 | S07 | Hunt bookkeeping: state, cap, queue gate, history/stats writes, candidate selector | M1 Engine | done |
 | S08 | Radarr strategies | M1 Engine | done |
-| S09 | Sonarr `episodes` (missing + upgrade) | M1 Engine | todo |
+| S09 | Sonarr `episodes` (missing + upgrade) | M1 Engine | done |
 | S10 | Sonarr `season_packs` (missing + upgrade) | M1 Engine | todo |
 | S11 | Sonarr `shows` missing | M1 Engine | todo |
 | S12 | Auth core: setup, login, sessions, CSRF, headers | M2 MVP | todo |
@@ -251,6 +251,9 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S09:** `SonarrStrategy` handles `episodes` mode for missing and upgrade: read the total (`pageSize=1`), shuffle page numbers, fetch random pages of 100 (`includeSeries=true`) until `hunt.Select` has the count or 3 pages are read, then one `EpisodeSearch` per series with `wait: true`. One cap unit per series command; history, state and `hunted`/`upgraded` per episode. Upgrades pass `skipFuture: true` (unaired and undated always dropped). History name: `Series - S01E02 - Title`.
+- **S09 for S10/S11:** `season_packs` and `shows` currently log a warning and search nothing (`NotYet` in `SonarrStrategy`, marked `shortcut:`); S10/S11 replace those switch arms. Live finding: Sonarr's wanted lists already leave out unaired episodes and default to monitored only (D-17).
+- **S09 verified live** against a throw-away `linuxserver/sonarr` (**Sonarr 4.0.20**): one 5-episode `EpisodeSearch` plus one upgrade, both completed. Fixtures `tests/Fixtures/sonarr/wanted-missing.json` / `wanted-cutoff.json` recorded from it; tests page them through the fake.
 - **S08:** `RadarrStrategy` uses `wanted/missing` / `wanted/cutoff` (`monitored=true` when monitored_only), all pages at 1000 per page via `ArrClient.GetAllPages`. On a 404 it falls back to `movie` (missing = `!hasFile`) and, for upgrades, `qualityprofile` ranks: items are listed lowest → highest, and members of a group share the group's rank, with the group id (≥ 1000) ranked too, so a group cutoff works (DEF-07). One `MoviesSearch` per movie, no wait. History name is `Title (Year)`.
 - **S08 verified live** against a throw-away `linuxserver/radarr` container, which is **Radarr 7.0.3**, not v5: both wanted endpoints exist there. Fixtures in `tests/Fixtures/radarr/` were recorded from it (trimmed). `release_type` picks `physicalRelease` / `digitalRelease` / `inCinemas` for the future filter; an empty date counts as undated (D-6).
 - **S08:** `HuntContext.Search` now logs `Searching for missing|upgrade: <names>` at INFO, so the app log shows each search. `HuntHarness` (tests) wraps the in-memory DB, fake clock and fake *arr; S09–S11 strategy tests should reuse it.

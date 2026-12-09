@@ -1,0 +1,128 @@
+{
+  "page": 1,
+  "pageSize": 100,
+  "sortKey": "airDateUtc",
+  "sortDirection": "ascending",
+  "totalRecords": 7,
+  "records": [
+    {
+      "id": 55,
+      "seriesId": 1,
+      "seasonNumber": 1,
+      "episodeNumber": 1,
+      "title": "Death Has a Shadow",
+      "airDateUtc": "1999-02-01T01:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    },
+    {
+      "id": 56,
+      "seriesId": 1,
+      "seasonNumber": 1,
+      "episodeNumber": 2,
+      "title": "I Never Met the Dead Man",
+      "airDateUtc": "1999-04-12T00:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    },
+    {
+      "id": 57,
+      "seriesId": 1,
+      "seasonNumber": 1,
+      "episodeNumber": 3,
+      "title": "Chitty Chitty Death Bang",
+      "airDateUtc": "1999-04-19T00:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    },
+    {
+      "id": 58,
+      "seriesId": 1,
+      "seasonNumber": 1,
+      "episodeNumber": 4,
+      "title": "Mind Over Murder",
+      "airDateUtc": "1999-04-26T00:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    },
+    {
+      "id": 511,
+      "seriesId": 1,
+      "seasonNumber": 24,
+      "episodeNumber": 15,
+      "title": "High School History",
+      "airDateUtc": "2026-05-18T00:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    },
+    {
+      "id": 510,
+      "seriesId": 1,
+      "seasonNumber": 24,
+      "episodeNumber": 14,
+      "title": "Let the Goodtimes Walk",
+      "airDateUtc": "2026-05-11T00:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    },
+    {
+      "id": 509,
+      "seriesId": 1,
+      "seasonNumber": 24,
+      "episodeNumber": 13,
+      "title": "Friend's Best Man",
+      "airDateUtc": "2026-05-04T00:00:00Z",
+      "hasFile": false,
+      "monitored": true,
+      "episodeFileId": 0,
+      "series": {
+        "id": 1,
+        "title": "Family Guy",
+        "year": 1999,
+        "monitored": true
+      }
+    }
+  ]
+}

@@ -500,6 +500,7 @@ Agreed with the project owner on 2026-12-09.
 | D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
 | D-15 | `auth_mode` stored/sent as `login` \| `local_bypass` \| `no_login` (decided during S02) | §5.2, AUTH-01 |
 | D-16 | A settings change wakes a sleeping loop only to re-plan its sleep (next cycle = last cycle end + `sleep_duration`); it never starts a hunt by itself (decided during S06) | CFG-06, HUNT-11 |
+| D-17 | Sonarr's `wanted/missing` and `wanted/cutoff` return only monitored episodes unless `monitored=false`, which returns only unmonitored ones; there is no "all". With `monitored_only = false` the Sonarr `episodes` mode therefore still searches monitored episodes only (the series-monitored filter is lifted). Found against Sonarr 4.0.20 during S09 | HUNT-21, HUNT-SN-1, HUNT-SN-4 |
 
 ### Remaining open questions
 
