@@ -16,8 +16,8 @@ public sealed record Credentials(string? Username, string? Password);
 
 /// <summary>
 /// S12 auth core: one account, cookie sessions (AUTH-03, SEC-03), antiforgery header (SEC-05), login rate limit
-/// (SEC-08), security headers + CSP (SEC-06) and the RESET_AUTH recovery switch (AUTH-06). Login mode only; the
-/// bypass modes are S22.
+/// (SEC-08), security headers + CSP (SEC-06) and the RESET_AUTH recovery switch (AUTH-06). S22: the local-bypass and
+/// no-login modes (AUTH-01) and trusted-proxy client addresses (SEC-04).
 /// </summary>
 public static class Auth
 {
@@ -32,6 +32,9 @@ public static class Auth
     private const string StampClaim = "rnh:stamp";
     private const string IssuedClaim = "rnh:issued";
     private const string BadLogin = "Invalid username or password.";
+
+    /// <summary>Who a request is when a bypass mode lets it in without a session (no username, so no user menu).</summary>
+    private static readonly ClaimsPrincipal BypassUser = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bypass")], "bypass"));
 
     // Login against a missing user still runs one verify, so timing doesn't reveal whether the name exists (SEC-08).
     private static readonly string DummyHash = HashPassword("not-a-real-password");
@@ -110,7 +113,7 @@ public static class Auth
         }
     }
 
-    /// <summary>Order: headers → static UI files → authentication → authorization → rate limit → CSRF.</summary>
+    /// <summary>Order: headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
     public static void UseAuth(WebApplication app)
     {
         app.Use(SecurityHeaders);
@@ -124,9 +127,27 @@ public static class Auth
             },
         });
         app.UseAuthentication();
+        app.Use(ClientAndBypass);
         app.UseAuthorization();
         app.UseRateLimiter();
         app.Use(Csrf);
+    }
+
+    /// <summary>
+    /// SEC-04: replaces the socket address with the forwarded client when the peer is a trusted proxy (so the login
+    /// rate limit and logs see the real client). AUTH-01: in no-login mode, and in local-bypass mode for a local client,
+    /// a request without a session is let in as <see cref="BypassUser"/>.
+    /// </summary>
+    private static async Task ClientAndBypass(HttpContext ctx, Func<Task> next)
+    {
+        var general = await ctx.RequestServices.GetRequiredService<HuntarrDb>().GeneralSettings.AsNoTracking().SingleAsync();
+        var (client, mayBeLocal) = ClientAddress.Resolve(ctx.Connection.RemoteIpAddress, ctx.Request.Headers["Forwarded"].ToString(),
+            ctx.Request.Headers["X-Forwarded-For"].ToString(), general.TrustedProxies);
+        ctx.Connection.RemoteIpAddress = client;
+        if (ctx.User.Identity?.IsAuthenticated != true
+            && (general.AuthMode == "no_login" || general.AuthMode == "local_bypass" && mayBeLocal && ClientAddress.IsLocal(client)))
+            ctx.User = BypassUser;
+        await next();
     }
 
     /// <summary>SEC-06: standard headers and a strict CSP (no inline script; inline style for the UI's style attributes).</summary>
@@ -196,9 +217,12 @@ public static class Auth
         auth.MapGet("/mode", async (HttpContext ctx, HuntarrDb db) =>
         {
             var user = await db.Users.AsNoTracking().SingleOrDefaultAsync();
-            var signedIn = ctx.User.Identity?.IsAuthenticated == true;
             var mode = await db.GeneralSettings.Select(g => g.AuthMode).SingleAsync();
-            return new AuthModeInfo(mode, signedIn, user is null, signedIn ? user?.Username : null);
+            // authenticated includes a bypass; username only for a real session (AUTH-05: no user menu otherwise).
+            // No account: the wizard runs, except in no-login mode, which needs none (AUTH-02).
+            var session = ctx.User.FindFirstValue(ClaimTypes.Name) is not null;
+            return new AuthModeInfo(mode, ctx.User.Identity?.IsAuthenticated == true, user is null && mode != "no_login",
+                session ? user?.Username : null);
         });
 
         // AUTH-02: only while no account exists.

@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { get, post, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
+  import { refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
@@ -103,6 +104,7 @@
     try {
       take(await put<General>('/api/settings/general', current));
       status = 'Saved.';
+      await refreshSession(); // a new sign-in mode applies at once (user menu, sign-in page, setup wizard)
       loadSummary(); // the cool-down length may have changed
     } catch (e) {
       status = message(e);
@@ -187,8 +189,8 @@
       {#if draft.auth_mode === 'no_login'}
         <p class="warning">Anyone who can reach this address gets full control, including your *arr API keys. Only choose this behind an authenticating proxy.</p>
       {/if}
-      {#if draft.auth_mode !== 'login'}
-        <p class="muted small">This version still asks everyone to sign in; the choice takes effect in a later version.</p>
+      {#if draft.auth_mode === 'local_bypass'}
+        <p class="muted small">No sign-in from 127.x, 10.x, 172.16–31.x, 192.168.x and local IPv6 addresses. Behind a reverse proxy, add it under trusted proxies, or every visitor counts as remote.</p>
       {/if}
       <label class="field" for="settings-trusted_proxies">
         <span>Trusted proxy IPs/CIDRs <Help text="Reverse proxies allowed to tell rn-huntarr the real client address (X-Forwarded-For). One per line, e.g. 172.18.0.0/16. Leave empty if you use no proxy." /></span>

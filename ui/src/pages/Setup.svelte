@@ -107,9 +107,6 @@
         {#if mode === 'no_login'}
           <p class="warning">Anyone who can reach this address gets full control, including your *arr API keys. Only choose this behind an authenticating proxy.</p>
         {/if}
-        {#if mode !== 'login'}
-          <p class="muted small">This version still asks everyone to sign in; the choice takes effect in a later version.</p>
-        {/if}
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <button class="primary" disabled={busy}>Continue</button>
       </form>

@@ -31,7 +31,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S19 | Readarr strategies | M3 Breadth | skip |
 | S20 | History API + page + retention | M3 Breadth | done |
 | S21 | Settings page + state summary/reset | M3 Breadth | done |
-| S22 | Local-bypass & no-login modes | M3 Breadth | todo |
+| S22 | Local-bypass & no-login modes | M3 Breadth | done |
 | S23 | User page + TOTP 2FA | M3 Breadth | todo |
 | S24 | Swaparr engine | M4 Ops | todo |
 | S25 | Swaparr API + page | M4 Ops | todo |
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S22:** `ClientAddress.cs` (pure: `Resolve(socket, forwarded, xForwardedFor, trusted)` → `(client, mayBeLocal)`, `IsLocal`) and `Auth.ClientAndBypass`, a middleware between authentication and authorization. It reads general settings once per request, replaces `Connection.RemoteIpAddress` with the resolved client (so the login rate limit and "failed sign-in" logs see the real client behind a trusted proxy), and, when there is no session, signs the request in as a fixed bypass principal (`NameIdentifier = bypass`, no name) in No-login mode, or in Local-bypass mode for a local client. Rules in SPEC D-21. **Deviation from the plan:** not ASP.NET's Forwarded Headers middleware, because its `KnownProxies`/`KnownNetworks` are fixed at start-up while `trusted_proxies` is a live setting. IPv4-mapped IPv6 addresses are treated as IPv4; a plain IP in `trusted_proxies` means /32 or /128.
+- **S22 UI:** Layout already hid User and Sign out outside Login mode (S13). The "takes effect in a later version" notes are gone (Setup, Settings); Settings shows which ranges count as local and the trusted-proxy hint for Local bypass; saving Settings calls `refreshSession()`, so a new mode applies at once (Login → sign-in page; no account → wizard).
+- **S22 tests:** a 26-row table (`ClientAddressTests`: IPv4/IPv6 ranges and their edges, untrusted peers with forwarding headers including LAN claims, trusted single IP and CIDR, chains of proxies, spoofed left hops, `Forwarded` with quotes/brackets/ports/obfuscated ids) plus `AuthModeTests` end to end via an `IStartupFilter` that sets the socket address from a test header: Login on the LAN, Local bypass × socket × XFF × trusted proxies, No login with and without the CSRF header, a session keeping its username, and No login → Login without an account reopening the wizard. Test hosts have no socket address, so they are never local and the earlier tests are unchanged.
+- **S22 verified** in the browser (localhost): Settings → Local bypass → User link and Sign out disappear; after `POST /api/auth/logout` Home still opens (`authenticated: true, username: null`); Settings → Login → sent to the sign-in page. Dev DB left in Login mode.
 
 - **S21:** `Engine/StateEndpoints.cs`. `GET /api/state/summary` → `{research_after_hours, instances: [{instance_id, app, name, tracked, in_cooldown, next_eligible_at}]}` for every live, supported instance (zeros without rows). STATE-06's "oldest/next item becoming eligible" is one value: `next_eligible_at` = oldest in-cool-down `last_searched_at` + `research_after_hours` (null when nothing is cooling). `POST /api/state/reset` (body `{instance_id}` / `{app}` / none = all) → `{deleted: n}`. The body parsing is shared with `/api/stats/reset` as `StatsEndpoints.ReadResetScope` (stats reset still answers 204).
 - **S21 pruning:** `HistoryPruner` became `DailyPruner` (own file): `PruneHistory` (HIST-05) plus `PruneState` (STATE-07: rows older than max(`research_after_hours`, 30 days)), at start-up and every 24 h.
