@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr;
 using RnHuntarr.Data;
@@ -24,7 +25,13 @@ builder.Services.AddSingleton(new AppPaths(configDir));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
 builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
+builder.Services.AddSingleton<SettingsChanged>();
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
+    o.SerializerOptions.RespectNullableAnnotations = true; // SEC-11: null is not a valid value for a non-nullable field
+});
 
 var app = builder.Build();
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
@@ -38,6 +45,7 @@ using (var scope = app.Services.CreateScope())
 app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}", SystemEndpoints.Version, configDir);
 
 app.MapSystemEndpoints();
+app.MapSettingsEndpoints();
 
 app.Run();
 

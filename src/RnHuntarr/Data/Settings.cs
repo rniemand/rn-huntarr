@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using System.Text.Json.Serialization;
 
 namespace RnHuntarr.Data;
 
@@ -8,7 +9,7 @@ public enum ArrApp { Sonarr, Radarr, Lidarr, Readarr }
 /// <summary>§5.2 general settings; a single row (Id = 1). Property initialisers are the built-in defaults.</summary>
 public sealed class GeneralSettings : IValidatableObject
 {
-    public int Id { get; set; } = 1;
+    [JsonIgnore] public int Id { get; set; } = 1;
 
     [Range(1, 8760, ErrorMessage = RangeMsg)] public int ResearchAfterHours { get; set; } = 168;
     [AllowedValues("login", "local_bypass", "no_login", ErrorMessage = "Must be login, local_bypass or no_login.")]
@@ -35,7 +36,7 @@ public sealed class GeneralSettings : IValidatableObject
 /// <summary>§5.3 Swaparr settings; a single row (Id = 1).</summary>
 public sealed class SwaparrSettings
 {
-    public int Id { get; set; } = 1;
+    [JsonIgnore] public int Id { get; set; } = 1;
 
     public bool Enabled { get; set; }
     [Range(1, 10, ErrorMessage = GeneralSettings.RangeMsg)] public int MaxStrikes { get; set; } = 3;
@@ -132,11 +133,13 @@ public sealed class Instance : SearchSettings
     public string Name { get; set; } = "";
     /// <summary>Trimmed, trailing / and \ stripped (§5.1).</summary>
     public string ApiUrl { get; set => field = value.Trim().TrimEnd('/', '\\'); } = "";
-    [StringLength(200, ErrorMessage = "At most {1} characters.")] public string ApiKey { get; set; } = "";
+    /// <summary>Write-only over the API (SEC-07): never serialised, only <see cref="HasApiKey"/>.</summary>
+    [JsonIgnore, StringLength(200, ErrorMessage = "At most {1} characters.")] public string ApiKey { get; set; } = "";
+    public bool HasApiKey => ApiKey.Length > 0;
     public bool Enabled { get; set; } = true;
     public bool Paused { get; set; }
     [Range(1, 500, ErrorMessage = GeneralSettings.RangeMsg)] public int? CapOverride { get; set; }
-    public DateTimeOffset? DeletedAt { get; set; }
+    [JsonIgnore] public DateTimeOffset? DeletedAt { get; set; }
 
     public override IEnumerable<ValidationResult> Validate(ValidationContext context)
     {

@@ -13,7 +13,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S01 | Solution scaffold, health, CI | M0 Foundation | done |
 | S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | done |
 | S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | done |
-| S04 | Settings & instance API | M0 Foundation | todo |
+| S04 | Settings & instance API | M0 Foundation | done |
 | S05 | *arr HTTP client + test connection | M0 Foundation | todo |
 | S06 | Supervisor + instance loop skeleton, run-now, pause | M1 Engine | todo |
 | S07 | Hunt bookkeeping: state, cap, queue gate, history/stats writes, candidate selector | M1 Engine | todo |
@@ -251,6 +251,12 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S04:** PUT and POST bodies are **partial**: the request's fields are overlaid on the current value (POST: on the app defaults, CFG-02), then validated as a whole. Unknown and read-only fields (`has_api_key`, `id`) are ignored, so the UI can send back what it got. Type errors and `null` for a non-nullable field are 400s for that field (`RespectNullableAnnotations`). Errors use the standard `ValidationProblem` shape: `{"errors": {"field": ["message"]}}`; the 10th instance reports under the key `instances`.
+- **S04:** `api_key` is write-only (SEC-07): responses carry `has_api_key` only. On PUT, `api_key` absent or `null` keeps the stored key; a string (including `""`) replaces it. The instance PUT can't change `id`, `app`, `paused` or `cap_override`; those belong to the pause/resume (S06) and cap-override (S26) endpoints.
+- **S04:** New instances are named `<App> N` with the lowest free N unless a name is given. Name and `api_url` uniqueness are case-insensitive among the app's non-deleted instances; empty URLs may repeat. Soft delete sets `deleted_at` and blanks the stored key; the name, URL and slot become free again. Enums are serialised as lowercase strings (`"sonarr"`).
+- **S04 for S07/S24:** deleting an instance must also delete its state, stats (S07) and strikes (S24) rows (CFG-07, STATE-08); hook into the DELETE handler in `SettingsEndpoints`.
+- **S04 for S06:** `SettingsChanged` (singleton) raises `Changed(Guid? instanceId)` after every successful save: `null` for general/swaparr/app-defaults, the id for an instance create/update/delete. It's a plain .NET event raised on the request thread, so handlers must be quick (e.g. signal a wake-up).
+- **S04 shortcut:** the 9-instance check is count-then-insert, not atomic across simultaneous requests. Acceptable for a single-user UI.
 - **S03:** Serilog via `Serilog.AspNetCore` (`AddSerilog(..., preserveStaticLogger: true)`, so parallel test hosts don't share `Log.Logger`). Code logs through `ILogger`; `logger.BeginAppScope(app, instanceName)` routes everything in the scope to `{app}.log` and prefixes lines with `[instance]`. Events with no app go to `rn-huntarr.log` (the "system" log for LOG-03). `swaparr` is a log app of its own.
 - **S03 deviation:** redaction (LOG-05) is done in the line formatter on the fully rendered line (message, properties *and* exception text) instead of an enricher, which can't reach exception messages. It masks any 32-hex token (*arr keys) and the value after `api_key=`/`apikey:`/`X-Api-Key:`. Dashed GUIDs and 40-hex torrent hashes are kept.
 - **S03:** Level names are Python-style (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`) per LOG-01's example; the logger field is the app name, or the `SourceContext` for system events. `Microsoft.*` stays at Warning even in debug mode (EF SQL logging is too noisy); `Microsoft.Hosting.Lifetime` stays at Info. The `Logging` section in appsettings.json is gone (unused with Serilog).

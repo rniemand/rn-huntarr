@@ -1,0 +1,166 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Data;
+using Serilog.Core;
+using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
+
+namespace RnHuntarr;
+
+/// <summary>In-process "settings changed" signal (ARCH-05). <c>null</c> = general/app-level change, else the instance id.</summary>
+public sealed class SettingsChanged
+{
+    public event Action<Guid?>? Changed;
+    public void Publish(Guid? instanceId = null) => Changed?.Invoke(instanceId);
+}
+
+/// <summary>§16 settings, app defaults and instance endpoints (S04).</summary>
+public static class SettingsEndpoints
+{
+    public const int MaxInstancesPerApp = 9; // CFG-04
+
+    private static readonly Dictionary<string, ArrApp> AppsByName =
+        Enum.GetValues<ArrApp>().ToDictionary(a => a.ToString().ToLowerInvariant());
+
+    public static void MapSettingsEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/settings/general", (HuntarrDb db) => db.GeneralSettings.Single());
+        app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed) =>
+        {
+            var current = db.GeneralSettings.Single();
+            if (Merge(current, body, json, out var merged) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
+            db.Entry(current).CurrentValues.SetValues(merged);
+            db.SaveChanges();
+            level.ApplyDebugMode(current.DebugMode); // CFG-10
+            changed.Publish();
+            return Results.Ok(current);
+        });
+
+        app.MapGet("/api/settings/swaparr", (HuntarrDb db) => db.SwaparrSettings.Single());
+        app.MapPut("/api/settings/swaparr", (JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
+        {
+            var current = db.SwaparrSettings.Single();
+            if (Merge(current, body, json, out var merged) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
+            db.Entry(current).CurrentValues.SetValues(merged);
+            db.SaveChanges();
+            changed.Publish();
+            return Results.Ok(current);
+        });
+
+        app.MapGet("/api/apps/{app}/defaults", (string app, HuntarrDb db) =>
+            ParseApp(app) is { } a ? Results.Ok(db.AppDefaults.Single(d => d.App == a)) : Results.NotFound());
+        app.MapPut("/api/apps/{app}/defaults", (string app, JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
+        {
+            if (ParseApp(app) is not { } a) return Results.NotFound();
+            var current = db.AppDefaults.Single(d => d.App == a);
+            if (Merge(current, body, json, out var merged, m => m.App = a) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
+            db.Entry(current).CurrentValues.SetValues(merged);
+            db.SaveChanges();
+            changed.Publish();
+            return Results.Ok(current);
+        });
+
+        app.MapGet("/api/apps/{app}/instances", (string app, HuntarrDb db) =>
+            ParseApp(app) is { } a ? Results.Ok(Live(db, a).OrderBy(i => i.Name).ToList()) : Results.NotFound());
+        app.MapPost("/api/apps/{app}/instances", (string app, JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
+        {
+            if (ParseApp(app) is not { } a) return Results.NotFound();
+            // shortcut: count-then-insert isn't atomic across concurrent requests; fine for a single-user UI.
+            var existing = Live(db, a).ToList();
+            if (existing.Count >= MaxInstancesPerApp)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["instances"] = [$"An app can have at most {MaxInstancesPerApp} instances."] });
+
+            var names = existing.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var name = Enumerable.Range(1, MaxInstancesPerApp + 1).Select(n => $"{a} {n}").First(n => !names.Contains(n));
+            var fresh = db.AppDefaults.Single(d => d.App == a).NewInstance(name); // CFG-02: missing fields come from app defaults
+            var errors = Merge(fresh, body, json, out var instance, m => Protect(m, fresh));
+            if (errors.Count == 0) errors = CheckUnique(instance, existing);
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            db.Instances.Add(instance);
+            db.SaveChanges();
+            changed.Publish(instance.Id);
+            return Results.Created($"/api/instances/{instance.Id}", instance);
+        });
+
+        app.MapGet("/api/instances/{id:guid}", (Guid id, HuntarrDb db) =>
+            Find(db, id) is { } i ? Results.Ok(i) : Results.NotFound());
+        app.MapPut("/api/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
+        {
+            if (Find(db, id) is not { } current) return Results.NotFound();
+            var errors = Merge(current, body, json, out var merged, m => Protect(m, current));
+            if (errors.Count == 0) errors = CheckUnique(merged, Live(db, current.App).Where(i => i.Id != id).ToList());
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            db.Entry(current).CurrentValues.SetValues(merged); // CFG-05: same id, so history/state/stats follow a rename
+            db.SaveChanges();
+            changed.Publish(id);
+            return Results.Ok(current);
+        });
+        app.MapDelete("/api/instances/{id:guid}", (Guid id, HuntarrDb db, TimeProvider clock, SettingsChanged changed) =>
+        {
+            if (Find(db, id) is not { } current) return Results.NotFound();
+            // CFG-07: soft delete keeps the row for history names. State, strikes and stats rows are removed by
+            // the slices that add those tables (S07, S24).
+            current.DeletedAt = clock.GetUtcNow();
+            current.ApiKey = ""; // nothing needs the key any more
+            db.SaveChanges();
+            changed.Publish(id);
+            return Results.NoContent();
+        });
+    }
+
+    private static ArrApp? ParseApp(string app) => AppsByName.TryGetValue(app, out var a) ? a : null;
+
+    private static IQueryable<Instance> Live(HuntarrDb db, ArrApp app) => db.Instances.Where(i => i.App == app && i.DeletedAt == null);
+
+    private static Instance? Find(HuntarrDb db, Guid id) => db.Instances.SingleOrDefault(i => i.Id == id && i.DeletedAt == null);
+
+    /// <summary>Fields the instance PUT/POST body may not set: identity, and flags owned by pause/scheduler endpoints.</summary>
+    private static void Protect(Instance merged, Instance from)
+    {
+        (merged.Id, merged.App, merged.Paused, merged.CapOverride, merged.DeletedAt) =
+            (from.Id, from.App, from.Paused, from.CapOverride, from.DeletedAt);
+    }
+
+    /// <summary>HUNT-12 and unique names within the app.</summary>
+    private static Dictionary<string, string[]> CheckUnique(Instance instance, List<Instance> others)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (others.Any(o => string.Equals(o.Name, instance.Name, StringComparison.OrdinalIgnoreCase)))
+            errors["name"] = ["Another instance of this app already has this name."];
+        if (instance.ApiUrl.Length > 0 && others.Any(o => string.Equals(o.ApiUrl, instance.ApiUrl, StringComparison.OrdinalIgnoreCase)))
+            errors["api_url"] = ["Another instance of this app already uses this URL."];
+        return errors;
+    }
+
+    /// <summary>
+    /// Overlays the request's fields onto <paramref name="current"/> (partial update), then validates (CFG-01).
+    /// Unknown and read-only fields are ignored. <c>api_key</c> is write-only: absent or null keeps the stored key.
+    /// Returns the field errors; <paramref name="merged"/> is only usable when there are none.
+    /// </summary>
+    private static Dictionary<string, string[]> Merge<T>(T current, JsonObject body, Json json, out T merged, Action<T>? protect = null)
+        where T : class
+    {
+        var node = JsonSerializer.SerializeToNode(current, json.Value.SerializerOptions)!.AsObject();
+        foreach (var (key, value) in body)
+            if (key != "api_key") node[key] = value?.DeepClone();
+
+        try
+        {
+            merged = node.Deserialize<T>(json.Value.SerializerOptions)!;
+        }
+        catch (JsonException e)
+        {
+            merged = null!;
+            var field = e.Path?.TrimStart('$', '.') is { Length: > 0 } p ? p : "body";
+            return new() { [field] = ["Invalid value."] };
+        }
+
+        if (merged is Instance mi && current is Instance ci)
+            mi.ApiKey = body["api_key"] is JsonValue v && v.TryGetValue<string>(out var key) ? key : ci.ApiKey;
+        protect?.Invoke(merged);
+
+        return SettingsValidator.Validate(merged);
+    }
+}
