@@ -1,6 +1,6 @@
 # rn-huntarr — Product Specification & Requirements
 
-**Status:** Draft v2 (decisions applied, see §19) · **Date:** 2026-12-09
+**Status:** Draft v3 (decisions applied, see §19) · **Date:** 2026-12-09
 **Source analysed:** [elfhosted/newtarr](https://github.com/elfhosted/newtarr) @ `adfd605` (a fork of Huntarr v6.6.3, Python/Flask, ~37k lines incl. UI)
 
 This document describes *what* the replacement must do. It captures every user-facing feature of the reference
@@ -69,15 +69,15 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 | **Missing** | Monitored item with no file (*arr "Wanted → Missing"). |
 | **Upgrade / cutoff unmet** | Item that has a file below its quality profile's cutoff (*arr "Wanted → Cutoff Unmet"). |
 | **Hunt** | Triggering an *arr search command for an item. |
-| **Processed ID** | Media/entity ID already hunted for an instance; skipped until state resets. |
-| **Hourly cap** | Max hunts per app per clock hour. |
+| **Recently searched** | Item/group searched on an instance less than `research_after_hours` ago; skipped by selection (§7). §6.3 says "drop processed" for this. |
+| **Hourly cap** | Max search commands per instance per clock hour (D-3, D-5). |
 | **Strike** | Swaparr counter for a queue item that looks stalled. |
 
 ---
 
 ## 4. Architecture (reference and target)
 
-Reference implementation: one Python process = Waitress (8 threads) serving Flask + a background thread that
+Target shown below; reference implementation: one Python process = Waitress (8 threads) serving Flask + a background thread that
 starts **one daemon thread per configured app type**, plus helper threads (hourly-cap reset, scheduler engine,
 instance-list generator). All persistence is JSON files under `/config`. The UI is server-rendered Jinja shells
 with vanilla JS that calls a JSON API.
@@ -86,13 +86,13 @@ with vanilla JS that calls a JSON API.
  ┌───────────── container ───────────────────────────────────────────┐
  │  Web server (HTTP :9705) ── JSON API + static UI + SSE log stream │
  │        │ reads/writes                                             │
- │  /config/*.json  (settings, state, history, stats, schedule)      │
+ │  /config/rn-huntarr.db  (SQLite: settings, state, history, ...)   │
  │        │                                                          │
- │  Supervisor (every 15s: start/restart app loops for configured    │
- │  apps) ──► sonarr loop ─┐                                         │
- │              radarr loop ├─► *arr REST APIs (X-Api-Key)            │
- │              ...        ─┘                                        │
- │  Hourly-cap resetter (top of hour) · Scheduler (every 60s)        │
+ │  Supervisor (on change + every 15s: start/stop/restart loops)     │
+ │      ──► loop per instance ─┐                                     │
+ │          (sonarr 1, 2, …)   ├─► *arr REST APIs (X-Api-Key)         │
+ │          (radarr 1, …)      ─┘                                    │
+ │  Scheduler (every 60s)                                            │
  └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -102,7 +102,7 @@ with vanilla JS that calls a JSON API.
 - **ARCH-04** All configuration/state MUST live under one mounted directory (default `/config`, overridable by env var).
 - **ARCH-05** Settings changes MUST take effect without restart (CFG-06).
 - **ARCH-06** Graceful shutdown on SIGTERM/SIGINT within Docker's 10 s window: signal loops to stop (checked between items and during sleeps/command polling), close the HTTP server, join threads with timeouts.
-- **ARCH-07** Stack (D-1): **.NET (C#, current LTS)**. ASP.NET Core for the HTTP API + static UI + SSE; one `BackgroundService` supervisor that runs a hunt loop (task) per instance, plus hosted services for the hourly-cap clock and the scheduler; `HttpClientFactory` typed clients per *arr; **SQLite** (EF Core or Dapper) for all settings and state instead of JSON files (fixes the race/atomicity issues in §15); `ILogger` with a file sink per app (e.g. Serilog) for §13 logs.
+- **ARCH-07** Stack (D-1): **.NET 10 (C#, LTS)**. ASP.NET Core for the HTTP API + SSE, serving the **Svelte 5** SPA as static files (D-10); one `BackgroundService` supervisor that runs a hunt loop (task) per instance, plus hosted services for the hourly-cap clock and the scheduler; `HttpClientFactory` typed clients per *arr; **SQLite** (EF Core or Dapper) for all settings and state instead of JSON files (fixes the race/atomicity issues in §15); `ILogger` with a file sink per app (e.g. Serilog) for §13 logs.
 - **ARCH-08** Persist all state in a single SQLite database `/config/rn-huntarr.db` (plus `/config/logs/`). Writes MUST be transactional; schema migrations versioned.
 
 ---
@@ -130,18 +130,20 @@ Every instance:
 | `missing_count` | int | `1` | Missing *units* per cycle (unit depends on mode); 0 disables |
 | `upgrade_count` | int | `0` | Upgrade units per cycle; 0 disables |
 | `skip_future` | bool | `true` | Skip items whose release date is in the future **or unknown** (D-6) |
+| `max_download_queue_size` | int? | `null` | Per-instance override of the general value (§5.2); `null` = inherit |
+| `swaparr_enabled` | bool | `false` | Run Swaparr on this instance (D-12); only effective when Swaparr is enabled globally |
 
 App-specific instance keys:
 
 | App | Key | Default | Values / meaning |
 |---|---|---|---|
-| Sonarr | `missing_mode` | `episodes` | `episodes` \| `seasons_packs` \| `shows` — unit = episode / season / show |
-| Sonarr | `upgrade_mode` | `episodes` | `episodes` \| `seasons_packs` |
+| Sonarr | `missing_mode` | `episodes` | `episodes` \| `season_packs` \| `shows` — unit = episode / season / show |
+| Sonarr | `upgrade_mode` | `episodes` | `episodes` \| `season_packs` |
 | Radarr | `release_type` | `physical` | `physical`→`physicalRelease`, `digital`→`digitalRelease`, `cinema`→`inCinemas` date used for the "future" test |
 | Lidarr | `missing_mode` | `artist` | `artist` \| `album` — unit = artist / album |
 | Readarr | *(none)* | | Missing unit = **author** (HUNT-RD-1); upgrade unit = book |
 
-Upstream key names (for reference only, no import — D-7): `hunt_missing_items|movies|books`, `hunt_upgrade_items|movies|books`, `hunt_missing_mode`, `skip_future_episodes|releases`.
+Upstream key names (for reference only, no import — D-7): `hunt_missing_items|movies|books`, `hunt_upgrade_items|movies|books`, `hunt_missing_mode` (values `seasons_packs` → now `season_packs`), `skip_future_episodes|releases`.
 
 - **CFG-01** Settings MUST be validated server-side against the ranges above; invalid saves are rejected with field-level errors.
 - **CFG-02** Unknown/missing settings fall back to app defaults, then built-in defaults (forward-compatible upgrades via DB migrations).
@@ -160,8 +162,9 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 | `api_timeout` | 120 s | Advanced, min 10 | Per *arr request |
 | `command_wait_delay` | 1 s | Advanced, min 1 | Poll interval for *arr command status |
 | `command_wait_attempts` | 600 | Advanced, min 1 | Max polls before giving up |
-| `max_download_queue_size` | -1 | Advanced "Max download queue size", min -1 | Upstream key `minimum_download_queue_size` (misnamed, DEF-14). -1 = disabled. Skip hunting for an instance if its queue ≥ value. SHOULD also be overridable per instance |
+| `max_download_queue_size` | -1 | Advanced "Max download queue size", min -1 | Upstream key `minimum_download_queue_size` (misnamed, DEF-14). -1 = disabled. Skip hunting for an instance if its queue ≥ value. Default for instances whose own value is `null` (§5.1) |
 | `debug_mode` | false | System → "Enable verbose logging" | Switches log level to DEBUG live |
+| `history_retention_days` | 90 | History → "Keep history for N days" (min 1) | HIST-05 |
 
 Dropped upstream keys: `log_refresh_interval_seconds` (logs are streamed), `display_community_resources`, `check_for_updates`, `enable_notifications`, `notification_level`, `ui_theme` (non-functional upstream).
 
@@ -171,7 +174,7 @@ Dropped upstream keys: `log_refresh_interval_seconds` (logs are streamed), `disp
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | false | Master switch |
+| `enabled` | false | Master switch; each instance also opts in via `swaparr_enabled` (D-12) |
 | `max_strikes` | 3 | 1–10 strikes before removal |
 | `max_download_time` | `"2h"` | `<int><m|h|d>`; ETA ≥ this earns a strike. Invalid → 2h |
 | `ignore_above_size` | `"25GB"` | `<number><B|KB|MB|GB|TB>` (binary multiples); items ≥ this are never touched. Invalid → 25GB |
@@ -192,12 +195,12 @@ Each cycle, in order:
 
 1. **HUNT-01** Reload the instance's settings and general settings. On failure wait 60 s and retry.
 2. **HUNT-02** *(removed — state expiry is now per item, evaluated at selection time, §7; fixes DEF-01.)*
-3. **HUNT-03** If the instance is disabled, paused by the scheduler, or missing URL/key → idle until that changes.
+3. **HUNT-03** If the instance is disabled, paused by the scheduler, or missing URL/key → idle until that changes. A paused instance runs neither hunts nor Swaparr (Swaparr's blocklist removals make the *arr search again).
 4. **HUNT-04** Connection check: `GET {url}/api/{v}/system/status` with `X-Api-Key`. Fail → log, mark instance offline in the UI, sleep, next cycle.
 5. **HUNT-05** Hourly-cap check (§8.1). Exhausted → log "`<instance>` hourly cap reached N of M", skip to step 8.
-6. **HUNT-06** Queue check: if `max_download_queue_size ≥ 0` and the queue `totalRecords ≥` it → skip to step 8. Queue-read errors → proceed anyway.
+6. **HUNT-06** Queue check: if the effective `max_download_queue_size` (instance value, else general) `≥ 0` and the queue `totalRecords ≥` it → skip to step 8. Queue-read errors → proceed anyway.
 7. **HUNT-07** If `missing_count` > 0: run the app's *missing* strategy (§6.3). **HUNT-08** Then if `upgrade_count` > 0: run the *upgrade* strategy. Both stop early if the hourly cap runs out mid-batch.
-8. **HUNT-09** If Swaparr is enabled: run Swaparr for this instance (§9). Swaparr MUST run even when steps 5–6 skipped hunting (a full queue is exactly when stalled downloads need clearing — DEF-15).
+8. **HUNT-09** If Swaparr is enabled globally **and** for this instance: run Swaparr for this instance (§9). Swaparr MUST run even when steps 5–6 skipped hunting (a full queue is exactly when stalled downloads need clearing — DEF-15).
 9. **HUNT-10** Record cycle result and next-cycle time; expose both to the UI (status card) and log "Next cycle for `<instance>` at `<datetime>`".
 10. **HUNT-11** Sleep `sleep_duration`, waking immediately on (a) shutdown, (b) a **manual "run now"** for this instance or its app (§8.3), (c) settings change.
 
@@ -227,7 +230,7 @@ Errors inside one step MUST be logged and MUST NOT abort the other steps or othe
 4. Group by series; per series `POST command {name:"EpisodeSearch", episodeIds:[…]}`; wait for completion.
 5. On success: mark each episode ID processed, history "`<Series> - SxxEyy - <Title>`", stats `hunted` +1 per episode.
 
-**Missing — `seasons_packs` mode (HUNT-SN-2)** (recommended for torrent users)
+**Missing — `season_packs` mode (HUNT-SN-2)** (recommended for torrent users)
 1. Fetch **all** `wanted/missing` (pageSize 1000, all pages), filter monitored.
 2. Group into (series, season) with missing-episode counts; drop processed keys `"{seriesId}_{season}"`; shuffle.
 3. For up to `missing_count` seasons: `POST command {name:"SeasonSearch", seriesId, seasonNumber}`; mark processed; history "`<Series> - Season N (contains K missing episodes)`"; stats `hunted` +K, hourly cap +1; optionally wait.
@@ -239,17 +242,17 @@ Errors inside one step MUST be logged and MUST NOT abort the other steps or othe
 3. Per series: future-filter its missing episodes, `EpisodeSearch` all of them; mark each episode and the series processed; history per episode + "`<Series> - Complete Series (N episodes)`"; stats `hunted` +N.
 
 **Upgrade — `episodes` mode (HUNT-SN-4)**
-Random page of `wanted/cutoff` (as HUNT-SN-1), sample `upgrade_count`, drop unaired (always, regardless of `skip_future`), drop processed, group by series → `EpisodeSearch`, wait; on success mark processed, stats `upgraded` +1/episode, history per episode (`GET episode/{id}` for names).
+Random page of `wanted/cutoff` (as HUNT-SN-1); drop unaired (always, regardless of `skip_future`) and processed, then sample `upgrade_count` (HUNT-28); group by series → `EpisodeSearch`, wait; on success mark processed, stats `upgraded` +1/episode, history per episode (`GET episode/{id}` for names).
 
-**Upgrade — `seasons_packs` mode (HUNT-SN-5)**
-Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired, group by (series, season), shuffle, take `upgrade_count` → `SeasonSearch`, wait; mark every episode processed, `upgraded` +1/episode, single history entry "`<Series> - Sxx - COMPLETE SEASON PACK`". **Gap:** does not skip processed seasons upstream — replacement MUST.
+**Upgrade — `season_packs` mode (HUNT-SN-5)**
+Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired, group by (series, season), drop recently-searched seasons, shuffle, take `upgrade_count` → `SeasonSearch`, wait; mark every episode processed, `upgraded` +1/episode, single history entry "`<Series> - Sxx - COMPLETE SEASON PACK`". **Gap:** does not skip processed seasons upstream — replacement MUST.
 
 *(A `shows` upgrade mode exists in code but is not reachable from the UI; MAY expose it.)*
 
 #### Radarr (`/api/v3`)
 
-- **HUNT-RA-1 Missing:** `GET movie`; missing = `hasFile == false` (+ `monitored` if monitored_only); future filter on the `release_type` date field (movies without that date are dropped); drop processed; random-sample `missing_count`; one `POST command {name:"MoviesSearch", movieIds:[id]}` per movie (no wait). History "`<Title> (<Year>)`", `hunted` +1.
-- **HUNT-RA-2 Upgrade:** `GET movie` + `GET qualityprofile`; build per-profile rank of qualities from profile `items` (groups share one rank); a movie is cutoff-unmet if it has a file and `rank(file quality) < rank(profile.cutoff)`. **The cutoff can be a quality *group* id** — the rank map MUST include group ids (upstream bug, DEF-07). Alternatively use `wanted/cutoff` (Radarr v4+). Random-sample `upgrade_count`, `MoviesSearch` each, `upgraded` +1.
+- **HUNT-RA-1 Missing:** `GET movie` (or `wanted/missing` where available, OPS-05); missing = `hasFile == false` (+ `monitored` if monitored_only); future filter on the `release_type` date field (movies without that date are dropped); drop processed; random-sample `missing_count`; one `POST command {name:"MoviesSearch", movieIds:[id]}` per movie (no wait). History "`<Title> (<Year>)`", `hunted` +1.
+- **HUNT-RA-2 Upgrade:** `GET movie` + `GET qualityprofile`; build per-profile rank of qualities from profile `items` (groups share one rank); a movie is cutoff-unmet if it has a file and `rank(file quality) < rank(profile.cutoff)`. **The cutoff can be a quality *group* id** — the rank map MUST include group ids (upstream bug, DEF-07). SHOULD prefer `wanted/cutoff` where the Radarr version provides it, using the rank calculation as fallback. Random-sample `upgrade_count`, `MoviesSearch` each, `upgraded` +1.
 
 #### Lidarr (`/api/v1`)
 
@@ -299,9 +302,10 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **CAP-01** Counters are bucketed by clock hour (store `hour_start` with the count) so the bucket rolls over at :00 without a reset job and survives restarts.
 - **CAP-02** Checked before hunting **and** before every search command; when exhausted the batch stops (fixes DEF-05). Remaining items wait for the next cycle.
 - **CAP-03** Log a warning at 80 % and when reached.
+- **CAP-05** Effective cap = schedule override if set (SCHED-02), else the instance's `hourly_cap`.
 - **CAP-04** `GET /api/hourly-caps` → per instance `{instance_id, app, commands_this_hour, items_this_hour, limit}`; dashboard shows "commands N / limit" (and items searched) per instance with colour states (normal / ≥80 % / reached), refreshed every 30 s or pushed.
 
-### 8.2 Queue limit — see HUNT-06. Queue size = `totalRecords` of `GET queue?page=1&pageSize=1` (Sonarr/Radarr) or list length (Lidarr/Readarr v1).
+### 8.2 Queue limit — see HUNT-06. Queue size = `totalRecords` of `GET queue?page=1&pageSize=1` (Sonarr/Radarr) or `totalRecords` / list length for Lidarr/Readarr v1 (whichever the response shape gives).
 
 ### 8.3 Manual "run now" — `RESET`
 
@@ -312,7 +316,7 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 
 ## 9. Swaparr (stalled-download remover) — `SWAP`
 
-Runs at the end of each instance cycle (same cadence as that instance's `sleep_duration`) when enabled, even if hunting was skipped (DEF-15). Applies to all four apps. Settings are global (§5.3); state is per instance.
+Runs at the end of each instance cycle (same cadence as that instance's `sleep_duration`) when enabled, even if hunting was skipped (DEF-15). Applies to all four apps. Thresholds are global (§5.3); each instance opts in with `swaparr_enabled` (D-12); state is per instance.
 
 - **SWAP-01** Fetch the full queue: `GET /api/{v}/queue?page=N&pageSize=100` until all records read (v3 apps: `records`/`totalRecords`; v1 apps: list).
 - **SWAP-02** Normalise each record to `{id, name (movie/series/album/book title or record title), size, status (lowercased), eta seconds (parsed from timeleft "HH:MM:SS"), error_message}`.
@@ -326,8 +330,8 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
   5. Strike if: metadata problem (`"metadata"` in status or error message) → reason "Metadata"; else `eta ≥ max_download_time` → "ETA too long"; else `eta == 0` and status not queued/delay → "No progress".
   6. When strikes ≥ `max_strikes` → `DELETE /api/{v}/queue/{id}?removeFromClient={bool}&blocklist=true`; record in removed_items.
 - **SWAP-06** `dry_run` MUST log "Would Remove"/"Would Re-remove" and never delete.
-- **SWAP-07** API: `GET /api/swaparr/status` → `{enabled, settings, statistics:{instance_id:{total_tracked, currently_striked, removed}}}`; `GET|PUT /api/swaparr/settings`; `POST /api/swaparr/reset {instance_id?}` clears strikes (one instance or all).
-- **SWAP-08** UI: Swaparr page with settings form, "Beta – only for torrent users" note, and a status table per instance listing currently tracked items (name, status, strikes, last strike). Item names MUST be rendered as text (XSS, §14.1).
+- **SWAP-07** API: `GET /api/swaparr/status` → `{enabled, settings, statistics:{instance_id:{total_tracked, currently_striked, removed}}}`; `GET|PUT /api/settings/swaparr`; `POST /api/swaparr/reset {instance_id?}` clears strikes (one instance or all).
+- **SWAP-08** UI: Swaparr page with settings form, "Beta – only for torrent users" note, and a status table per instance listing currently tracked items (name, status, strikes, last strike), with each instance's opt-in toggle. Item names MUST be rendered as text (XSS, §14.1).
 - **SWAP-09** Swaparr removals MUST be written to History under app `swaparr` (the history store supports it; upstream never writes) and to the Swaparr stat.
 
 ---
@@ -335,10 +339,10 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 ## 10. History — `HIST`
 
 - **HIST-01** Each hunt appends `{timestamp, display_name, entity_key, instance_id, app, operation: missing|upgrade|swaparr_removed, items_in_command}`. Instance name is joined at read time (renames keep history).
-- **HIST-02** `GET /api/history/{app|all}?search=&page=&page_size=` → `{entries[] (+how_long_ago "N minutes ago"), total_entries, total_pages, current_page}`; page sizes 10/20/30/50/100/250/1000 (default 20); search is case-insensitive over name, instance name and id; page clamped to range.
-- **HIST-03** `DELETE /api/history/{app|all}` clears history (UI confirmation required).
+- **HIST-02** `GET /api/history?app=&instance_id=&search=&page=&page_size=` (no `app` = all) → `{entries[] (+how_long_ago "N minutes ago"), total_entries, total_pages, current_page}`; page sizes 10/20/30/50/100/250/1000 (default 20); search is case-insensitive over name, instance name and id; page clamped to range.
+- **HIST-03** `DELETE /api/history?app=&instance_id=` clears history (UI confirmation required).
 - **HIST-04** UI History page: app filter (All, each app, Swaparr), search box, page-size select, table *Processed Information · Operation · ID · Instance · How long ago*, prev/next pagination, Clear button, empty and loading states.
-- **HIST-05** MUST have retention: default 90 days, configurable (upstream grows unbounded).
+- **HIST-05** MUST have retention: `history_retention_days` (§5.2, default 90), pruned daily (upstream grows unbounded).
 
 ## 11. Statistics & dashboard — `STAT`
 
@@ -349,13 +353,13 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 
 ## 12. Scheduler — `SCHED`
 
-- **SCHED-01** Schedule entries: `{id, time:{hour, minute} (or hour/minute), days:[monday…sunday] (empty = every day), action, app, enabled}` with `target` = `global`, `app:<type>` or `instance:<id>`.
-- **SCHED-02** Actions: `enable`/`resume`, `disable`/`pause`, `api-N` / "API Limits N" (UI offers 5, 10, 20, 30, 50, 100) which sets `hourly_cap` on the targeted instance(s) (overwrites the stored value; the UI shows it was changed by a schedule).
+- **SCHED-01** Schedule entries: `{id, time:{hour, minute} (or hour/minute), days:[monday…sunday] (empty = every day), action, target, enabled}` with `target` = `global`, `app:<type>` or `instance:<id>`.
+- **SCHED-02** Actions: `enable`/`resume`, `disable`/`pause`, `restore-cap`, `api-N` / "API Limits N" (UI offers 5, 10, 20, 30, 50, 100) which sets a **cap override** on the targeted instance(s) (D-11). The configured `hourly_cap` is never changed; the override stays until another schedule entry sets a new one or a `restore-cap` action clears it. The UI shows both values ("5 (scheduled) · configured 20") and a button to clear the override.
 - **SCHED-03** Targets: `global` (all instances), one app (all its instances), or one instance (upstream UI offered instance targets the engine ignored — DEF-03).
 - **SCHED-04** Engine checks every 60 s; an entry fires if enabled, today matches, and now is within [time, time+4 min). Each entry fires at most once per day.
 - **SCHED-05** Enable/disable MUST NOT destroy the user's own per-instance `enabled` choices (upstream flips every instance's `enabled` flag, so "enable" re-enables instances the user had deliberately disabled — DEF-02). Use a separate `paused` flag/state.
-- **SCHED-06** Keep an in-memory (SHOULD be persisted) execution log of the last 50 runs `{timestamp, id, action, app, status: success|error|skipped|info, message}`; `GET /api/scheduler/history`.
-- **SCHED-07** API: CRUD on `/api/schedules` (validated); `GET /api/schedules/history`.
+- **SCHED-06** Keep an in-memory (SHOULD be persisted) execution log of the last 50 runs `{timestamp, id, action, app, status: success|error|skipped|info, message}`; `GET /api/schedules/history`.
+- **SCHED-07** API: CRUD on `/api/schedules` (validated).
 - **SCHED-09** Schedule times use the container timezone (`TZ`); the UI shows the server time and zone next to the pickers.
 - **SCHED-08** UI Scheduling page: hour/minute pickers, day checkboxes, action select, app/instance select (populated from configured instances), Add button, list of schedules with delete, empty state, execution history.
 
@@ -371,7 +375,7 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 
 - **AUTH-01** Three modes (General → Security):
   - **Login** — session required for everything except static assets, login, setup, health.
-  - **Local bypass** — no login for clients in 127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16; others must log in.
+  - **Local bypass** — no login for clients in 127.0.0.0/8, ::1, 10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10; others must log in.
   - **No login** — auth disabled; intended behind an SSO reverse proxy. Selecting it MUST show a warning.
   - **Default is Login** (D-9: standalone on LAN).
 - **AUTH-02** First run (no user) → **Setup** wizard: create account (username ≥3 chars, password ≥8 chars, confirm) → choose auth mode (default Login) → optional 2FA → done. The wizard MUST also run when No-login is later switched back to Login with no user.
@@ -399,7 +403,7 @@ Upstream ships 5 critical / 14 high findings (`SECURITY-AUDIT.md`). The replacem
 
 | ID | Defect | Required behaviour |
 |---|---|---|
-| DEF-01 | The stateful lock expiry (`check_expiration`) is **never called**, so processed IDs are never auto-reset; the loop's `check_state_reset` only clears an unused legacy store (`/config/state/...`). | STATE-03 must actually run each cycle. Single state store. |
+| DEF-01 | The stateful lock expiry (`check_expiration`) is **never called**, so processed IDs are never auto-reset; the loop's `check_state_reset` only clears an unused legacy store (`/config/state/...`). | Per-item expiry evaluated at selection (STATE-02). Single state store. |
 | DEF-02 | Scheduler enable/disable rewrites every instance's `enabled` flag. | SCHED-05. |
 | DEF-03 | Scheduler UI offers per-instance targets the engine ignores (`sonarr-1` → `/config/sonarr-1.json` doesn't exist → silent no-op). Load defaults omit whisparr/eros. | SCHED-03. |
 | DEF-04 | Stats inconsistencies: Sonarr episodes mode double-counts `hunted`; Lidarr album mode counts once per batch. | One increment per item searched. |
@@ -438,6 +442,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET/DELETE /api/history` (`?app=&instance_id=&search=&page=&page_size=`) | §10 | `/api/history/{app}` |
 | `GET/POST /api/schedules`, `PUT/DELETE /api/schedules/{id}`, `GET /api/schedules/history` | §12 | `/api/scheduler/*` |
 | `GET /api/swaparr/status`, `POST /api/swaparr/reset` | §9 | same |
+| `DELETE /api/instances/{id}/cap-override` | Clear a schedule's cap override (SCHED-02) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode` | §14 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
 | `GET /api/user`, `PUT /api/user/username`, `PUT /api/user/password`, `POST /api/user/2fa/setup`, `POST /api/user/2fa/verify`, `POST /api/user/2fa/disable` | §14 | `/api/user/*` |
@@ -463,6 +468,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-03** No import of newtarr/Huntarr config (D-7). A fresh start opens the setup wizard.
 - **OPS-04** Resource use: idle CPU ≈ 0; memory SHOULD stay < 150 MB with 4 apps × 9 instances.
 - **OPS-05** Reasonable load on *arr: never fetch full libraries more often than once per cycle per instance; prefer `wanted/*` endpoints with random-page sampling.
+- **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
 - **OPS-06** xUnit tests for every selection strategy, the cap/state logic and the Swaparr decision table, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr/Readarr containers (Testcontainers) in CI.
 
 ## 19. Decisions
@@ -480,11 +486,15 @@ Agreed with the project owner on 2026-12-09.
 | D-7 | **No import** of an existing newtarr/Huntarr config | OPS-03, §16 |
 | D-8 | **No notifications** in v1 | §2.2 |
 | D-9 | Main deployment is **standalone on LAN** → default auth mode is **Login** with setup wizard | §5.2, AUTH-01/02 |
+| D-10 | UI: **Svelte 5** SPA, built to static files and served by ASP.NET Core | ARCH-07, §17 |
+| D-11 | Scheduled "API limit" sets a **temporary override**; the configured cap is kept | SCHED-02, CAP-05 |
+| D-12 | Swaparr: **global thresholds + per-instance opt-in** | §5.1, §5.3, §9 |
+| D-13 | Scheduler pause stops hunts **and** Swaparr for the instance (decided by spec author) | HUNT-03 |
+| D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
 
 ### Remaining open questions
 
 - **Q-7** Readarr is retired upstream; it stays in v1 per D-2 but MAY be dropped if it proves hard to test (no maintained images).
-- **Q-8** UI technology for the SPA (e.g. Blazor vs a JS framework served as static files) — implementation choice, not a requirement.
 
 ## 20. Suggested delivery phases
 
