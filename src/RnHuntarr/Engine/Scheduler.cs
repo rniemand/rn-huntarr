@@ -1,0 +1,109 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Engine;
+
+/// <summary>
+/// §13 scheduler: every 60 s, fires each enabled entry whose [time, time + 4 min) window contains the local time,
+/// at most once per day (SCHED-04). Actions change <c>paused</c> and <c>cap_override</c>, never <c>enabled</c> (SCHED-05).
+/// </summary>
+public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChanged changed, TimeProvider clock, ILogger<Scheduler> log)
+    : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(4);
+    public const int KeepRuns = 50;
+    public static readonly string[] WeekDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Tick(ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Schedule check failed"); }
+            try { await Task.Delay(Interval, clock, ct); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
+    /// <summary>One check. Public for tests.</summary>
+    public async Task Tick(CancellationToken ct = default)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var local = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone).DateTime;
+        var today = DateOnly.FromDateTime(local);
+
+        foreach (var schedule in await db.Schedules.Where(s => s.Enabled).OrderBy(s => s.Hour).ThenBy(s => s.Minute).ToListAsync(ct))
+        {
+            // Yesterday too: a 23:58 entry's window runs into today.
+            foreach (var day in new[] { today, today.AddDays(-1) })
+            {
+                var start = day.ToDateTime(new TimeOnly(schedule.Hour, schedule.Minute));
+                if (local < start || local >= start + Window || schedule.LastFiredOn >= day) continue;
+                if (schedule.Days.Count > 0 && !schedule.Days.Contains(WeekDayName(day))) continue;
+                schedule.LastFiredOn = day;
+                await Fire(db, schedule, ct);
+                break;
+            }
+        }
+    }
+
+    public static string WeekDayName(DateOnly day) => WeekDays[((int)day.DayOfWeek + 6) % 7];
+
+    private async Task Fire(HuntarrDb db, Schedule schedule, CancellationToken ct)
+    {
+        var (status, message) = Apply(db, schedule.Action, schedule.Target);
+        db.ScheduleRuns.Add(new ScheduleRun
+        {
+            Timestamp = clock.GetUtcNow().UtcDateTime, ScheduleId = schedule.Id, Action = schedule.Action, Target = schedule.Target,
+            Status = status, Message = message,
+        });
+        await db.SaveChangesAsync(ct);
+        var old = await db.ScheduleRuns.OrderByDescending(r => r.Id).Skip(KeepRuns).Select(r => r.Id).ToListAsync(ct);
+        if (old.Count > 0) await db.ScheduleRuns.Where(r => old.Contains(r.Id)).ExecuteDeleteAsync(ct);
+
+        if (status == "error") log.LogWarning("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
+        else log.LogInformation("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
+        if (status == "success") changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
+    }
+
+    /// <summary>Changes the targeted instances (tracked, saved by the caller). Returns the run status and message.</summary>
+    private static (string Status, string Message) Apply(HuntarrDb db, string action, string target)
+    {
+        var instances = db.Instances.Where(i => i.DeletedAt == null).AsEnumerable().Where(i => ArrApps.Supported.Contains(i.App));
+        if (target == "global") { }
+        else if (target.StartsWith("app:") && SettingsEndpoints.ParseApp(target[4..]) is { } app) instances = instances.Where(i => i.App == app);
+        else if (target.StartsWith("instance:") && Guid.TryParse(target[9..], out var id)) instances = instances.Where(i => i.Id == id);
+        else return ("error", $"Unknown target '{target}'.");
+        var list = instances.ToList();
+        if (list.Count == 0)
+            return target.StartsWith("instance:") ? ("error", "The instance no longer exists.") : ("skipped", "No instances to change.");
+
+        var count = list.Count == 1 ? $"{list[0].Name}" : $"{list.Count} instances";
+        switch (action)
+        {
+            case "pause":
+                list.ForEach(i => i.Paused = true);
+                return ("success", $"Paused {count}.");
+            case "resume":
+                list.ForEach(i => i.Paused = false);
+                return ("success", $"Resumed {count}.");
+            case "restore-cap":
+                list.ForEach(i => i.CapOverride = null);
+                return ("success", $"Hourly cap back to the configured value on {count}.");
+            default:
+                if (ParseApiLimit(action) is not { } n) return ("error", $"Unknown action '{action}'.");
+                list.ForEach(i => i.CapOverride = n);
+                return ("success", $"Hourly cap set to {n} on {count}.");
+        }
+    }
+
+    /// <summary><c>api-N</c> with N in 1..500 (the hourly cap range); null otherwise.</summary>
+    public static int? ParseApiLimit(string action) =>
+        ApiLimit().Match(action) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var n) && n is >= 1 and <= 500 ? n : null;
+
+    [GeneratedRegex(@"^api-([1-9]\d{0,2})$")]
+    private static partial Regex ApiLimit();
+}

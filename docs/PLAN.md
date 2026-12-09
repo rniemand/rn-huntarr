@@ -35,7 +35,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S23 | User page + TOTP 2FA | M3 Breadth | done |
 | S24 | Swaparr engine | M4 Ops | done |
 | S25 | Swaparr API + page | M4 Ops | done |
-| S26 | Scheduler engine + API | M4 Ops | todo |
+| S26 | Scheduler engine + API | M4 Ops | done |
 | S27 | Scheduling page | M4 Ops | todo |
 | S28 | OpenAPI, integration tests, hardening pass | M4 Ops | todo |
 
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S26:** `Data/Schedule.cs` (`schedules`, `schedule_runs`; migration `Schedules`), `Engine/Scheduler.cs` (hosted service: a check at start-up and then every 60 s; public `Tick` for tests), `Engine/ScheduleEndpoints.cs` (CRUD, history, `DELETE /api/instances/{id}/cap-override`). Actions set `paused`/`cap_override` on the targeted live instances, never `enabled` (DEF-02) or `hourly_cap` (D-11), then publish SettingsChanged so loops reload. Rules in SPEC D-25.
+- **S26 for S27:** `/api/system/info` reports the time zone as the OS id, which is a Windows name (e.g. "Alberta Standard Time") on a Windows dev box but the IANA name in the Docker image (TZ). The Scheduling page should show it as text and not feed it to `Intl`.
+- **S26 tests:** a fake-clock table for the window edges (a second early, start, last second, end, later), once a day across a fresh scheduler (restart), weekdays, the midnight crossing, a +2 h zone; each action × target (global, app, instance) checking that `enabled` and `hourly_cap` stay, and that loops are notified; error/skipped runs; the 50-run limit; `api-N` parsing; API CRUD, field validation, partial PUT, time change re-arming, history, cap-override clear.
+- **S26 verified** live: an `api-7` global entry for the current minute fired on the next check ("Hourly cap set to 7 on Radarr Dead.", in the system log and the history); `/api/hourly-caps` showed limit 7, configured 20. Entry deleted and override cleared afterwards.
 
 - **S25:** `Engine/SwaparrEndpoints.cs` (status, reset; reset reuses `StatsEndpoints.ReadResetScope`); `swaparr_strikes.status` column (migration `SwaparrStatus`), refreshed on every run along with the name. `ui/src/pages/Swaparr.svelte`: Beta note, settings form (the two text thresholds are checked client-side with the server's patterns), Save/Reset with unsaved-changes tracking, per-instance card with opt-in toggle, counts, tracked-items table (names as text), "Reset strikes" per instance and "Reset all strikes", both confirmed (UI-06). Rules in SPEC D-24.
 - **S25 found:** `structuredClone` throws on a `$state` proxy; take a copy of fetched data before assigning it to state (as Settings does via `take`).
