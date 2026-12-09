@@ -1,0 +1,211 @@
+[
+  {
+    "id": 21,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 1,
+    "title": "Unaired Pilot \u2013 A Study In Pink",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 22,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "title": "Unlocking Sherlock \u2014 The Making Of",
+    "airDateUtc": "2010-08-30T20:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 23,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "title": "Sherlock Uncovered",
+    "airDateUtc": "2012-01-23T21:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 24,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "title": "Many Happy Returns",
+    "airDateUtc": "2013-12-25T21:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 25,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 5,
+    "title": "Unlocking Sherlock (2013)",
+    "airDateUtc": "2013-12-25T22:28:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 26,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 6,
+    "title": "Sherlock Uncovered: The Return",
+    "airDateUtc": "2014-01-19T21:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 27,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 7,
+    "title": "Sherlock Uncovered: The Women",
+    "airDateUtc": "2014-01-26T21:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 28,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 8,
+    "title": "Sherlock Uncovered: The Villains",
+    "airDateUtc": "2014-02-02T21:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 29,
+    "seriesId": 2,
+    "seasonNumber": 0,
+    "episodeNumber": 9,
+    "title": "The Abominable Bride",
+    "airDateUtc": "2016-01-01T21:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 30,
+    "seriesId": 2,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "A Study in Pink",
+    "airDateUtc": "2010-07-25T20:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 31,
+    "seriesId": 2,
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "title": "The Blind Banker",
+    "airDateUtc": "2010-08-01T20:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 32,
+    "seriesId": 2,
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "title": "The Great Game",
+    "airDateUtc": "2010-08-08T20:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 33,
+    "seriesId": 2,
+    "seasonNumber": 2,
+    "episodeNumber": 1,
+    "title": "A Scandal in Belgravia",
+    "airDateUtc": "2012-01-01T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 34,
+    "seriesId": 2,
+    "seasonNumber": 2,
+    "episodeNumber": 2,
+    "title": "The Hounds of Baskerville",
+    "airDateUtc": "2012-01-08T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 35,
+    "seriesId": 2,
+    "seasonNumber": 2,
+    "episodeNumber": 3,
+    "title": "The Reichenbach Fall",
+    "airDateUtc": "2012-01-15T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 36,
+    "seriesId": 2,
+    "seasonNumber": 3,
+    "episodeNumber": 1,
+    "title": "The Empty Hearse",
+    "airDateUtc": "2014-01-01T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 37,
+    "seriesId": 2,
+    "seasonNumber": 3,
+    "episodeNumber": 2,
+    "title": "The Sign of Three",
+    "airDateUtc": "2014-01-05T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 38,
+    "seriesId": 2,
+    "seasonNumber": 3,
+    "episodeNumber": 3,
+    "title": "His Last Vow",
+    "airDateUtc": "2014-01-12T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 39,
+    "seriesId": 2,
+    "seasonNumber": 4,
+    "episodeNumber": 1,
+    "title": "The Six Thatchers",
+    "airDateUtc": "2017-01-01T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 40,
+    "seriesId": 2,
+    "seasonNumber": 4,
+    "episodeNumber": 2,
+    "title": "The Lying Detective",
+    "airDateUtc": "2017-01-08T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 41,
+    "seriesId": 2,
+    "seasonNumber": 4,
+    "episodeNumber": 3,
+    "title": "The Final Problem",
+    "airDateUtc": "2017-01-15T21:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  }
+]

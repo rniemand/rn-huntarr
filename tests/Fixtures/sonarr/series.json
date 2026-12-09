@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "title": "Firefly",
+    "year": 2002,
+    "monitored": true,
+    "status": "ended"
+  },
+  {
+    "id": 2,
+    "title": "Sherlock",
+    "year": 2010,
+    "monitored": true,
+    "status": "ended"
+  }
+]

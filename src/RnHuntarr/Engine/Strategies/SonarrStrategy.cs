@@ -5,13 +5,14 @@ namespace RnHuntarr.Engine.Strategies;
 /// <summary>
 /// Sonarr (§6.3). <c>episodes</c> mode: HUNT-SN-1 missing and HUNT-SN-4 upgrade, sampled from random pages of
 /// <c>wanted/missing</c> / <c>wanted/cutoff</c>, one <c>EpisodeSearch</c> per series. <c>season_packs</c> mode:
-/// HUNT-SN-2 missing and HUNT-SN-5 upgrade, one <c>SeasonSearch</c> per season. Every search is waited for.
+/// HUNT-SN-2 missing and HUNT-SN-5 upgrade, one <c>SeasonSearch</c> per season. <c>shows</c> mode: HUNT-SN-3 missing. Every search is waited for.
 /// </summary>
 public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 {
     public const int PageSize = 100;
     public const int MaxPages = 3;
     public const int AllPageSize = 1000;
+    public const int MaxShowsInspected = 50;
 
     public ArrApp App => ArrApp.Sonarr;
 
@@ -19,20 +20,21 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     {
         "episodes" or null => EpisodesMissing(hunt, ct),
         "season_packs" => SeasonPacksMissing(hunt, ct),
-        var mode => NotYet(mode),
+        "shows" => ShowsMissing(hunt, ct),
+        var mode => Unknown(mode),
     };
 
     public Task HuntUpgrade(HuntContext hunt, CancellationToken ct) => hunt.Instance.UpgradeMode switch
     {
         "episodes" or null => EpisodesUpgrade(hunt, ct),
         "season_packs" => SeasonPacksUpgrade(hunt, ct),
-        var mode => NotYet(mode),
+        var mode => Unknown(mode),
     };
 
-    // shortcut: shows (S11) is not built yet; remove when it lands.
-    private Task NotYet(string mode)
+    // Settings validation only allows known modes; this covers a hand-edited database.
+    private Task Unknown(string mode)
     {
-        log.LogWarning("Sonarr mode {Mode} is not available yet; nothing searched", mode);
+        log.LogWarning("Unknown Sonarr mode {Mode}; nothing searched", mode);
         return Task.CompletedTask;
     }
 
@@ -61,6 +63,44 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             if (!await SearchSeason(hunt, HuntOperation.Missing, season, name, ct)) return;
         }
     }
+
+    /// <summary>
+    /// HUNT-SN-3: monitored series not searched recently, shuffled; inspects at most <see cref="MaxShowsInspected"/>
+    /// of them (one <c>episode?seriesId=</c> call each) until missing_count series with missing episodes are found, then
+    /// searches all of a series' missing episodes in one <c>EpisodeSearch</c>.
+    /// </summary>
+    private static async Task ShowsMissing(HuntContext hunt, CancellationToken ct)
+    {
+        var count = hunt.Instance.MissingCount;
+        var monitoredOnly = hunt.Instance.MonitoredOnly;
+        var series = (await hunt.Client.Get<List<Series>>("series", ct))
+            .Where(s => (!monitoredOnly || s.Monitored) && !hunt.IsRecent(SeriesKey(s)))
+            .ToArray();
+        hunt.Random.Shuffle(series);
+
+        var now = hunt.Now;
+        var found = 0;
+        foreach (var show in series.Take(MaxShowsInspected))
+        {
+            if (found >= count) return;
+            var missing = (await hunt.Client.Get<List<Episode>>($"episode?seriesId={show.Id}", ct))
+                .Where(e => !e.HasFile && (!monitoredOnly || e.Monitored))
+                .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now)
+                .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber)
+                .Select(e => e with { Series = show })
+                .ToList();
+            if (missing.Count == 0) continue;
+            found++;
+
+            var command = new { name = "EpisodeSearch", episodeIds = missing.Select(e => e.Id).ToArray() };
+            List<HistoryItem> history = [.. missing.Select(e => new HistoryItem(Name(e), Key(e))),
+                new($"{show.Title} - Complete Series ({missing.Count} episodes)", SeriesKey(show))];
+            if (!await hunt.Search(HuntOperation.Missing, command, missing.Count, [SeriesKey(show), .. missing.Select(Key)], history, wait: true, ct))
+                return;
+        }
+    }
+
+    private static string SeriesKey(Series s) => $"series:{s.Id}";
 
     /// <summary>
     /// HUNT-SN-5: samples 10 × upgrade_count aired cutoff-unmet episodes from random pages, groups them into seasons,
@@ -138,7 +178,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         $"{SeriesTitle(e)} - S{e.SeasonNumber:00}E{e.EpisodeNumber:00}{(string.IsNullOrEmpty(e.Title) ? "" : $" - {e.Title}")}";
 
     public sealed record Episode(
-        int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored, Series? Series);
+        int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored,
+        Series? Series, bool HasFile = false);
 
     public sealed record Series(int Id, string? Title, bool Monitored);
 }

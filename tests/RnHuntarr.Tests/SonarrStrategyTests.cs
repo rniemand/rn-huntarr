@@ -205,14 +205,6 @@ public sealed class SonarrStrategyTests : IDisposable
         Assert.Equal([[518]], Searches);
     }
 
-    [Fact]
-    public async Task Shows_mode_searches_nothing_yet()
-    {
-        _h.Instance.MissingMode = "shows";
-        await Missing();
-        Assert.Empty(_h.Arr.Requests);
-    }
-
     // --- season_packs (HUNT-SN-2, HUNT-SN-5) -----------------------------------------------------------------------
 
     private List<JsonObject> Commands(string name) => _h.Commands.Where(c => c["name"]!.GetValue<string>() == name).ToList();

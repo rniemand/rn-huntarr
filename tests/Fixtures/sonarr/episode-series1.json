@@ -1,0 +1,202 @@
+[
+  {
+    "id": 1,
+    "seriesId": 1,
+    "seasonNumber": 0,
+    "episodeNumber": 1,
+    "title": "Serenity",
+    "airDateUtc": "2005-09-03T04:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 2,
+    "seriesId": 1,
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "title": "Done the Impossible",
+    "airDateUtc": "2006-07-28T04:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 3,
+    "seriesId": 1,
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "title": "Browncoats Unite",
+    "airDateUtc": "2012-11-11T05:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 4,
+    "seriesId": 1,
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "title": "R. Tam Sessions",
+    "airDateUtc": "2005-09-07T04:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 5,
+    "seriesId": 1,
+    "seasonNumber": 0,
+    "episodeNumber": 5,
+    "title": "Here's How It Was: The Making of 'Firefly'",
+    "airDateUtc": "2003-12-09T05:00:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 6,
+    "seriesId": 1,
+    "seasonNumber": 0,
+    "episodeNumber": 6,
+    "title": "Serenity: The 10th Character",
+    "airDateUtc": "2003-12-09T05:48:00Z",
+    "hasFile": false,
+    "monitored": false
+  },
+  {
+    "id": 7,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "The Train Job",
+    "airDateUtc": "2002-09-20T04:00:00Z",
+    "hasFile": true,
+    "monitored": true
+  },
+  {
+    "id": 8,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "title": "Bushwhacked",
+    "airDateUtc": "2002-09-27T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 9,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "title": "Our Mrs. Reynolds",
+    "airDateUtc": "2002-10-04T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 10,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "title": "Jaynestown",
+    "airDateUtc": "2002-10-18T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 11,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "title": "Out of Gas",
+    "airDateUtc": "2002-10-25T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 12,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 6,
+    "title": "Shindig",
+    "airDateUtc": "2002-11-01T05:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 13,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 7,
+    "title": "Safe",
+    "airDateUtc": "2002-11-08T05:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 14,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 8,
+    "title": "Ariel",
+    "airDateUtc": "2002-11-15T05:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 15,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 9,
+    "title": "War Stories",
+    "airDateUtc": "2002-12-06T05:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 16,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 10,
+    "title": "Objects in Space",
+    "airDateUtc": "2002-12-13T05:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 17,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 11,
+    "title": "Serenity",
+    "airDateUtc": "2002-12-20T05:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 18,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 12,
+    "title": "Heart of Gold",
+    "airDateUtc": "2003-06-23T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 19,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 13,
+    "title": "Trash",
+    "airDateUtc": "2003-07-21T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  },
+  {
+    "id": 20,
+    "seriesId": 1,
+    "seasonNumber": 1,
+    "episodeNumber": 14,
+    "title": "The Message",
+    "airDateUtc": "2003-07-28T04:00:00Z",
+    "hasFile": false,
+    "monitored": true
+  }
+]
