@@ -1,0 +1,190 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>S20: GET/DELETE /api/history (HIST-02, HIST-03) and the retention prune (HIST-05).</summary>
+public sealed class HistoryApiTests : IAsyncDisposable
+{
+    private static readonly DateTime Now = new(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+    private readonly FakeTimeProvider _clock = new(Now);
+    private readonly TestApp _app;
+    private readonly HttpClient _http;
+
+    public HistoryApiTests()
+    {
+        _app = new TestApp(clock: _clock, jitterMs: () => 30_000);
+        _http = _app.Api();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _http.Dispose();
+        await _app.DisposeAsync();
+    }
+
+    private async Task<Guid> Create(string app, string name)
+    {
+        var response = await _http.PostAsJsonAsync($"/api/apps/{app}/instances", new { name });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private void Add(Guid instance, string app, string name, string key, TimeSpan age, string operation = "missing")
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        db.History.Add(new HistoryEntry
+        {
+            Timestamp = Now - age, DisplayName = name, EntityKey = key, InstanceId = instance, App = app, Operation = operation, ItemsInCommand = 1,
+        });
+        db.SaveChanges();
+    }
+
+    private async Task<JsonElement> Get(string query = "") => await _http.GetFromJsonAsync<JsonElement>("/api/history" + query);
+
+    private static List<string> Names(JsonElement page) =>
+        page.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("display_name").GetString()!).ToList();
+
+    [Fact]
+    public async Task Lists_newest_first_with_instance_names_and_age()
+    {
+        var hd = await Create("sonarr", "Sonarr HD");
+        var gone = await Create("radarr", "Old Radarr");
+        Add(hd, "sonarr", "Firefly - S01E01 - Serenity", "episode:1", TimeSpan.FromHours(3));
+        Add(gone, "radarr", "Heat (1995)", "movie:7", TimeSpan.FromMinutes(1));
+        Add(hd, "sonarr", "Firefly - S01E02 - The Train Job", "episode:2", TimeSpan.FromDays(2), "upgrade");
+        await _http.PutAsJsonAsync($"/api/instances/{hd}", new { name = "Sonarr 1080p" }); // CFG-05: renames show up
+        await _http.DeleteAsync($"/api/instances/{gone}");                                  // CFG-07
+
+        var page = await Get();
+
+        Assert.Equal(["Heat (1995)", "Firefly - S01E01 - Serenity", "Firefly - S01E02 - The Train Job"], Names(page));
+        var entries = page.GetProperty("entries").EnumerateArray().ToList();
+        Assert.Equal(["Old Radarr (deleted)", "Sonarr 1080p", "Sonarr 1080p"], entries.Select(e => e.GetProperty("instance_name").GetString()));
+        Assert.Equal(["1 minute ago", "3 hours ago", "2 days ago"], entries.Select(e => e.GetProperty("how_long_ago").GetString()));
+        Assert.Equal(("upgrade", "episode:2", "sonarr"), (entries[2].GetProperty("operation").GetString(),
+            entries[2].GetProperty("entity_key").GetString(), entries[2].GetProperty("app").GetString()));
+        Assert.Equal((3, 1, 1), (page.GetProperty("total_entries").GetInt32(), page.GetProperty("total_pages").GetInt32(),
+            page.GetProperty("current_page").GetInt32()));
+    }
+
+    [Theory]
+    [InlineData("firefly", new[] { "Firefly - S01E01 - Serenity" })]       // display name, any case
+    [InlineData("4K", new[] { "Dune (2021)" })]                          // instance name
+    [InlineData("MOVIE:9", new[] { "Dune (2021)" })]                     // id
+    [InlineData("radarr", new[] { "Dune (2021)", "Heat (1995)" })]       // both Radarr instance names
+    [InlineData("nothing like this", new string[0])]
+    public async Task Search_is_case_insensitive_over_name_instance_and_id(string search, string[] expected)
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        var hd = await Create("radarr", "Radarr HD");
+        var uhd = await Create("radarr", "Radarr 4K");
+        Add(sonarr, "sonarr", "Firefly - S01E01 - Serenity", "episode:1", TimeSpan.FromHours(1));
+        Add(hd, "radarr", "Heat (1995)", "movie:7", TimeSpan.FromHours(2));
+        Add(uhd, "radarr", "Dune (2021)", "movie:9", TimeSpan.FromMinutes(5));
+
+        Assert.Equal(expected, Names(await Get($"?search={Uri.EscapeDataString(search)}")));
+    }
+
+    [Fact]
+    public async Task Filters_by_app_and_instance_and_rejects_unknown_apps()
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        var radarr = await Create("radarr", "Radarr");
+        Add(sonarr, "sonarr", "Firefly", "episode:1", TimeSpan.FromHours(1));
+        Add(radarr, "radarr", "Heat", "movie:7", TimeSpan.FromHours(2));
+        Add(radarr, "swaparr", "Heat.1995.1080p", "movie:7", TimeSpan.FromHours(3), "swaparr_removed");
+
+        Assert.Equal(["Firefly"], Names(await Get("?app=sonarr")));
+        Assert.Equal(["Heat.1995.1080p"], Names(await Get("?app=swaparr")));
+        Assert.Equal(["Heat", "Heat.1995.1080p"], Names(await Get($"?instance_id={radarr}")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/history?app=readarr")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, null, 20, 1)]   // defaults
+    [InlineData("25", "1", 20, 1)]    // largest allowed size not above the request
+    [InlineData("5", "1", 10, 1)]
+    [InlineData("5000", "1", 1000, 1)]
+    [InlineData("10", "99", 10, 3)]   // page clamped to the last
+    [InlineData("10", "0", 10, 1)]
+    [InlineData("10", "-4", 10, 1)]
+    public async Task Page_and_page_size_are_clamped(string? pageSize, string? page, int expectedSize, int expectedPage)
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        for (var i = 0; i < 25; i++) Add(sonarr, "sonarr", $"Item {i:00}", $"episode:{i}", TimeSpan.FromMinutes(i));
+
+        var query = string.Join("&", new[] { pageSize is null ? null : $"page_size={pageSize}", page is null ? null : $"page={page}" }.OfType<string>());
+        var result = await Get(query.Length > 0 ? "?" + query : "");
+
+        Assert.Equal(expectedPage, result.GetProperty("current_page").GetInt32());
+        Assert.Equal((25 + expectedSize - 1) / expectedSize, result.GetProperty("total_pages").GetInt32());
+        Assert.Equal(Math.Min(expectedSize, 25 - (expectedPage - 1) * expectedSize), Names(result).Count);
+        Assert.Equal($"Item {(expectedPage - 1) * expectedSize:00}", Names(result)[0]); // newest first
+    }
+
+    [Fact]
+    public async Task Empty_history_is_one_empty_page()
+    {
+        var page = await Get("?page=3");
+        Assert.Empty(Names(page));
+        Assert.Equal((0, 1, 1), (page.GetProperty("total_entries").GetInt32(), page.GetProperty("total_pages").GetInt32(),
+            page.GetProperty("current_page").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Delete_clears_the_filtered_entries()
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        var radarr = await Create("radarr", "Radarr");
+        Add(sonarr, "sonarr", "Firefly", "episode:1", TimeSpan.FromHours(1));
+        Add(radarr, "radarr", "Heat", "movie:7", TimeSpan.FromHours(2));
+        Add(radarr, "radarr", "Dune", "movie:9", TimeSpan.FromHours(3));
+
+        var cleared = await (await _http.DeleteAsync("/api/history?app=radarr")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, cleared.GetProperty("deleted").GetInt32());
+        Assert.Equal(["Firefly"], Names(await Get()));
+
+        (await _http.DeleteAsync("/api/history")).EnsureSuccessStatusCode();
+        Assert.Empty(Names(await Get()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.DeleteAsync("/api/history?app=bogus")).StatusCode);
+    }
+}
+
+public sealed class HistoryPruneTests : IDisposable
+{
+    private readonly HuntHarness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public async Task Prune_removes_entries_older_than_the_retention()
+    {
+        var db = _h.Db();
+        db.GeneralSettings.Single().HistoryRetentionDays = 30;
+        var now = _h.Clock.GetUtcNow().UtcDateTime;
+        foreach (var (name, days) in new[] { ("fresh", 1.0), ("edge", 29.9), ("old", 30.1), ("ancient", 400.0) })
+            db.History.Add(new HistoryEntry { Timestamp = now.AddDays(-days), DisplayName = name, InstanceId = _h.Instance.Id, App = "sonarr", Operation = "missing" });
+        db.SaveChanges();
+
+        Assert.Equal(2, await HistoryPruner.Prune(_h.Db(), _h.Clock));
+        Assert.Equal(["edge", "fresh"], _h.Db().History.Select(h => h.DisplayName).Order());
+    }
+
+    [Theory]
+    [InlineData(0, "just now")]
+    [InlineData(59, "just now")]
+    [InlineData(60, "1 minute ago")]
+    [InlineData(3599, "59 minutes ago")]
+    [InlineData(3600, "1 hour ago")]
+    [InlineData(86_399, "23 hours ago")]
+    [InlineData(86_400, "1 day ago")]
+    [InlineData(864_000, "10 days ago")]
+    public void How_long_ago_reads_naturally(int seconds, string expected) =>
+        Assert.Equal(expected, HistoryEndpoints.HowLongAgo(TimeSpan.FromSeconds(seconds)));
+}

@@ -37,6 +37,7 @@ builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.SonarrS
 builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.LidarrStrategy>();
 builder.Services.AddSingleton<Supervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
+builder.Services.AddHostedService<HistoryPruner>();
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -64,6 +65,7 @@ app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
 app.MapStatsEndpoints();
 app.MapLogEndpoints();
+app.MapHistoryEndpoints();
 app.MapPages();
 
 app.Run();

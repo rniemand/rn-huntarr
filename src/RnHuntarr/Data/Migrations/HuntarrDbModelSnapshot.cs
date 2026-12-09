@@ -166,6 +166,10 @@ namespace RnHuntarr.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("InstanceId");
+
+                    b.HasIndex("Timestamp");
+
                     b.ToTable("history", (string)null);
                 });
 

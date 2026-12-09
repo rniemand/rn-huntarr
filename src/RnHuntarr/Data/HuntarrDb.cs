@@ -25,6 +25,8 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<SearchedEntity>().ToTable("searched_entities").HasKey(s => new { s.InstanceId, s.EntityType, s.EntityKey });
         b.Entity<HourlyCap>().ToTable("hourly_caps").HasKey(c => new { c.InstanceId, c.HourStart });
         b.Entity<HistoryEntry>().ToTable("history");
+        b.Entity<HistoryEntry>().HasIndex(h => h.Timestamp); // HIST-02 ordering, HIST-05 prune
+        b.Entity<HistoryEntry>().HasIndex(h => h.InstanceId);
         b.Entity<InstanceStats>().ToTable("stats").HasKey(s => s.InstanceId);
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 

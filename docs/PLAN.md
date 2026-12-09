@@ -29,7 +29,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S17 | Docker image | M2 MVP | done |
 | S18 | Lidarr strategies | M3 Breadth | done |
 | S19 | Readarr strategies | M3 Breadth | skip |
-| S20 | History API + page + retention | M3 Breadth | todo |
+| S20 | History API + page + retention | M3 Breadth | done |
 | S21 | Settings page + state summary/reset | M3 Breadth | todo |
 | S22 | Local-bypass & no-login modes | M3 Breadth | todo |
 | S23 | User page + TOTP 2FA | M3 Breadth | todo |
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S20:** `HistoryEndpoints.cs`. `GET /api/history?app=&instance_id=&search=&page=&page_size=` → `{entries, total_entries, total_pages, current_page}`; each entry has `id, timestamp, display_name, entity_key, instance_id, instance_name, app, operation, items_in_command, how_long_ago`. `app` is a supported app or `swaparr` (else 400). Newest first (`timestamp`, then `id`). Search lowers the term and matches `display_name`, `entity_key` (the "ID" column) and instance names (matched in memory, then filtered by id); SQLite `lower()` only folds ASCII (shortcut comment). `page_size` clamps to the largest allowed size not above the request (min 10, default 20); `page` clamps to 1..`total_pages`, and an empty result is page 1 of 1. Instance names are joined at read time, with `(deleted)` for soft-deleted instances (CFG-05/07). `DELETE /api/history?app=&instance_id=` → `{deleted: n}`. Snake-case query names need `[FromQuery(Name = …)]` in minimal APIs (camelCase parameters don't bind `page_size`).
+- **S20 retention:** `HistoryPruner` (hosted service) deletes rows older than `history_retention_days` at start-up and then every 24 h on `TimeProvider`; errors are logged and retried next day. S21 can fold STATE-07 pruning into it. Migration `HistoryIndexes` adds `history(timestamp)` and `history(instance_id)`.
+- **S20 UI:** `pages/History.svelte`: app filter (All, Sonarr, Radarr, Lidarr, Swaparr), search (300 ms debounce, resets to page 1), page size, table *Processed information · Operation · ID · Instance · How long ago* (full time on hover), Previous/Next with "Page N of M", Clear for the current app filter with `confirm()` (UI-06), loading and empty states. No instance filter in the UI (the API has one).
+- **S20 verified** in the browser on the dev DB with the three S18 Lidarr entries: "(deleted)" instance names, search "DUMMY" and "artist:2" each found 1, Radarr filter showed the empty state, Clear on Lidarr asked "Clear all Lidarr history?" then "Cleared 3 entries."
 
 - **S19 skipped: Readarr dropped (owner decision, SPEC D-20, resolves Q-7).** `lscr.io/linuxserver/readarr:develop` has no amd64 manifest any more; the newest tags are `0.4.18-develop` / `0.4.19-nightly` from June 2025, and hotio's are gone. 0.4.18.2805 starts, but every author lookup fails (`api.bookinfo.club` no longer resolves), so its wanted lists can only be empty. Instead of a strategy: `ArrApps.Supported` (Sonarr, Radarr, Lidarr) now drives `ParseApp` (so `/api/apps/readarr/*`, run-now and test-connection answer 404/400), `GET /api/stats`, the Supervisor and `InstanceLoop.IsRunnable`; `Logging.Apps` has no `readarr` file; the UI's `AppName`, sidebar, Home, App routes and Logs sources drop it. The `Readarr` enum value, its `app_defaults` row and the v1 API version stay, so no migration; `/api/status` and `/api/hourly-caps` would still list a leftover Readarr instance (the UI ignores it). To bring it back with a maintained fork: add it to `ArrApps.Supported` and the UI lists, then implement §6.3 Readarr.
 
