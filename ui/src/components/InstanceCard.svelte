@@ -1,0 +1,188 @@
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import { api, post, message, ApiError } from '../lib/api';
+  import { setDirty } from '../lib/dirty.svelte';
+  import {
+    searchFields, checkFields, normalise, same, connectionAndSearch, appTitles,
+    type AppName, type Instance, type InstanceDraft, type InstanceStatus,
+  } from '../lib/settings';
+  import SearchFields from './SearchFields.svelte';
+  import Help from './Help.svelte';
+
+  let {
+    app,
+    instance,
+    status = null,
+    onsaved,
+    onremoved,
+  }: {
+    app: AppName;
+    instance: InstanceDraft;
+    status?: InstanceStatus | null;
+    onsaved: (saved: Instance) => void;
+    onremoved: () => void;
+  } = $props();
+
+  // Cards are keyed by instance id and own their draft, so the props are read once.
+  const fields = untrack(() => searchFields(app));
+  const cardId = untrack(() => `instance-${instance.id ?? 'new'}`);
+  let base = $state(untrack(() => structuredClone($state.snapshot(instance))));
+  let draft = $state(untrack(() => structuredClone($state.snapshot(instance))));
+  let apiKey = $state('');
+  let errors = $state<Record<string, string[]>>({});
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  let test = $state<{ ok: boolean; text: string } | null>(null);
+  let busy = $state(false);
+
+  const isNew = $derived(base.id === null);
+  const local = $derived(checkFields(fields, draft));
+  const dirty = $derived(isNew || apiKey !== '' || !same(normalise(connectionAndSearch(draft)), connectionAndSearch(base)));
+  $effect(() => setDirty(cardId, dirty));
+  onDestroy(() => setDirty(cardId, false));
+
+  async function run(action: () => Promise<void>) {
+    busy = true;
+    note = null;
+    try {
+      await action();
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+      if (e instanceof ApiError && Object.keys(e.fields).length) errors = e.fields;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function save(event: SubmitEvent) {
+    event.preventDefault();
+    run(async () => {
+      errors = {};
+      const body = { ...normalise(connectionAndSearch(draft)), ...(apiKey ? { api_key: apiKey } : {}) };
+      const saved = isNew
+        ? await post<Instance>(`/api/apps/${app}/instances`, body)
+        : await api<Instance>('PUT', `/api/instances/${base.id}`, body);
+      base = structuredClone(saved);
+      draft = structuredClone(saved);
+      apiKey = '';
+      note = { ok: true, text: 'Saved.' };
+      setDirty(cardId, false);
+      onsaved(saved);
+    });
+  }
+
+  function reset() {
+    if (isNew) return onremoved();
+    draft = structuredClone($state.snapshot(base));
+    apiKey = '';
+    errors = {};
+    note = null;
+  }
+
+  function testConnection() {
+    test = null;
+    run(async () => {
+      const r = await post<{ success: boolean; message: string; version: string | null }>('/api/instances/test-connection', {
+        app,
+        api_url: draft.api_url,
+        api_key: apiKey || null,
+        instance_id: base.id,
+      });
+      test = { ok: r.success, text: r.success ? `Connected: ${appTitles[app]} ${r.version ?? ''}`.trim() : r.message };
+    });
+  }
+
+  function runNow() {
+    run(async () => {
+      const r = await post<{ result: string }>(`/api/run-now/instance/${base.id}`);
+      note = { ok: true, text: r.result === 'already_running' ? 'A cycle is already running.' : 'Cycle started.' };
+    });
+  }
+
+  function remove() {
+    // UI-06: destructive actions ask first.
+    if (!confirm(`Remove ${base.name}? Its search state and stats are deleted; its history stays.`)) return;
+    run(async () => {
+      await api('DELETE', `/api/instances/${base.id}`);
+      setDirty(cardId, false);
+      onremoved();
+    });
+  }
+
+  function when(iso: string | null): string {
+    return iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  }
+
+  const statusLine = $derived.by(() => {
+    if (isNew) return 'Not saved yet.';
+    if (!base.enabled) return 'Disabled.';
+    if (!status) return 'Starting…';
+    const parts = [status.online === false ? 'Offline' : status.online ? `Online${status.version ? ` (v${status.version})` : ''}` : 'Not checked yet'];
+    if (status.paused) parts.push('paused');
+    else if (status.state === 'running') parts.push('hunting now');
+    else if (status.next_cycle_at) parts.push(`next cycle ${when(status.next_cycle_at)}`);
+    if (status.last_result) parts.push(`last: ${status.last_result}`);
+    return parts.join(' · ');
+  });
+</script>
+
+<form class="card instance" onsubmit={save}>
+  <header>
+    <h2>{base.name || 'New instance'}</h2>
+    <span class="status small" class:error={status?.online === false}>{statusLine}</span>
+  </header>
+
+  <fieldset>
+    <legend>Connection</legend>
+    <div class="fields">
+      <div class="field">
+        <label for={`${cardId}-name`}>
+          <span>Name <Help text={`A name for this ${appTitles[app]}, unique among your ${appTitles[app]} instances.`} /></span>
+          <input id={`${cardId}-name`} bind:value={draft.name} maxlength="100" required />
+        </label>
+        {#if errors.name}<p class="error small">{errors.name[0]}</p>{/if}
+      </div>
+      <div class="field">
+        <label for={`${cardId}-url`}>
+          <span>URL <Help text="Base address of the instance, for example http://sonarr:8989. Include the URL base if you set one." /></span>
+          <input id={`${cardId}-url`} bind:value={draft.api_url} placeholder="http://host:port" inputmode="url" autocomplete="off" />
+        </label>
+        {#if errors.api_url}<p class="error small">{errors.api_url[0]}</p>{/if}
+      </div>
+      <div class="field">
+        <label for={`${cardId}-key`}>
+          <span>API key <Help text={`Found in ${appTitles[app]} under Settings → General. It is stored but never shown again; leave empty to keep the saved key.`} /></span>
+          <input id={`${cardId}-key`} type="password" bind:value={apiKey} autocomplete="off"
+            placeholder={base.has_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
+        </label>
+        {#if errors.api_key}<p class="error small">{errors.api_key[0]}</p>{/if}
+      </div>
+      <div class="field wide">
+        <label class="check" for={`${cardId}-enabled`}>
+          <input id={`${cardId}-enabled`} type="checkbox" bind:checked={draft.enabled} />
+          <span>Enabled</span>
+          <Help text="Turn hunting on or off for this instance without removing it." />
+        </label>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" onclick={testConnection} disabled={busy || !draft.api_url}>Test connection</button>
+      {#if test}<span class="small" class:error={!test.ok} class:ok={test.ok} role="status">{test.text}</span>{/if}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Search settings</legend>
+    <SearchFields {fields} bind:value={draft} errors={{ ...local, ...errors }} idPrefix={cardId} />
+  </fieldset>
+
+  <div class="actions">
+    <button class="primary" disabled={!dirty || busy || Object.keys(local).length > 0}>{isNew ? 'Add instance' : 'Save'}</button>
+    <button type="button" disabled={!dirty || busy} onclick={reset}>{isNew ? 'Discard' : 'Reset'}</button>
+    {#if !isNew}
+      <button type="button" disabled={busy || dirty || !base.enabled} onclick={runNow}
+        title={dirty ? 'Save first' : 'Start a cycle now'}>Run now</button>
+      <button type="button" class="danger" disabled={busy} onclick={remove}>Remove</button>
+    {/if}
+    {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
+  </div>
+</form>

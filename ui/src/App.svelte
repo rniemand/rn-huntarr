@@ -7,6 +7,8 @@
   import Setup from './pages/Setup.svelte';
   import Home from './pages/Home.svelte';
   import Placeholder from './pages/Placeholder.svelte';
+  import AppPage from './pages/AppPage.svelte';
+  import type { AppName } from './lib/settings';
 
   let loadError = $state('');
 
@@ -22,11 +24,11 @@
     if (!session.ready) return;
     const path = route.path;
     if (session.setupRequired) {
-      if (path !== '/setup') navigate('/setup', true);
+      if (path !== '/setup') navigate('/setup', true, true);
     } else if (!session.authenticated) {
-      if (path !== '/login') navigate('/login', true);
+      if (path !== '/login') navigate('/login', true, true);
     } else if (path === '/login' || (path === '/setup' && !session.wizard)) {
-      navigate('/', true);
+      navigate('/', true, true);
     }
   });
 
@@ -57,7 +59,9 @@
     {#if route.path === '/'}
       <Home />
     {:else if appMatch && apps[appMatch[1]]}
-      <Placeholder title={apps[appMatch[1]]} />
+      {#key appMatch[1]}
+        <AppPage app={appMatch[1] as AppName} />
+      {/key}
     {:else if pages[route.path]}
       <Placeholder title={pages[route.path]} />
     {:else}

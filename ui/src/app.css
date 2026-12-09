@@ -78,3 +78,39 @@ th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(
   .content { padding: 1rem; }
   table { font-size: 0.9rem; }
 }
+
+/* Forms on the app pages. */
+select {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 0.45rem 0.5rem; font: inherit;
+}
+details.card { margin-bottom: 1rem; }
+details.card summary { cursor: pointer; }
+details.card[open] summary { margin-bottom: 1rem; }
+.card.instance { margin-bottom: 1rem; }
+.instance header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; }
+.instance h2 { font-size: 1.15rem; margin: 0; }
+.status { color: var(--muted); }
+fieldset { border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem 1rem 1rem; margin: 0; }
+legend { color: var(--muted); font-size: 0.85rem; padding: 0 0.35rem; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem 1rem; }
+.field p { margin: 0.2rem 0 0; }
+.field.wide { grid-column: 1 / -1; }
+label.check { flex-direction: row; align-items: center; gap: 0.5rem; }
+label.inline { flex-direction: row; align-items: center; gap: 0.5rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.25rem; }
+.actions.add { margin-top: 1rem; }
+.ok { color: #56d364; }
+button.danger { color: var(--error); border-color: color-mix(in srgb, var(--error) 50%, var(--border)); }
+
+.help {
+  position: relative; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%;
+  border: 1px solid var(--border); color: var(--muted); font-size: 0.7rem; cursor: help; vertical-align: middle;
+  padding: 0; background: none; line-height: 1;
+}
+.help:hover::after, .help:focus::after {
+  content: attr(data-help); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%);
+  width: max-content; max-width: 18rem; padding: 0.5rem 0.6rem; border-radius: 6px; z-index: 5;
+  background: #0b0e12; border: 1px solid var(--border); color: var(--text); font-size: 0.8rem; line-height: 1.35;
+  white-space: normal; text-align: left;
+}
