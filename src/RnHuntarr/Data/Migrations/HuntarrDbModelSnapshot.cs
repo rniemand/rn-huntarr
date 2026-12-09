@@ -301,6 +301,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("hunted");
 
+                    b.Property<long>("SwaparrRemoved")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("swaparr_removed");
+
                     b.Property<long>("Upgraded")
                         .HasColumnType("INTEGER")
                         .HasColumnName("upgraded");
@@ -335,6 +339,39 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("InstanceId", "EntityType", "EntityKey");
 
                     b.ToTable("searched_entities", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.SwaparrRemoved", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Hash")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("hash");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTime>("RemovedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("removed_at");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("size");
+
+                    b.HasKey("InstanceId", "Hash");
+
+                    b.ToTable("swaparr_removed", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SwaparrSettings", b =>
@@ -372,6 +409,42 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("swaparr_settings", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.SwaparrStrike", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<long>("QueueId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("queue_id");
+
+                    b.Property<DateTime?>("FirstStrikeAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("first_strike_at");
+
+                    b.Property<DateTime?>("LastStrikeAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_strike_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime?>("QueuedSince")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("queued_since");
+
+                    b.Property<int>("Strikes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("strikes");
+
+                    b.HasKey("InstanceId", "QueueId");
+
+                    b.ToTable("swaparr_strikes", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.User", b =>

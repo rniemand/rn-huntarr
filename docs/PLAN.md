@@ -33,7 +33,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S21 | Settings page + state summary/reset | M3 Breadth | done |
 | S22 | Local-bypass & no-login modes | M3 Breadth | done |
 | S23 | User page + TOTP 2FA | M3 Breadth | done |
-| S24 | Swaparr engine | M4 Ops | todo |
+| S24 | Swaparr engine | M4 Ops | done |
 | S25 | Swaparr API + page | M4 Ops | todo |
 | S26 | Scheduler engine + API | M4 Ops | todo |
 | S27 | Scheduling page | M4 Ops | todo |
@@ -250,6 +250,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S24:** `Engine/Swaparr.cs`: pure `Decide` (SWAP-05), `SwapLimits` (parses §5.3 with fallbacks), `FetchQueue`/`Normalise` (SWAP-01/02, paged and bare-list shapes), `RunAsync` (strikes, SWAP-04 clean-up, removal + blocklist, re-remove, dry run, history + stats). Tables `swaparr_strikes` (instance + queue id) and `swaparr_removed` (instance + hash of name/size), column `stats.swaparr_removed` (migration `Swaparr`). `ArrClient.Delete`. Wired at the end of `HuntStep.RunAsync` (the hunt part moved to `Hunt`), so it runs after cap/queue gates and never when paused (the loop stops earlier). Logs go to `swaparr.log` via a nested app scope (tested: the inner scope wins). Instance DELETE also clears its strikes and removed-items. Rules in SPEC D-23.
+- **S24 for S25:** `GET /api/swaparr/status` can read `swaparr_strikes` (total_tracked = rows, currently_striked = rows with strikes > 0) and `stats.swaparr_removed`; reset = delete the instance's (or all) `swaparr_strikes` rows. Keep `swaparr_removed` on reset, so re-remove keeps working (decide in S25).
+- **S24 risk (as specced):** a *completed* download that stays in the queue (e.g. import blocked) has ETA 0 and earns "No progress" strikes, so it's removed after `max_strikes` cycles. That's the SWAP-05 table as written; revisit if users hit it.
+- **S24 verified:** a real Lidarr (linuxserver latest) answers `queue?page=1&pageSize=100&includeAlbum=true` with the paged shape; DELETE of an unknown id → 404. No live download client, so removals were only tested against the fake *arr.
 
 - **S23:** `Totp.cs` (own RFC 6238 + base32, checked against the RFC appendix B vectors), `UserEndpoints.cs` (`GET /api/user`, `PUT /username`, `PUT /password`, `POST /2fa/setup|verify|disable`), login's code step in `Auth.cs`, migration `TwoFactor` (`totp_secret`, `totp_pending_secret`, `totp_last_step`). New dependency **QRCoder 1.9.0** (MIT) for the QR PNG; rules in SPEC D-22. UI: `TwoFactorSetup.svelte` shared by the User page and the wizard's 2FA step (now real, still skippable); Login swaps to a code field when the server says `two_factor_required`; `ApiError.data` carries the error body.
 - **S23 tests:** `TestSocket` (an `IStartupFilter` in TestApp.cs, moved from AuthModeTests) gives each test client its own address so the shared 5-per-minute limit doesn't trip multi-step tests. Totp: RFC vectors, base32, drift edges (±1 step only), replay/junk. API: login without/with wrong/right code and replay from another client, no hint before the password is right, verify/disable rules, password change ending the other session, username change re-issuing the cookie, 403 for bypassed requests.

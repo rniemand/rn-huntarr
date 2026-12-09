@@ -62,6 +62,19 @@ public sealed class LoggingTests : IDisposable
     }
 
     [Fact]
+    public void A_nested_swaparr_scope_wins_over_the_instance_loop_scope()
+    {
+        using (_log.BeginAppScope("sonarr", "Sonarr 1"))
+        {
+            _log.LogInformation("hunting");
+            using (_log.BeginAppScope("swaparr", "Sonarr 1"))
+                _log.LogInformation("Strike 1 of 3");
+        }
+        Assert.EndsWith("- swaparr - INFO - [Sonarr 1] Strike 1 of 3", Assert.Single(Lines("swaparr.log")));
+        Assert.EndsWith("hunting", Assert.Single(Lines("sonarr.log")));
+    }
+
+    [Fact]
     public void Strings_are_not_quoted()
     {
         using (_log.BeginAppScope("swaparr"))

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
@@ -14,7 +15,30 @@ public sealed class HuntStep(
     public async Task<string?> RunAsync(Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
-        var hunt = new HuntContext(scope.ServiceProvider.GetRequiredService<HuntarrDb>(), instance, general, client, clock, random, log);
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var hunted = await Hunt(new HuntContext(db, instance, general, client, clock, random, log), instance, general, client, ct);
+
+        // HUNT-09: after the hunt, even when a gate skipped it (DEF-15). A paused instance never gets here (HUNT-03).
+        var swaparr = await db.SwaparrSettings.AsNoTracking().SingleAsync(ct);
+        if (!swaparr.Enabled || !instance.SwaparrEnabled) return hunted;
+        string? swapped;
+        using (log.BeginAppScope("swaparr", instance.Name))
+        {
+            try
+            {
+                swapped = await new Swaparr(db, clock, log).RunAsync(instance, swaparr, client, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                swapped = $"Swaparr failed: {ArrErrors.Describe(e, instance.App)}";
+                log.LogError(e, "{Result}", swapped);
+            }
+        }
+        return swapped is null ? hunted : $"{hunted ?? "OK"}; {swapped}";
+    }
+
+    private async Task<string?> Hunt(HuntContext hunt, Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
+    {
 
         if (!hunt.CanSendCommand())
         {

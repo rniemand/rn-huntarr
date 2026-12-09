@@ -15,6 +15,8 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<HistoryEntry> History => Set<HistoryEntry>();
     public DbSet<InstanceStats> Stats => Set<InstanceStats>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<SwaparrStrike> SwaparrStrikes => Set<SwaparrStrike>();
+    public DbSet<SwaparrRemoved> SwaparrRemoved => Set<SwaparrRemoved>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -28,6 +30,8 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<HistoryEntry>().HasIndex(h => h.Timestamp); // HIST-02 ordering, HIST-05 prune
         b.Entity<HistoryEntry>().HasIndex(h => h.InstanceId);
         b.Entity<InstanceStats>().ToTable("stats").HasKey(s => s.InstanceId);
+        b.Entity<SwaparrStrike>().ToTable("swaparr_strikes").HasKey(s => new { s.InstanceId, s.QueueId });
+        b.Entity<SwaparrRemoved>().ToTable("swaparr_removed").HasKey(r => new { r.InstanceId, r.Hash });
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())

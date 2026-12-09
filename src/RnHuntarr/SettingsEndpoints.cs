@@ -103,7 +103,8 @@ public static class SettingsEndpoints
         {
             if (Find(db, id) is not { } current) return Results.NotFound();
             // CFG-07 / STATE-08: soft delete keeps the row (and history) for history names; state, stats and caps go.
-            // Swaparr strikes (S24) must be removed here too.
+            db.SwaparrStrikes.Where(s => s.InstanceId == id).ExecuteDelete();
+            db.SwaparrRemoved.Where(r => r.InstanceId == id).ExecuteDelete();
             db.SearchedEntities.Where(s => s.InstanceId == id).ExecuteDelete();
             db.Stats.Where(s => s.InstanceId == id).ExecuteDelete();
             db.HourlyCaps.Where(c => c.InstanceId == id).ExecuteDelete();

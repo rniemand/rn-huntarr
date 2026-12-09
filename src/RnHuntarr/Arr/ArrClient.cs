@@ -118,7 +118,10 @@ public sealed class ArrClient
 
     public Task<T> Get<T>(string path, CancellationToken ct) => Send<T>(HttpMethod.Get, path, null, ct);
 
-    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct)
+    /// <summary>A DELETE whose response body is ignored.</summary>
+    public Task Delete(string path, CancellationToken ct) => Send<object?>(HttpMethod.Delete, path, null, ct, readBody: false);
+
+    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct, bool readBody = true)
     {
         using var timeout = new CancellationTokenSource(_timeout, _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
@@ -132,6 +135,7 @@ public sealed class ArrClient
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!response.IsSuccessStatusCode)
                 throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+            if (!readBody) return default!;
             return await response.Content.ReadFromJsonAsync<T>(Json, linked.Token) ?? throw new JsonException("Empty response.");
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
