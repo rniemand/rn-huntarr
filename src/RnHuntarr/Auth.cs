@@ -110,10 +110,19 @@ public static class Auth
         }
     }
 
-    /// <summary>Order: headers → authentication → authorization → rate limit → CSRF.</summary>
+    /// <summary>Order: headers → static UI files → authentication → authorization → rate limit → CSRF.</summary>
     public static void UseAuth(WebApplication app)
     {
         app.Use(SecurityHeaders);
+        // UI assets are public; Vite fingerprints them, so they can be cached for good.
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = f =>
+            {
+                if (f.Context.Request.Path.StartsWithSegments("/assets"))
+                    f.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+            },
+        });
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter();
@@ -267,8 +276,9 @@ public static class Auth
         {
             if (IsApi(ctx.Request)) return Results.NotFound();
             var index = env.WebRootFileProvider.GetFileInfo("index.html");
-            // shortcut: plain text until S13 builds the UI into wwwroot.
-            return index.Exists ? Results.File(index.CreateReadStream(), "text/html") : Results.Text("rn-huntarr: UI not built yet.");
+            if (!index.Exists) return Results.Text("rn-huntarr: the UI is not built. Run `npm run build` in ui/.");
+            ctx.Response.Headers.CacheControl = "no-cache"; // always pick up a new build
+            return Results.File(index.CreateReadStream(), "text/html; charset=utf-8");
         }
         app.MapGet("/login", Page).AllowAnonymous();
         app.MapGet("/setup", Page).AllowAnonymous();

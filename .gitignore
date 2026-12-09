@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # rn-huntarr local config dir (CONFIG_DIR default in Development)
 config/
+
+# UI build output (npm run build in ui/)
+src/RnHuntarr/wwwroot/

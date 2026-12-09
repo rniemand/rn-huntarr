@@ -1,0 +1,71 @@
+// Fetch wrapper for the rn-huntarr API: JSON in and out, the CSRF header on state-changing requests (SEC-05),
+// and a hook for 401s so the app can go back to the login page.
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public fields: Record<string, string[]> = {},
+  ) {
+    super(message);
+  }
+}
+
+const CSRF_COOKIE = 'XSRF-TOKEN';
+const CSRF_HEADER = 'X-CSRF-Token';
+
+let onUnauthorized: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler;
+}
+
+function cookie(name: string): string | null {
+  for (const part of document.cookie.split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(value.join('='));
+  }
+  return null;
+}
+
+async function toError(res: Response): Promise<ApiError> {
+  if (res.status === 429) return new ApiError(429, 'Too many attempts. Wait a minute and try again.');
+  let body: { error?: string; title?: string; errors?: Record<string, string[]> } = {};
+  try {
+    body = await res.json();
+  } catch {
+    // not JSON
+  }
+  const fields = body.errors ?? {};
+  const first = Object.values(fields)[0]?.[0];
+  return new ApiError(res.status, body.error ?? first ?? body.title ?? `Request failed (${res.status}).`, fields);
+}
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const unsafe = method !== 'GET' && method !== 'HEAD';
+  // The token is bound to the signed-in user and changes on login/logout, so read the cookie every time.
+  if (unsafe && !cookie(CSRF_COOKIE)) await fetch('/api/auth/mode', { credentials: 'same-origin' });
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (unsafe) headers[CSRF_HEADER] = cookie(CSRF_COOKIE) ?? '';
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  if (res.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
+  if (!res.ok) throw await toError(res);
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export const get = <T>(path: string) => api<T>('GET', path);
+export const post = <T>(path: string, body?: unknown) => api<T>('POST', path, body);
+export const put = <T>(path: string, body?: unknown) => api<T>('PUT', path, body);
+
+export function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

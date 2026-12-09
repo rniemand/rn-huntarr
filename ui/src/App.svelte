@@ -1,0 +1,67 @@
+<script lang="ts">
+  import { setUnauthorizedHandler, message } from './lib/api';
+  import { route, navigate, interceptLinks } from './lib/router.svelte';
+  import { session, refreshSession } from './lib/session.svelte';
+  import Layout from './Layout.svelte';
+  import Login from './pages/Login.svelte';
+  import Setup from './pages/Setup.svelte';
+  import Home from './pages/Home.svelte';
+  import Placeholder from './pages/Placeholder.svelte';
+
+  let loadError = $state('');
+
+  setUnauthorizedHandler(() => {
+    session.authenticated = false;
+    refreshSession().catch(() => {});
+  });
+
+  refreshSession().catch((e) => (loadError = message(e)));
+
+  // Where the current session may be: setup until an account exists, login until signed in (AUTH-02, AUTH-03).
+  $effect(() => {
+    if (!session.ready) return;
+    const path = route.path;
+    if (session.setupRequired) {
+      if (path !== '/setup') navigate('/setup', true);
+    } else if (!session.authenticated) {
+      if (path !== '/login') navigate('/login', true);
+    } else if (path === '/login' || (path === '/setup' && !session.wizard)) {
+      navigate('/', true);
+    }
+  });
+
+  const apps: Record<string, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr', readarr: 'Readarr' };
+  const pages: Record<string, string> = {
+    '/swaparr': 'Swaparr',
+    '/history': 'History',
+    '/logs': 'Logs',
+    '/scheduling': 'Scheduling',
+    '/settings': 'Settings',
+    '/user': 'User',
+  };
+  const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
+</script>
+
+<svelte:window onclick={interceptLinks} />
+
+{#if loadError}
+  <main class="center"><p class="error">Can't reach rn-huntarr: {loadError}</p></main>
+{:else if !session.ready}
+  <main class="center"><p class="muted">Loading…</p></main>
+{:else if route.path === '/setup'}
+  <Setup />
+{:else if route.path === '/login'}
+  <Login />
+{:else if session.authenticated}
+  <Layout>
+    {#if route.path === '/'}
+      <Home />
+    {:else if appMatch && apps[appMatch[1]]}
+      <Placeholder title={apps[appMatch[1]]} />
+    {:else if pages[route.path]}
+      <Placeholder title={pages[route.path]} />
+    {:else}
+      <Placeholder title="Not found" missing />
+    {/if}
+  </Layout>
+{/if}
