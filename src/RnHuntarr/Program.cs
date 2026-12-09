@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr;
 using RnHuntarr.Data;
+using Serilog;
+using Serilog.Core;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +16,10 @@ Directory.CreateDirectory(configDir);
 var port = builder.Configuration.GetValue("PORT", 9705);
 builder.WebHost.UseUrls($"http://*:{port}");
 
+var levelSwitch = new LoggingLevelSwitch();
+builder.Services.AddSingleton(levelSwitch);
+builder.Services.AddSerilog(lc => Logging.Configure(lc, Path.Combine(configDir, "logs"), levelSwitch), preserveStaticLogger: true);
+
 builder.Services.AddSingleton(new AppPaths(configDir));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
@@ -24,7 +30,12 @@ var app = builder.Build();
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
 
 using (var scope = app.Services.CreateScope())
-    scope.ServiceProvider.GetRequiredService<HuntarrDb>().Initialize();
+{
+    var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+    db.Initialize();
+    levelSwitch.ApplyDebugMode(db.GeneralSettings.Single().DebugMode);
+}
+app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}", SystemEndpoints.Version, configDir);
 
 app.MapSystemEndpoints();
 

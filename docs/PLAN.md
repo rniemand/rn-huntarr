@@ -12,7 +12,7 @@ and this plan disagree, the spec wins; fix the plan.
 |---|---|---|---|
 | S01 | Solution scaffold, health, CI | M0 Foundation | done |
 | S02 | SQLite schema, migrations, settings model + validation | M0 Foundation | done |
-| S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | todo |
+| S03 | Logging (per-app files, rotation, redaction) | M0 Foundation | done |
 | S04 | Settings & instance API | M0 Foundation | todo |
 | S05 | *arr HTTP client + test connection | M0 Foundation | todo |
 | S06 | Supervisor + instance loop skeleton, run-now, pause | M1 Engine | todo |
@@ -251,6 +251,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S03:** Serilog via `Serilog.AspNetCore` (`AddSerilog(..., preserveStaticLogger: true)`, so parallel test hosts don't share `Log.Logger`). Code logs through `ILogger`; `logger.BeginAppScope(app, instanceName)` routes everything in the scope to `{app}.log` and prefixes lines with `[instance]`. Events with no app go to `rn-huntarr.log` (the "system" log for LOG-03). `swaparr` is a log app of its own.
+- **S03 deviation:** redaction (LOG-05) is done in the line formatter on the fully rendered line (message, properties *and* exception text) instead of an enricher, which can't reach exception messages. It masks any 32-hex token (*arr keys) and the value after `api_key=`/`apikey:`/`X-Api-Key:`. Dashed GUIDs and 40-hex torrent hashes are kept.
+- **S03:** Level names are Python-style (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`) per LOG-01's example; the logger field is the app name, or the `SourceContext` for system events. `Microsoft.*` stays at Warning even in debug mode (EF SQL logging is too noisy); `Microsoft.Hosting.Lifetime` stays at Info. The `Logging` section in appsettings.json is gone (unused with Serilog).
+- **S03 for S04:** CFG-10 — call `LoggingLevelSwitch.ApplyDebugMode(settings.DebugMode)` (singleton in DI) after saving general settings. Startup already applies the stored value.
+- **S03 for S16:** files are created on the first event of that app, so a stream must handle a missing file. Size rolling renames: the active file becomes `sonarr_001.log`, `sonarr_002.log`, … (Serilog keeps the 5 newest), so tail the newest `sonarr*.log`, not always `sonarr.log`.
 - **S02:** Persistence is **EF Core 10 + SQLite** (`Microsoft.EntityFrameworkCore.Sqlite`); migrations live in `src/RnHuntarr/Data/Migrations`, created with the repo-local tool (`dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/RnHuntarr --output-dir Data/Migrations`). `HuntarrDb.Initialize()` runs `Migrate()` at startup and inserts any missing settings rows with built-in defaults. Tables and columns are snake_case (set in `OnModelCreating`); `ArrApp` is stored as a lowercase string; `trusted_proxies` is a JSON text column.
 - **S02 convention:** when a later migration adds a settings column, give it the built-in default in the migration (`defaultValue:`), not EF's `0/false`, so existing rows get the right value (CFG-02).
 - **S02:** CFG-02 is implemented as: built-in defaults = C# property initialisers; missing `general_settings`/`swaparr_settings`/`app_defaults` rows are re-seeded from them; a new instance copies its app's defaults (`AppDefaults.NewInstance`). Filling *partial API input* from those defaults is S04's job.

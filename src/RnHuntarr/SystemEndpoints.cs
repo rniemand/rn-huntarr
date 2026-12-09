@@ -10,7 +10,7 @@ public sealed record SystemInfo(string Version, DateTimeOffset ServerTime, strin
 
 public static class SystemEndpoints
 {
-    private static readonly string Version =
+    public static readonly string Version =
         typeof(SystemEndpoints).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? "unknown";
 
