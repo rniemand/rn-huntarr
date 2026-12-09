@@ -1,0 +1,120 @@
+using System.Net;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Engine.Strategies;
+
+/// <summary>
+/// Radarr (§6.3): HUNT-RA-1 missing and HUNT-RA-2 upgrade, one MoviesSearch per movie, no wait. Uses
+/// <c>wanted/missing</c> and <c>wanted/cutoff</c> (OPS-05, D-14); on a Radarr without them (404) falls back to
+/// <c>movie</c>, plus <c>qualityprofile</c> ranks for upgrades.
+/// </summary>
+public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
+{
+    private const int PageSize = 1000;
+
+    public ArrApp App => ArrApp.Radarr;
+
+    public async Task HuntMissing(HuntContext hunt, CancellationToken ct)
+    {
+        var movies = await Wanted(hunt, "wanted/missing", ct)
+            ?? (await hunt.Client.Get<List<Movie>>("movie", ct)).Where(m => !m.HasFile).ToList();
+        var releaseType = hunt.Instance.ReleaseType;
+        var picked = hunt.Select(movies, hunt.Instance.MissingCount, Key, m => m.Monitored, m => ReleaseDate(m, releaseType));
+        await Search(hunt, HuntOperation.Missing, picked, ct);
+    }
+
+    public async Task HuntUpgrade(HuntContext hunt, CancellationToken ct)
+    {
+        var movies = await Wanted(hunt, "wanted/cutoff", ct) ?? await CutoffUnmetFromLibrary(hunt.Client, ct);
+        var picked = hunt.Select(movies, hunt.Instance.UpgradeCount, Key, m => m.Monitored);
+        await Search(hunt, HuntOperation.Upgrade, picked, ct);
+    }
+
+    /// <summary>All records of a wanted list, or null when this Radarr doesn't have the endpoint.</summary>
+    private async Task<List<Movie>?> Wanted(HuntContext hunt, string path, CancellationToken ct)
+    {
+        var monitored = hunt.Instance.MonitoredOnly ? "?monitored=true" : "";
+        try
+        {
+            var movies = await hunt.Client.GetAllPages<Movie>(path + monitored, PageSize, ct);
+            log.LogDebug("Using {Path}: {Count} movies", path, movies.Count);
+            return movies;
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            log.LogDebug("{Path} not available; using the movie list", path);
+            return null;
+        }
+    }
+
+    /// <summary>HUNT-RA-2 fallback: a movie with a file whose quality ranks below its profile's cutoff.</summary>
+    private static async Task<List<Movie>> CutoffUnmetFromLibrary(ArrClient client, CancellationToken ct)
+    {
+        var profiles = (await client.Get<List<QualityProfile>>("qualityprofile", ct)).ToDictionary(p => p.Id, p => (Ranks: Ranks(p), p.Cutoff));
+        return (await client.Get<List<Movie>>("movie", ct))
+            .Where(m => m.HasFile && m.MovieFile?.Quality?.Quality?.Id is { } quality
+                && profiles.TryGetValue(m.QualityProfileId, out var profile)
+                && profile.Ranks.TryGetValue(quality, out var have)
+                && profile.Ranks.TryGetValue(profile.Cutoff, out var want)
+                && have < want)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Rank of each quality in a profile, lowest first (the API lists items lowest to highest). Qualities in a group
+    /// share the group's rank, and the group's own id is ranked too, because the cutoff can be a group (DEF-07).
+    /// Radarr numbers groups from 1000, so they don't clash with quality ids.
+    /// </summary>
+    public static Dictionary<int, int> Ranks(QualityProfile profile)
+    {
+        var ranks = new Dictionary<int, int>();
+        for (var rank = 0; rank < profile.Items.Count; rank++)
+        {
+            var item = profile.Items[rank];
+            if (item.Quality is { } q) ranks[q.Id] = rank;
+            if (item.Items is { Count: > 0 } children)
+            {
+                if (item.Id is { } groupId) ranks[groupId] = rank;
+                foreach (var child in children)
+                    if (child.Quality is { } cq) ranks[cq.Id] = rank;
+            }
+        }
+        return ranks;
+    }
+
+    /// <summary>HUNT-22: the date <c>release_type</c> points at.</summary>
+    public static DateTimeOffset? ReleaseDate(Movie movie, string? releaseType) => releaseType switch
+    {
+        "digital" => movie.DigitalRelease,
+        "cinema" => movie.InCinemas,
+        _ => movie.PhysicalRelease,
+    };
+
+    private static string Key(Movie m) => $"movie:{m.Id}";
+
+    private static async Task Search(HuntContext hunt, HuntOperation op, List<Movie> movies, CancellationToken ct)
+    {
+        foreach (var m in movies)
+        {
+            var name = m.Year > 0 ? $"{m.Title} ({m.Year})" : m.Title ?? $"Movie {m.Id}";
+            if (!await hunt.Search(op, new { name = "MoviesSearch", movieIds = new[] { m.Id } }, 1, [Key(m)],
+                    [new HistoryItem(name, Key(m))], wait: false, ct))
+                return;
+        }
+    }
+
+    public sealed record Movie(
+        int Id, string? Title, int Year, bool Monitored, bool HasFile, int QualityProfileId,
+        DateTimeOffset? InCinemas, DateTimeOffset? PhysicalRelease, DateTimeOffset? DigitalRelease, MovieFile? MovieFile);
+
+    public sealed record MovieFile(FileQuality? Quality);
+
+    public sealed record FileQuality(QualityRef? Quality);
+
+    public sealed record QualityRef(int Id, string? Name);
+
+    public sealed record QualityProfile(int Id, string? Name, int Cutoff, List<ProfileItem> Items);
+
+    public sealed record ProfileItem(int? Id, string? Name, QualityRef? Quality, List<ProfileItem>? Items, bool Allowed);
+}

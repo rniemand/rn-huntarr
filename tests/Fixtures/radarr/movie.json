@@ -1,0 +1,67 @@
+[
+  {
+    "id": 1,
+    "title": "The Matrix",
+    "year": 1999,
+    "monitored": true,
+    "hasFile": true,
+    "qualityProfileId": 4,
+    "inCinemas": "1999-03-31T00:00:00Z",
+    "physicalRelease": "1999-11-25T00:00:00Z",
+    "digitalRelease": "2001-03-19T00:00:00Z",
+    "releaseDate": "1999-11-25T00:00:00Z",
+    "isAvailable": true,
+    "status": "released",
+    "tmdbId": 603,
+    "movieFile": {
+      "id": 1,
+      "movieId": 1,
+      "relativePath": "The.Matrix.1999.720p.HDTV.x264-GRP.mkv",
+      "quality": {
+        "quality": {
+          "id": 4,
+          "name": "HDTV-720p",
+          "source": "tv",
+          "resolution": 720,
+          "modifier": "none"
+        },
+        "revision": {
+          "version": 1,
+          "real": 0,
+          "isRepack": false
+        }
+      },
+      "qualityCutoffNotMet": true
+    }
+  },
+  {
+    "id": 2,
+    "title": "Pulp Fiction",
+    "year": 1994,
+    "monitored": true,
+    "hasFile": false,
+    "qualityProfileId": 4,
+    "inCinemas": "1994-09-10T00:00:00Z",
+    "physicalRelease": "1995-03-01T00:00:00Z",
+    "digitalRelease": "1996-10-11T00:00:00Z",
+    "releaseDate": "1995-03-01T00:00:00Z",
+    "isAvailable": true,
+    "status": "released",
+    "tmdbId": 680
+  },
+  {
+    "id": 3,
+    "title": "Inception",
+    "year": 2010,
+    "monitored": true,
+    "hasFile": false,
+    "qualityProfileId": 4,
+    "inCinemas": "2010-07-15T00:00:00Z",
+    "physicalRelease": "2010-12-03T00:00:00Z",
+    "digitalRelease": "2013-03-04T00:00:00Z",
+    "releaseDate": "2010-12-03T00:00:00Z",
+    "isAvailable": true,
+    "status": "released",
+    "tmdbId": 27205
+  }
+]

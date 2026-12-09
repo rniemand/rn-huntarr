@@ -1,0 +1,39 @@
+{
+  "page": 1,
+  "pageSize": 1000,
+  "sortKey": "movieMetadata.sortTitle",
+  "sortDirection": "descending",
+  "totalRecords": 2,
+  "records": [
+    {
+      "id": 2,
+      "title": "Pulp Fiction",
+      "year": 1994,
+      "monitored": true,
+      "hasFile": false,
+      "qualityProfileId": 4,
+      "inCinemas": "1994-09-10T00:00:00Z",
+      "physicalRelease": "1995-03-01T00:00:00Z",
+      "digitalRelease": "1996-10-11T00:00:00Z",
+      "releaseDate": "1995-03-01T00:00:00Z",
+      "isAvailable": true,
+      "status": "released",
+      "tmdbId": 680
+    },
+    {
+      "id": 3,
+      "title": "Inception",
+      "year": 2010,
+      "monitored": true,
+      "hasFile": false,
+      "qualityProfileId": 4,
+      "inCinemas": "2010-07-15T00:00:00Z",
+      "physicalRelease": "2010-12-03T00:00:00Z",
+      "digitalRelease": "2013-03-04T00:00:00Z",
+      "releaseDate": "2010-12-03T00:00:00Z",
+      "isAvailable": true,
+      "status": "released",
+      "tmdbId": 27205
+    }
+  ]
+}

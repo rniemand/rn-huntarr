@@ -17,7 +17,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S05 | *arr HTTP client + test connection | M0 Foundation | done |
 | S06 | Supervisor + instance loop skeleton, run-now, pause | M1 Engine | done |
 | S07 | Hunt bookkeeping: state, cap, queue gate, history/stats writes, candidate selector | M1 Engine | done |
-| S08 | Radarr strategies | M1 Engine | todo |
+| S08 | Radarr strategies | M1 Engine | done |
 | S09 | Sonarr `episodes` (missing + upgrade) | M1 Engine | todo |
 | S10 | Sonarr `season_packs` (missing + upgrade) | M1 Engine | todo |
 | S11 | Sonarr `shows` missing | M1 Engine | todo |
@@ -251,6 +251,9 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S08:** `RadarrStrategy` uses `wanted/missing` / `wanted/cutoff` (`monitored=true` when monitored_only), all pages at 1000 per page via `ArrClient.GetAllPages`. On a 404 it falls back to `movie` (missing = `!hasFile`) and, for upgrades, `qualityprofile` ranks: items are listed lowest → highest, and members of a group share the group's rank, with the group id (≥ 1000) ranked too, so a group cutoff works (DEF-07). One `MoviesSearch` per movie, no wait. History name is `Title (Year)`.
+- **S08 verified live** against a throw-away `linuxserver/radarr` container, which is **Radarr 7.0.3**, not v5: both wanted endpoints exist there. Fixtures in `tests/Fixtures/radarr/` were recorded from it (trimmed). `release_type` picks `physicalRelease` / `digitalRelease` / `inCinemas` for the future filter; an empty date counts as undated (D-6).
+- **S08:** `HuntContext.Search` now logs `Searching for missing|upgrade: <names>` at INFO, so the app log shows each search. `HuntHarness` (tests) wraps the in-memory DB, fake clock and fake *arr; S09–S11 strategy tests should reuse it.
 - **S07:** New tables `searched_entities` (PK instance, type, key), `hourly_caps` (PK instance, hour_start), `history` (autoinc id) and `stats` (PK instance; `hunted`, `upgraded`). Timestamps are UTC `DateTime` (marked UTC on read), not `DateTimeOffset`, so SQLite comparisons translate. No indexes yet; S20 should add `history(timestamp)` / `history(instance_id)` when it adds the queries.
 - **S07 cap hour:** `hour_start` is the start of the **local** clock hour (container `TZ`) stored as UTC, so the bucket rolls over at local `:00` even in half-hour zones (tested with Asia/Kolkata). The cap is checked by reading the bucket before every command (CAP-02); CAP-03 warns once on crossing 80 % (ceil) and once on reaching the limit.
 - **S07 for S08–S11 (how strategies work):** implement `IHuntStrategy` (`App`, `HuntMissing`, `HuntUpgrade`) and register it in DI. Use `hunt.Select(candidates, count, key, monitored, released, skipFuture?)`: it applies monitored_only (item and parent: pass one predicate), skip_future (future **or undated** dropped, D-6; pass `skipFuture: true` to force it, e.g. HUNT-SN-4) and recently-searched, then samples at random (HUNT-28). For a group key (season/series/artist/author), filter groups with `hunt.IsRecent("season:12_1")`. Send each command with `hunt.Search(op, command, items, searchedKeys, historyItems, wait, ct)`; it returns false when the cap is used up, so stop. `searchedKeys` are full keys (`episode:123`, `season:12_1`, …) including group keys; `items` is the STAT-01 item count; each `HistoryItem` becomes one history row with `items_in_command = items`. Keys searched this cycle count as recent for the rest of the cycle.

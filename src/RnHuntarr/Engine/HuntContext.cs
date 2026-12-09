@@ -110,6 +110,8 @@ public sealed class HuntContext(
         }
         var id = await client.PostCommand(command, ct);
         RecordCommand(op, items, searched, history);
+        log.LogInformation("Searching for {Operation}: {Names}", op == HuntOperation.Missing ? "missing" : "upgrade",
+            string.Join(", ", history.Select(h => h.DisplayName)));
         if (wait)
         {
             var outcome = await client.WaitForCommand(id, general.CommandWaitDelay, general.CommandWaitAttempts, ct);

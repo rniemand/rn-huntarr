@@ -31,6 +31,7 @@ builder.Services.AddSingleton<SettingsChanged>();
 ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton(Random.Shared);
 builder.Services.AddSingleton<IHuntStep, HuntStep>();
+builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.RadarrStrategy>();
 builder.Services.AddSingleton<Supervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s

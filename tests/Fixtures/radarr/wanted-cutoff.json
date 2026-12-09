@@ -1,0 +1,24 @@
+{
+  "page": 1,
+  "pageSize": 1000,
+  "sortKey": "movieMetadata.sortTitle",
+  "sortDirection": "descending",
+  "totalRecords": 1,
+  "records": [
+    {
+      "id": 1,
+      "title": "The Matrix",
+      "year": 1999,
+      "monitored": true,
+      "hasFile": true,
+      "qualityProfileId": 4,
+      "inCinemas": "1999-03-31T00:00:00Z",
+      "physicalRelease": "1999-11-25T00:00:00Z",
+      "digitalRelease": "2001-03-19T00:00:00Z",
+      "releaseDate": "1999-11-25T00:00:00Z",
+      "isAvailable": true,
+      "status": "released",
+      "tmdbId": 603
+    }
+  ]
+}

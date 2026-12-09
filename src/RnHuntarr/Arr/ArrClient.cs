@@ -71,6 +71,18 @@ public sealed class ArrClient
         }
     }
 
+    /// <summary>Every record of a paged list, page by page (each page retried as in <see cref="GetPage{T}"/>).</summary>
+    public async Task<List<T>> GetAllPages<T>(string path, int pageSize, CancellationToken ct)
+    {
+        var all = new List<T>();
+        for (var page = 1; ; page++)
+        {
+            var result = await GetPage<T>(path, page, pageSize, ct);
+            all.AddRange(result.Records);
+            if (result.Records.Count == 0 || all.Count >= result.TotalRecords) return all;
+        }
+    }
+
     /// <summary>Sends a command; returns its id. A response without an id is an error (HUNT-23 counts only accepted commands).</summary>
     public async Task<int> PostCommand(object command, CancellationToken ct)
     {

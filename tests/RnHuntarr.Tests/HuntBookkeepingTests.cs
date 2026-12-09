@@ -1,7 +1,4 @@
 using System.Net;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using RnHuntarr.Arr;
@@ -14,45 +11,24 @@ namespace RnHuntarr.Tests;
 /// <summary>S07: state, hourly cap, history/stats writes, candidate selection and the hunt step gates.</summary>
 public sealed class HuntBookkeepingTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private readonly ServiceProvider _services;
-    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 9, 10, 15, 0, TimeSpan.Zero));
-    private readonly FakeArr _arr;
-    private readonly ListLogger _log = new();
-    private readonly Instance _instance;
-    private readonly GeneralSettings _general = new();
-    private int _commandId;
+    private readonly HuntHarness _h = new();
+    private FakeTimeProvider _clock => _h.Clock;
+    private FakeArr _arr => _h.Arr;
+    private ListLogger _log => _h.Log;
+    private Instance _instance => _h.Instance;
+    private GeneralSettings _general => _h.General;
 
     public HuntBookkeepingTests()
     {
-        _clock.SetLocalTimeZone(TimeZoneInfo.Utc);
-        _connection.Open();
-        _services = new ServiceCollection().AddDbContext<HuntarrDb>(o => o.UseSqlite(_connection)).BuildServiceProvider();
-        Db().Initialize();
-
-        _instance = AppDefaults.BuiltIn(ArrApp.Sonarr).NewInstance("Sonarr 1");
-        (_instance.ApiUrl, _instance.ApiKey, _instance.HourlyCap) = ("http://sonarr:8989", "key", 5);
-        var db = Db();
-        db.Instances.Add(_instance);
-        db.SaveChanges();
-
-        _arr = new FakeArr(_clock)
-        {
-            Respond = (path, _) => Task.FromResult(path switch
-            {
-                "command" => Json($$"""{"id":{{Interlocked.Increment(ref _commandId)}},"status":"queued"}"""),
-                _ when path.StartsWith("command/") => Json("""{"id":1,"status":"completed"}"""),
-                _ when path.StartsWith("queue") => Json("""{"totalRecords":3,"records":[]}"""),
-                _ => Status(HttpStatusCode.NotFound),
-            }),
-        };
+        _instance.HourlyCap = 5;
+        _h.Route = path => path.StartsWith("queue") ? Json("""{"totalRecords":3,"records":[]}""") : null;
     }
 
-    private HuntarrDb Db() => _services.CreateScope().ServiceProvider.GetRequiredService<HuntarrDb>();
+    private HuntarrDb Db() => _h.Db();
 
-    private ArrClient Client() => new(new HttpClient(_arr), ArrApp.Sonarr, _instance.ApiUrl, "key", TimeSpan.FromSeconds(30), _clock);
+    private ArrClient Client() => _h.Client();
 
-    private HuntContext Hunt(Random? random = null) => new(Db(), _instance, _general, Client(), _clock, random ?? new Random(1), _log);
+    private HuntContext Hunt(Random? random = null) => _h.Hunt(random);
 
     private int Posts => _arr.Requests.Count(r => r.Method == HttpMethod.Post);
 
@@ -283,7 +259,7 @@ public sealed class HuntBookkeepingTests : IDisposable
     {
         var strategy = new FakeStrategy();
         setup?.Invoke(strategy);
-        var step = new HuntStep(_services.GetRequiredService<IServiceScopeFactory>(), [strategy], _clock, new Random(1),
+        var step = new HuntStep(_h.Scopes, [strategy], _clock, new Random(1),
             new ListLogger<HuntStep>(_log));
         return (await step.RunAsync(_instance, _general, Client(), default), strategy);
     }
@@ -370,11 +346,7 @@ public sealed class HuntBookkeepingTests : IDisposable
         Assert.Single(Db().HourlyCaps); // recorded before waiting (HUNT-23)
     }
 
-    public void Dispose()
-    {
-        _services.Dispose();
-        _connection.Dispose();
-    }
+    public void Dispose() => _h.Dispose();
 }
 
 /// <summary>Collects formatted log lines as "Level: message".</summary>
