@@ -45,6 +45,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S33 | *arr library counts on Home | M5 Download clients | done |
 | S34 | Scheduling tabs and add modal | M5 Download clients | done |
 | S35 | Settings tabs | M5 Download clients | done |
+| S36 | App page tabs | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -326,12 +327,18 @@ Also in S28:
 - **Build:** `components/Tabs.svelte`; General / Search state / Security / Advanced tabs on `Settings.svelte`; Scheduling switched to the shared component.
 - **Done when:** UI build and svelte-check are clean; switching tabs, the error marker and saving edits from two tabs checked in the browser.
 
+### S36 App page tabs
+- **Spec:** UI-08, D-34
+- **Build:** instance tabs plus App defaults on `AppPage.svelte`; instance tabs on `Sabnzbd.svelte`; Add buttons in the page headers.
+- **Done when:** UI build and svelte-check are clean; first-tab selection, add, save, remove and the SABnzbd tabs checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S36:** UI only. The app page picks its first tab after loading (an `$effect` alone picked App defaults before the instances arrived); the effect still covers a removed instance.
 - **S35:** UI only. History retention moved next to System on the General tab (one field didn't warrant its own tab).
 - **S34:** UI only. Add errors stay in the modal; success closes it and shows "Added: …" above the list. The server-time line is a snippet shown in both the Schedules tab and the modal.
 - **S33:** Endpoint in `StatsEndpoints.cs`; the four reads per instance run in parallel, instances too. `.sab-stats` CSS renamed `.card-stats` and shared with the instance rows. Fixture `sonarr/calendar.json`; tests `StatsEndpointsTests` +3.

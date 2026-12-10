@@ -6,8 +6,9 @@
   } from '../lib/settings';
   import DefaultsForm from '../components/DefaultsForm.svelte';
   import InstanceCard from '../components/InstanceCard.svelte';
+  import Tabs from '../components/Tabs.svelte';
 
-  // UI-02: app defaults plus one card per instance (CFG-04: at most 9).
+  // UI-02: app defaults plus one card per instance (CFG-04: at most 9). UI-08: one tab per instance, then App defaults.
   const MAX_INSTANCES = 9;
   let { app }: { app: AppName } = $props();
 
@@ -17,6 +18,17 @@
   let error = $state('');
   let copyFrom = $state('defaults');
   let newDraft = $state<InstanceDraft | null>(null);
+  let tab = $state('');
+
+  const tabs = $derived([
+    ...instances.map((i): [string, string] => [i.id!, i.name]),
+    ...(newDraft ? [['new', 'New instance'] as [string, string]] : []),
+    ['defaults', 'App defaults'] as [string, string],
+  ]);
+  // Fall back to the first tab when the open one goes away (first load, a removed instance).
+  $effect(() => {
+    if (!tabs.some(([id]) => id === tab)) tab = tabs[0][0];
+  });
 
   async function load() {
     try {
@@ -24,6 +36,7 @@
         get<SearchSettings>(`/api/apps/${app}/defaults`),
         get<Instance[]>(`/api/apps/${app}/instances`),
       ]);
+      tab = instances[0]?.id ?? 'defaults';
       await refreshStatus();
     } catch (e) {
       error = message(e);
@@ -53,12 +66,14 @@
       has_api_key: false,
       enabled: true,
     };
+    tab = 'new';
   }
 
   function saved(instance: Instance, wasNew: boolean) {
     if (wasNew) {
       instances = [...instances, instance];
       newDraft = null;
+      tab = instance.id!;
     } else {
       instances = instances.map((i) => (i.id === instance.id ? instance : i));
     }
@@ -66,39 +81,52 @@
   }
 </script>
 
-<h1>{appTitles[app]}</h1>
+<div class="page-head">
+  <h1>{appTitles[app]}</h1>
+  {#if defaults !== null && !newDraft}
+    {#if instances.length < MAX_INSTANCES}
+      <div class="actions">
+        <label class="inline">
+          <span class="muted small">settings from</span>
+          <select bind:value={copyFrom}>
+            <option value="defaults">App defaults</option>
+            {#each instances as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
+          </select>
+        </label>
+        <button class="primary" onclick={add}>Add instance</button>
+      </div>
+    {:else}
+      <p class="muted small">{appTitles[app]} has the maximum of {MAX_INSTANCES} instances.</p>
+    {/if}
+  {/if}
+</div>
 
 {#if error}
   <p class="error">{error}</p>
 {:else if defaults === null}
   <p class="muted">Loading…</p>
 {:else}
-  <DefaultsForm {app} bind:defaults />
-
   {#if instances.length === 0 && !newDraft}
     <p class="muted">{appTitles[app]} is not configured. Add an instance to start hunting.</p>
   {/if}
 
+  <Tabs {tabs} bind:active={tab} label={`${appTitles[app]} instances`} />
+  <!-- Panels are hidden, not removed, so unsaved edits survive switching tabs. -->
   {#each instances as instance (instance.id)}
-    <InstanceCard {app} {instance} status={statuses[instance.id!] ?? null}
-      onsaved={(i) => saved(i, false)}
-      onremoved={() => (instances = instances.filter((x) => x.id !== instance.id))} />
+    <div role="tabpanel" id={`panel-${instance.id}`} aria-labelledby={`tab-${instance.id}`} hidden={tab !== instance.id}>
+      <InstanceCard {app} {instance} status={statuses[instance.id!] ?? null}
+        onsaved={(i) => saved(i, false)}
+        onremoved={() => (instances = instances.filter((x) => x.id !== instance.id))} />
+    </div>
   {/each}
 
   {#if newDraft}
-    <InstanceCard {app} instance={newDraft} onsaved={(i) => saved(i, true)} onremoved={() => (newDraft = null)} />
-  {:else if instances.length < MAX_INSTANCES}
-    <div class="actions add">
-      <button class="primary" onclick={add}>Add instance</button>
-      <label class="inline">
-        <span class="muted small">settings from</span>
-        <select bind:value={copyFrom}>
-          <option value="defaults">App defaults</option>
-          {#each instances as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
-        </select>
-      </label>
+    <div role="tabpanel" id="panel-new" aria-labelledby="tab-new" hidden={tab !== 'new'}>
+      <InstanceCard {app} instance={newDraft} onsaved={(i) => saved(i, true)} onremoved={() => (newDraft = null)} />
     </div>
-  {:else}
-    <p class="muted small">{appTitles[app]} has the maximum of {MAX_INSTANCES} instances.</p>
   {/if}
+
+  <div role="tabpanel" id="panel-defaults" aria-labelledby="tab-defaults" hidden={tab !== 'defaults'}>
+    <DefaultsForm {app} bind:defaults />
+  </div>
 {/if}

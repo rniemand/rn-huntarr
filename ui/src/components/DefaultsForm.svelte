@@ -44,8 +44,9 @@
   }
 </script>
 
-<details class="card">
-  <summary><strong>App defaults</strong> <span class="muted small">— used for new {appTitles[app]} instances</span></summary>
+<section class="card defaults">
+  <h2>App defaults</h2>
+  <p class="muted small">Used as the starting settings for new {appTitles[app]} instances.</p>
   <form onsubmit={save}>
     <SearchFields {fields} bind:value={draft} errors={{ ...local, ...errors }} idPrefix={`defaults-${app}`} />
     <div class="actions">
@@ -54,4 +55,9 @@
       {#if status}<span class="small" class:error={Object.keys(errors).length > 0 || status !== 'Saved.'}>{status}</span>{/if}
     </div>
   </form>
-</details>
+</section>
+
+<style>
+  h2 { font-size: 1.1rem; margin: 0; }
+  p { margin: 0.25rem 0 1rem; }
+</style>

@@ -444,6 +444,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-04** Settings page: System (debug, server time/TZ), Stateful Management (re-search hours + summary + reset all), Security (auth mode, trusted proxies, SSL verify), Advanced (§5.2), History retention.
 - **UI-05** Dark theme default; responsive/mobile layout.
 - **UI-07** The Settings page is split into tabs: **General** (System, History retention), **Search state** (Stateful Management), **Security**, **Advanced**. It stays one form: Save and Reset cover every tab, and a tab with a field error is marked with a red dot.
+- **UI-08** The app pages (Sonarr, Radarr, Lidarr) have one tab per instance and a last **App defaults** tab; the SABnzbd page has one tab per instance (the primary marked ★). "Add instance" sits in the page header and opens a "New instance" tab; saving it selects the new tab, removing an instance selects the first tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
 ## 18. Deployment & non-functional — `OPS`
@@ -500,6 +501,7 @@ Agreed with the project owner on 2026-12-09.
 | D-31 | *arr library counts on Home (S33, at the user's request): counted live with `pageSize=1` / the calendar list, not stored. No library size (the Radarr movie list can be many MB). One endpoint for all instances, polled every 60 s apart from the 30 s status poll | STAT-05 |
 | D-32 | Scheduling tabs and add modal (S34, at the user's request): a native `<dialog>` opened with `showModal()`; Escape is blocked on `keydown` and `cancel`. Tabs are local state (not in the URL); the page opens on Schedules. Shared `.tabs` / `dialog.modal` styles in `app.css` | SCHED-08, SCHED-10 |
 | D-33 | Settings tabs (S35, at the user's request): inactive panels are `hidden`, not unmounted, so unsaved edits on every tab survive switching and are saved together. The tab strip is a shared `components/Tabs.svelte` (arrow keys switch tabs), now also used by Scheduling | UI-04, UI-07 |
+| D-34 | App page tabs (S36, at the user's request): tabs per instance rather than per section, since each instance card is long and most setups have one or two. App defaults is a normal card on its own tab (no longer a collapsible `<details>`). Panels are `hidden`, not unmounted (as D-33), so unsaved edits survive switching | UI-02, UI-08 |
 
 ### Remaining open questions
 
