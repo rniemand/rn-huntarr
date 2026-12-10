@@ -159,7 +159,7 @@
   <!-- Panels are hidden, not removed, so every tab's fields stay in the form. -->
   <form class="settings" onsubmit={save}>
     <div class="panel" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden={tab !== 'general'}>
-    <fieldset>
+    <fieldset class="card">
       <legend>System</legend>
       <SearchFields fields={system} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       {#if info}
@@ -169,14 +169,14 @@
       {/if}
     </fieldset>
 
-    <fieldset>
+    <fieldset class="card">
       <legend>History</legend>
       <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     </div>
 
     <div class="panel" role="tabpanel" id="panel-state" aria-labelledby="tab-state" hidden={tab !== 'state'}>
-    <fieldset>
+    <fieldset class="card">
       <legend>Stateful management</legend>
       <SearchFields fields={stateful} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       {#if summary}
@@ -208,7 +208,7 @@
     </div>
 
     <div class="panel" role="tabpanel" id="panel-security" aria-labelledby="tab-security" hidden={tab !== 'security'}>
-    <fieldset>
+    <fieldset class="card">
       <legend>Security</legend>
       <SearchFields fields={security} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       {#if draft.auth_mode === 'no_login'}
@@ -226,7 +226,7 @@
     </div>
 
     <div class="panel" role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" hidden={tab !== 'advanced'}>
-    <fieldset>
+    <fieldset class="card">
       <legend>Advanced</legend>
       <SearchFields fields={advanced} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
@@ -243,10 +243,6 @@
 <style>
   .settings { gap: 1rem; max-width: 60rem; }
   .panel:not([hidden]) { display: grid; gap: 1rem; }
-  .table-wrap { overflow-x: auto; margin-top: 0.75rem; }
-  textarea {
-    background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
-    padding: 0.5rem 0.6rem; font: inherit; resize: vertical;
-  }
-  .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0; }
+  .table-wrap { overflow-x: auto; }
+  .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0; border-top: 1px solid var(--border); }
 </style>

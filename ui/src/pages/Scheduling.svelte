@@ -268,9 +268,9 @@
       </label>
     </div>
     <fieldset class="days">
-      <legend class="small">Days <span class="muted">(none = every day)</span></legend>
+      <legend>Days <span class="muted">(none = every day)</span></legend>
       {#each days as d (d)}
-        <label class="check small"><input type="checkbox" value={d} bind:group={picked} /> {dayShort(d)}</label>
+        <label class="check"><input type="checkbox" value={d} bind:group={picked} /> {dayShort(d)}</label>
       {/each}
     </fieldset>
     {#each Object.entries(errors) as [field, list] (field)}<p class="error small">{fieldNames[field] ?? field}: {list[0]}</p>{/each}
@@ -284,20 +284,15 @@
 
 <style>
   .sched { display: grid; gap: 1rem; max-width: 60rem; }
-  .sched h2 { font-size: 1.1rem; margin: 0; }
-  .modal form { display: flex; flex-direction: column; gap: 0.75rem; }
   .modal header { display: flex; align-items: center; justify-content: space-between; }
-  .modal h2 { font-size: 1.1rem; margin: 0; }
   .modal .actions { justify-content: flex-end; }
   .row { display: flex; flex-wrap: wrap; gap: 1rem; }
-  .row label { display: flex; flex-direction: column; gap: 0.3rem; }
   .time { display: flex; align-items: center; gap: 0.3rem; }
   .days { display: flex; flex-wrap: wrap; gap: 0.75rem; border: none; padding: 0; margin: 0; }
-  .days legend { margin-bottom: 0.3rem; }
-  .check { display: flex; align-items: center; gap: 0.3rem; }
+  /* A field caption, not a section: styled like a label. */
+  .days legend { margin-bottom: 0.1rem; font-size: 0.85rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
   .heading { display: flex; align-items: center; gap: 0.75rem; }
   .table-wrap { overflow-x: auto; }
   tr.off td { opacity: 0.55; }
   .overrides { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; }
-  button.link.danger { color: var(--error); }
 </style>

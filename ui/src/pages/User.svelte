@@ -137,6 +137,4 @@
 
 <style>
   .user-page { display: grid; gap: 1rem; max-width: 36rem; }
-  .user-page h2 { font-size: 1.1rem; margin: 0; }
-  .user-page form { display: flex; flex-direction: column; gap: 0.75rem; }
 </style>

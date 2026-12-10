@@ -58,6 +58,5 @@
 </section>
 
 <style>
-  h2 { font-size: 1.1rem; margin: 0; }
   p { margin: 0.25rem 0 1rem; }
 </style>
