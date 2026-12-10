@@ -26,6 +26,10 @@ services:
 `user: "1000:1000"`, as long as `./config` is already writable by that user. `PORT` changes the listening port.
 The image has a `/ping` healthcheck. The same file is in the repository as `docker-compose.yml`.
 
+To build the image and publish it to Docker Hub (run `docker login` first), use
+`./scripts/docker-publish.ps1 -User <hub user>`. It tags `<hub user>/rn-huntarr:<version>` and `:latest`, and pushes only
+if the build succeeds. Add `-Platform linux/amd64,linux/arm64` for a multi-arch image, or `-NoPush` to build only.
+
 ## Development
 
 - UI: `cd ui && npm ci && npm run build` builds into `src/RnHuntarr/wwwroot` (not committed).
