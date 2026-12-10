@@ -38,6 +38,28 @@ export interface SabQueueResult {
   queue: SabQueue | null;
 }
 
+/** SAB-07: bytes downloaded today, this week, this month and ever. */
+export interface SabStats {
+  day: number;
+  week: number;
+  month: number;
+  total: number;
+}
+
+export interface SabStatsResult {
+  online: boolean;
+  error: string | null;
+  stats: SabStats | null;
+}
+
+/** Bytes as e.g. "1.2 GB" (1024-based, as SABnzbd shows them). */
+export function bytes(n: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${i === 0 ? n : n.toFixed(n >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
 export function speed(kbPerSec: number): string {
   if (kbPerSec >= 1024 * 1024) return `${(kbPerSec / 1024 / 1024).toFixed(1)} GB/s`;
   if (kbPerSec >= 1024) return `${(kbPerSec / 1024).toFixed(1)} MB/s`;

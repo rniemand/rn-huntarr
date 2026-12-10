@@ -14,8 +14,9 @@ public sealed class SabnzbdTests : IAsyncDisposable
     public SabnzbdTests()
     {
         _http = _app.Api();
-        _app.Arr.Respond = (path, _) => Task.FromResult(path.Contains("mode=queue&start")
-            ? Json(Fixture("sabnzbd/queue.json"))
+        _app.Arr.Respond = (path, _) => Task.FromResult(
+            path.Contains("mode=queue&start") ? Json(Fixture("sabnzbd/queue.json"))
+            : path.Contains("mode=server_stats") ? Json(Fixture("sabnzbd/server_stats.json"))
             : Json("""{"status": true}"""));
     }
 
@@ -128,6 +129,30 @@ public sealed class SabnzbdTests : IAsyncDisposable
         var req = Assert.Single(_app.Arr.Requests);
         Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=100&output=json&apikey={Key}", req.Url);
         Assert.Equal(["arr"], _app.Clients.Names); // the same verified client as the *arrs (DEF-06)
+    }
+
+    [Fact]
+    public async Task Download_stats_are_read_in_bytes()
+    {
+        var id = await Create();
+        var (status, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/stats");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var s = body["stats"]!;
+        Assert.Equal((1234567890L, 98765432100L, 456789012345L, 9876543210123L),
+            (s["day"]!.GetValue<long>(), s["week"]!.GetValue<long>(), s["month"]!.GetValue<long>(), s["total"]!.GetValue<long>()));
+        Assert.Equal($"http://sab:8080/api?mode=server_stats&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
+    }
+
+    [Fact]
+    public async Task Stats_failures_and_unknown_instances()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("API Key Incorrect", HttpStatusCode.Forbidden));
+        var (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/stats");
+        Assert.Equal((false, "The API key is wrong (SABnzbd refused it)."), (body["online"]!.GetValue<bool>(), body["error"]!.GetValue<string>()));
+        Assert.Null(body["stats"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{Guid.NewGuid()}/stats")).Status);
     }
 
     [Fact]

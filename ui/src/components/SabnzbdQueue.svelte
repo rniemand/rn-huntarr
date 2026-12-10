@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { get, post, message } from '../lib/api';
-  import { speed, type SabInstance, type SabQueueResult } from '../lib/sabnzbd';
+  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import * as icons from '../lib/icons';
 
@@ -20,9 +20,23 @@
     }
   }
 
+  // SAB-07: totals change slowly, so once a minute is enough.
+  let stats = $state<SabStats | null>(null);
+  async function refreshStats() {
+    try {
+      stats = (await get<SabStatsResult>(`/api/sabnzbd/instances/${instance.id}/stats`)).stats;
+    } catch {
+      stats = null; // the queue's status line already says why
+    }
+  }
+
   refresh();
+  refreshStats();
   const timer = setInterval(refresh, 3000);
-  onDestroy(() => clearInterval(timer));
+  const statsTimer = setInterval(refreshStats, 60_000);
+  onDestroy(() => { clearInterval(timer); clearInterval(statsTimer); });
+
+  const periods: [keyof SabStats, string][] = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['total', 'All time']];
 
   /** Pause or resume the whole queue, or one item. */
   async function setPaused(paused: boolean, itemId?: string) {
@@ -112,5 +126,13 @@
         <p class="muted small">Showing the first {queue.items.length} of {queue.total_items} items.</p>
       {/if}
     {/if}
+  {/if}
+
+  {#if stats}
+    <dl class="sab-stats" aria-label="Downloaded">
+      {#each periods as [key, label] (key)}
+        <div><dt>{label}</dt><dd>{bytes(stats[key])}</dd></div>
+      {/each}
+    </dl>
   {/if}
 </section>

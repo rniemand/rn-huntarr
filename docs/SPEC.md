@@ -426,6 +426,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET/POST /api/sabnzbd/instances`, `PUT/DELETE /api/sabnzbd/instances/{id}` | SABnzbd instances (§21; key never returned) | — |
 | `POST /api/sabnzbd/test-connection {api_url, api_key?, instance_id?}` | Probe the queue; `{success, message, version}` | — |
 | `GET /api/sabnzbd/instances/{id}/queue` | `{online, error, queue}` (SAB-03) | — |
+| `GET /api/sabnzbd/instances/{id}/stats` | `{online, error, stats: {day, week, month, total}}` in bytes (SAB-07) | — |
 | `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
@@ -491,6 +492,7 @@ Agreed with the project owner on 2026-12-09.
 | D-27 | SABnzbd (S29, added after v1 at the user's request): a separate `sabnzbd_instances` table and `/api/sabnzbd` endpoints, not an `ArrApp`, because it has no search settings, loop, state or history. Delete is a hard delete. Calls reuse the *arr HttpClients (SSL verify, no redirects, `api_timeout`). The key goes in the `apikey` query parameter (SABnzbd has no header), which the log redaction already masks. A wrong key is a plain-text 403 in SABnzbd 5 and `{"status": false, "error"}` in older versions; both read "the API key is wrong". The queue shows the first 100 items; the item count is the largest of the list length, `noofslots` and `noofslots_total` (5.1 leaves paused items out of the latter). The page polls every 3 s while open; nothing runs in the background | SAB-01–05 |
 | D-28 | SABnzbd queue moved to Home (S30, at the user's request): polling on the Apps page reset cards while editing. Only the primary instance's queue is shown; other instances are connection settings only for now. Primary is a column on `sabnzbd_instances`, set only by `POST /api/sabnzbd/instances/{id}/primary`, so it cannot be cleared or doubled by a save; the migration makes the first existing instance (by name) primary | SAB-03, SAB-05, SAB-06 |
 | D-29 | Swaparr removed (S31, at the user's request: not used). Its code, API (`/api/settings/swaparr`, `/api/swaparr/*`), page, per-instance `swaparr_enabled` and log file are gone; migration `RemoveSwaparr` drops `swaparr_settings`, `swaparr_strikes`, `swaparr_removed`, `stats.swaparr_removed` and the `swaparr_enabled` columns. Old History rows with app `swaparr` are kept (shown under All; the app filter no longer accepts `swaparr`) and age out with retention | §5.3, §9, HUNT-09, HIST-01, LOG-01 |
+| D-30 | SABnzbd download stats (S32, at the user's request): taken from `mode=server_stats` (all servers combined; SABnzbd's own day/week/month periods), returned as raw bytes and formatted in the UI. Separate endpoint from the queue so the 3 s queue poll doesn't also fetch totals | SAB-07 |
 
 ### Remaining open questions
 
@@ -513,3 +515,4 @@ SABnzbd only, for now; more (history, speed limit, priorities) may follow.
 - **SAB-04** Pause and resume the whole queue, and one item (by `nzo_id`). Actions are written to the system log.
 - **SAB-05** UI: Apps → SABnzbd page with one card per instance holding only its connection settings (no queue, so nothing refreshes while editing), a Primary badge or Make primary, Add (max 9), Remove with confirmation (UI-06).
 - **SAB-06** Exactly one instance is primary while any exist: the first added becomes primary, Make primary moves the flag, and deleting the primary promotes the first remaining one by name. A save never changes it. Home shows the primary's queue (SAB-03, SAB-04) above the *arr cards, polled every 3 s; with no SABnzbd configured, nothing is shown.
+- **SAB-07** The Home queue card ends with the instance's download totals from SABnzbd's `server_stats`: Today, This week, This month, All time, shown as sizes (1024-based, e.g. `1.1 GB`). Refreshed once a minute; hidden when SABnzbd can't be read.

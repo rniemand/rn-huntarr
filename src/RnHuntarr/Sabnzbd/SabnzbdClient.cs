@@ -14,6 +14,9 @@ public sealed record SabnzbdQueue(
     string Status, bool Paused, double KbPerSec, string SizeLeft, string TimeLeft, int TotalItems, string? Version,
     List<SabnzbdItem> Items);
 
+/// <summary>SAB-07: bytes downloaded today, this week, this month and ever (SABnzbd's <c>server_stats</c>).</summary>
+public sealed record SabnzbdStats(long Day, long Week, long Month, long Total);
+
 public sealed record SabnzbdItem(
     string Id, string Name, string Status, int Percentage, string Size, string SizeLeft, string TimeLeft,
     string? Category, string? Priority);
@@ -47,6 +50,12 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
             // noofslots_total leaves out paused items (SABnzbd 5.1), so take the largest count we're given.
             (int)Math.Max(items.Count, Math.Max(Num(q, "noofslots"), Num(q, "noofslots_total"))),
             NullIfEmpty(Str(q, "version")), items);
+    }
+
+    public async Task<SabnzbdStats> GetStats(CancellationToken ct)
+    {
+        var s = await Call("mode=server_stats", ct);
+        return new((long)Num(s, "day"), (long)Num(s, "week"), (long)Num(s, "month"), (long)Num(s, "total"));
     }
 
     /// <summary>Pauses or resumes the whole queue, or one item when <paramref name="itemId"/> is given (SAB-04).</summary>

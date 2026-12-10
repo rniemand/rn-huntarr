@@ -14,6 +14,8 @@ public static class SabnzbdEndpoints
     /// <summary><paramref name="Queue"/> is null when SABnzbd couldn't be read; <paramref name="Error"/> says why.</summary>
     public sealed record QueueResult(bool Online, string? Error, SabnzbdQueue? Queue);
 
+    public sealed record StatsResult(bool Online, string? Error, SabnzbdStats? Stats);
+
     public static void MapSabnzbdEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/sabnzbd");
@@ -92,17 +94,14 @@ public static class SabnzbdEndpoints
 
         g.MapGet("/instances/{id:guid}/queue", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
-            if (db.SabnzbdInstances.Find(id) is not { } i) return Results.NotFound();
-            if (!i.Enabled) return Results.Ok(new QueueResult(false, "Disabled.", null));
-            if (i.ApiUrl.Length == 0 || !i.HasApiKey) return Results.Ok(new QueueResult(false, "Add the URL and API key first.", null));
-            try
-            {
-                return Results.Ok(new QueueResult(true, null, await SabnzbdClient.Create(http, i, db.GeneralSettings.Single(), clock).GetQueue(ct)));
-            }
-            catch (Exception e) when (!ct.IsCancellationRequested)
-            {
-                return Results.Ok(new QueueResult(false, SabnzbdClient.Describe(e), null));
-            }
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(ct), ct);
+            return found ? Results.Ok(new QueueResult(online, error, value)) : Results.NotFound();
+        });
+
+        g.MapGet("/instances/{id:guid}/stats", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetStats(ct), ct);
+            return found ? Results.Ok(new StatsResult(online, error, value)) : Results.NotFound();
         });
 
         // SAB-04: the whole queue, or one item.
@@ -114,6 +113,23 @@ public static class SabnzbdEndpoints
             SetPaused(id, true, itemId, db, http, clock, logs, ct));
         g.MapPost("/instances/{id:guid}/queue/{itemId}/resume", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             SetPaused(id, false, itemId, db, http, clock, logs, ct));
+    }
+
+    /// <summary>One read from a saved instance; failures become a message instead of an error response.</summary>
+    private static async Task<(bool Found, bool Online, string? Error, T? Value)> Read<T>(Guid id, HuntarrDb db, IHttpClientFactory http,
+        TimeProvider clock, Func<SabnzbdClient, Task<T>> read, CancellationToken ct) where T : class
+    {
+        if (db.SabnzbdInstances.Find(id) is not { } i) return (false, false, null, null);
+        if (!i.Enabled) return (true, false, "Disabled.", null);
+        if (i.ApiUrl.Length == 0 || !i.HasApiKey) return (true, false, "Add the URL and API key first.", null);
+        try
+        {
+            return (true, true, null, await read(SabnzbdClient.Create(http, i, db.GeneralSettings.Single(), clock)));
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return (true, false, SabnzbdClient.Describe(e), null);
+        }
     }
 
     private static async Task<IResult> SetPaused(Guid id, bool paused, string? itemId, HuntarrDb db, IHttpClientFactory http,
