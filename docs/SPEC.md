@@ -485,6 +485,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-09** Every form control (text, number, password, search, select, textarea, checkbox, radio, button) uses one shared style from `app.css`: the same height, radius, border, hover and focus ring, with short transitions (none under `prefers-reduced-motion`). Pages only lay controls out. Buttons come in primary, secondary, danger and link variants. Fieldsets are flat sections with an uppercase caption and a divider.
 - **UI-10** The sidebar footer links to the GitHub project (https://github.com/rniemand/rn-huntarr) and the Docker Hub image (https://hub.docker.com/repository/docker/niemandr/rn-huntarr), opened in a new tab (`rel="noopener noreferrer"`).
 - **UI-11** Modals are static (`components/Modal.svelte`): only the close button or the form's Cancel shut them; Escape and clicks outside do nothing. Their content is recreated on each open.
+- **UI-13** A sidebar footer button switches between the dark and light themes; the choice is kept in the browser (`localStorage`), and dark stays the default (UI-05).
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 

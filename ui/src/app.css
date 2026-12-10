@@ -13,6 +13,9 @@
   --warning: #e3b341;
   --hover: #29303a;
   --border-strong: #3d4754;
+  --good: #56d364;
+  --upgrade: #a371f7;
+  --tooltip-bg: #0b0e12;
   --radius: 10px;
   --radius-sm: 7px;
   --control-h: 2.25rem;
@@ -23,6 +26,26 @@
   line-height: 1.5;
   background: var(--bg);
   color: var(--text);
+}
+
+/* UI-13: the light theme, picked with the sidebar toggle; only the colours change. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f3f5f8;
+  --panel: #ffffff;
+  --panel-2: #eef1f5;
+  --border: #d5dbe2;
+  --text: #1c2229;
+  --muted: #5d6874;
+  --accent: #1f6fd6;
+  --accent-text: #ffffff;
+  --error: #c62f27;
+  --warning: #9a6700;
+  --hover: #e6eaf0;
+  --border-strong: #b7c0ca;
+  --good: #1a7f37;
+  --upgrade: #8250df;
+  --tooltip-bg: #ffffff;
 }
 
 * { box-sizing: border-box; }
@@ -94,7 +117,7 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
 /* Bootstrap's Tooltip JS, styled here instead of importing Bootstrap's CSS (which would restyle the whole app). */
 .tooltip { position: absolute; z-index: 1080; font-size: 0.8rem; line-height: 1.35; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
 .tooltip.show { opacity: 1; }
-.tooltip-inner { max-width: 16rem; padding: 0.3rem 0.55rem; border-radius: 6px; background: #0b0e12; border: 1px solid var(--border); color: var(--text); }
+.tooltip-inner { max-width: 16rem; padding: 0.3rem 0.55rem; border-radius: 6px; background: var(--tooltip-bg); border: 1px solid var(--border); color: var(--text); }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); border-color: color-mix(in srgb, var(--accent) 85%, white); }
 button.danger { background: transparent; color: var(--error); border-color: color-mix(in srgb, var(--error) 40%, var(--border)); }
@@ -131,6 +154,8 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar .project-links { display: flex; flex-direction: column; gap: 0.1rem; margin: 0 -0.6rem 0.4rem; }
 .sidebar .project-links a { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0.6rem; }
 .sidebar .project-links a:hover { color: var(--text); }
+.sidebar .theme { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; font-weight: 400; min-height: 0; margin: 0 -0.6rem 0.4rem; padding: 0.3rem 0.6rem; background: none; border: none; color: var(--muted); font-size: 0.85rem; text-align: left; }
+.sidebar .theme:hover { color: var(--text); background: var(--panel-2); }
 .sidebar .footer { margin-top: auto; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem; border-top: 1px solid var(--border); }
 .content { padding: 1.5rem; min-width: 0; }
 .topbar, .scrim { display: none; }
@@ -165,7 +190,7 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .field.wide { grid-column: 1 / -1; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; margin-top: 0.25rem; }
 .actions.add { margin-top: 1rem; }
-.ok { color: #56d364; }
+.ok { color: var(--good); }
 
 .help {
   position: relative; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%;
@@ -176,7 +201,7 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .help:hover::after, .help:focus::after {
   content: attr(data-help); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%);
   width: max-content; max-width: 18rem; padding: 0.5rem 0.6rem; border-radius: 6px; z-index: 5;
-  background: #0b0e12; border: 1px solid var(--border); color: var(--text); font-size: 0.8rem; line-height: 1.35;
+  background: var(--tooltip-bg); border: 1px solid var(--border); color: var(--text); font-size: 0.8rem; line-height: 1.35;
   white-space: normal; text-align: left;
 }
 
@@ -227,23 +252,23 @@ dialog.modal .close:hover { color: var(--text); }
 .app-card.unconfigured { opacity: 0.55; }
 .sab .daily-limit { margin: 0.4rem 0 0.2rem; }
 .badge { font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--border); }
-.badge.good { color: #56d364; border-color: #2f6f3a; }
-.badge.bad { color: var(--error); border-color: #7a2f2b; }
-.badge.warn { color: var(--warning); border-color: #6b5520; }
+.badge.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--panel)); }
+.badge.bad { color: var(--error); border-color: color-mix(in srgb, var(--error) 45%, var(--panel)); }
+.badge.warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, var(--panel)); }
 .badge.muted { color: var(--muted); }
 /* Progress bars and meters: a chunky track with a rounded fill. */
 /* A real border, not an inset shadow: the fill then sits inside the outline, so filled and empty parts look the same height. */
 .bar { height: 0.75rem; border-radius: var(--radius-sm); background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; margin: 0.3rem 0; }
 .bar span { display: block; height: 100%; min-width: 0.75rem; border-radius: inherit; background: var(--accent); transition: width 0.4s ease; }
 .bar span[style*='width: 0%'] { min-width: 0; }
-.bar.good span { background: #3fb950; }
+.bar.good span { background: var(--good); }
 .bar.warn span { background: var(--warning); }
 .bar.bad span { background: var(--error); }
 /* CAP-06: the hourly searches bar, split by operation; the empty rest is a segment too, for its tooltip */
 .bar.split { display: flex; }
 .bar.split span { min-width: 0; border-radius: 0; flex: none; }
 .bar.split .missing { background: var(--accent); }
-.bar.split .upgrade { background: #a371f7; }
+.bar.split .upgrade { background: var(--upgrade); }
 .bar.split .left { background: transparent; }
 .sab header { align-items: center; margin-bottom: 0.5rem; }
 .sab .queue td:last-child { width: 1%; }

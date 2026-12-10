@@ -3,7 +3,8 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, github, docker } from './lib/icons';
+  import { tv, film, music, download, github, docker, sun, moon } from './lib/icons';
+  import { theme, toggleTheme } from './lib/theme.svelte';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
@@ -61,6 +62,10 @@
           <a {href} target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
         {/each}
       </div>
+      <!-- UI-13: light/dark toggle; the label names the theme it switches to. -->
+      <button class="theme" onclick={toggleTheme}>
+        <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.light ? moon : sun}")`}></span>{theme.light ? 'Dark mode' : 'Light mode'}
+      </button>
       {#if session.mode === 'login' && session.username}
         <span class="muted">{session.username}</span>
         <button class="link" onclick={() => logout()}>Sign out</button>
