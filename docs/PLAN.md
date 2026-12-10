@@ -60,6 +60,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S48 | Display name "RnHuntarr", UI hosting test fix | M5 Download clients | done |
 | S49 | SABnzbd history tab on the Home card | M5 Download clients | done |
 | S50 | Daily download limit | M5 Download clients | done |
+| S51 | Home card hover, daily limit bar on the SABnzbd card | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -415,12 +416,18 @@ Also in S28:
 - **Build:** `general.daily_download_limit_gb` (migration `DailyDownloadLimit`, default 0), `Engine/DailyDownloadLimit.cs` (singleton) checked first in `HuntStep`, `GET /api/sabnzbd/daily-limit`, a Downloads section on Settings → General with today's total, README feature line.
 - **Done when:** `dotnet test` and the UI build are green; off by default, sum of enabled instances, no SABnzbd calls once reached until the next day, raising the limit re-checks, unreadable SABnzbd fails open, and the hunt step sends nothing once reached, all covered by tests; the Settings section checked in the browser.
 
+### S51 Home card hover, daily limit bar on the SABnzbd card
+- **Spec:** LIMIT-03
+- **Build:** `.app-card:hover` lightens the border and adds a shadow; `SabnzbdQueue.svelte` reads `GET /api/sabnzbd/daily-limit` with the minute stats refresh and, while a limit is set, shows a bar under the card title (green, amber from 80%, red once reached with the resume time); the `DailyLimit` type moves to `lib/sabnzbd.ts`.
+- **Done when:** the UI build is clean; hover and the bar at 5 GB, 1 GB (reached) and 0 (hidden) checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S51:** UI only. The bar is under the title so it shows on both the Queue and History tabs. It is the total across enabled SABnzbd instances, as the limit is, though Home shows only the first instance's card. When SABnzbd can't be read the bar is hidden; Settings says why. No lift on hover, as the cards are large. README screenshots unchanged (taken with no limit and no hover).
 - **S50:** The limit is measured by SABnzbd, so it needs a SABnzbd instance; without one it does nothing. It stops searching only, not downloads already queued. The reached state lives in memory (a restart asks SABnzbd once more). `HuntStep` takes the limit as an optional constructor argument so the existing direct-construction tests didn't change. Checked in the browser against the stand-in SABnzbd (1.1 GB today): 5 GB showed "Downloaded today", 1 GB showed "Limit reached" and the next cycles of Sonarr, Sonarr 4K and Radarr reported the limit instead of searching. Not tried against a real SABnzbd. After S49/S50 the README screenshots were retaken; Home is now 1400x1357 (the SABnzbd card's tab strip).
 - **S49:** The tab is on the Home card, not the Apps → SABnzbd page, which stays connection settings only (D-28). History is read live from SABnzbd, never stored, and only when the tab opens. `completed` is a Unix time and 0 while post-processing, shown as "—"; the total is the larger of `noofslots` and what the page reached. Page sizes reuse `HistoryEndpoints.ClampPageSize`. The card's narrow last column rule is scoped to the queue table (`.sab .queue`). Not tried against a real SABnzbd yet.
 - **S48:** Identifiers keep "rn-huntarr": image and container names, URLs, `rn-huntarr.db` and log file names, the *arr user agent and the data-protection application name (changing it would invalidate the key ring and every session). Existing 2FA enrolments keep their old authenticator label. Minimal hosting fixes the web root when the builder is created, so `UseSetting("webroot")` in `WebApplicationFactory` was ignored and `UiHostingTests` read the built `wwwroot`; a clean clone with no UI build passes `dotnet test`. Deleting `wwwroot` after a build leaves a stale static web assets manifest that stops the host starting, even after `dotnet build`; that is a local build artifact, not a code fault. Home screenshot is now 1400x1310.
