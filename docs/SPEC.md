@@ -332,6 +332,7 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **STAT-03** Home dashboard ("Live Hunts Executed"): one card per app (unconfigured apps dimmed) listing its instances with connection status (online/offline/disabled/paused, `GET /api/status` checked with ≤5 s timeout), hunted/upgraded counters, hourly-cap meter, "run now" buttons, and an Open button that opens the instance URL in a new tab.
 - **STAT-04** MUST show per instance: idle / running / sleeping, last cycle result, and "next cycle at".
 - **STAT-05** Each instance row on Home ends with live library counts read from the *arr: Missing (`wanted/missing`, monitored), Cutoff unmet (`wanted/cutoff`, monitored), Upcoming (`calendar`, next 7 days for Sonarr, 30 for Radarr/Lidarr) and Queued (§8.2). `GET /api/library-stats` → `[{instance_id, online, error, counts: {missing, cutoff_unmet, upcoming, upcoming_days, queue}}]`; a count the *arr has no endpoint for (404) is null and shown as "—". Refreshed once a minute; hidden when the instance can't be read.
+- **STAT-06** Each configured app card on Home (not SABnzbd) has tabs **Overview** (default: the instance rows) and **History** (that app's history, 10 per page with prev/next and a link to the History page). The card header (totals, run-now, reset) stays above the tabs. History is only fetched while its tab is open, and again each time it is reopened.
 
 ## 12. Scheduler — `SCHED`
 
@@ -509,6 +510,7 @@ Agreed with the project owner on 2026-12-09.
 | D-34 | App page tabs (S36, at the user's request): tabs per instance rather than per section, since each instance card is long and most setups have one or two. App defaults is a normal card on its own tab (no longer a collapsible `<details>`). Panels are `hidden`, not unmounted (as D-33), so unsaved edits survive switching | UI-02, UI-08 |
 | D-35 | UI polish (S38, user gave full design control): minimal dark look kept, tokens added to `:root` (`--radius`, `--control-h`, `--ring`, `--ease`, `--hover`, `--border-strong`). Base button rules are wrapped in `:where()` so tabs, icon, help and link buttons override them without `!important`. Selects use a custom chevron; number spinners are hidden (arrow keys still work); checkboxes and radios are native with `accent-color`. The modal fades and lifts in | UI-05, UI-09 |
 | D-36 | User page rework (S40, at the user's request, modelled on Scheduling): the Scheduling add form moved onto the shared `Modal.svelte`. `TwoFactorSetup` gained `autostart` (the User modal starts setup at once) and `oncancel`; the setup wizard still uses it as before | AUTH-04, UI-11, UI-12 |
+| D-37 | Home card tabs (S43, at the user's request): the history table moved into `components/HistoryTable.svelte`, shared by the History page and the card tab. `Tabs.svelte` gained a `prefix` prop so several strips on one page keep unique ids. The card History panel is unmounted when closed (it holds no edits), which gives the lazy load and a fresh list on reopen | STAT-06, HIST-04 |
 
 ### Remaining open questions
 

@@ -2,23 +2,11 @@
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import Tabs from '../components/Tabs.svelte';
+  import HistoryTable, { type HistoryPage as Page } from '../components/HistoryTable.svelte';
 
   // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history. HIST-06: one tab per app.
-  interface Entry {
-    id: number;
-    timestamp: string;
-    display_name: string;
-    entity_key: string;
-    instance_name: string;
-    app: string;
-    operation: 'missing' | 'upgrade';
-    how_long_ago: string;
-  }
-  interface Page { entries: Entry[]; total_entries: number; total_pages: number; current_page: number }
-
   const apps = [['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr']] as const;
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
-  const operations: Record<Entry['operation'], string> = { missing: 'Missing', upgrade: 'Upgrade' };
 
   let app = $state<(typeof apps)[number][0]>('all');
   let search = $state('');
@@ -127,22 +115,7 @@
   <p class="muted card">{search.trim() ? 'No history matches this search.' : `No ${app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run.`}</p>
 {:else}
   <div class="table-wrap card" class:busy={loading}>
-    <table>
-      <thead>
-        <tr><th>Processed information</th><th>Operation</th><th>ID</th><th>Instance</th><th>How long ago</th></tr>
-      </thead>
-      <tbody>
-        {#each data.entries as entry (entry.id)}
-          <tr>
-            <td>{entry.display_name}</td>
-            <td><span class="badge {entry.operation === 'upgrade' ? 'good' : 'muted'}">{operations[entry.operation] ?? entry.operation}</span></td>
-            <td class="muted small">{entry.entity_key}</td>
-            <td>{entry.instance_name}</td>
-            <td class="muted" title={new Date(entry.timestamp).toLocaleString()}>{entry.how_long_ago}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <HistoryTable entries={data.entries} />
   </div>
   <div class="pager">
     <button onclick={() => go(data!.current_page - 1)} disabled={loading || data.current_page <= 1}>Previous</button>

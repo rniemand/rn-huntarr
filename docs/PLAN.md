@@ -52,6 +52,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S40 | User page tabs and modals | M5 Download clients | done |
 | S41 | README, screenshots and contributing guide | M5 Download clients | done |
 | S42 | Chunkier progress bars | M5 Download clients | done |
+| S43 | Overview and History tabs on Home app cards | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -367,12 +368,18 @@ Also in S28:
 - **Build:** one `.bar` style in `app.css` (0.75 rem track, rounded fill with a small minimum width, width transition) used by the hourly cap meters and the SABnzbd queue; README screenshots retaken.
 - **Done when:** UI build is clean; bars checked in the browser at 0 %, partial and near-full.
 
+### S43 Overview and History tabs on Home app cards
+- **Spec:** STAT-06, D-37
+- **Build:** `HistoryTable.svelte` (from the History page), `AppHistory.svelte`, a `prefix` prop on `Tabs.svelte`, tabs on each configured app card in `Home.svelte`.
+- **Done when:** UI build and svelte-check are clean; lazy load, paging, empty state, unique ids, unconfigured cards and the History page checked in the browser, desktop and phone width.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S43:** UI only, no new endpoint (uses `GET /api/history?app=`). Unconfigured app cards keep their "Not configured" line without tabs.
 - **S42:** UI only. A 0 % bar stays empty (the minimum width is dropped for `width: 0%`). Screenshots retaken the S41 way, with hourly_caps rows seeded so the meters show.
 - **S41:** Docs only. Screenshots taken with headless Chrome (1400 px wide) against stand-in *arr/SABnzbd servers, made-up titles and no-login mode on a throwaway config; to retake them, seed the same way. The image publishing steps moved from the README to CONTRIBUTING.
 - **S40:** UI only. 2FA was switched on and off in the browser with real TOTP codes. Opening a modal clears its fields and the last note.

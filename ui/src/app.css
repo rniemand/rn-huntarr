@@ -204,6 +204,7 @@ dialog.modal .close:hover { color: var(--text); }
 .app-card { padding: 0.85rem 1rem; }
 .app-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-bottom: 0.25rem; }
 .app-card .spacer { flex: 1; }
+.app-card .tabs { margin: 0.25rem 0 0.5rem; }
 .app-card.unconfigured { opacity: 0.55; }
 .instance-row {
   display: grid; grid-template-columns: minmax(12rem, 2fr) minmax(8rem, 1fr) minmax(10rem, 1.5fr) auto;

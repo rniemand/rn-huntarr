@@ -5,6 +5,8 @@
   import type { SabInstance } from '../lib/sabnzbd';
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
   import IconButton from '../components/IconButton.svelte';
+  import Tabs from '../components/Tabs.svelte';
+  import AppHistory from '../components/AppHistory.svelte';
   import * as icons from '../lib/icons';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
@@ -24,6 +26,9 @@
   let note = $state('');
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
   let library = $state<Record<string, LibCounts | null>>({});
+  // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
+  const cardTabs = [['overview', 'Overview'], ['history', 'History']] as const;
+  let cardTab = $state<Record<AppName, (typeof cardTabs)[number][0]>>({ sonarr: 'overview', radarr: 'overview', lidarr: 'overview' });
 
   // Separate from load(): every instance is asked four questions, so this runs half as often.
   function loadLibrary() {
@@ -154,6 +159,8 @@
         {#if rows.length === 0}
           <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
         {:else}
+          <Tabs tabs={cardTabs} bind:active={cardTab[app]} label={`${appTitles[app]} card`} prefix={`${app}-`} />
+          <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`} hidden={cardTab[app] !== 'overview'}>
           {#each rows as i (i.instance_id)}
             {@const [label, tone] = connection(i)}
             {@const cap = caps[i.instance_id]}
@@ -205,6 +212,10 @@
               {/if}
             </div>
           {/each}
+          </div>
+          {#if cardTab[app] === 'history'}
+            <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
+          {/if}
         {/if}
       </section>
     {/each}
