@@ -19,7 +19,8 @@ public sealed record LibraryCountsDto(int? Missing, int? CutoffUnmet, int? Upcom
 
 public sealed record LibraryStatsDto(Guid InstanceId, bool Online, string? Error, LibraryCountsDto? Counts);
 
-public sealed record HourlyCapDto(Guid InstanceId, ArrApp App, int CommandsThisHour, int ItemsThisHour, int Limit, int HourlyCap, int? CapOverride);
+public sealed record HourlyCapDto(Guid InstanceId, ArrApp App, int CommandsThisHour, int ItemsThisHour, int Limit, int HourlyCap, int? CapOverride,
+    int UpgradeCommandsThisHour, int UpgradeItemsThisHour);
 
 /// <summary>STAT-02 lifetime counters and their reset; CAP-04 this hour's cap usage per instance.</summary>
 public static class StatsEndpoints
@@ -67,7 +68,8 @@ public static class StatsEndpoints
                 .Select(i =>
                 {
                     var cap = used.GetValueOrDefault(i.Id);
-                    return new HourlyCapDto(i.Id, i.App, cap?.Commands ?? 0, cap?.Items ?? 0, i.CapOverride ?? i.HourlyCap, i.HourlyCap, i.CapOverride);
+                    return new HourlyCapDto(i.Id, i.App, cap?.Commands ?? 0, cap?.Items ?? 0, i.CapOverride ?? i.HourlyCap, i.HourlyCap, i.CapOverride,
+                        cap?.UpgradeCommands ?? 0, cap?.UpgradeItems ?? 0);
                 });
         });
     }

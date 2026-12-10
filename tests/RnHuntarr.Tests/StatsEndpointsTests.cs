@@ -92,7 +92,7 @@ public sealed class StatsEndpointsTests : IAsyncDisposable
         var hour = new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc);
         Seed(db =>
         {
-            db.HourlyCaps.Add(new HourlyCap { InstanceId = plain, HourStart = hour, Commands = 8, Items = 20 });
+            db.HourlyCaps.Add(new HourlyCap { InstanceId = plain, HourStart = hour, Commands = 8, Items = 20, UpgradeCommands = 3, UpgradeItems = 5 });
             db.HourlyCaps.Add(new HourlyCap { InstanceId = plain, HourStart = hour.AddHours(-1), Commands = 10, Items = 10 });
             db.Instances.Single(i => i.Id == limited).CapOverride = 3;
         });
@@ -100,6 +100,7 @@ public sealed class StatsEndpointsTests : IAsyncDisposable
         var caps = (await Json("/api/hourly-caps")).EnumerateArray().ToDictionary(c => c.GetProperty("instance_id").GetGuid());
         var p = caps[plain];
         Assert.Equal((8, 20, 10), (p.GetProperty("commands_this_hour").GetInt32(), p.GetProperty("items_this_hour").GetInt32(), p.GetProperty("limit").GetInt32()));
+        Assert.Equal((3, 5), (p.GetProperty("upgrade_commands_this_hour").GetInt32(), p.GetProperty("upgrade_items_this_hour").GetInt32())); // CAP-06
         Assert.Equal(JsonValueKind.Null, p.GetProperty("cap_override").ValueKind);
         var l = caps[limited];
         Assert.Equal((0, 3, 30, 3), (l.GetProperty("commands_this_hour").GetInt32(), l.GetProperty("limit").GetInt32(),

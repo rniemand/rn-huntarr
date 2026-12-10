@@ -8,6 +8,7 @@
   import Tabs from '../components/Tabs.svelte';
   import AppHistory from '../components/AppHistory.svelte';
   import * as icons from '../lib/icons';
+  import { tip } from '../lib/tooltip';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
@@ -16,7 +17,10 @@
   interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number }
   interface LibStats { instance_id: string; counts: LibCounts | null }
   const units: Record<AppName, string> = { sonarr: 'episodes', radarr: 'films', lidarr: 'albums' };
-  interface Cap { instance_id: string; commands_this_hour: number; items_this_hour: number; limit: number; hourly_cap: number; cap_override: number | null }
+  interface Cap {
+    instance_id: string; commands_this_hour: number; items_this_hour: number; limit: number; hourly_cap: number; cap_override: number | null;
+    upgrade_commands_this_hour: number; upgrade_items_this_hour: number;
+  }
 
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
   let statuses = $state<InstanceStatus[] | null>(null);
@@ -116,8 +120,22 @@
     return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
-  function level(cap: Cap): string {
-    return cap.commands_this_hour >= cap.limit ? 'bad' : cap.commands_this_hour >= cap.limit * 0.8 ? 'warn' : 'good';
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  /** CAP-06: the hour's searches split by operation, each a share of the bar with its own tooltip. */
+  function segments(cap: Cap) {
+    const pct = (n: number) => (cap.limit > 0 ? Math.min(100, (100 * n) / cap.limit) : 0);
+    const missing = cap.commands_this_hour - cap.upgrade_commands_this_hour;
+    const missingItems = cap.items_this_hour - cap.upgrade_items_this_hour;
+    const left = Math.max(0, cap.limit - cap.commands_this_hour);
+    return [
+      { kind: 'missing', count: missing, width: pct(missing),
+        tip: `Missing: ${plural(missing, 'search')} for ${plural(missingItems, 'item')} this hour` },
+      { kind: 'upgrade', count: cap.upgrade_commands_this_hour, width: Math.min(pct(cap.upgrade_commands_this_hour), 100 - pct(missing)),
+        tip: `Upgrades: ${plural(cap.upgrade_commands_this_hour, 'search')} for ${plural(cap.upgrade_items_this_hour, 'item')} this hour` },
+      { kind: 'left', count: left, width: 100 - pct(cap.commands_this_hour),
+        tip: left > 0 ? `${plural(left, 'search')} left this hour` : '' },
+    ].filter((s) => s.count > 0 && s.width > 0);
   }
 
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
@@ -189,17 +207,20 @@
                 </div>
               {/if}
               {#if cap}
-                <div class="cap small" title={`${cap.items_this_hour} items searched this hour`}>
-                  <span>
+                <div class="cap small">
+                  <span class:error={cap.commands_this_hour >= cap.limit}>
                     {cap.commands_this_hour} / {cap.limit} searches this hour
                     {#if cap.cap_override !== null}
                       <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
                       <IconButton icon={icons.clear} label="Clear the scheduled limit" onclick={() => clearOverride(i)} />
                     {/if}
                   </span>
-                  <div class="bar {level(cap)}" role="meter" aria-label="Searches this hour" aria-valuemin="0"
-                    aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}>
-                    <span style:width={`${Math.min(100, (100 * cap.commands_this_hour) / cap.limit)}%`}></span>
+                  <div class="bar split" role="meter" aria-label="Searches this hour" aria-valuemin="0"
+                    aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}
+                    aria-valuetext={`${cap.commands_this_hour - cap.upgrade_commands_this_hour} missing and ${cap.upgrade_commands_this_hour} upgrade searches of ${cap.limit}`}>
+                    {#each segments(cap) as seg (seg.kind)}
+                      <span class={seg.kind} style:width={`${seg.width}%`} use:tip={seg.tip}></span>
+                    {/each}
                   </div>
                 </div>
               {/if}

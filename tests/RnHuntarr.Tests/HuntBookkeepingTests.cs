@@ -75,6 +75,17 @@ public sealed class HuntBookkeepingTests : IDisposable
     }
 
     [Fact]
+    public async Task The_hourly_bucket_counts_upgrades_separately() // CAP-06
+    {
+        await SearchEpisode(Hunt(), 1);
+        await SearchEpisode(Hunt(), 2, HuntOperation.Upgrade);
+        await SearchEpisode(Hunt(), 3, HuntOperation.Upgrade);
+
+        var cap = Db().HourlyCaps.Single();
+        Assert.Equal((3, 3, 2, 2), (cap.Commands, cap.Items, cap.UpgradeCommands, cap.UpgradeItems));
+    }
+
+    [Fact]
     public void Keys_must_have_a_type()
     {
         Assert.Throws<ArgumentException>(() => Hunt().RecordCommand(HuntOperation.Missing, 1, ["123"], []));

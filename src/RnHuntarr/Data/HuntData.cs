@@ -22,6 +22,9 @@ public sealed class HourlyCap
     public DateTime HourStart { get; set; }
     public int Commands { get; set; }
     public int Items { get; set; }
+    /// <summary>CAP-06: the upgrade share of <see cref="Commands"/> and <see cref="Items"/>; the rest are missing.</summary>
+    public int UpgradeCommands { get; set; }
+    public int UpgradeItems { get; set; }
 }
 
 /// <summary>HIST-01: one row per item (or group) a command searched.</summary>

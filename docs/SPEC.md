@@ -299,7 +299,8 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **CAP-01** Counters are bucketed by clock hour (store `hour_start` with the count) so the bucket rolls over at :00 without a reset job and survives restarts. The bucket also counts items searched (for CAP-04 display only).
 - **CAP-02** Checked before hunting **and** before every search command; when exhausted the batch stops (fixes DEF-05). Remaining items wait for the next cycle.
 - **CAP-03** Log a warning at 80 % and when reached.
-- **CAP-04** `GET /api/hourly-caps` → per instance `{instance_id, app, commands_this_hour, items_this_hour, limit}`; dashboard shows "commands N / limit" (and items searched) per instance with colour states (normal / ≥80 % / reached), refreshed every 30 s or pushed.
+- **CAP-04** `GET /api/hourly-caps` → per instance `{instance_id, app, commands_this_hour, items_this_hour, limit, upgrade_commands_this_hour, upgrade_items_this_hour}`; dashboard shows "commands N / limit" per instance as a bar split by operation (CAP-06), the text red once the cap is reached, refreshed every 30 s or pushed.
+- **CAP-06** The bucket also counts upgrade commands and items (`upgrade_commands`, `upgrade_items`; missing = total − upgrade; rows from before S54 count as missing). The Home bar shows missing searches in blue, upgrades in purple and the rest empty; hovering each part gives a tooltip ("Missing: N searches for M items this hour", "Upgrades: …", "N searches left this hour").
 - **CAP-05** Effective cap = `cap_override` if set (SCHED-02), else the instance's `hourly_cap`.
 
 ### 8.2 Queue limit — see HUNT-06. Queue size = `totalRecords` of `GET queue?page=1&pageSize=1` (Sonarr/Radarr) or `totalRecords` / list length for Lidarr/Readarr v1 (whichever the response shape gives).

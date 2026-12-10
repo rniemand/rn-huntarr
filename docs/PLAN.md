@@ -63,6 +63,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S51 | Home card hover, daily limit bar on the SABnzbd card | M5 Download clients | done |
 | S52 | History entries link to the *arr app | M5 Download clients | done |
 | S53 | Backfill history links for older rows | M5 Download clients | done |
+| S54 | Hourly searches bar split by missing and upgrade | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -433,12 +434,18 @@ Also in S28:
 - **Build:** `IHuntStrategy.Links` (default: none) in the Sonarr, Radarr and Lidarr strategies; `HuntStep.BackfillLinks` before the hunt; `""` marks a row looked up with no result, and the history endpoint treats it as no link; upgrade link assertions in the strategy tests; `HistoryLinkTests`.
 - **Done when:** `dotnet test` is green; each app's lookup, the episode batching, the once-only backfill and a failed lookup (rows kept, hunt carries on) covered by tests.
 
+### S54 Hourly searches bar split by missing and upgrade
+- **Spec:** CAP-04, CAP-06
+- **Build:** `hourly_caps.upgrade_commands` / `upgrade_items` (migration `HourlyCapUpgrades`) counted in `HuntContext.RecordCommand`; `GET /api/hourly-caps` adds `upgrade_commands_this_hour` / `upgrade_items_this_hour`; the Home bar (`.bar.split`) has missing, upgrade and remaining segments, each with a tooltip.
+- **Done when:** `dotnet test` and the UI build are green; the split counts and the endpoint fields covered by tests; the three tooltips checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S54:** Missing is blue (the accent), upgrade purple, so neither reads as the old good/warn/bad fill. That drops the amber ≥80 % bar state; the count text turns red once the cap is reached instead, and the CAP-03 log warning at 80 % is unchanged. The old whole-bar native title (items this hour) is gone; items are in the segment tooltips. README screenshots retaken with an upgrade share seeded for this hour.
 - **S53:** Asked for as "link upgrades too", but new upgrade rows already linked (now asserted in the upgrade tests): the plain upgrade rows were written before S52, and upgrades are rarer because upgrades per cycle defaults to 0. The backfill fixes every older row, missing and upgrade alike, using one or two list calls plus batched id lookups per instance; it runs even when the hunt is gated (cap, queue, daily limit), as it only reads. Not tried against a real *arr; Sonarr's `episodeIds` and Lidarr's `albumIds` query parameters are from their v3/v1 APIs. README screenshots retaken (history rows still use hand-set paths; the stand-ins don't serve the lookup endpoints).
 - **S52:** The path is stored, not the full URL, so a changed instance URL still links; a deleted instance or one with no URL gives no link. Rows from before S52 stay plain text. Lidarr album entries link to the artist, as asked (Lidarr also has `/album/{foreignAlbumId}`). Radarr's `titleSlug` is the TMDb id from v4; on v3 it is a name slug, which v3 also routes. Not tried against a real *arr yet; the browser check used hand-set paths on the stand-ins. README screenshots retaken afterwards: the History shot gives every sample row a made-up path so the names show as links; Home keeps the 5 GB limit bar (1400x1396).
 - **S51:** UI only. The bar is under the title so it shows on both the Queue and History tabs. It is the total across enabled SABnzbd instances, as the limit is, though Home shows only the first instance's card. When SABnzbd can't be read the bar is hidden; Settings says why. No lift on hover, as the cards are large. README screenshots retaken with a 5 GB limit so Home shows the bar; Home is now 1400x1396.

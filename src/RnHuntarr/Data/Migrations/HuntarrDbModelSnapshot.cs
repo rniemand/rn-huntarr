@@ -195,6 +195,14 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("items");
 
+                    b.Property<int>("UpgradeCommands")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("upgrade_commands");
+
+                    b.Property<int>("UpgradeItems")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("upgrade_items");
+
                     b.HasKey("InstanceId", "HourStart");
 
                     b.ToTable("hourly_caps", (string)null);

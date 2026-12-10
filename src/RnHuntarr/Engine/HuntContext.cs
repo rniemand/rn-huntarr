@@ -169,6 +169,7 @@ public sealed class HuntContext(
         var before = cap.Commands;
         cap.Commands++;
         cap.Items += items;
+        if (op == HuntOperation.Upgrade) (cap.UpgradeCommands, cap.UpgradeItems) = (cap.UpgradeCommands + 1, cap.UpgradeItems + items);
 
         db.SaveChanges();
         db.ChangeTracker.Clear();
