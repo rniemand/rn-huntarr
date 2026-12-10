@@ -315,7 +315,7 @@ For capped connections (S50, at the user's request). Needs at least one SABnzbd 
 
 - **LIMIT-01** `daily_download_limit_gb` (§5.2) is a global limit in GB (1 GB = 1024³ bytes, as SABnzbd counts); 0, the default, turns it off.
 - **LIMIT-02** Before each hunt (every instance, every cycle, including run now), add up today's downloads of every enabled SABnzbd instance with a URL and key (`server_stats` → `day`, SABnzbd's own "today"). When the total is at or above the limit, the cycle searches nothing and its result reads "Daily download limit reached (X of N GB); hunting resumes at midnight"; log once per day at INFO. From then on SABnzbd is not asked again until the next local day (server time zone), unless the limit is raised above what was reached. If an instance can't be read, hunting carries on (as HUNT-06) and a warning is logged; with no SABnzbd configured, the limit does not apply.
-- **LIMIT-03** `GET /api/sabnzbd/daily-limit` → `{limit_gb, downloaded, reached, resumes_at, error}`; Settings → General → Downloads shows "Downloaded today: X of N GB", "Limit reached … Searching resumes <time>", or why it can't be checked.
+- **LIMIT-03** `GET /api/sabnzbd/daily-limit` → `{limit_gb, downloaded, reached, resumes_at, error}`; Settings → General → Downloads shows "Downloaded today: X of N GB", "Limit reached … Searching resumes <time>", or why it can't be checked. The Home SABnzbd card shows the same as a bar (green, amber from 80%, red once reached) while a limit is set.
 
 ---
 

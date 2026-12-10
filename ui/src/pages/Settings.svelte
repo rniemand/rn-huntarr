@@ -7,7 +7,7 @@
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
-  import { bytes } from '../lib/sabnzbd';
+  import { bytes, type DailyLimit } from '../lib/sabnzbd';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
   interface General {
@@ -23,8 +23,6 @@
     history_retention_days: number;
     daily_download_limit_gb: number;
   }
-  // LIMIT-03: today's SABnzbd downloads against the limit.
-  interface DailyLimit { limit_gb: number; downloaded: number | null; reached: boolean; resumes_at: string | null; error: string | null }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
   interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number }

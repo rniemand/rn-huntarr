@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { get, post, message } from '../lib/api';
-  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult } from '../lib/sabnzbd';
+  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type DailyLimit } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
@@ -30,7 +30,17 @@
     } catch {
       stats = null; // the queue's status line already says why
     }
+    try {
+      limit = await get<DailyLimit>('/api/sabnzbd/daily-limit');
+    } catch {
+      limit = null;
+    }
   }
+
+  // LIMIT-03: today's downloads against the daily limit, shown only while a limit is set.
+  let limit = $state<DailyLimit | null>(null);
+  const limitBytes = $derived(limit ? limit.limit_gb * 1024 ** 3 : 0);
+  const limitPct = $derived(limit && limitBytes ? Math.min(100, (100 * (limit.downloaded ?? 0)) / limitBytes) : 0);
 
   refresh();
   refreshStats();
@@ -91,6 +101,18 @@
     </div>
   </header>
   {#if actionError}<p class="error small" role="alert">{actionError}</p>{/if}
+  {#if limit && limit.limit_gb > 0 && limit.downloaded !== null}
+    <div class="cap small daily-limit">
+      <span>
+        {bytes(limit.downloaded)} of {limit.limit_gb} GB daily limit{#if limit.reached}: searching paused until
+          {limit.resumes_at ? new Date(limit.resumes_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'tomorrow'}{/if}
+      </span>
+      <div class="bar {limit.reached ? 'bad' : limitPct >= 80 ? 'warn' : 'good'}" role="meter" aria-label="Downloaded today against the daily limit"
+        aria-valuemin="0" aria-valuemax={limitBytes} aria-valuenow={limit.downloaded}>
+        <span style:width={`${limitPct}%`}></span>
+      </div>
+    </div>
+  {/if}
 
   <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" />
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>

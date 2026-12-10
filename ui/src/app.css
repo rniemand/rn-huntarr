@@ -228,6 +228,7 @@ dialog.modal .close:hover { color: var(--text); }
 .instance-row .who a { color: var(--text); text-decoration: none; }
 .instance-row .numbers { display: flex; flex-direction: column; }
 .instance-row .cap { display: flex; flex-direction: column; gap: 0.2rem; }
+.sab .daily-limit { margin: 0.4rem 0 0.2rem; }
 .instance-row .row-actions { display: flex; gap: 0.35rem; }
 .instance-row .last { grid-column: 1 / -1; margin: 0; }
 .instance-row .card-stats { grid-column: 1 / -1; margin: 0.15rem 0 0.1rem; padding-top: 0.45rem; border-top-style: dashed; }

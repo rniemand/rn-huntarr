@@ -52,6 +52,9 @@ export interface SabStatsResult {
   stats: SabStats | null;
 }
 
+/** LIMIT-03: today's SABnzbd downloads (all enabled instances) against the daily limit; 0 GB is off. */
+export interface DailyLimit { limit_gb: number; downloaded: number | null; reached: boolean; resumes_at: string | null; error: string | null }
+
 /** SAB-08: one finished (or post-processing) download; `completed` is null until it is done. */
 export interface SabHistoryItem {
   id: string;
