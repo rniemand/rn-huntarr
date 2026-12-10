@@ -447,6 +447,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-07** The Settings page is split into tabs: **General** (System, History retention), **Search state** (Stateful Management), **Security**, **Advanced**. It stays one form: Save and Reset cover every tab, and a tab with a field error is marked with a red dot.
 - **UI-08** The app pages (Sonarr, Radarr, Lidarr) have one tab per instance and a last **App defaults** tab; the SABnzbd page has one tab per instance (the primary marked ★). "Add instance" sits in the page header and opens a "New instance" tab; saving it selects the new tab, removing an instance selects the first tab.
 - **UI-09** Every form control (text, number, password, search, select, textarea, checkbox, radio, button) uses one shared style from `app.css`: the same height, radius, border, hover and focus ring, with short transitions (none under `prefers-reduced-motion`). Pages only lay controls out. Buttons come in primary, secondary, danger and link variants. Fieldsets are flat sections with an uppercase caption and a divider.
+- **UI-10** The sidebar footer links to the GitHub project (https://github.com/rniemand/rn-huntarr) and the Docker Hub image (https://hub.docker.com/repository/docker/niemandr/rn-huntarr), opened in a new tab (`rel="noopener noreferrer"`).
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
 ## 18. Deployment & non-functional — `OPS`

@@ -3,7 +3,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download } from './lib/icons';
+  import { tv, film, music, download, github, docker } from './lib/icons';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
@@ -18,6 +18,10 @@
     ['/apps/radarr', 'Radarr', film],
     ['/apps/lidarr', 'Lidarr', music],
     ['/apps/sabnzbd', 'SABnzbd', download],
+  ];
+  const projectLinks = [
+    ['https://github.com/rniemand/rn-huntarr', 'GitHub', github],
+    ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
   ];
   const links = $derived([
     ['/history', 'History'],
@@ -51,6 +55,12 @@
       <a {href} class:active={route.path === href}>{label}</a>
     {/each}
     <div class="footer">
+      <!-- UI-10: project links, opened in a new tab. -->
+      <div class="project-links">
+        {#each projectLinks as [href, label, icon] (href)}
+          <a {href} target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+        {/each}
+      </div>
       {#if session.mode === 'login' && session.username}
         <span class="muted">{session.username}</span>
         <button class="link" onclick={() => logout()}>Sign out</button>

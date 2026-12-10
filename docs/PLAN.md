@@ -48,6 +48,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S36 | App page tabs | M5 Download clients | done |
 | S37 | History tabs | M5 Download clients | done |
 | S38 | Standard form controls and UI polish | M5 Download clients | done |
+| S39 | GitHub and Docker Hub links in the sidebar | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -344,12 +345,18 @@ Also in S28:
 - **Build:** one control system in `app.css`; remove page-level copies (Settings textarea, Scheduling labels and checks, User/Defaults/Scheduling headings).
 - **Done when:** UI build and svelte-check are clean; Setup, Home, an app page, SABnzbd, Settings, Scheduling (modal), Logs and User checked in the browser, desktop and phone width.
 
+### S39 GitHub and Docker Hub links in the sidebar
+- **Spec:** UI-10
+- **Build:** two muted links above the user block in `Layout.svelte`.
+- **Done when:** UI build is clean; links and their targets checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S39:** Bootstrap Icons has no Docker logo, so Docker Hub uses `box-seam`.
 - **S38:** UI only. Audit found inputs and selects at different heights, the textarea styled on one page only, unthemed checkboxes, no focus ring on selects/textareas, boxed fieldsets inside cards, three card-heading sizes, and per-page copies of form/label/checkbox rules. Settings sections are `fieldset.card`; the Scheduling Days legend is styled as a label (it captions a field, not a section).
 - **S37:** UI only; the API is unchanged (`?app=`). Switching tabs goes back to page 1 and keeps the search text.
 - **S36:** UI only. The app page picks its first tab after loading (an `$effect` alone picked App defaults before the instances arrived); the effect still covers a removed instance.
