@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
+  import Tabs from '../components/Tabs.svelte';
 
   // SCHED-08: add/list/delete schedules, execution history; SCHED-09 server time and zone; SCHED-02 active overrides.
   interface Schedule { id: string; hour: number; minute: number; days: string[]; action: string; target: string; enabled: boolean; last_fired_on: string | null }
@@ -44,11 +45,6 @@
   // SCHED-10: two tabs; adding happens in a static modal.
   const tabs = [['schedules', 'Schedules'], ['history', 'History']] as const;
   let tab = $state<'schedules' | 'history'>('schedules');
-  function tabKey(e: KeyboardEvent) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    tab = tab === 'schedules' ? 'history' : 'schedules';
-    document.getElementById(`tab-${tab}`)?.focus();
-  }
 
   function openAdd() {
     [errors, formError, addNote] = [{}, '', ''];
@@ -150,12 +146,7 @@
   </p>
 {/snippet}
 
-<div class="tabs" role="tablist" aria-label="Scheduling">
-  {#each tabs as [id, label] (id)}
-    <button role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} tabindex={tab === id ? 0 : -1}
-      onclick={() => (tab = id)} onkeydown={tabKey}>{label}</button>
-  {/each}
-</div>
+<Tabs {tabs} bind:active={tab} label="Scheduling" />
 
 {#if loadError}
   <p class="error">{loadError}</p>

@@ -44,6 +44,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S32 | SABnzbd download stats on Home | M5 Download clients | done |
 | S33 | *arr library counts on Home | M5 Download clients | done |
 | S34 | Scheduling tabs and add modal | M5 Download clients | done |
+| S35 | Settings tabs | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -320,12 +321,18 @@ Also in S28:
 - **Build:** Schedules / History tabs on `Scheduling.svelte`; the add form moves into a static modal opened from the page header.
 - **Done when:** UI build and svelte-check are clean; tabs, Add, Cancel, close, Escape and backdrop click checked in the browser.
 
+### S35 Settings tabs
+- **Spec:** UI-07, D-33
+- **Build:** `components/Tabs.svelte`; General / Search state / Security / Advanced tabs on `Settings.svelte`; Scheduling switched to the shared component.
+- **Done when:** UI build and svelte-check are clean; switching tabs, the error marker and saving edits from two tabs checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S35:** UI only. History retention moved next to System on the General tab (one field didn't warrant its own tab).
 - **S34:** UI only. Add errors stay in the modal; success closes it and shows "Added: …" above the list. The server-time line is a snippet shown in both the Schedules tab and the modal.
 - **S33:** Endpoint in `StatsEndpoints.cs`; the four reads per instance run in parallel, instances too. `.sab-stats` CSS renamed `.card-stats` and shared with the instance rows. Fixture `sonarr/calendar.json`; tests `StatsEndpointsTests` +3.
 - **S32:** Queue and stats endpoints share `SabnzbdEndpoints.Read` (not found / disabled / not configured / error message). The card polls stats every 60 s. `bytes()` in `lib/sabnzbd.ts`. Fixture `sabnzbd/server_stats.json`; tests `SabnzbdTests` +2.

@@ -6,6 +6,7 @@
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
+  import Tabs from '../components/Tabs.svelte';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
   interface General {
@@ -55,6 +56,17 @@
       help: 'History older than this is deleted once a day (1 to 3650 days).' },
   ];
   const allFields = [...system, ...stateful, ...security, ...advanced, ...retention];
+
+  // UI-07: one form split into tabs; Save covers every tab, and a tab with an error is marked.
+  type Tab = 'general' | 'state' | 'security' | 'advanced';
+  const tabs = [['general', 'General'], ['state', 'Search state'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
+  let tab = $state<Tab>('general');
+  const tabOf: Record<string, Tab> = Object.fromEntries([
+    ...[...system, ...retention].map((f) => [f.key, 'general']),
+    ...stateful.map((f) => [f.key, 'state']),
+    ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
+    ...advanced.map((f) => [f.key, 'advanced']),
+  ]);
 
   let saved = $state<General | null>(null);
   let draft = $state<General | null>(null);
@@ -133,6 +145,7 @@
 
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   const fieldErrors = $derived({ ...local, ...errors });
+  const flagged = $derived([...new Set(Object.keys(fieldErrors).map((k) => tabOf[k]).filter(Boolean))]);
 </script>
 
 <h1>Settings</h1>
@@ -142,7 +155,10 @@
 {:else if !draft}
   <p class="muted">Loading…</p>
 {:else}
+  <Tabs {tabs} bind:active={tab} label="Settings" {flagged} />
+  <!-- Panels are hidden, not removed, so every tab's fields stay in the form. -->
   <form class="settings" onsubmit={save}>
+    <div class="panel" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden={tab !== 'general'}>
     <fieldset>
       <legend>System</legend>
       <SearchFields fields={system} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
@@ -153,6 +169,13 @@
       {/if}
     </fieldset>
 
+    <fieldset>
+      <legend>History</legend>
+      <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-state" aria-labelledby="tab-state" hidden={tab !== 'state'}>
     <fieldset>
       <legend>Stateful management</legend>
       <SearchFields fields={stateful} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
@@ -182,7 +205,9 @@
         {#if stateNote}<span class="small" role="status">{stateNote}</span>{/if}
       </div>
     </fieldset>
+    </div>
 
+    <div class="panel" role="tabpanel" id="panel-security" aria-labelledby="tab-security" hidden={tab !== 'security'}>
     <fieldset>
       <legend>Security</legend>
       <SearchFields fields={security} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
@@ -198,16 +223,14 @@
       </label>
       {#if fieldErrors.trusted_proxies}<p class="error small">{fieldErrors.trusted_proxies[0]}</p>{/if}
     </fieldset>
+    </div>
 
+    <div class="panel" role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" hidden={tab !== 'advanced'}>
     <fieldset>
       <legend>Advanced</legend>
       <SearchFields fields={advanced} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
-
-    <fieldset>
-      <legend>History</legend>
-      <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
-    </fieldset>
+    </div>
 
     <div class="actions save-bar">
       <button class="primary" disabled={!dirty || busy || Object.keys(local).length > 0}>Save</button>
@@ -219,6 +242,7 @@
 
 <style>
   .settings { gap: 1rem; max-width: 60rem; }
+  .panel:not([hidden]) { display: grid; gap: 1rem; }
   .table-wrap { overflow-x: auto; margin-top: 0.75rem; }
   textarea {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
