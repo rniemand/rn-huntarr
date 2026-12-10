@@ -10,6 +10,10 @@
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
   interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
+  // STAT-05: live library counts per instance (null where the *arr version has no endpoint for one).
+  interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number }
+  interface LibStats { instance_id: string; counts: LibCounts | null }
+  const units: Record<AppName, string> = { sonarr: 'episodes', radarr: 'films', lidarr: 'albums' };
   interface Cap { instance_id: string; commands_this_hour: number; items_this_hour: number; limit: number; hourly_cap: number; cap_override: number | null }
 
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
@@ -19,6 +23,14 @@
   let error = $state('');
   let note = $state('');
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
+  let library = $state<Record<string, LibCounts | null>>({});
+
+  // Separate from load(): every instance is asked four questions, so this runs half as often.
+  function loadLibrary() {
+    get<LibStats[]>('/api/library-stats')
+      .then((list) => (library = Object.fromEntries(list.map((x) => [x.instance_id, x.counts]))))
+      .catch(() => {}); // the rows show connection problems already
+  }
 
   function loadSab() {
     get<SabInstance[]>('/api/sabnzbd/instances')
@@ -42,11 +54,18 @@
 
   load();
   loadSab();
+  loadLibrary();
+  const libraryTimer = setInterval(loadLibrary, 60_000);
   const timer = setInterval(() => {
     load();
     loadSab();
   }, 30_000);
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => {
+    clearInterval(timer);
+    clearInterval(libraryTimer);
+  });
+
+  const count = (n: number | null) => (n === null ? '—' : n.toLocaleString());
 
   async function act(action: () => Promise<unknown>, done: string) {
     note = '';
@@ -175,6 +194,15 @@
                 {/if}
               </div>
               {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
+              {#if library[i.instance_id]}
+                {@const lib = library[i.instance_id]!}
+                <dl class="card-stats" aria-label={`${i.name} library`}>
+                  <div title={`Monitored ${units[app]} not downloaded yet`}><dt>Missing</dt><dd>{count(lib.missing)}</dd></div>
+                  <div title={`Monitored ${units[app]} below the quality cutoff`}><dt>Cutoff unmet</dt><dd>{count(lib.cutoff_unmet)}</dd></div>
+                  <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Next {lib.upcoming_days} days</dt><dd>{count(lib.upcoming)}</dd></div>
+                  <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
+                </dl>
+              {/if}
             </div>
           {/each}
         {/if}

@@ -330,6 +330,7 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **STAT-02** `GET /api/stats` → `{apps:{app:{hunted, upgraded, instances:{id:{hunted, upgraded}}}}}`; `POST /api/stats/reset {app?, instance_id?}` resets an instance, an app or all (confirmation in UI).
 - **STAT-03** Home dashboard ("Live Hunts Executed"): one card per app (unconfigured apps dimmed) listing its instances with connection status (online/offline/disabled/paused, `GET /api/status` checked with ≤5 s timeout), hunted/upgraded counters, hourly-cap meter, "run now" buttons, and an Open button that opens the instance URL in a new tab.
 - **STAT-04** MUST show per instance: idle / running / sleeping, last cycle result, and "next cycle at".
+- **STAT-05** Each instance row on Home ends with live library counts read from the *arr: Missing (`wanted/missing`, monitored), Cutoff unmet (`wanted/cutoff`, monitored), Upcoming (`calendar`, next 7 days for Sonarr, 30 for Radarr/Lidarr) and Queued (§8.2). `GET /api/library-stats` → `[{instance_id, online, error, counts: {missing, cutoff_unmet, upcoming, upcoming_days, queue}}]`; a count the *arr has no endpoint for (404) is null and shown as "—". Refreshed once a minute; hidden when the instance can't be read.
 
 ## 12. Scheduler — `SCHED`
 
@@ -418,6 +419,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/run-now/{app}`, `POST /api/run-now/instance/{id}` | §8.3 | `/api/cycle/reset/{app}` |
 | `GET /api/stats`, `POST /api/stats/reset` | §11 | same |
 | `GET /api/hourly-caps` | §8.1 | same |
+| `GET /api/library-stats` | live library counts per instance (STAT-05) | — |
 | `GET /api/state/summary`, `POST /api/state/reset` | §7 | `/api/stateful/*` |
 | `GET/DELETE /api/history` (`?app=&instance_id=&search=&page=&page_size=`) | §10 | `/api/history/{app}` |
 | `GET/POST /api/schedules`, `PUT/DELETE /api/schedules/{id}`, `GET /api/schedules/history` | §12 | `/api/scheduler/*` |
@@ -493,6 +495,7 @@ Agreed with the project owner on 2026-12-09.
 | D-28 | SABnzbd queue moved to Home (S30, at the user's request): polling on the Apps page reset cards while editing. Only the primary instance's queue is shown; other instances are connection settings only for now. Primary is a column on `sabnzbd_instances`, set only by `POST /api/sabnzbd/instances/{id}/primary`, so it cannot be cleared or doubled by a save; the migration makes the first existing instance (by name) primary | SAB-03, SAB-05, SAB-06 |
 | D-29 | Swaparr removed (S31, at the user's request: not used). Its code, API (`/api/settings/swaparr`, `/api/swaparr/*`), page, per-instance `swaparr_enabled` and log file are gone; migration `RemoveSwaparr` drops `swaparr_settings`, `swaparr_strikes`, `swaparr_removed`, `stats.swaparr_removed` and the `swaparr_enabled` columns. Old History rows with app `swaparr` are kept (shown under All; the app filter no longer accepts `swaparr`) and age out with retention | §5.3, §9, HUNT-09, HIST-01, LOG-01 |
 | D-30 | SABnzbd download stats (S32, at the user's request): taken from `mode=server_stats` (all servers combined; SABnzbd's own day/week/month periods), returned as raw bytes and formatted in the UI. Separate endpoint from the queue so the 3 s queue poll doesn't also fetch totals | SAB-07 |
+| D-31 | *arr library counts on Home (S33, at the user's request): counted live with `pageSize=1` / the calendar list, not stored. No library size (the Radarr movie list can be many MB). One endpoint for all instances, polled every 60 s apart from the 30 s status poll | STAT-05 |
 
 ### Remaining open questions
 

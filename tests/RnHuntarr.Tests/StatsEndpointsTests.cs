@@ -120,4 +120,61 @@ public sealed class StatsEndpointsTests : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private const string Key = "0123456789abcdef0123456789abcdef";
+
+    private static Task<HttpResponseMessage> Reply(string path) => Task.FromResult(path switch
+    {
+        _ when path.StartsWith("wanted/missing") => FakeArr.Json(FakeArr.Fixture("sonarr/wanted-missing.json")),
+        _ when path.StartsWith("wanted/cutoff") => FakeArr.Json(FakeArr.Fixture("sonarr/wanted-cutoff.json")),
+        _ when path.StartsWith("calendar") => FakeArr.Json(FakeArr.Fixture("sonarr/calendar.json")),
+        _ when path.StartsWith("queue") => FakeArr.Json(FakeArr.Fixture("sonarr/queue-page1-size1.json")),
+        _ => FakeArr.Status(HttpStatusCode.NotFound),
+    });
+
+    [Fact]
+    public async Task Library_stats_count_missing_cutoff_upcoming_and_queue()
+    {
+        var id = await Create("sonarr", new { api_url = "http://sonarr:8989", api_key = Key });
+        _app.Arr.Respond = (path, _) => Reply(path);
+
+        var entry = Assert.Single((await Json("/api/library-stats")).EnumerateArray());
+        Assert.Equal(id, entry.GetProperty("instance_id").GetGuid());
+        Assert.True(entry.GetProperty("online").GetBoolean());
+        var c = entry.GetProperty("counts");
+        Assert.Equal((7, 1, 3, 7, 7), (c.GetProperty("missing").GetInt32(), c.GetProperty("cutoff_unmet").GetInt32(),
+            c.GetProperty("upcoming").GetInt32(), c.GetProperty("upcoming_days").GetInt32(), c.GetProperty("queue").GetInt32()));
+        var urls = _app.Arr.Requests.Select(r => r.Url).ToList();
+        Assert.Contains("http://sonarr:8989/api/v3/wanted/missing?page=1&pageSize=1&monitored=true", urls);
+        Assert.Contains("http://sonarr:8989/api/v3/calendar?start=2026-12-09T10:40:00Z&end=2026-12-16T10:40:00Z", urls);
+    }
+
+    [Fact]
+    public async Task Library_stats_leave_out_missing_endpoints_and_use_a_longer_window_for_films()
+    {
+        await Create("radarr", new { api_url = "http://radarr:7878", api_key = Key });
+        _app.Arr.Respond = (path, _) => path.StartsWith("wanted/") ? Task.FromResult(FakeArr.Status(HttpStatusCode.NotFound)) : Reply(path);
+
+        var c = Assert.Single((await Json("/api/library-stats")).EnumerateArray()).GetProperty("counts");
+        Assert.Equal(JsonValueKind.Null, c.GetProperty("missing").ValueKind); // an old Radarr without wanted/*
+        Assert.Equal(30, c.GetProperty("upcoming_days").GetInt32());
+        Assert.Contains(_app.Arr.Requests, r => r.Url.EndsWith("end=2027-01-08T10:40:00Z"));
+    }
+
+    [Fact]
+    public async Task Library_stats_report_disabled_unconfigured_and_unreachable_instances()
+    {
+        var off = await Create("lidarr", new { api_url = "http://lidarr:8686", api_key = Key, enabled = false });
+        var blank = await Create("sonarr");
+        var bad = await Create("radarr", new { api_url = "http://radarr:7878", api_key = Key });
+        _app.Arr.Respond = (_, _) => Task.FromResult(FakeArr.Status(HttpStatusCode.Unauthorized));
+
+        var byId = (await Json("/api/library-stats")).EnumerateArray().ToDictionary(e => e.GetProperty("instance_id").GetGuid());
+        Assert.Equal("Disabled.", byId[off].GetProperty("error").GetString());
+        Assert.Equal("Add the URL and API key first.", byId[blank].GetProperty("error").GetString());
+        Assert.False(byId[bad].GetProperty("online").GetBoolean());
+        Assert.Contains("API key", byId[bad].GetProperty("error").GetString());
+        Assert.Equal(JsonValueKind.Null, byId[bad].GetProperty("counts").ValueKind);
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("lidarr"));
+    }
 }

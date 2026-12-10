@@ -1,4 +1,7 @@
+using System.Net;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
 namespace RnHuntarr.Engine;
@@ -10,6 +13,11 @@ public sealed record AppStatsDto(long Hunted, long Upgraded, Dictionary<Guid, Co
 public sealed record StatsDto(Dictionary<string, AppStatsDto> Apps);
 
 public sealed record StatsResetRequest(string? App, Guid? InstanceId);
+
+/// <summary>STAT-05: counts read live from the *arr; a count is null when this version has no endpoint for it.</summary>
+public sealed record LibraryCountsDto(int? Missing, int? CutoffUnmet, int? Upcoming, int UpcomingDays, int Queue);
+
+public sealed record LibraryStatsDto(Guid InstanceId, bool Online, string? Error, LibraryCountsDto? Counts);
 
 public sealed record HourlyCapDto(Guid InstanceId, ArrApp App, int CommandsThisHour, int ItemsThisHour, int Limit, int HourlyCap, int? CapOverride);
 
@@ -42,6 +50,14 @@ public static class StatsEndpoints
             return Results.NoContent();
         });
 
+        // STAT-05: one entry per live instance, read in parallel.
+        app.MapGet("/api/library-stats", async (HuntarrDb db, ArrClientFactory arr, TimeProvider clock, CancellationToken ct) =>
+        {
+            var general = db.GeneralSettings.AsNoTracking().Single();
+            var instances = db.Instances.AsNoTracking().Where(i => i.DeletedAt == null).AsEnumerable().OrderBy(i => i.App).ThenBy(i => i.Name);
+            return await Task.WhenAll(instances.Select(i => LibraryStats(i, arr, general, clock, ct)));
+        });
+
         app.MapGet("/api/hourly-caps", (HuntarrDb db, TimeProvider clock) =>
         {
             var hour = HuntContext.HourStartOf(clock);
@@ -54,6 +70,46 @@ public static class StatsEndpoints
                     return new HourlyCapDto(i.Id, i.App, cap?.Commands ?? 0, cap?.Items ?? 0, i.CapOverride ?? i.HourlyCap, i.HourlyCap, i.CapOverride);
                 });
         });
+    }
+
+    private static async Task<LibraryStatsDto> LibraryStats(Instance i, ArrClientFactory arr, GeneralSettings general,
+        TimeProvider clock, CancellationToken ct)
+    {
+        if (!i.Enabled) return new(i.Id, false, "Disabled.", null);
+        if (i.ApiUrl.Length == 0 || i.ApiKey.Length == 0) return new(i.Id, false, "Add the URL and API key first.", null);
+        var client = arr.Create(i, general);
+        var days = i.App == ArrApp.Sonarr ? 7 : 30; // films and albums come out far less often than episodes
+        var now = clock.GetUtcNow().UtcDateTime;
+        try
+        {
+            var missing = Total(client, "wanted/missing", ct);
+            var cutoff = Total(client, "wanted/cutoff", ct);
+            var upcoming = Count(client, $"calendar?start={now:yyyy-MM-ddTHH:mm:ssZ}&end={now.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}", ct);
+            var queue = client.GetQueueSize(ct);
+            await Task.WhenAll(missing, cutoff, upcoming, queue);
+            return new(i.Id, true, null, new(missing.Result, cutoff.Result, upcoming.Result, days, queue.Result));
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return new(i.Id, false, ArrErrors.Describe(e, i.App), null);
+        }
+    }
+
+    // Monitored only, as the *arr's own Wanted pages show; null when the endpoint doesn't exist (an old Radarr).
+    private static Task<int?> Total(ArrClient client, string path, CancellationToken ct) =>
+        Count(client, $"{path}?page=1&pageSize=1&monitored=true", ct, page => page.GetProperty("totalRecords").GetInt32());
+
+    private static async Task<int?> Count(ArrClient client, string path, CancellationToken ct, Func<JsonElement, int>? count = null)
+    {
+        try
+        {
+            var json = await client.Get<JsonElement>(path, ct);
+            return count is null ? json.GetArrayLength() : count(json);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     /// <summary>

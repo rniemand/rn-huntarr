@@ -129,7 +129,7 @@
   {/if}
 
   {#if stats}
-    <dl class="sab-stats" aria-label="Downloaded">
+    <dl class="card-stats" aria-label="Downloaded">
       {#each periods as [key, label] (key)}
         <div><dt>{label}</dt><dd>{bytes(stats[key])}</dd></div>
       {/each}

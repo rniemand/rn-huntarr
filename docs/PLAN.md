@@ -42,6 +42,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S30 | SABnzbd primary instance, queue on Home | M5 Download clients | done |
 | S31 | Remove Swaparr | M5 Download clients | done |
 | S32 | SABnzbd download stats on Home | M5 Download clients | done |
+| S33 | *arr library counts on Home | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -308,12 +309,18 @@ Also in S28:
 - **Build:** `SabnzbdClient.GetStats` (`mode=server_stats`), `GET /api/sabnzbd/instances/{id}/stats`, and a Today / This week / This month / All time row at the bottom of `SabnzbdQueue.svelte`.
 - **Done when:** tests cover reading the totals and failures; the row checked in the browser.
 
+### S33 *arr library counts on Home
+- **Spec:** STAT-05, D-31
+- **Build:** `GET /api/library-stats` (missing, cutoff unmet, upcoming, queue per instance) and a stats row under each instance on the Sonarr / Radarr / Lidarr Home cards.
+- **Done when:** tests cover the counts, missing endpoints and failures; the rows checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S33:** Endpoint in `StatsEndpoints.cs`; the four reads per instance run in parallel, instances too. `.sab-stats` CSS renamed `.card-stats` and shared with the instance rows. Fixture `sonarr/calendar.json`; tests `StatsEndpointsTests` +3.
 - **S32:** Queue and stats endpoints share `SabnzbdEndpoints.Read` (not found / disabled / not configured / error message). The card polls stats every 60 s. `bytes()` in `lib/sabnzbd.ts`. Fixture `sabnzbd/server_stats.json`; tests `SabnzbdTests` +2.
 - **S31:** Swaparr removed at the user's request (D-29). Deleted `Engine/Swaparr.cs`, `Engine/SwaparrEndpoints.cs`, `pages/Swaparr.svelte`, `SwaparrTests`, `SwaparrApiTests`; `HuntStep` now only hunts. Migration `RemoveSwaparr` drops the three tables and the `swaparr_enabled` / `stats.swaparr_removed` columns. Old `swaparr` History rows are kept. The S24/S25 notes below are historical.
 - **S30:** The Apps → SABnzbd cards polled the queue every 3 s, which reset them while editing; the queue now lives on Home for the primary instance only (D-28). New: `ui/src/components/SabnzbdQueue.svelte` (the queue part of the old card), migration `SabnzbdPrimary` (column plus making the first existing instance primary). Tests: `SabnzbdTests` +1.
