@@ -31,6 +31,8 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(-1, int.MaxValue, ErrorMessage = MinMsg)] public int MaxDownloadQueueSize { get; set; } = -1;
     public bool DebugMode { get; set; }
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
+    /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
+    [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }
 
     internal const string RangeMsg = "Must be between {1} and {2}.";
     internal const string MinMsg = "Must be at least {1}.";

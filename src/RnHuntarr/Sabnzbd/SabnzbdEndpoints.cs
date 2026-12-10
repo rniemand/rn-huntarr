@@ -107,6 +107,10 @@ public static class SabnzbdEndpoints
             return found ? Results.Ok(new StatsResult(online, error, value)) : Results.NotFound();
         });
 
+        // LIMIT-03: today's downloads against the daily limit, for the Settings page.
+        g.MapGet("/daily-limit", (HuntarrDb db, RnHuntarr.Engine.DailyDownloadLimit limit, CancellationToken ct) =>
+            limit.Read(db.GeneralSettings.Single(), ct));
+
         // SAB-08: page sizes as for rn-huntarr's own history (HIST-02).
         g.MapGet("/instances/{id:guid}/history", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db,
             IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>

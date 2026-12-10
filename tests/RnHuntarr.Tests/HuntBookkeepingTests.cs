@@ -264,6 +264,35 @@ public sealed class HuntBookkeepingTests : IDisposable
         return (await step.RunAsync(_instance, _general, Client(), default), strategy);
     }
 
+    [Theory]
+    [InlineData(3L, true)]
+    [InlineData(1L, false)]
+    public async Task Step_stops_once_the_daily_download_limit_is_reached(long downloadedGb, bool stops)
+    {
+        using (var db = Db())
+        {
+            db.SabnzbdInstances.Add(new SabnzbdInstance { Name = "SABnzbd", ApiUrl = "http://sab:8080", ApiKey = "k", Enabled = true, Primary = true });
+            db.SaveChanges();
+        }
+        var route = _h.Route;
+        _h.Route = path => path.Contains("mode=server_stats")
+            ? Json($$"""{"day": {{downloadedGb * DailyDownloadLimit.BytesPerGb}}, "week": 0, "month": 0, "total": 0}""")
+            : route(path);
+        _general.DailyDownloadLimitGb = 2;
+        var limit = new DailyDownloadLimit(_h.Scopes, new FakeHttpClientFactory(_arr), _clock, new ListLogger<DailyDownloadLimit>(_log));
+        var strategy = new FakeStrategy();
+        var result = await new HuntStep(_h.Scopes, [strategy], _clock, new Random(1), new ListLogger<HuntStep>(_log), limit)
+            .RunAsync(_instance, _general, Client(), default);
+
+        if (stops)
+        {
+            Assert.Equal("Daily download limit reached (3.0 of 2 GB); hunting resumes at midnight", result);
+            Assert.Empty(strategy.Calls);
+            Assert.Equal(0, Posts);
+        }
+        else Assert.Equal(["missing"], strategy.Calls);
+    }
+
     [Fact]
     public async Task Step_runs_missing_then_upgrade_and_summarises()
     {

@@ -59,6 +59,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S47 | Single-instance app cards carry status in the title | M5 Download clients | done |
 | S48 | Display name "RnHuntarr", UI hosting test fix | M5 Download clients | done |
 | S49 | SABnzbd history tab on the Home card | M5 Download clients | done |
+| S50 | Daily download limit | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -409,12 +410,18 @@ Also in S28:
 - **Build:** `SabnzbdClient.GetHistory` (`mode=history&start&limit`), `GET /api/sabnzbd/instances/{id}/history?page=&page_size=`, `tests/Fixtures/sabnzbd/history.json`, `SabnzbdHistory.svelte`, Queue/History tabs in `SabnzbdQueue.svelte`.
 - **Done when:** `dotnet test` and the UI build are green; paging, status badges and switching tabs checked in the browser against a stand-in SABnzbd.
 
+### S50 Daily download limit
+- **Spec:** LIMIT-01..03, D-38
+- **Build:** `general.daily_download_limit_gb` (migration `DailyDownloadLimit`, default 0), `Engine/DailyDownloadLimit.cs` (singleton) checked first in `HuntStep`, `GET /api/sabnzbd/daily-limit`, a Downloads section on Settings → General with today's total, README feature line.
+- **Done when:** `dotnet test` and the UI build are green; off by default, sum of enabled instances, no SABnzbd calls once reached until the next day, raising the limit re-checks, unreadable SABnzbd fails open, and the hunt step sends nothing once reached, all covered by tests; the Settings section checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S50:** The limit is measured by SABnzbd, so it needs a SABnzbd instance; without one it does nothing. It stops searching only, not downloads already queued. The reached state lives in memory (a restart asks SABnzbd once more). `HuntStep` takes the limit as an optional constructor argument so the existing direct-construction tests didn't change.
 - **S49:** The tab is on the Home card, not the Apps → SABnzbd page, which stays connection settings only (D-28). History is read live from SABnzbd, never stored, and only when the tab opens. `completed` is a Unix time and 0 while post-processing, shown as "—"; the total is the larger of `noofslots` and what the page reached. Page sizes reuse `HistoryEndpoints.ClampPageSize`. The card's narrow last column rule is scoped to the queue table (`.sab .queue`). Not tried against a real SABnzbd yet.
 - **S48:** Identifiers keep "rn-huntarr": image and container names, URLs, `rn-huntarr.db` and log file names, the *arr user agent and the data-protection application name (changing it would invalidate the key ring and every session). Existing 2FA enrolments keep their old authenticator label. Minimal hosting fixes the web root when the builder is created, so `UseSetting("webroot")` in `WebApplicationFactory` was ignored and `UiHostingTests` read the built `wwwroot`; a clean clone with no UI build passes `dotnet test`. Deleting `wwwroot` after a build leaves a stale static web assets manifest that stops the host starting, even after `dotnet build`; that is a local build artifact, not a code fault. Home screenshot is now 1400x1310.
 - **S47:** UI only. Cards with several instances keep per-row name, status and counts; only a single instance moves into the header. The SABnzbd card title stays a link (blue, underlined).

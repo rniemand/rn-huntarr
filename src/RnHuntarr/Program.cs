@@ -32,6 +32,7 @@ builder.Services.AddSingleton<SettingsChanged>();
 Auth.Register(builder.Services, configDir);
 ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton(Random.Shared);
+builder.Services.AddSingleton<RnHuntarr.Engine.DailyDownloadLimit>();
 builder.Services.AddSingleton<IHuntStep, HuntStep>();
 builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.RadarrStrategy>();
 builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.SonarrStrategy>();

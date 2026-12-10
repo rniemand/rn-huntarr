@@ -5,11 +5,13 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Engine;
 
 /// <summary>
-/// The hunt part of a cycle (§6.1 steps 5–7): cap gate (HUNT-05), queue gate (HUNT-06), then the app's missing
-/// (HUNT-07) and upgrade (HUNT-08) strategies. An error in one step is logged and doesn't stop the next.
+/// The hunt part of a cycle (§6.1 steps 5–7): daily download limit (LIMIT-02), cap gate (HUNT-05), queue gate
+/// (HUNT-06), then the app's missing (HUNT-07) and upgrade (HUNT-08) strategies. An error in one step is logged and
+/// doesn't stop the next.
 /// </summary>
 public sealed class HuntStep(
-    IServiceScopeFactory scopes, IEnumerable<IHuntStrategy> strategies, TimeProvider clock, Random random, ILogger<HuntStep> log)
+    IServiceScopeFactory scopes, IEnumerable<IHuntStrategy> strategies, TimeProvider clock, Random random, ILogger<HuntStep> log,
+    DailyDownloadLimit? dailyLimit = null)
     : IHuntStep
 {
     public async Task<string?> RunAsync(Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
@@ -21,6 +23,7 @@ public sealed class HuntStep(
 
     private async Task<string?> Hunt(HuntContext hunt, Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
     {
+        if (dailyLimit is not null && await dailyLimit.Check(general, ct) is { } limited) return limited;
 
         if (!hunt.CanSendCommand())
         {

@@ -91,6 +91,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("command_wait_delay");
 
+                    b.Property<int>("DailyDownloadLimitGb")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("daily_download_limit_gb");
+
                     b.Property<bool>("DebugMode")
                         .HasColumnType("INTEGER")
                         .HasColumnName("debug_mode");

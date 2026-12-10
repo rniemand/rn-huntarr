@@ -34,6 +34,8 @@ Up to 9 instances of each, each with its own settings.
 - **Live dashboard**: connection status, hunt counters, hourly cap usage and library counts (missing, cutoff
   unmet, upcoming, queued) for every instance, with each app's recent searches one tab away.
 - **Scheduling**: pause, resume or change the API limit at set times, for everything, one app or one instance.
+- **Daily download limit**: on a capped connection, stop searching for the rest of the day once SABnzbd has
+  downloaded a set number of GB (Settings → General → Downloads; 0 = off). Searching resumes at midnight.
 - **History and logs**: a searchable record of every item searched, and live, filterable logs.
 - **Secure by default**: one local account with optional two-factor sign-in (TOTP); or skip sign-in on your home
   network, or behind your own SSO proxy.

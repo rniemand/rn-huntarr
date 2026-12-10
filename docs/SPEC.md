@@ -166,6 +166,7 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 | `max_download_queue_size` | -1 | Advanced "Max download queue size", min -1 | Upstream key `minimum_download_queue_size` (misnamed, DEF-14). -1 = disabled. Skip hunting for an instance if its queue ≥ value. Default for instances whose own value is `null` (§5.1) |
 | `debug_mode` | false | System → "Enable verbose logging" | Switches log level to DEBUG live |
 | `history_retention_days` | 90 | History → "Keep history for N days" (1–3650) | HIST-05 |
+| `daily_download_limit_gb` | 0 | General → Downloads → "Daily download limit (GB)" (0–100000) | LIMIT-01. 0 = off |
 
 Dropped upstream keys: `log_refresh_interval_seconds` (logs are streamed), `display_community_resources`, `check_for_updates`, `enable_notifications`, `notification_level`, `ui_theme` (non-functional upstream).
 
@@ -191,7 +192,7 @@ Each cycle, in order:
 2. **HUNT-02** *(removed — state expiry is now per item, evaluated at selection time, §7; fixes DEF-01.)*
 3. **HUNT-03** If the instance is paused → idle until resumed. (Disabled instances or ones without URL/key have no loop, ARCH-03.) A paused instance runs no hunts.
 4. **HUNT-04** Connection check: `GET {url}/api/{v}/system/status` with `X-Api-Key`. Fail → log, mark instance offline in the UI, sleep, next cycle.
-5. **HUNT-05** Hourly-cap check (§8.1). Exhausted → log "`<instance>` hourly cap reached N of M", skip to step 8.
+5. **LIMIT-02** Daily download limit check (§8.4): reached → skip to step 8. Then **HUNT-05** Hourly-cap check (§8.1). Exhausted → log "`<instance>` hourly cap reached N of M", skip to step 8.
 6. **HUNT-06** Queue check: if the effective `max_download_queue_size` (instance value, else general) `≥ 0` and the queue `totalRecords ≥` it → skip to step 8. Queue-read errors → proceed anyway.
 7. **HUNT-07** If `missing_count` > 0: run the app's *missing* strategy (§6.3). **HUNT-08** Then if `upgrade_count` > 0: run the *upgrade* strategy. Both stop early if the hourly cap runs out mid-batch.
 8. **HUNT-09** *(removed with Swaparr, D-29.)*
@@ -307,6 +308,14 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 
 - **RESET-01** `POST /api/run-now/{app}` (all enabled instances of that app) and `POST /api/run-now/instance/{id}` wake the loop(s) to start a cycle within ~1 s. In-process signal (upstream used marker files `/config/reset/{app}.reset`).
 - **RESET-02** Dashboard shows a "run now" button per app card and per instance row.
+
+### 8.4 Daily download limit — `LIMIT`
+
+For capped connections (S50, at the user's request). Needs at least one SABnzbd instance (§21).
+
+- **LIMIT-01** `daily_download_limit_gb` (§5.2) is a global limit in GB (1 GB = 1024³ bytes, as SABnzbd counts); 0, the default, turns it off.
+- **LIMIT-02** Before each hunt (every instance, every cycle, including run now), add up today's downloads of every enabled SABnzbd instance with a URL and key (`server_stats` → `day`, SABnzbd's own "today"). When the total is at or above the limit, the cycle searches nothing and its result reads "Daily download limit reached (X of N GB); hunting resumes at midnight"; log once per day at INFO. From then on SABnzbd is not asked again until the next local day (server time zone), unless the limit is raised above what was reached. If an instance can't be read, hunting carries on (as HUNT-06) and a warning is logged; with no SABnzbd configured, the limit does not apply.
+- **LIMIT-03** `GET /api/sabnzbd/daily-limit` → `{limit_gb, downloaded, reached, resumes_at, error}`; Settings → General → Downloads shows "Downloaded today: X of N GB", "Limit reached … Searching resumes <time>", or why it can't be checked.
 
 ---
 
@@ -432,6 +441,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/sabnzbd/test-connection {api_url, api_key?, instance_id?}` | Probe the queue; `{success, message, version}` | — |
 | `GET /api/sabnzbd/instances/{id}/queue` | `{online, error, queue}` (SAB-03) | — |
 | `GET /api/sabnzbd/instances/{id}/stats` | `{online, error, stats: {day, week, month, total}}` in bytes (SAB-07) | — |
+| `GET /api/sabnzbd/daily-limit` | `{limit_gb, downloaded, reached, resumes_at, error}` (LIMIT-03) | — |
 | `GET /api/sabnzbd/instances/{id}/history?page=&page_size=` | `{online, error, history: {entries, total_entries, total_pages, current_page}}`; page sizes as HIST-02 (SAB-08) | — |
 | `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
@@ -512,6 +522,7 @@ Agreed with the project owner on 2026-12-09.
 | D-35 | UI polish (S38, user gave full design control): minimal dark look kept, tokens added to `:root` (`--radius`, `--control-h`, `--ring`, `--ease`, `--hover`, `--border-strong`). Base button rules are wrapped in `:where()` so tabs, icon, help and link buttons override them without `!important`. Selects use a custom chevron; number spinners are hidden (arrow keys still work); checkboxes and radios are native with `accent-color`. The modal fades and lifts in | UI-05, UI-09 |
 | D-36 | User page rework (S40, at the user's request, modelled on Scheduling): the Scheduling add form moved onto the shared `Modal.svelte`. `TwoFactorSetup` gained `autostart` (the User modal starts setup at once) and `oncancel`; the setup wizard still uses it as before | AUTH-04, UI-11, UI-12 |
 | D-37 | Home card tabs (S43, at the user's request): the history table moved into `components/HistoryTable.svelte`, shared by the History page and the card tab. `Tabs.svelte` gained a `prefix` prop so several strips on one page keep unique ids. The card History panel is unmounted when closed (it holds no edits), which gives the lazy load and a fresh list on reopen | STAT-06, HIST-04 |
+| D-38 | Daily download limit (S50, at the user's request): global, in whole GB, measured by SABnzbd (`server_stats` "day"), not by the *arrs (they don't report bytes). All enabled SABnzbd instances are added up, since the cap is on the connection. It stops searching only; downloads already queued in SABnzbd carry on (pause SABnzbd itself for a hard stop). Fails open: an unreadable SABnzbd never blocks hunting. "Next day" is local midnight in the server time zone; the reached state is kept in memory, so a restart asks SABnzbd once more | LIMIT-01–03 |
 
 ### Remaining open questions
 

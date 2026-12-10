@@ -7,6 +7,7 @@
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import { bytes } from '../lib/sabnzbd';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
   interface General {
@@ -20,7 +21,10 @@
     max_download_queue_size: number;
     debug_mode: boolean;
     history_retention_days: number;
+    daily_download_limit_gb: number;
   }
+  // LIMIT-03: today's SABnzbd downloads against the limit.
+  interface DailyLimit { limit_gb: number; downloaded: number | null; reached: boolean; resumes_at: string | null; error: string | null }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
   interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number }
@@ -55,14 +59,18 @@
     { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,
       help: 'History older than this is deleted once a day (1 to 3650 days).' },
   ];
-  const allFields = [...system, ...stateful, ...security, ...advanced, ...retention];
+  const downloads: Field<Key>[] = [
+    { key: 'daily_download_limit_gb', label: 'Daily download limit (GB)', type: 'int', min: 0, max: 100000,
+      help: 'Stop searching for the rest of the day once your SABnzbd instances have downloaded this much today (SABnzbd\'s own "today" total). Searching resumes at midnight. 0 turns the limit off.' },
+  ];
+  const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads];
 
   // UI-07: one form split into tabs; Save covers every tab, and a tab with an error is marked.
   type Tab = 'general' | 'state' | 'security' | 'advanced';
   const tabs = [['general', 'General'], ['state', 'Search state'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
   let tab = $state<Tab>('general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
-    ...[...system, ...retention].map((f) => [f.key, 'general']),
+    ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -78,6 +86,7 @@
   let status = $state('');
   let stateNote = $state('');
   let busy = $state(false);
+  let limit = $state<DailyLimit | null>(null);
 
   const proxyList = (text: string) => text.split(/[\s,]+/).map((p) => p.trim()).filter(Boolean);
   const current = $derived(draft ? normalise({ ...draft, trusted_proxies: proxyList(proxies) }) : null);
@@ -91,6 +100,11 @@
     draft = structuredClone(general);
     proxies = general.trusted_proxies.join('\n');
   }
+
+  function loadLimit() {
+    get<DailyLimit>('/api/sabnzbd/daily-limit').then((l) => (limit = l)).catch(() => (limit = null));
+  }
+  loadLimit();
 
   async function loadSummary() {
     try {
@@ -118,6 +132,7 @@
       status = 'Saved.';
       await refreshSession(); // a new sign-in mode applies at once (user menu, sign-in page, setup wizard)
       loadSummary(); // the cool-down length may have changed
+      loadLimit();
     } catch (e) {
       status = message(e);
       if (e instanceof ApiError) errors = e.fields;
@@ -165,6 +180,23 @@
       {#if info}
         <p class="muted small">
           Server time {new Date(info.server_time).toLocaleString()} · time zone {info.timezone} · version {info.version}
+        </p>
+      {/if}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>Downloads</legend>
+      <SearchFields fields={downloads} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      {#if limit && limit.limit_gb > 0}
+        <p class="small" class:muted={!limit.reached} class:warning={limit.reached}>
+          {#if limit.error}
+            Can't check today's downloads ({limit.error}), so searching carries on.
+          {:else if limit.reached}
+            Limit reached: {bytes(limit.downloaded ?? 0)} of {limit.limit_gb} GB downloaded today. Searching resumes
+            {limit.resumes_at ? new Date(limit.resumes_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'tomorrow'}.
+          {:else}
+            Downloaded today: {bytes(limit.downloaded ?? 0)} of {limit.limit_gb} GB.
+          {/if}
         </p>
       {/if}
     </fieldset>
