@@ -142,9 +142,20 @@
     {#each appOrder as app (app)}
       {@const rows = byApp[app]}
       {@const totals = stats.apps[app]}
+      <!-- With one instance its name, status and counts are the card's own, so they move into the header once. -->
+      {@const solo = rows.length === 1 ? rows[0] : null}
       <section class="card app-card" class:unconfigured={rows.length === 0}>
         <header>
-          <h2>{appTitles[app]}</h2>
+          {#if solo}
+            {@const [label, tone] = connection(solo)}
+            <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
+            {#if solo.name !== appTitles[app]}<span class="muted">{solo.name}</span>{/if}
+            <span class="badge {tone}">{label}</span>
+            {#if loop(solo)}<span class="muted small">{loop(solo)}</span>{/if}
+            <span class="muted small" aria-hidden="true">·</span>
+          {:else}
+            <h2>{appTitles[app]}</h2>
+          {/if}
           {#if rows.length}
             <span class="muted small">{totals.hunted} hunted · {totals.upgraded} upgraded</span>
             <span class="spacer"></span>
@@ -165,16 +176,18 @@
             {@const [label, tone] = connection(i)}
             {@const cap = caps[i.instance_id]}
             {@const counts = totals.instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
-            <div class="instance-row">
-              <div class="who">
-                <a href={`/apps/${app}`}><strong>{i.name}</strong></a>
-                <span class="badge {tone}">{label}</span>
-                <span class="muted small">{loop(i)}</span>
-              </div>
-              <div class="numbers small">
-                <span title="Items searched for missing (STAT-01)">{counts.hunted} hunted</span>
-                <span title="Items searched for upgrades">{counts.upgraded} upgraded</span>
-              </div>
+            <div class="instance-row" class:solo>
+              {#if !solo}
+                <div class="who">
+                  <a href={`/apps/${app}`}><strong>{i.name}</strong></a>
+                  <span class="badge {tone}">{label}</span>
+                  <span class="muted small">{loop(i)}</span>
+                </div>
+                <div class="numbers small">
+                  <span title="Items searched for missing (STAT-01)">{counts.hunted} hunted</span>
+                  <span title="Items searched for upgrades">{counts.upgraded} upgraded</span>
+                </div>
+              {/if}
               {#if cap}
                 <div class="cap small" title={`${cap.items_this_hour} items searched this hour`}>
                   <span>
