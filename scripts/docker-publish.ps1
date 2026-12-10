@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Builds the rn-huntarr Docker image and pushes it to Docker Hub if the build succeeds.
+  Builds and tests the solution, then builds the rn-huntarr Docker image and pushes it to Docker Hub.
+  Stops before the Docker build if any test fails.
 
 .EXAMPLE
   ./scripts/docker-publish.ps1 -User myhubuser
@@ -13,6 +14,10 @@
 .EXAMPLE
   ./scripts/docker-publish.ps1 -User myhubuser -NoPush
   Build and tag only.
+
+.EXAMPLE
+  ./scripts/docker-publish.ps1 -User myhubuser -SkipTests
+  Skip the dotnet build/test step and go straight to the Docker build.
 #>
 param(
     # Docker Hub user or organisation. Falls back to $env:DOCKERHUB_USER.
@@ -20,7 +25,9 @@ param(
     # Defaults to <Version> in Directory.Build.props.
     [string]$Version,
     [string[]]$Platform = @('linux/amd64'),
-    [switch]$NoPush
+    [switch]$NoPush,
+    # Tests run by default; this skips them.
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +36,17 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not $User) { throw 'Pass -User <docker hub user> or set $env:DOCKERHUB_USER.' }
 if (-not $Version) { $Version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version }
 if (-not $Version) { throw 'No -Version given and none found in Directory.Build.props.' }
+
+if ($SkipTests) {
+    Write-Host 'Skipping tests (-SkipTests).' -ForegroundColor Yellow
+} else {
+    $sln = Join-Path $root 'RnHuntarr.slnx'
+    Write-Host 'Building and testing the solution' -ForegroundColor Cyan
+    # dotnet test builds first, so a compile error also stops here.
+    & dotnet test $sln -c Release --nologo
+    if ($LASTEXITCODE -ne 0) { throw "Tests failed (dotnet test exit $LASTEXITCODE); see the output above. Nothing built or pushed." }
+    Write-Host 'All tests passed.' -ForegroundColor Green
+}
 
 $image = "$User/rn-huntarr"
 $tags = @("${image}:$Version", "${image}:latest")

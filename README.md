@@ -27,7 +27,7 @@ The image has a `/ping` healthcheck. To build from source instead, use the repos
 (`build: .`).
 
 To build the image and publish it to Docker Hub (run `docker login` first), use
-`./scripts/docker-publish.ps1 -User niemandr`. It tags `niemandr/rn-huntarr:<version>` and `:latest`, and pushes only
+`./scripts/docker-publish.ps1 -User niemandr`. It first runs `dotnet test` and stops if any test fails (`-SkipTests` skips this), then tags `niemandr/rn-huntarr:<version>` and `:latest`, and pushes only
 if the build succeeds. Add `-Platform linux/amd64,linux/arm64` for a multi-arch image, or `-NoPush` to build only.
 
 ## Development
