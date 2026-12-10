@@ -352,8 +352,8 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **STAT-02** `GET /api/stats` → `{apps:{app:{hunted, upgraded, instances:{id:{hunted, upgraded}}}}}`; `POST /api/stats/reset {app?, instance_id?}` resets an instance, an app or all (confirmation in UI).
 - **STAT-03** Home dashboard ("Live Hunts Executed"): one card per app (unconfigured apps dimmed) listing its instances with connection status (online/offline/disabled/paused, `GET /api/status` checked with ≤5 s timeout), hunted/upgraded counters, hourly-cap meter, "run now" buttons, and an Open button that opens the instance URL in a new tab.
 - **STAT-04** MUST show per instance: idle / running / sleeping, last cycle result, and "next cycle at".
-- **STAT-05** Each instance row on Home ends with live library counts read from the *arr: Missing (`wanted/missing`, monitored), Cutoff unmet (`wanted/cutoff`, monitored), Upcoming (`calendar`, next 7 days for Sonarr, 30 for Radarr/Lidarr) and Queued (§8.2). `GET /api/library-stats` → `[{instance_id, online, error, counts: {missing, cutoff_unmet, upcoming, upcoming_days, queue}}]`; a count the *arr has no endpoint for (404) is null and shown as "—". Refreshed once a minute; hidden when the instance can't be read.
-- **STAT-06** Each configured app card on Home (not SABnzbd) has tabs **Overview** (default: the instance rows), **History** and **Logs** (ALOG-02) (that app's history, 10 per page with prev/next and a link to the History page). The card header (totals, run-now, reset) stays above the tabs. History is only fetched while its tab is open, and again each time it is reopened.
+- **STAT-05** Each instance row on Home ends with live library counts read from the *arr: Missing (`wanted/missing`, monitored), Upgrades (S59; was "Cutoff unmet": `wanted/cutoff`, monitored, field `cutoff_unmet`), Upcoming (`calendar`, next 7 days for Sonarr, 30 for Radarr/Lidarr) and Queued (§8.2). `GET /api/library-stats` → `[{instance_id, online, error, counts: {missing, cutoff_unmet, upcoming, upcoming_days, queue}}]`; a count the *arr has no endpoint for (404) is null and shown as "—". Refreshed once a minute; hidden when the instance can't be read.
+- **STAT-06** Each configured app card on Home (not SABnzbd) has tabs **Overview** (default: the instance rows), **History**, **Upgrades** (UPG-01) and **Logs** (ALOG-02) (that app's history, 10 per page with prev/next and a link to the History page). The card header (totals, run-now, reset) stays above the tabs. History is only fetched while its tab is open, and again each time it is reopened.
 
 ## 12. Scheduler — `SCHED`
 
@@ -377,6 +377,8 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **LOG-05** API keys MUST be redacted from all logs.
 - **ALOG-01** (S57, at the user's request) `GET /api/instances/{id}/arr-logs?after=<id>` reads the instance's own log (`GET /api/{v}/log?page=1&pageSize=100&sortKey=time&sortDirection=descending`) and returns the entries newer than `after`, oldest first: `{id, time, level, logger, message, exception}`. 409 with no URL or key, 502 with an ArrErrors message when the *arr fails.
 - **ALOG-02** Home app cards get a third tab, **Logs**: the newest entries of one instance (a picker when the app has several), as text in a fixed-height, scrollable, resizable box coloured by level (debug/trace muted, warn amber, error/fatal red, exceptions under their entry). While the tab is open it asks for newer entries every 5 s and keeps the last 500; it follows new lines only when scrolled to the bottom. Closing the tab stops polling.
+- **UPG-01** (S59, at the user's request) Sonarr, Radarr and Lidarr cards on Home get an **Upgrades** tab (Overview, History, Upgrades, Logs): every item the upgrade hunt will search at some point, i.e. the same list and filters the upgrade hunt uses (`wanted/cutoff`, or Radarr's library fallback; monitored when monitored_only; Sonarr aired only), ignoring recency. `GET /api/instances/{id}/upgrades` → `[{id, name, date, link}]` (whole list, by name; `link` = instance URL + item page path as HIST-07). The tab has an instance picker when the app has several, a search box, sortable Name and Aired/Released columns, 10 rows per page with prev/next, and names linking to the item in the *arr. 409 with no URL or key, 502 with an ArrErrors message when the *arr fails.
+- **UPG-02** Each Upgrades row ends with an ignore button. A confirmation modal names the item (Cancel / Ignore); Ignore calls `POST /api/instances/{id}/upgrades/{item_id}/ignore`, which unmonitors the item in the *arr (Sonarr `PUT episode/monitor`, Radarr `PUT movie/editor`, Lidarr `PUT album/monitor`, all `monitored: false`) and logs it; the row leaves the list. 204 on success; errors as UPG-01, shown in the modal.
 
 ## 14. Authentication & user — `AUTH`
 
@@ -463,6 +465,8 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
 | `GET /api/instances/{id}/arr-logs` | The instance's own log (ALOG-01) | — |
+| `GET /api/instances/{id}/upgrades` | Upgrade candidates (UPG-01) | — |
+| `POST /api/instances/{id}/upgrades/{item_id}/ignore` | Unmonitor one candidate (UPG-02) | — |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode` | §14 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
 | `GET /api/user`, `PUT /api/user/username`, `PUT /api/user/password`, `POST /api/user/2fa/setup`, `POST /api/user/2fa/verify`, `POST /api/user/2fa/disable` | §14 | `/api/user/*` |
 

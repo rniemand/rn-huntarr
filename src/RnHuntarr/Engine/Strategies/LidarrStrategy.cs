@@ -46,8 +46,21 @@ public sealed class LidarrStrategy : IHuntStrategy
         await SearchAlbums(hunt, HuntOperation.Upgrade,
             hunt.Select(await Wanted(hunt, "wanted/cutoff", ct), hunt.Instance.UpgradeCount, AlbumKey, Monitored), ct);
 
-    private static Task<List<Album>> Wanted(HuntContext hunt, string path, CancellationToken ct) =>
-        hunt.Client.GetAllPages<Album>(path + "?includeArtist=true" + (hunt.Instance.MonitoredOnly ? "&monitored=true" : ""), PageSize, ct);
+    /// <summary>UPG-01: the albums <see cref="HuntUpgrade"/> chooses from.</summary>
+    public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
+        (await Wanted(client, instance, "wanted/cutoff", ct)).Where(a => !instance.MonitoredOnly || Monitored(a))
+            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist))).ToList();
+
+    /// <summary>UPG-02.</summary>
+    public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
+        client.Put("album/monitor", new { albumIds = new[] { id }, monitored = false }, ct);
+
+    private static Task<List<Album>> Wanted(HuntContext hunt, string path, CancellationToken ct) => Wanted(hunt.Client, hunt.Instance, path, ct);
+
+    private static Task<List<Album>> Wanted(ArrClient client, Instance instance, string path, CancellationToken ct) =>
+        client.GetAllPages<Album>(path + "?includeArtist=true" + (instance.MonitoredOnly ? "&monitored=true" : ""), PageSize, ct);
+
+    private static string Name(Album a) => $"{a.Artist?.ArtistName ?? $"Artist {a.ArtistId}"} - {a.Title}";
 
     /// <summary>HUNT-LI-2/3: one AlbumSearch for the whole batch; stats and history per album (DEF-04).</summary>
     private static async Task SearchAlbums(HuntContext hunt, HuntOperation op, List<Album> albums, CancellationToken ct)
@@ -55,7 +68,7 @@ public sealed class LidarrStrategy : IHuntStrategy
         if (albums.Count == 0) return;
         await hunt.Search(op, new { name = "AlbumSearch", albumIds = albums.Select(a => a.Id).ToArray() }, albums.Count,
             albums.Select(AlbumKey).ToList(),
-            albums.Select(a => new HistoryItem($"{a.Artist?.ArtistName ?? $"Artist {a.ArtistId}"} - {a.Title}", AlbumKey(a), Link(a.Artist))).ToList(),
+            albums.Select(a => new HistoryItem(Name(a), AlbumKey(a), Link(a.Artist))).ToList(),
             wait: false, ct);
     }
 

@@ -68,6 +68,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S56 | Radarr and Lidarr automatic import | M5 Download clients | done |
 | S57 | Logs tab on the Home app cards | M5 Download clients | done |
 | S58 | Whole-card hover, delete SABnzbd history entries | M5 Download clients | done |
+| S59 | Upgrades tab on the Home app cards | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -463,11 +464,18 @@ Also in S28:
 - **Build:** `.app-card:hover` tints the whole card; the instance-row hover and table-row hover inside cards are gone. `SabnzbdClient.DeleteHistory`; `DELETE /api/sabnzbd/instances/{id}/history/{item_id}` through a shared `Act` helper (also used by pause/resume); a trash `IconButton` (new `danger` hover) per History row and a `Modal` to confirm.
 - **Done when:** `dotnet test` and the UI build are green; the delete call, a refusal and an unknown instance covered in `SabnzbdTests`; hover, Cancel and Delete checked in the browser.
 
+### S59 Upgrades tab on the Home app cards
+- **Spec:** UPG-01, UPG-02, STAT-05, STAT-06
+- **Build:** `IHuntStrategy.Upgrades` / `Ignore` per app (sharing each strategy's cutoff query), `ArrClient.Put`, `Engine/UpgradeEndpoints.cs`; `components/ArrUpgrades.svelte` as a card tab with a `Modal` to confirm; "Cutoff unmet" relabelled "Upgrades"; `UpgradeTests`.
+- **Done when:** `dotnet test` and the UI build are green; the list filters, links, the three unmonitor calls and the error cases covered by tests; search, sort, paging, links and Ignore checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S59:** The list is the upgrade hunt's own candidate pool (same query and filters, recency ignored), so it is what gets upgraded "at some point". The whole list is returned and searched, sorted and paged in the browser (one *arr read per tab open or instance switch); revisit if a library has tens of thousands of cutoff-unmet items. The requested "Upgrade" count reuses the STAT-05 cutoff-unmet count, relabelled "Upgrades": it is the same `wanted/cutoff` monitored total, so a second number would only repeat it (Sonarr's list can be a few lower, since undated episodes are left out). The *arr wanted lists return monitored items only even without `monitored=true` (S09 finding), so unmonitoring always takes an item out of the hunt. Checked in the browser against the stand-ins (which now serve cutoff lists and accept the unmonitor PUTs); not tried against a real *arr. README screenshots not retaken.
 
 - **S58:** The "sub-portion" was the instance row's own hover background (from S38), which lit one row inside the card while the card's S51 border and shadow were hard to see. Now only the card changes: a light background tint plus the S51 border and shadow; rows and tables inside Home cards have no hover of their own (tables on other pages keep theirs). The delete removes the history entry only, not files: SABnzbd's `del_files` (failed jobs only) isn't offered. Checked in the browser against the stand-in SABnzbd, which now handles deletes; not tried against a real SABnzbd. README screenshots retaken afterwards (8429b49), but neither change shows in a still shot (hover needs a pointer; the delete button is on the SABnzbd History tab, not the default Queue tab), so only the times in Home and Sonarr changed.
 - **S57:** Polled (every 5 s, `after` the last id) rather than streamed: the *arr REST API has no log stream endpoint. Only the newest 100 entries are read per poll, so a burst of more than 100 lines within 5 s leaves a gap. Entries come from the *arr's log database, which holds INFO and above unless its log level is raised. Checked in the browser against the stand-ins (which now serve a log that grows every 4 s); not tried against a real *arr. Switching instance first carried over the old instance's last id; the reload now hangs off an `$effect` on the chosen instance. README screenshots retaken afterwards (6c79c67): Home shows the Logs tab on each app card, still on Overview; no shot of an open log.

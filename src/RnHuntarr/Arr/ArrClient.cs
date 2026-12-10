@@ -121,6 +121,9 @@ public sealed class ArrClient
     /// <summary>A DELETE whose response body is ignored.</summary>
     public Task Delete(string path, CancellationToken ct) => Send<object?>(HttpMethod.Delete, path, null, ct, readBody: false);
 
+    /// <summary>A PUT whose response body is ignored.</summary>
+    public Task Put(string path, object body, CancellationToken ct) => Send<object?>(HttpMethod.Put, path, body, ct, readBody: false);
+
     private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct, bool readBody = true)
     {
         using var timeout = new CancellationTokenSource(_timeout, _clock);

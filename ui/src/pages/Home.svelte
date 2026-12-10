@@ -8,6 +8,7 @@
   import Tabs from '../components/Tabs.svelte';
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
+  import ArrUpgrades from '../components/ArrUpgrades.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
 
@@ -32,7 +33,7 @@
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
-  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['logs', 'Logs']] as const; // ALOG-02
+  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, UPG-01
   let cardTab = $state<Record<AppName, (typeof cardTabs)[number][0]>>({ sonarr: 'overview', radarr: 'overview', lidarr: 'overview' });
 
   // Separate from load(): every instance is asked four questions, so this runs half as often.
@@ -246,7 +247,7 @@
                 {@const lib = library[i.instance_id]!}
                 <dl class="card-stats" aria-label={`${i.name} library`}>
                   <div title={`Monitored ${units[app]} not downloaded yet`}><dt>Missing</dt><dd>{count(lib.missing)}</dd></div>
-                  <div title={`Monitored ${units[app]} below the quality cutoff`}><dt>Cutoff unmet</dt><dd>{count(lib.cutoff_unmet)}</dd></div>
+                  <div title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches (see the Upgrades tab)`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd></div>
                   <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Next {lib.upcoming_days} days</dt><dd>{count(lib.upcoming)}</dd></div>
                   <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
                 </dl>
@@ -256,6 +257,8 @@
           </div>
           {#if cardTab[app] === 'history'}
             <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
+          {:else if cardTab[app] === 'upgrades'}
+            <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}><ArrUpgrades {app} instances={rows} /></div>
           {:else if cardTab[app] === 'logs'}
             <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={rows} /></div>
           {/if}

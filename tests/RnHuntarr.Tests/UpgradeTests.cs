@@ -1,0 +1,90 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>UPG-01/02: the upgrade candidates of an instance, and unmonitoring one.</summary>
+public sealed class UpgradeTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private const string SonarrCutoff = """
+        {"page": 1, "pageSize": 1000, "totalRecords": 4, "records": [
+          {"id": 11, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 2, "title": "Train", "airDateUtc": "2020-01-02T00:00:00Z", "monitored": true,
+           "series": {"id": 1, "title": "Firefly", "monitored": true, "titleSlug": "firefly"}},
+          {"id": 12, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 3, "title": "Future", "airDateUtc": "2999-01-01T00:00:00Z", "monitored": true,
+           "series": {"id": 1, "title": "Firefly", "monitored": true, "titleSlug": "firefly"}},
+          {"id": 13, "seriesId": 2, "seasonNumber": 1, "episodeNumber": 1, "title": "Off", "airDateUtc": "2020-01-02T00:00:00Z", "monitored": true,
+           "series": {"id": 2, "title": "Angel", "monitored": false, "titleSlug": "angel"}},
+          {"id": 14, "seriesId": 3, "seasonNumber": 2, "episodeNumber": 5, "title": null, "airDateUtc": "2020-01-02T00:00:00Z", "monitored": true,
+           "series": {"id": 3, "title": "babylon 5", "monitored": true, "titleSlug": "babylon-5"}}
+        ]}
+        """;
+
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+
+    public UpgradeTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(
+            path.StartsWith("wanted/cutoff") ? Json(SonarrCutoff)
+            : path is "episode/monitor" or "movie/editor" or "album/monitor" ? Status(HttpStatusCode.Accepted)
+            : Status(HttpStatusCode.NotFound));
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<string> Create(string app, string url)
+    {
+        // Disabled, so no hunt cycle talks to the fake while the test runs.
+        using var res = await _http.PostAsync($"/api/apps/{app}/instances",
+            System.Net.Http.Json.JsonContent.Create(new { api_url = url, api_key = Key, enabled = false }));
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+    }
+
+    [Fact]
+    public async Task Lists_aired_monitored_cutoff_unmet_episodes_by_name_with_links()
+    {
+        var id = await Create("sonarr", "http://sonarr:8989");
+
+        var items = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/upgrades"))!.AsArray();
+
+        Assert.Equal(["babylon 5 - S02E05", "Firefly - S01E02 - Train"], items.Select(i => i!["name"]!.GetValue<string>()));
+        Assert.Equal("http://sonarr:8989/series/firefly", items[1]!["link"]!.GetValue<string>());
+        Assert.Equal(11, items[1]!["id"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("sonarr", "http://sonarr:8989", "episode/monitor", """{"episodeIds":[42],"monitored":false}""")]
+    [InlineData("radarr", "http://radarr:7878", "movie/editor", """{"movieIds":[42],"monitored":false}""")]
+    [InlineData("lidarr", "http://lidarr:8686", "album/monitor", """{"albumIds":[42],"monitored":false}""")]
+    public async Task Ignore_unmonitors_the_item(string app, string url, string path, string body)
+    {
+        var id = await Create(app, url);
+
+        using var res = await _http.PostAsync($"/api/instances/{id}/upgrades/42/ignore", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var put = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
+        Assert.EndsWith(path, put.Url);
+        Assert.Equal(body, put.Body);
+    }
+
+    [Fact]
+    public async Task Arr_errors_and_unknown_instances_are_reported()
+    {
+        var id = await Create("radarr", "http://radarr:7878");
+        _app.Arr.Respond = (_, _) => Task.FromResult(Status(HttpStatusCode.Unauthorized));
+
+        using var list = await _http.GetAsync($"/api/instances/{id}/upgrades");
+        using var ignore = await _http.PostAsync($"/api/instances/{id}/upgrades/1/ignore", null);
+        using var unknown = await _http.GetAsync($"/api/instances/{Guid.NewGuid()}/upgrades");
+
+        Assert.Equal(HttpStatusCode.BadGateway, list.StatusCode);
+        Assert.Contains("401", await list.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadGateway, ignore.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+}

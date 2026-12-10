@@ -17,7 +17,7 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
 
     public async Task HuntMissing(HuntContext hunt, CancellationToken ct)
     {
-        var movies = await Wanted(hunt, "wanted/missing", ct)
+        var movies = await Wanted(hunt.Client, hunt.Instance, "wanted/missing", ct)
             ?? (await hunt.Client.Get<List<Movie>>("movie", ct)).Where(m => !m.HasFile).ToList();
         var releaseType = hunt.Instance.ReleaseType;
         var picked = hunt.Select(movies, hunt.Instance.MissingCount, Key, m => m.Monitored, m => ReleaseDate(m, releaseType));
@@ -26,18 +26,29 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
 
     public async Task HuntUpgrade(HuntContext hunt, CancellationToken ct)
     {
-        var movies = await Wanted(hunt, "wanted/cutoff", ct) ?? await CutoffUnmetFromLibrary(hunt.Client, ct);
-        var picked = hunt.Select(movies, hunt.Instance.UpgradeCount, Key, m => m.Monitored);
+        var picked = hunt.Select(await CutoffUnmet(hunt.Client, hunt.Instance, ct), hunt.Instance.UpgradeCount, Key, m => m.Monitored);
         await Search(hunt, HuntOperation.Upgrade, picked, ct);
     }
 
+    private async Task<List<Movie>> CutoffUnmet(ArrClient client, Instance instance, CancellationToken ct) =>
+        await Wanted(client, instance, "wanted/cutoff", ct) ?? await CutoffUnmetFromLibrary(client, ct);
+
+    /// <summary>UPG-01: the movies <see cref="HuntUpgrade"/> chooses from.</summary>
+    public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
+        (await CutoffUnmet(client, instance, ct)).Where(m => !instance.MonitoredOnly || m.Monitored)
+            .Select(m => new UpgradeItem(m.Id, Name(m), ReleaseDate(m, instance.ReleaseType), Link(m))).ToList();
+
+    /// <summary>UPG-02.</summary>
+    public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
+        client.Put("movie/editor", new { movieIds = new[] { id }, monitored = false }, ct);
+
     /// <summary>All records of a wanted list, or null when this Radarr doesn't have the endpoint.</summary>
-    private async Task<List<Movie>?> Wanted(HuntContext hunt, string path, CancellationToken ct)
+    private async Task<List<Movie>?> Wanted(ArrClient client, Instance instance, string path, CancellationToken ct)
     {
-        var monitored = hunt.Instance.MonitoredOnly ? "?monitored=true" : "";
+        var monitored = instance.MonitoredOnly ? "?monitored=true" : "";
         try
         {
-            var movies = await hunt.Client.GetAllPages<Movie>(path + monitored, PageSize, ct);
+            var movies = await client.GetAllPages<Movie>(path + monitored, PageSize, ct);
             log.LogDebug("Using {Path}: {Count} movies", path, movies.Count);
             return movies;
         }
@@ -106,13 +117,14 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
     /// <summary>HIST-07: the movie page (Radarr's slug is the TMDb id from v4 on).</summary>
     public static string? Link(Movie m) => m.TitleSlug is { Length: > 0 } slug ? $"/movie/{Uri.EscapeDataString(slug)}" : null;
 
+    private static string Name(Movie m) => m.Year > 0 ? $"{m.Title} ({m.Year})" : m.Title ?? $"Movie {m.Id}";
+
     private static async Task Search(HuntContext hunt, HuntOperation op, List<Movie> movies, CancellationToken ct)
     {
         foreach (var m in movies)
         {
-            var name = m.Year > 0 ? $"{m.Title} ({m.Year})" : m.Title ?? $"Movie {m.Id}";
             if (!await hunt.Search(op, new { name = "MoviesSearch", movieIds = new[] { m.Id } }, 1, [Key(m)],
-                    [new HistoryItem(name, Key(m), Link(m))], wait: false, ct))
+                    [new HistoryItem(Name(m), Key(m), Link(m))], wait: false, ct))
                 return;
         }
     }

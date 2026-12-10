@@ -104,6 +104,19 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     private static string SeriesKey(Series s) => $"series:{s.Id}";
 
     /// <summary>
+    /// UPG-01: every episode the upgrade hunt samples from (both modes read <c>wanted/cutoff</c>): monitored when
+    /// monitored_only, aired only (HUNT-SN-4).
+    /// </summary>
+    public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
+        (await client.GetAllPages<Episode>("wanted/cutoff?includeSeries=true", AllPageSize, ct))
+            .Where(e => (!instance.MonitoredOnly || Monitored(e)) && e.AirDateUtc is { } aired && aired <= now)
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series))).ToList();
+
+    /// <summary>UPG-02.</summary>
+    public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
+        client.Put("episode/monitor", new { episodeIds = new[] { id }, monitored = false }, ct);
+
+    /// <summary>
     /// HUNT-SN-5: samples 10 × upgrade_count aired cutoff-unmet episodes from random pages, groups them into seasons,
     /// drops recently searched seasons (DEF-09) and searches upgrade_count of them.
     /// </summary>

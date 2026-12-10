@@ -21,7 +21,17 @@ public interface IHuntStrategy
     /// <summary>HIST-08: page paths for history keys this app wrote; keys it can't resolve are left out.</summary>
     Task<Dictionary<string, string>> Links(ArrClient client, IReadOnlyCollection<string> keys, CancellationToken ct) =>
         Task.FromResult(new Dictionary<string, string>());
+
+    /// <summary>UPG-01: every item the upgrade hunt can pick now or in a later cycle (recency is ignored).</summary>
+    Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult(new List<UpgradeItem>());
+
+    /// <summary>UPG-02: unmonitors one item (an id from <see cref="Upgrades"/>), so it is no longer upgraded.</summary>
+    Task Ignore(ArrClient client, int id, CancellationToken ct) => throw new NotSupportedException();
 }
+
+/// <summary>UPG-01: one upgrade candidate. <c>Link</c> is a page path on the *arr, like history links (HIST-07).</summary>
+public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link);
 
 /// <summary>HUNT-20/28: filter first, then sample at random.</summary>
 public static class CandidateSelector
