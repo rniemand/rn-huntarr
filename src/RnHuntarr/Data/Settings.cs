@@ -133,6 +133,8 @@ public sealed class Instance : SearchSettings, IHasApiKey
     public bool HasApiKey => ApiKey.Length > 0;
     public bool Enabled { get; set; } = true;
     public bool Paused { get; set; }
+    /// <summary>HOME-01: the one each Home app card shows. Set only by POST .../primary, never by a save.</summary>
+    public bool Primary { get; set; }
     [Range(1, 500, ErrorMessage = GeneralSettings.RangeMsg)] public int? CapOverride { get; set; }
     [JsonIgnore] public DateTimeOffset? DeletedAt { get; set; }
     /// <summary>IMPORT-01: the folder an automatic import scans, as the *arr sees it; null = no import.</summary>

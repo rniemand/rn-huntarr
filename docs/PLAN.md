@@ -69,6 +69,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S57 | Logs tab on the Home app cards | M5 Download clients | done |
 | S58 | Whole-card hover, delete SABnzbd history entries | M5 Download clients | done |
 | S59 | Upgrades tab on the Home app cards | M5 Download clients | done |
+| S60 | Primary *arr instance, compact Home cards | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -469,11 +470,18 @@ Also in S28:
 - **Build:** `IHuntStrategy.Upgrades` / `Ignore` per app (sharing each strategy's cutoff query), `ArrClient.Put`, `Engine/UpgradeEndpoints.cs`; `components/ArrUpgrades.svelte` as a card tab with a `Modal` to confirm; "Cutoff unmet" relabelled "Upgrades"; `UpgradeTests`.
 - **Done when:** `dotnet test` and the UI build are green; the list filters, links, the three unmonitor calls and the error cases covered by tests; search, sort, paging, links and Ignore checked in the browser.
 
+### S60 Primary *arr instance, compact Home cards
+- **Spec:** HOME-01, HOME-02, STAT-03, STAT-05, RESET-02, UPG-01
+- **Build:** `Instance.Primary` + `InstancePrimary` migration, `POST /api/instances/{id}/primary`, `primary` in `/api/status`; Make primary on `InstanceCard`; Home cards rebuilt around the primary instance with all actions in the header and the stats as a `.card-foot`; SABnzbd stats moved to its footer; `.bar` border; row hover in cards; Upgrades pager as icons with a total.
+- **Done when:** `dotnet test` and the UI build are green; the primary rules covered in `SettingsApiTests`; cards, footer, bars, hovers, Upgrades pager and Make primary checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S60:** Home cards show only the primary, so the header counters and Reset counters are now that instance's, not the app's; "Reset all counters" still resets everything. History stays app-wide (each row names its instance); Upgrades and Logs follow the primary. Hunting is unchanged: every enabled instance still hunts, only Home hides the others. The "trigger" button moved to the header is the import button (IMPORT-02). The bar size difference was the fill covering the track's inset-shadow outline, so a filled part looked 2 px taller than the empty track; a real border fixes it. S58's "no row hover inside cards" is reversed at the user's request; rows use the full hover colour so they still show on the tinted card. Checked in the browser against the stand-ins; README screenshots not retaken.
 
 - **S59:** The list is the upgrade hunt's own candidate pool (same query and filters, recency ignored), so it is what gets upgraded "at some point". The whole list is returned and searched, sorted and paged in the browser (one *arr read per tab open or instance switch); revisit if a library has tens of thousands of cutoff-unmet items. The requested "Upgrade" count reuses the STAT-05 cutoff-unmet count, relabelled "Upgrades": it is the same `wanted/cutoff` monitored total, so a second number would only repeat it (Sonarr's list can be a few lower, since undated episodes are left out). The *arr wanted lists return monitored items only even without `monitored=true` (S09 finding), so unmonitoring always takes an item out of the hunt. Checked in the browser against the stand-ins (which now serve cutoff lists and accept the unmonitor PUTs); not tried against a real *arr. README screenshots retaken afterwards: Home shows the Upgrades tab on each app card (still on Overview) and the "Upgrades" count; Sonarr only changed in its times; History is unchanged. No shot of an open Upgrades tab.
 

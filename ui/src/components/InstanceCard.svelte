@@ -15,12 +15,14 @@
     status = null,
     onsaved,
     onremoved,
+    onprimary = () => {},
   }: {
     app: AppName;
     instance: InstanceDraft;
     status?: InstanceStatus | null;
     onsaved: (saved: Instance) => void;
     onremoved: () => void;
+    onprimary?: () => void;
   } = $props();
 
   // Cards are keyed by instance id and own their draft, so the props are read once.
@@ -108,6 +110,14 @@
     });
   }
 
+  // HOME-01: the page updates every card's flag, since this clears it on the old primary.
+  function makePrimary() {
+    run(async () => {
+      await post(`/api/instances/${base.id}/primary`);
+      onprimary();
+    });
+  }
+
   function remove() {
     // UI-06: destructive actions ask first.
     if (!confirm(`Remove ${base.name}? Its search state and stats are deleted; its history stays.`)) return;
@@ -138,6 +148,11 @@
 <form class="card instance" onsubmit={save}>
   <header>
     <h2>{base.name || 'New instance'}</h2>
+    {#if instance.primary}
+      <span class="badge good" title="Shown on the Home page">Primary</span>
+    {:else if !isNew}
+      <button type="button" class="link small" disabled={busy} onclick={makePrimary}>Make primary</button>
+    {/if}
     <span class="status small" class:error={status?.online === false}>{statusLine}</span>
   </header>
 

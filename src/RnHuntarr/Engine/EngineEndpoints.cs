@@ -6,7 +6,7 @@ namespace RnHuntarr.Engine;
 
 public sealed record InstanceStatusDto(
     Guid InstanceId, ArrApp App, string Name, string ApiUrl, bool Enabled, bool Paused, bool? Online, LoopState State,
-    string? Version, string? LastResult, DateTimeOffset? LastCycleAt, DateTimeOffset? NextCycleAt, string? ImportPath);
+    string? Version, string? LastResult, DateTimeOffset? LastCycleAt, DateTimeOffset? NextCycleAt, string? ImportPath, bool Primary);
 
 public sealed record RunNowDto(Guid InstanceId, string Result);
 
@@ -22,7 +22,7 @@ public static class EngineEndpoints
                 {
                     var s = supervisor.StatusOf(i.Id) ?? new InstanceStatus(LoopState.Stopped);
                     return new InstanceStatusDto(i.Id, i.App, i.Name, i.ApiUrl, i.Enabled, i.Paused, s.Online, s.State,
-                        s.Version, s.LastResult, s.LastCycleAt, s.NextCycleAt, i.ImportPath);
+                        s.Version, s.LastResult, s.LastCycleAt, s.NextCycleAt, i.ImportPath, i.Primary);
                 }));
 
         app.MapPost("/api/run-now/instance/{id:guid}", (Guid id, HuntarrDb db, Supervisor supervisor) =>

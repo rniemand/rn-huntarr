@@ -157,16 +157,16 @@
       {/if}
     {/if}
   {/if}
+  </div>
+  {#if tab === 'history'}
+    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} /></div>
+  {/if}
 
   {#if stats}
-    <dl class="card-stats" aria-label="Downloaded">
+    <dl class="card-stats card-foot" aria-label="Downloaded">
       {#each periods as [key, label] (key)}
         <div><dt>{label}</dt><dd>{bytes(stats[key])}</dd></div>
       {/each}
     </dl>
-  {/if}
-  </div>
-  {#if tab === 'history'}
-    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} /></div>
   {/if}
 </section>

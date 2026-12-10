@@ -64,6 +64,7 @@ public static class SettingsEndpoints
             var names = existing.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var name = Enumerable.Range(1, MaxInstancesPerApp + 1).Select(n => $"{a} {n}").First(n => !names.Contains(n));
             var fresh = db.AppDefaults.Single(d => d.App == a).NewInstance(name); // CFG-02: missing fields come from app defaults
+            fresh.Primary = existing.Count == 0; // HOME-01: the first one is primary
             var errors = Merge(fresh, body, json, out var instance, m => Protect(m, fresh));
             if (errors.Count == 0) errors = CheckUnique(instance, existing);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
@@ -97,8 +98,21 @@ public static class SettingsEndpoints
             db.HourlyCaps.Where(c => c.InstanceId == id).ExecuteDelete();
             current.DeletedAt = clock.GetUtcNow();
             current.ApiKey = ""; // nothing needs the key any more
+            // HOME-01: keep one primary while the app has any instance left.
+            if (current.Primary)
+            {
+                current.Primary = false;
+                if (Live(db, current.App).Where(i => i.Id != id).OrderBy(i => i.Name).FirstOrDefault() is { } next) next.Primary = true;
+            }
             db.SaveChanges();
             changed.Publish(id);
+            return Results.NoContent();
+        });
+        app.MapPost("/api/instances/{id:guid}/primary", (Guid id, HuntarrDb db) =>
+        {
+            if (Find(db, id) is not { } chosen) return Results.NotFound();
+            foreach (var i in Live(db, chosen.App)) i.Primary = i.Id == id;
+            db.SaveChanges();
             return Results.NoContent();
         });
     }
@@ -147,8 +161,8 @@ public static class SettingsEndpoints
     /// <summary>Fields the instance PUT/POST body may not set: identity, and flags owned by pause/scheduler endpoints.</summary>
     private static void Protect(Instance merged, Instance from)
     {
-        (merged.Id, merged.App, merged.Paused, merged.CapOverride, merged.DeletedAt) =
-            (from.Id, from.App, from.Paused, from.CapOverride, from.DeletedAt);
+        (merged.Id, merged.App, merged.Paused, merged.CapOverride, merged.DeletedAt, merged.Primary) =
+            (from.Id, from.App, from.Paused, from.CapOverride, from.DeletedAt, from.Primary);
     }
 
     /// <summary>HUNT-12 and unique names within the app.</summary>

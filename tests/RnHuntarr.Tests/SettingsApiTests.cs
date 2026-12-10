@@ -42,6 +42,27 @@ public sealed class SettingsApiTests : IAsyncDisposable
         return json["id"]!.GetValue<Guid>();
     }
 
+    // --- primary (HOME-01) --------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task One_primary_per_app_set_only_by_its_endpoint_and_handed_on_when_deleted()
+    {
+        var first = await CreateSonarr(new { name = "B" });
+        var second = await CreateSonarr(new { name = "C", primary = true });
+        var third = await CreateSonarr(new { name = "D" });
+        var radarr = (await Send(HttpMethod.Post, "/api/apps/radarr/instances", new { })).Body["id"]!.GetValue<Guid>();
+        Guid[] Primaries() => Db().Instances.Where(i => i.Primary && i.DeletedAt == null).Select(i => i.Id).ToArray();
+        Assert.Equal(new[] { first, radarr }.Order(), Primaries().Order());
+
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/instances/{second}", new { primary = true })).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, $"/api/instances/{third}/primary")).Status);
+        Assert.Equal(new[] { third, radarr }.Order(), Primaries().Order());
+
+        await Send(HttpMethod.Delete, $"/api/instances/{third}");
+        Assert.Equal(new[] { first, radarr }.Order(), Primaries().Order()); // next by name among the rest
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Post, $"/api/instances/{third}/primary")).Status);
+    }
+
     // --- general ----------------------------------------------------------------------------------------------------------
 
     [Fact]

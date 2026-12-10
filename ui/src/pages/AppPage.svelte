@@ -21,7 +21,7 @@
   let tab = $state('');
 
   const tabs = $derived([
-    ...instances.map((i): [string, string] => [i.id!, i.name]),
+    ...instances.map((i): [string, string] => [i.id!, i.primary ? `${i.name} ★` : i.name]),
     ...(newDraft ? [['new', 'New instance'] as [string, string]] : []),
     ['defaults', 'App defaults'] as [string, string],
   ]);
@@ -66,6 +66,7 @@
       has_api_key: false,
       enabled: true,
       import_path: null,
+      primary: false,
     };
     tab = 'new';
   }
@@ -117,7 +118,12 @@
     <div role="tabpanel" id={`panel-${instance.id}`} aria-labelledby={`tab-${instance.id}`} hidden={tab !== instance.id}>
       <InstanceCard {app} {instance} status={statuses[instance.id!] ?? null}
         onsaved={(i) => saved(i, false)}
-        onremoved={() => (instances = instances.filter((x) => x.id !== instance.id))} />
+        onprimary={() => (instances = instances.map((x) => ({ ...x, primary: x.id === instance.id })))}
+        onremoved={() => {
+          instances = instances.filter((x) => x.id !== instance.id);
+          // Removing the primary hands the flag to another instance (HOME-01).
+          if (instance.primary) get<Instance[]>(`/api/apps/${app}/instances`).then((list) => (instances = list)).catch(() => {});
+        }} />
     </div>
   {/each}
 

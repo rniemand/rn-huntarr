@@ -278,6 +278,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("paused");
 
+                    b.Property<bool>("Primary")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("primary");
+
                     b.Property<string>("ReleaseType")
                         .HasColumnType("TEXT")
                         .HasColumnName("release_type");

@@ -27,6 +27,7 @@ export interface Instance extends SearchSettings {
   paused: boolean;
   cap_override: number | null;
   import_path: string | null; // IMPORT-01
+  primary: boolean; // HOME-01: shown on Home; set via POST .../primary
 }
 
 export type Field<K extends string = keyof SearchSettings> =
@@ -131,6 +132,7 @@ export interface InstanceStatus {
   last_cycle_at: string | null;
   next_cycle_at: string | null;
   import_path: string | null;
+  primary: boolean; // HOME-01
 }
 
 /** A new, unsaved instance (the server fills in nothing until it is saved). */
@@ -141,6 +143,7 @@ export interface InstanceDraft extends SearchSettings {
   has_api_key: boolean;
   enabled: boolean;
   import_path: string | null;
+  primary?: boolean;
 }
 
 export function connectionAndSearch(i: InstanceDraft): Partial<InstanceDraft> {

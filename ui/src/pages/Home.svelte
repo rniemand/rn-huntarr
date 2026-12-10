@@ -91,7 +91,6 @@
   }
 
   const runInstance = (i: InstanceStatus) => act(() => post(`/api/run-now/instance/${i.instance_id}`), `Started a cycle for ${i.name}.`);
-  const runApp = (app: AppName) => act(() => post(`/api/run-now/${app}`), `Started a cycle for every enabled ${appTitles[app]} instance.`);
   const pause = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/pause`), `Paused ${i.name}.`);
   const clearOverride = (i: InstanceStatus) =>
     act(() => api('DELETE', `/api/instances/${i.instance_id}/cap-override`), `${i.name} is back to its configured API limit.`);
@@ -100,10 +99,10 @@
     act(() => post(`/api/instances/${i.instance_id}/import`), `${i.name} is importing from ${i.import_path}.`);
   const resume = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/resume`), `Resumed ${i.name}.`);
 
-  function resetStats(app?: AppName) {
-    const what = app ? `${appTitles[app]} counters` : 'all counters';
+  function resetStats(i?: InstanceStatus) {
+    const what = i ? `${i.name} counters` : 'all counters';
     if (!confirm(`Reset ${what} to zero? This cannot be undone.`)) return;
-    act(() => post('/api/stats/reset', app ? { app } : {}), `Reset ${what}.`);
+    act(() => post('/api/stats/reset', i ? { instance_id: i.instance_id } : {}), `Reset ${what}.`);
   }
 
   function connection(i: InstanceStatus): [string, string] {
@@ -164,53 +163,46 @@
   <div class="apps">
     {#each appOrder as app (app)}
       {@const rows = byApp[app]}
-      {@const totals = stats.apps[app]}
-      <!-- With one instance its name, status and counts are the card's own, so they move into the header once. -->
-      {@const solo = rows.length === 1 ? rows[0] : null}
-      <section class="card app-card" class:unconfigured={rows.length === 0}>
+      <!-- HOME-01: each card shows only the app's primary instance (the first one if none is marked yet). -->
+      {@const i = rows.find((r) => r.primary) ?? rows[0]}
+      <section class="card app-card" class:unconfigured={!i}>
         <header>
-          {#if solo}
-            {@const [label, tone] = connection(solo)}
+          {#if i}
+            {@const [label, tone] = connection(i)}
+            {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
             <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
-            {#if solo.name !== appTitles[app]}<span class="muted">{solo.name}</span>{/if}
+            {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
             <span class="badge {tone}">{label}</span>
-            {#if loop(solo)}<span class="muted small">{loop(solo)}</span>{/if}
+            {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
             <span class="muted small" aria-hidden="true">·</span>
+            <span class="muted small">{counts.hunted} hunted · {counts.upgraded} upgraded</span>
+            <span class="spacer"></span>
+            <div class="icon-row">
+              {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
+              <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
+                disabled={!i.enabled || i.paused || i.state === 'running'} />
+              {#if i.import_path}
+                <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
+              {/if}
+              {#if i.paused}
+                <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
+              {:else}
+                <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
+              {/if}
+              <IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => resetStats(i)} />
+            </div>
           {:else}
             <h2>{appTitles[app]}</h2>
           {/if}
-          {#if rows.length}
-            <span class="muted small">{totals.hunted} hunted · {totals.upgraded} upgraded</span>
-            <span class="spacer"></span>
-            <div class="icon-row">
-              <IconButton icon={icons.runNow} label={`Run a cycle now for every enabled ${appTitles[app]} instance`}
-                onclick={() => runApp(app)} disabled={!rows.some((r) => r.enabled && !r.paused)} />
-              <IconButton icon={icons.reset} label={`Reset ${appTitles[app]} counters`} onclick={() => resetStats(app)} />
-            </div>
-          {/if}
         </header>
 
-        {#if rows.length === 0}
+        {#if !i}
           <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
         {:else}
+          {@const cap = caps[i.instance_id]}
           <Tabs tabs={cardTabs} bind:active={cardTab[app]} label={`${appTitles[app]} card`} prefix={`${app}-`} />
-          <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`} hidden={cardTab[app] !== 'overview'}>
-          {#each rows as i (i.instance_id)}
-            {@const [label, tone] = connection(i)}
-            {@const cap = caps[i.instance_id]}
-            {@const counts = totals.instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
-            <div class="instance-row" class:solo>
-              {#if !solo}
-                <div class="who">
-                  <a href={`/apps/${app}`}><strong>{i.name}</strong></a>
-                  <span class="badge {tone}">{label}</span>
-                  <span class="muted small">{loop(i)}</span>
-                </div>
-                <div class="numbers small">
-                  <span title="Items searched for missing (STAT-01)">{counts.hunted} hunted</span>
-                  <span title="Items searched for upgrades">{counts.upgraded} upgraded</span>
-                </div>
-              {/if}
+          {#if cardTab[app] === 'overview'}
+            <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
               {#if cap}
                 <div class="cap small">
                   <span class:error={cap.commands_this_hour >= cap.limit}>
@@ -229,38 +221,25 @@
                   </div>
                 </div>
               {/if}
-              <div class="row-actions">
-                {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
-                <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
-                  disabled={!i.enabled || i.paused || i.state === 'running'} />
-                {#if i.import_path}
-                  <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
-                {/if}
-                {#if i.paused}
-                  <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
-                {:else}
-                  <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
-                {/if}
-              </div>
               {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
-              {#if library[i.instance_id]}
-                {@const lib = library[i.instance_id]!}
-                <dl class="card-stats" aria-label={`${i.name} library`}>
-                  <div title={`Monitored ${units[app]} not downloaded yet`}><dt>Missing</dt><dd>{count(lib.missing)}</dd></div>
-                  <div title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches (see the Upgrades tab)`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd></div>
-                  <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Next {lib.upcoming_days} days</dt><dd>{count(lib.upcoming)}</dd></div>
-                  <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
-                </dl>
-              {/if}
             </div>
-          {/each}
-          </div>
-          {#if cardTab[app] === 'history'}
+          {:else if cardTab[app] === 'history'}
             <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
           {:else if cardTab[app] === 'upgrades'}
-            <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}><ArrUpgrades {app} instances={rows} /></div>
+            <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}>
+              {#key i.instance_id}<ArrUpgrades {app} instance={i} />{/key}
+            </div>
           {:else if cardTab[app] === 'logs'}
-            <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={rows} /></div>
+            <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>
+          {/if}
+          {#if library[i.instance_id]}
+            {@const lib = library[i.instance_id]!}
+            <dl class="card-stats card-foot" aria-label={`${i.name} library`}>
+              <div title={`Monitored ${units[app]} not downloaded yet`}><dt>Missing</dt><dd>{count(lib.missing)}</dd></div>
+              <div title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches (see the Upgrades tab)`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd></div>
+              <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Next {lib.upcoming_days} days</dt><dd>{count(lib.upcoming)}</dd></div>
+              <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
+            </dl>
           {/if}
         {/if}
       </section>
