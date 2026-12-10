@@ -3,11 +3,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  // Bootstrap Icons (MIT), drawn as a CSS mask so they take the text colour without rendering raw SVG markup.
-  import tv from 'bootstrap-icons/icons/tv.svg?url';
-  import film from 'bootstrap-icons/icons/film.svg?url';
-  import music from 'bootstrap-icons/icons/music-note-beamed.svg?url';
-  import download from 'bootstrap-icons/icons/cloud-arrow-down.svg?url';
+  import { tv, film, music, download } from './lib/icons';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);

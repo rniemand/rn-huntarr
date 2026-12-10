@@ -4,6 +4,8 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import type { SabInstance } from '../lib/sabnzbd';
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
+  import IconButton from '../components/IconButton.svelte';
+  import * as icons from '../lib/icons';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
@@ -122,8 +124,11 @@
           {#if rows.length}
             <span class="muted small">{totals.hunted} hunted · {totals.upgraded} upgraded</span>
             <span class="spacer"></span>
-            <button onclick={() => runApp(app)} disabled={!rows.some((r) => r.enabled && !r.paused)}>Run now</button>
-            <button class="link small" onclick={() => resetStats(app)}>Reset counters</button>
+            <div class="icon-row">
+              <IconButton icon={icons.runNow} label={`Run a cycle now for every enabled ${appTitles[app]} instance`}
+                onclick={() => runApp(app)} disabled={!rows.some((r) => r.enabled && !r.paused)} />
+              <IconButton icon={icons.reset} label={`Reset ${appTitles[app]} counters`} onclick={() => resetStats(app)} />
+            </div>
           {/if}
         </header>
 
@@ -150,7 +155,7 @@
                     {cap.commands_this_hour} / {cap.limit} searches this hour
                     {#if cap.cap_override !== null}
                       <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
-                      <button type="button" class="link small" onclick={() => clearOverride(i)}>Clear</button>
+                      <IconButton icon={icons.clear} label="Clear the scheduled limit" onclick={() => clearOverride(i)} />
                     {/if}
                   </span>
                   <div class="bar {level(cap)}" role="meter" aria-label="Searches this hour" aria-valuemin="0"
@@ -160,12 +165,13 @@
                 </div>
               {/if}
               <div class="row-actions">
-                {#if i.api_url}<a class="button" href={i.api_url} target="_blank" rel="noopener noreferrer">Open</a>{/if}
-                <button onclick={() => runInstance(i)} disabled={!i.enabled || i.paused || i.state === 'running'}>Run now</button>
+                {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
+                <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
+                  disabled={!i.enabled || i.paused || i.state === 'running'} />
                 {#if i.paused}
-                  <button onclick={() => resume(i)}>Resume</button>
+                  <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
                 {:else}
-                  <button onclick={() => pause(i)} disabled={!i.enabled}>Pause</button>
+                  <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
                 {/if}
               </div>
               {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}

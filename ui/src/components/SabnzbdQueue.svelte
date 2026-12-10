@@ -2,6 +2,8 @@
   import { onDestroy } from 'svelte';
   import { get, post, message } from '../lib/api';
   import { speed, type SabInstance, type SabQueueResult } from '../lib/sabnzbd';
+  import IconButton from './IconButton.svelte';
+  import * as icons from '../lib/icons';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while shown.
   let { instance }: { instance: SabInstance } = $props();
@@ -57,14 +59,16 @@
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
     <span class="status small" class:error={result?.online === false && instance.enabled}>{statusLine}</span>
     <span class="spacer"></span>
-    {#if instance.api_url}<a class="button" href={instance.api_url} target="_blank" rel="noopener noreferrer">Open</a>{/if}
-    {#if queue}
-      {#if queue.paused}
-        <button class="primary" disabled={busy} onclick={() => setPaused(false)}>Resume all</button>
-      {:else}
-        <button disabled={busy} onclick={() => setPaused(true)}>Pause all</button>
+    <div class="icon-row">
+      {#if queue}
+        {#if queue.paused}
+          <IconButton icon={icons.play} tone="primary" label="Resume the whole queue" disabled={busy} onclick={() => setPaused(false)} />
+        {:else}
+          <IconButton icon={icons.pause} label="Pause the whole queue" disabled={busy} onclick={() => setPaused(true)} />
+        {/if}
       {/if}
-    {/if}
+      {#if instance.api_url}<IconButton icon={icons.open} label={`Open ${instance.name} in a new tab`} href={instance.api_url} />{/if}
+    </div>
   </header>
   {#if actionError}<p class="error small" role="alert">{actionError}</p>{/if}
 
@@ -94,9 +98,9 @@
                 <td>{item.category ?? '—'}</td>
                 <td>
                   {#if item.status === 'Paused'}
-                    <button disabled={busy} onclick={() => setPaused(false, item.id)}>Resume</button>
+                    <IconButton icon={icons.play} label="Resume this download" disabled={busy} onclick={() => setPaused(false, item.id)} />
                   {:else}
-                    <button disabled={busy} onclick={() => setPaused(true, item.id)}>Pause</button>
+                    <IconButton icon={icons.pause} label="Pause this download" disabled={busy} onclick={() => setPaused(true, item.id)} />
                   {/if}
                 </td>
               </tr>

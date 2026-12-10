@@ -9,8 +9,11 @@
     "check": "svelte-check"
   },
   "devDependencies": {
+    "@popperjs/core": "^2.11.8",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",
+    "@types/bootstrap": "^5.2.11",
+    "bootstrap": "^5.3.9",
     "bootstrap-icons": "^1.13.2",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
