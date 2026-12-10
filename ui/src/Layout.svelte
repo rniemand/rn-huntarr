@@ -62,6 +62,7 @@
         {#each projectLinks as [href, label, icon] (href)}
           <a {href} target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
         {/each}
+        <span class="version muted small">v{version}</span>
       </div>
       <!-- UI-13: light/dark toggle; the label names the theme it switches to. -->
       <button class="theme" onclick={toggleTheme}>
@@ -73,7 +74,6 @@
           <IconButton icon={signOut} label="Sign out" onclick={() => logout()} />
         </div>
       {/if}
-      <span class="muted small">v{version}</span>
     </div>
   </nav>
 
