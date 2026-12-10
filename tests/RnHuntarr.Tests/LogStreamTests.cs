@@ -96,7 +96,7 @@ public sealed class LogStreamEndpointTests
         string? line;
         do line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
         while (line is not null && !line.Contains("started; config dir"));
-        Assert.Matches(@"^data: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d - .* - INFO - rn-huntarr .* started", line); // Program's start-up line
+        Assert.Matches(@"^data: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d - .* - INFO - RnHuntarr .* started", line); // Program's start-up line
     }
 
     [Theory]

@@ -1,4 +1,4 @@
-// Fetch wrapper for the rn-huntarr API: JSON in and out, the CSRF header on state-changing requests (SEC-05),
+// Fetch wrapper for the RnHuntarr API: JSON in and out, the CSRF header on state-changing requests (SEC-05),
 // and a hook for 401s so the app can go back to the login page.
 
 export class ApiError extends Error {

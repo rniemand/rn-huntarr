@@ -218,7 +218,7 @@
         <p class="muted small">No sign-in from 127.x, 10.x, 172.16–31.x, 192.168.x and local IPv6 addresses. Behind a reverse proxy, add it under trusted proxies, or every visitor counts as remote.</p>
       {/if}
       <label class="field" for="settings-trusted_proxies">
-        <span>Trusted proxy IPs/CIDRs <Help text="Reverse proxies allowed to tell rn-huntarr the real client address (X-Forwarded-For). One per line, e.g. 172.18.0.0/16. Leave empty if you use no proxy." /></span>
+        <span>Trusted proxy IPs/CIDRs <Help text="Reverse proxies allowed to tell RnHuntarr the real client address (X-Forwarded-For). One per line, e.g. 172.18.0.0/16. Leave empty if you use no proxy." /></span>
         <textarea id="settings-trusted_proxies" rows="3" bind:value={proxies} placeholder="One per line"></textarea>
       </label>
       {#if fieldErrors.trusted_proxies}<p class="error small">{fieldErrors.trusted_proxies[0]}</p>{/if}

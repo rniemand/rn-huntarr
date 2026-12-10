@@ -11,7 +11,7 @@ public sealed class UiHostingTests : IAsyncDisposable
     public UiHostingTests()
     {
         Directory.CreateDirectory(Path.Combine(_webRoot, "assets"));
-        File.WriteAllText(Path.Combine(_webRoot, "index.html"), "<!doctype html><title>rn-huntarr</title>");
+        File.WriteAllText(Path.Combine(_webRoot, "index.html"), "<!doctype html><title>RnHuntarr</title>");
         File.WriteAllText(Path.Combine(_webRoot, "assets", "index-abc123.js"), "console.log(1)");
         _app = new TestApp(settings: new() { ["webroot"] = _webRoot });
     }
@@ -24,7 +24,7 @@ public sealed class UiHostingTests : IAsyncDisposable
         var response = await _app.CreateClient().GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
-        Assert.Contains("<title>rn-huntarr</title>", await response.Content.ReadAsStringAsync());
+        Assert.Contains("<title>RnHuntarr</title>", await response.Content.ReadAsStringAsync());
         Assert.Equal("no-cache", response.Headers.CacheControl!.ToString());
         Assert.True(response.Headers.Contains("Content-Security-Policy"));
     }
@@ -33,7 +33,7 @@ public sealed class UiHostingTests : IAsyncDisposable
     public async Task Other_pages_serve_the_app_once_signed_in()
     {
         var response = await _app.Api().GetAsync("/apps/sonarr");
-        Assert.Contains("<title>rn-huntarr</title>", await response.Content.ReadAsStringAsync());
+        Assert.Contains("<title>RnHuntarr</title>", await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _app.Api().GetAsync("/api/nope")).StatusCode); // unknown API stays 404
     }
 

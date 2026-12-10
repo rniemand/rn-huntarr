@@ -52,7 +52,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 // §16: the API description, so it can be scripted. Behind sign-in like the rest of /api.
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 {
-    doc.Info = new() { Title = "rn-huntarr API", Version = SystemEndpoints.Version.Split('+')[0],
+    doc.Info = new() { Title = "RnHuntarr API", Version = SystemEndpoints.Version.Split('+')[0],
         Description = "Session cookie auth (POST /api/auth/login); non-GET requests need the X-CSRF-Token header echoing the XSRF-TOKEN cookie." };
     return Task.CompletedTask;
 }));
@@ -67,7 +67,7 @@ using (var scope = app.Services.CreateScope())
     Auth.ResetIfRequested(app.Configuration, db, app.Logger);
     levelSwitch.ApplyDebugMode(db.GeneralSettings.Single().DebugMode);
 }
-app.Logger.LogInformation("rn-huntarr {Version} started; config dir {ConfigDir}", SystemEndpoints.Version, configDir);
+app.Logger.LogInformation("RnHuntarr {Version} started; config dir {ConfigDir}", SystemEndpoints.Version, configDir);
 
 Auth.UseAuth(app);
 app.MapOpenApi("/api/openapi.json");

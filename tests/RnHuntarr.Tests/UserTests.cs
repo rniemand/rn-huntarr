@@ -97,7 +97,7 @@ public sealed class UserApiTests : IAsyncDisposable
     {
         var setup = await Body(await _http.PostAsync("/api/user/2fa/setup", null));
         var secret = setup.GetProperty("secret").GetString()!;
-        Assert.StartsWith("otpauth://totp/rn-huntarr%3Atester?secret=" + secret, setup.GetProperty("otpauth_uri").GetString());
+        Assert.StartsWith("otpauth://totp/RnHuntarr%3Atester?secret=" + secret, setup.GetProperty("otpauth_uri").GetString());
         Assert.StartsWith("data:image/png;base64,", setup.GetProperty("qr_code").GetString());
         var verify = await _http.PostAsJsonAsync("/api/user/2fa/verify", new { code = Code(secret) });
         Assert.Equal(HttpStatusCode.OK, verify.StatusCode);

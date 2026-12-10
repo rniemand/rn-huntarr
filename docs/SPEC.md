@@ -1,4 +1,4 @@
-# rn-huntarr — Product Specification & Requirements
+# RnHuntarr — Product Specification & Requirements
 
 **Status:** Draft v5 (decisions applied, see §19) · **Date:** 2026-12-09
 **Source analysed:** [elfhosted/newtarr](https://github.com/elfhosted/newtarr) @ `adfd605` (a fork of Huntarr v6.6.3, Python/Flask, ~37k lines incl. UI)

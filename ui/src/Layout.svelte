@@ -41,11 +41,11 @@
 <div class="shell">
   <header class="topbar">
     <button class="menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>☰</button>
-    <span class="brand">rn-huntarr</span>
+    <span class="brand">RnHuntarr</span>
   </header>
 
   <nav class="sidebar" class:open={menuOpen} aria-label="Main">
-    <a class="brand" href="/">rn-huntarr</a>
+    <a class="brand" href="/">RnHuntarr</a>
     <a href="/" class:active={route.path === '/'}>Home</a>
     <span class="group">Apps</span>
     {#each apps as [href, label, icon] (href)}

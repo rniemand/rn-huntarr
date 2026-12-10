@@ -71,7 +71,7 @@
 
 <main class="center">
   <div class="card narrow">
-    <h1>Set up rn-huntarr</h1>
+    <h1>Set up RnHuntarr</h1>
     <ol class="steps">
       {#each steps as s (s)}
         <li class:current={s === step} class:past={steps.indexOf(s) < steps.indexOf(step)}>{titles[s]}</li>

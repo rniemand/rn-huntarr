@@ -313,7 +313,7 @@ public static class Auth
         {
             if (IsApi(ctx.Request)) return Results.NotFound();
             var index = env.WebRootFileProvider.GetFileInfo("index.html");
-            if (!index.Exists) return Results.Text("rn-huntarr: the UI is not built. Run `npm run build` in ui/.");
+            if (!index.Exists) return Results.Text("RnHuntarr: the UI is not built. Run `npm run build` in ui/.");
             ctx.Response.Headers.CacheControl = "no-cache"; // always pick up a new build
             return Results.File(index.CreateReadStream(), "text/html; charset=utf-8");
         }

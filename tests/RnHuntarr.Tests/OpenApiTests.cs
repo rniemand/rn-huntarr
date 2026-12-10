@@ -16,7 +16,7 @@ public sealed class OpenApiTests : IAsyncDisposable
     {
         var doc = await _app.Api().GetFromJsonAsync<JsonElement>("/api/openapi.json");
         Assert.StartsWith("3.", doc.GetProperty("openapi").GetString());
-        Assert.Equal("rn-huntarr API", doc.GetProperty("info").GetProperty("title").GetString());
+        Assert.Equal("RnHuntarr API", doc.GetProperty("info").GetProperty("title").GetString());
         var paths = doc.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
         foreach (var path in new[] { "/api/status", "/api/settings/general", "/api/instances/{id}", "/api/history", "/api/schedules",
                      "/api/sabnzbd/instances", "/api/user/2fa/setup", "/api/auth/login", "/api/logs/stream" })

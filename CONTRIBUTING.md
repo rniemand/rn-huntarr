@@ -1,4 +1,4 @@
-# Contributing to rn-huntarr
+# Contributing to RnHuntarr
 
 Thanks for helping out. Bug reports, ideas and pull requests are all welcome.
 
@@ -7,7 +7,7 @@ Thanks for helping out. Bug reports, ideas and pull requests are all welcome.
 Open an [issue](https://github.com/rniemand/rn-huntarr/issues) and include:
 
 - what you expected and what happened instead;
-- your rn-huntarr version (bottom of the sidebar) and the versions of the *arr apps involved;
+- your RnHuntarr version (bottom of the sidebar) and the versions of the *arr apps involved;
 - relevant lines from **Logs** (turn on **Settings → General → Enable verbose logging** for more detail).
   Remove API keys and host names you don't want to share.
 
@@ -15,7 +15,7 @@ Open an [issue](https://github.com/rniemand/rn-huntarr/issues) and include:
 
 | Path | What's there |
 |---|---|
-| `docs/SPEC.md` | What rn-huntarr does. Every behaviour has a stable requirement ID (`HUNT-04`, `UI-09`, …) and design decisions are listed in §19 |
+| `docs/SPEC.md` | What RnHuntarr does. Every behaviour has a stable requirement ID (`HUNT-04`, `UI-09`, …) and design decisions are listed in §19 |
 | `docs/PLAN.md` | The work, split into small slices (`S01`, `S02`, …), with a progress table and implementation notes |
 | `src/RnHuntarr` | The ASP.NET Core app (.NET 10): minimal APIs, the hunt engine, EF Core on SQLite |
 | `ui` | The web UI (Svelte 5 + TypeScript, built with Vite into `src/RnHuntarr/wwwroot`) |
@@ -57,7 +57,7 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
 
 ## Ground rules
 
-- **No code from Huntarr or newtarr.** They are GPL-3.0 and rn-huntarr is MIT, so copying their code is not
+- **No code from Huntarr or newtarr.** They are GPL-3.0 and RnHuntarr is MIT, so copying their code is not
   allowed. Work from the behaviour described in `docs/SPEC.md`.
 - **Security matters.** API keys are never sent back to the browser, every write needs the CSRF header, and
   destructive actions ask for confirmation. Keep it that way.

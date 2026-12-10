@@ -1,4 +1,4 @@
-# rn-huntarr
+# RnHuntarr
 
 > [!IMPORTANT]
 > 🤖 **This project is 100% AI vibecoded.** Every line of code, test and doc was written by
@@ -9,7 +9,7 @@
 [![Docker Hub](https://img.shields.io/docker/pulls/niemandr/rn-huntarr?logo=docker&label=docker%20pulls)](https://hub.docker.com/repository/docker/niemandr/rn-huntarr)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-rn-huntarr keeps your *arr apps searching for **missing** and **upgradable** media, a little at a time, so your
+RnHuntarr keeps your *arr apps searching for **missing** and **upgradable** media, a little at a time, so your
 indexers don't get hammered. It's a from-scratch replacement for Huntarr, built with .NET 10 and Svelte 5, and runs
 as a single small Docker container.
 
@@ -17,7 +17,7 @@ as a single small Docker container.
 
 ## Supported apps
 
-| App | What rn-huntarr does |
+| App | What RnHuntarr does |
 |---|---|
 | **Sonarr** (v3 API) | Searches missing and cutoff-unmet episodes, as episodes, season packs or whole shows |
 | **Radarr** (v3 API) | Searches missing and cutoff-unmet films, by release date type |
@@ -71,7 +71,7 @@ Up to 9 instances of each, each with its own settings.
 3. Open <http://localhost:9705>, create your account, then add your instances under **Apps** (URL and API key,
    then **Test connection**).
 
-Everything rn-huntarr stores (database, keys, logs) lives in `./config`.
+Everything RnHuntarr stores (database, keys, logs) lives in `./config`.
 
 <details>
 <summary>More Docker options</summary>
@@ -103,7 +103,7 @@ test it, and what a good pull request looks like.
 
 ## Acknowledgements
 
-rn-huntarr follows the ideas of Huntarr and newtarr but contains no code from either: it was written from a
+RnHuntarr follows the ideas of Huntarr and newtarr but contains no code from either: it was written from a
 behaviour specification ([docs/SPEC.md](docs/SPEC.md)).
 
 ## License

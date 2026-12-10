@@ -5,7 +5,7 @@ umask 077 # new files 0600, directories 0700
 
 if [ "$(id -u)" = "0" ]; then
     if [ "$PUID" = "0" ] || [ "$PGID" = "0" ]; then
-        echo "PUID/PGID must not be 0: rn-huntarr does not run as root." >&2
+        echo "PUID/PGID must not be 0: RnHuntarr does not run as root." >&2
         exit 1
     fi
     mkdir -p /config

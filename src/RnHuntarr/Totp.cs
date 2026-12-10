@@ -38,7 +38,7 @@ public static class Totp
 
     /// <summary>The otpauth:// URI authenticator apps read from the QR code.</summary>
     public static string Uri(string secret, string account) =>
-        $"otpauth://totp/{System.Uri.EscapeDataString("rn-huntarr:" + account)}?secret={secret}&issuer=rn-huntarr&algorithm=SHA1&digits=6&period={StepSeconds}";
+        $"otpauth://totp/{System.Uri.EscapeDataString("RnHuntarr:" + account)}?secret={secret}&issuer=RnHuntarr&algorithm=SHA1&digits=6&period={StepSeconds}";
 
     public static string Base32(byte[] data)
     {

@@ -47,7 +47,7 @@
 <svelte:window onclick={interceptLinks} />
 
 {#if loadError}
-  <main class="center"><p class="error">Can't reach rn-huntarr: {loadError}</p></main>
+  <main class="center"><p class="error">Can't reach RnHuntarr: {loadError}</p></main>
 {:else if !session.ready}
   <main class="center"><p class="muted">Loading…</p></main>
 {:else if route.path === '/setup'}
