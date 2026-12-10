@@ -66,6 +66,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S54 | Hourly searches bar split by missing and upgrade | M5 Download clients | done |
 | S55 | Sonarr automatic import from a folder | M5 Download clients | done |
 | S56 | Radarr and Lidarr automatic import | M5 Download clients | done |
+| S57 | Logs tab on the Home app cards | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -451,12 +452,18 @@ Also in S28:
 - **Build:** `Instance.ImportCommands` maps each app to its scan command (validation and the endpoint both use it); the Import folder field on every instance card, with an app-specific example; README feature line; `ImportTests` covers Radarr, Lidarr and the Readarr rejection.
 - **Done when:** `dotnet test` and the UI build are green; README screenshots retaken with import folders set.
 
+### S57 Logs tab on the Home app cards
+- **Spec:** ALOG-01, ALOG-02, STAT-06
+- **Build:** `Arr/ArrLogEndpoints.cs` (`GET /api/instances/{id}/arr-logs`); `components/ArrLogs.svelte` as the third card tab, mounted only while open; `ArrLogTests`.
+- **Done when:** `dotnet test` and the UI build are green; v3 and v1 paths, `after`, and the 404/409/502 cases covered by tests; loading, following new lines, switching instance and stopping on tab close checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S57:** Polled (every 5 s, `after` the last id) rather than streamed: the *arr REST API has no log stream endpoint. Only the newest 100 entries are read per poll, so a burst of more than 100 lines within 5 s leaves a gap. Entries come from the *arr's log database, which holds INFO and above unless its log level is raised. Checked in the browser against the stand-ins (which now serve a log that grows every 4 s); not tried against a real *arr. Switching instance first carried over the old instance's last id; the reload now hangs off an `$effect` on the chosen instance. No README screenshot change.
 - **S56:** Radarr uses `DownloadedMoviesScan` and Lidarr `DownloadedAlbumsScan`, the same commands their own "drone factory" style folder import uses; both take `path`. Checked against the stand-ins: the import endpoint returned 200 for Sonarr, Radarr and Lidarr. Not tried against a real Radarr or Lidarr. The S55 Sonarr-only check is gone; Readarr is now the only app that rejects an import folder. README screenshots retaken: Sonarr, Radarr and Lidarr in the shots config have import folders, so Home shows the button and the Sonarr settings shot shows the field.
 - **S55:** Uses Sonarr's `DownloadedEpisodesScan` command, which imports a folder the same way Sonarr does for completed downloads (its "manual import" screen is interactive, so not usable here). Sonarr's default import mode applies (move for files not from a download client). The button only starts the command and doesn't wait; check Sonarr's activity for the outcome. Checked in the browser against the stand-in Sonarr (it had to start reading request bodies, as .NET sends JSON chunked). Not tried against a real Sonarr; README screenshots not retaken.
 - **S54:** Missing is blue (the accent), upgrade purple, so neither reads as the old good/warn/bad fill. That drops the amber ≥80 % bar state; the count text turns red once the cap is reached instead, and the CAP-03 log warning at 80 % is unchanged. The old whole-bar native title (items this hour) is gone; items are in the segment tooltips. README screenshots retaken with an upgrade share seeded for this hour.

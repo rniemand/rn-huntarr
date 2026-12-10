@@ -79,6 +79,7 @@ app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
 app.MapStatsEndpoints();
 app.MapLogEndpoints();
+app.MapArrLogEndpoints();
 app.MapHistoryEndpoints();
 app.MapStateEndpoints();
 app.MapScheduleEndpoints();

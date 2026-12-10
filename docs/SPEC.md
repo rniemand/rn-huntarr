@@ -353,7 +353,7 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **STAT-03** Home dashboard ("Live Hunts Executed"): one card per app (unconfigured apps dimmed) listing its instances with connection status (online/offline/disabled/paused, `GET /api/status` checked with ≤5 s timeout), hunted/upgraded counters, hourly-cap meter, "run now" buttons, and an Open button that opens the instance URL in a new tab.
 - **STAT-04** MUST show per instance: idle / running / sleeping, last cycle result, and "next cycle at".
 - **STAT-05** Each instance row on Home ends with live library counts read from the *arr: Missing (`wanted/missing`, monitored), Cutoff unmet (`wanted/cutoff`, monitored), Upcoming (`calendar`, next 7 days for Sonarr, 30 for Radarr/Lidarr) and Queued (§8.2). `GET /api/library-stats` → `[{instance_id, online, error, counts: {missing, cutoff_unmet, upcoming, upcoming_days, queue}}]`; a count the *arr has no endpoint for (404) is null and shown as "—". Refreshed once a minute; hidden when the instance can't be read.
-- **STAT-06** Each configured app card on Home (not SABnzbd) has tabs **Overview** (default: the instance rows) and **History** (that app's history, 10 per page with prev/next and a link to the History page). The card header (totals, run-now, reset) stays above the tabs. History is only fetched while its tab is open, and again each time it is reopened.
+- **STAT-06** Each configured app card on Home (not SABnzbd) has tabs **Overview** (default: the instance rows), **History** and **Logs** (ALOG-02) (that app's history, 10 per page with prev/next and a link to the History page). The card header (totals, run-now, reset) stays above the tabs. History is only fetched while its tab is open, and again each time it is reopened.
 
 ## 12. Scheduler — `SCHED`
 
@@ -375,6 +375,8 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **LOG-03** `GET /api/logs/stream?app=all|system|<app>&instance=<id>?` Server-Sent Events: on connect send the last ~5 KB, then tail new lines (≤100 lines per read), prefix `[APP]` in `all` mode, keep-alive comment every ~15 s, max 10 concurrent streams (429 beyond), `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
 - **LOG-04** UI Logs page: app selector (All, each app, System), instance filter, level filter, connection status indicator, auto-scroll toggle, client-side search with result count and clear, clear view button, level colouring. Lines MUST be rendered as text.
 - **LOG-05** API keys MUST be redacted from all logs.
+- **ALOG-01** (S57, at the user's request) `GET /api/instances/{id}/arr-logs?after=<id>` reads the instance's own log (`GET /api/{v}/log?page=1&pageSize=100&sortKey=time&sortDirection=descending`) and returns the entries newer than `after`, oldest first: `{id, time, level, logger, message, exception}`. 409 with no URL or key, 502 with an ArrErrors message when the *arr fails.
+- **ALOG-02** Home app cards get a third tab, **Logs**: the newest entries of one instance (a picker when the app has several), as text in a fixed-height, scrollable, resizable box coloured by level (debug/trace muted, warn amber, error/fatal red, exceptions under their entry). While the tab is open it asks for newer entries every 5 s and keeps the last 500; it follows new lines only when scrolled to the bottom. Closing the tab stops polling.
 
 ## 14. Authentication & user — `AUTH`
 
@@ -459,6 +461,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
+| `GET /api/instances/{id}/arr-logs` | The instance's own log (ALOG-01) | — |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode` | §14 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
 | `GET /api/user`, `PUT /api/user/username`, `PUT /api/user/password`, `POST /api/user/2fa/setup`, `POST /api/user/2fa/verify`, `POST /api/user/2fa/disable` | §14 | `/api/user/*` |
 

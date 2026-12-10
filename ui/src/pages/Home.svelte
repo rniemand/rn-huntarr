@@ -7,6 +7,7 @@
   import IconButton from '../components/IconButton.svelte';
   import Tabs from '../components/Tabs.svelte';
   import AppHistory from '../components/AppHistory.svelte';
+  import ArrLogs from '../components/ArrLogs.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
 
@@ -31,7 +32,7 @@
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
-  const cardTabs = [['overview', 'Overview'], ['history', 'History']] as const;
+  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['logs', 'Logs']] as const; // ALOG-02
   let cardTab = $state<Record<AppName, (typeof cardTabs)[number][0]>>({ sonarr: 'overview', radarr: 'overview', lidarr: 'overview' });
 
   // Separate from load(): every instance is asked four questions, so this runs half as often.
@@ -255,6 +256,8 @@
           </div>
           {#if cardTab[app] === 'history'}
             <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
+          {:else if cardTab[app] === 'logs'}
+            <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={rows} /></div>
           {/if}
         {/if}
       </section>
