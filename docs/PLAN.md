@@ -50,6 +50,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S38 | Standard form controls and UI polish | M5 Download clients | done |
 | S39 | GitHub and Docker Hub links in the sidebar | M5 Download clients | done |
 | S40 | User page tabs and modals | M5 Download clients | done |
+| S41 | README, screenshots and contributing guide | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -356,12 +357,17 @@ Also in S28:
 - **Build:** `components/Modal.svelte` (Scheduling moved onto it); Account / Two-factor tabs on `User.svelte` with each change in a modal.
 - **Done when:** UI build and svelte-check are clean; username change (wrong and right password), 2FA on and off, Escape, and the Scheduling modal checked in the browser.
 
+### S41 README, screenshots and contributing guide
+- **Build:** README with the AI-written banner, supported apps, features, screenshots and a short quick start; `CONTRIBUTING.md`; screenshots in `docs/images`.
+- **Done when:** the README renders on GitHub and every link and image path resolves.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S41:** Docs only. Screenshots taken with headless Chrome (1400 px wide) against stand-in *arr/SABnzbd servers, made-up titles and no-login mode on a throwaway config; to retake them, seed the same way. The image publishing steps moved from the README to CONTRIBUTING.
 - **S40:** UI only. 2FA was switched on and off in the browser with real TOTP codes. Opening a modal clears its fields and the last note.
 - **S39:** Bootstrap Icons has no Docker logo, so Docker Hub uses `box-seam`.
 - **S38:** UI only. Audit found inputs and selects at different heights, the textarea styled on one page only, unthemed checkboxes, no focus ring on selects/textareas, boxed fieldsets inside cards, three card-heading sizes, and per-page copies of form/label/checkbox rules. Settings sections are `fieldset.card`; the Scheduling Days legend is styled as a label (it captions a field, not a section).
