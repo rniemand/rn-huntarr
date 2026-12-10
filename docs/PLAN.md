@@ -58,6 +58,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S46 | Instance row hover on Home | M5 Download clients | done |
 | S47 | Single-instance app cards carry status in the title | M5 Download clients | done |
 | S48 | Display name "RnHuntarr", UI hosting test fix | M5 Download clients | done |
+| S49 | SABnzbd history tab on the Home card | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -403,12 +404,18 @@ Also in S28:
 - **Build:** user-facing text says "RnHuntarr" (page title, sidebar brand, setup heading, messages, OpenAPI title, TOTP issuer, start-up log line, README/CONTRIBUTING/SPEC prose); `TestApp` applies the `webroot` setting to the environment; all README screenshots retaken.
 - **Done when:** `dotnet test` and the UI build are green; the hosting tests fail with a fixture title the built `index.html` does not have, before the fix, and pass after it.
 
+### S49 SABnzbd history tab on the Home card
+- **Spec:** SAB-08
+- **Build:** `SabnzbdClient.GetHistory` (`mode=history&start&limit`), `GET /api/sabnzbd/instances/{id}/history?page=&page_size=`, `tests/Fixtures/sabnzbd/history.json`, `SabnzbdHistory.svelte`, Queue/History tabs in `SabnzbdQueue.svelte`.
+- **Done when:** `dotnet test` and the UI build are green; paging, status badges and switching tabs checked in the browser against a stand-in SABnzbd.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S49:** The tab is on the Home card, not the Apps → SABnzbd page, which stays connection settings only (D-28). History is read live from SABnzbd, never stored, and only when the tab opens. `completed` is a Unix time and 0 while post-processing, shown as "—"; the total is the larger of `noofslots` and what the page reached. Page sizes reuse `HistoryEndpoints.ClampPageSize`. The card's narrow last column rule is scoped to the queue table (`.sab .queue`). Not tried against a real SABnzbd yet.
 - **S48:** Identifiers keep "rn-huntarr": image and container names, URLs, `rn-huntarr.db` and log file names, the *arr user agent and the data-protection application name (changing it would invalidate the key ring and every session). Existing 2FA enrolments keep their old authenticator label. Minimal hosting fixes the web root when the builder is created, so `UseSetting("webroot")` in `WebApplicationFactory` was ignored and `UiHostingTests` read the built `wwwroot`; a clean clone with no UI build passes `dotnet test`. Deleting `wwwroot` after a build leaves a stale static web assets manifest that stops the host starting, even after `dotnet build`; that is a local build artifact, not a code fault. Home screenshot is now 1400x1310.
 - **S47:** UI only. Cards with several instances keep per-row name, status and counts; only a single instance moves into the header. The SABnzbd card title stays a link (blue, underlined).
 - **S46:** UI only.
