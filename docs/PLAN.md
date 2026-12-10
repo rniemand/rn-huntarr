@@ -55,6 +55,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S43 | Overview and History tabs on Home app cards | M5 Download clients | done |
 | S44 | Home card tab styling | M5 Download clients | done |
 | S45 | Compact tables with row hover | M5 Download clients | done |
+| S46 | Instance row hover on Home | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -385,12 +386,18 @@ Also in S28:
 - **Build:** global table rules in `app.css`: 0.875 rem text, tighter cell padding, small uppercase muted headers, a subtle row hover, no rule under the last row; README screenshots retaken.
 - **Done when:** UI build is clean; History, Home card history and the SABnzbd queue checked in the browser.
 
+### S46 Instance row hover on Home
+- **Spec:** UI-09
+- **Build:** `.instance-row` gets the table row hover; it bleeds 0.5 rem past the content (negative margin, matching padding) so text stays where it was.
+- **Done when:** UI build is clean; hover checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S46:** UI only.
 - **S45:** UI only. The phone-width table font override was dropped (the base size is now smaller than it). Home screenshot is now 1400x1290 to fit the card tabs.
 - **S44:** UI only. The double rule was the tab strip's bottom border plus the first instance row's top border. Page-level tabs keep the underline style; only `.app-card .tabs` changed.
 - **S43:** UI only, no new endpoint (uses `GET /api/history?app=`). Unconfigured app cards keep their "Not configured" line without tabs.
