@@ -321,8 +321,9 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **HIST-01** Each hunt appends `{timestamp, display_name, entity_key, instance_id, app, operation: missing|upgrade, items_in_command}` (older rows may have app `swaparr` / operation `swaparr_removed`; they show under All). Instance name is joined at read time (renames keep history).
 - **HIST-02** `GET /api/history?app=&instance_id=&search=&page=&page_size=` (no `app` = all) → `{entries[] (+how_long_ago "N minutes ago"), total_entries, total_pages, current_page}`; page sizes 10/20/30/50/100/250/1000 (default 20); search is case-insensitive over name, instance name and id; page clamped to range.
 - **HIST-03** `DELETE /api/history?app=&instance_id=` clears history (UI confirmation required).
-- **HIST-04** UI History page: app filter (All, each app), search box, page-size select, table *Processed Information · Operation · ID · Instance · How long ago*, prev/next pagination, Clear button, empty and loading states.
+- **HIST-04** UI History page: app tabs (All, each app; HIST-06), search box, page-size select, table *Processed Information · Operation · ID · Instance · How long ago*, prev/next pagination, Clear button, empty and loading states.
 - **HIST-05** MUST have retention: `history_retention_days` (§5.2, default 90), pruned daily (upstream grows unbounded).
+- **HIST-06** The History page has tabs All / Sonarr / Radarr / Lidarr in place of the app filter; search, page size and Clear apply to the open tab.
 
 ## 11. Statistics & dashboard — `STAT`
 

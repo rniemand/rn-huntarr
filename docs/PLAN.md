@@ -46,6 +46,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S34 | Scheduling tabs and add modal | M5 Download clients | done |
 | S35 | Settings tabs | M5 Download clients | done |
 | S36 | App page tabs | M5 Download clients | done |
+| S37 | History tabs | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -332,12 +333,18 @@ Also in S28:
 - **Build:** instance tabs plus App defaults on `AppPage.svelte`; instance tabs on `Sabnzbd.svelte`; Add buttons in the page headers.
 - **Done when:** UI build and svelte-check are clean; first-tab selection, add, save, remove and the SABnzbd tabs checked in the browser.
 
+### S37 History tabs
+- **Spec:** HIST-06
+- **Build:** All / Sonarr / Radarr / Lidarr tabs on `History.svelte` replacing the App select.
+- **Done when:** UI build and svelte-check are clean; each tab's rows, the empty tab and the Clear scope checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S37:** UI only; the API is unchanged (`?app=`). Switching tabs goes back to page 1 and keeps the search text.
 - **S36:** UI only. The app page picks its first tab after loading (an `$effect` alone picked App defaults before the instances arrived); the effect still covers a removed instance.
 - **S35:** UI only. History retention moved next to System on the General tab (one field didn't warrant its own tab).
 - **S34:** UI only. Add errors stay in the modal; success closes it and shows "Added: …" above the list. The server-time line is a snippet shown in both the Schedules tab and the modal.

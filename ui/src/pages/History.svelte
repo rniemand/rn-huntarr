@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
+  import Tabs from '../components/Tabs.svelte';
 
-  // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history.
+  // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history. HIST-06: one tab per app.
   interface Entry {
     id: number;
     timestamp: string;
@@ -14,11 +16,11 @@
   }
   interface Page { entries: Entry[]; total_entries: number; total_pages: number; current_page: number }
 
-  const apps: [string, string][] = [['', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr']];
+  const apps = [['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr']] as const;
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
   const operations: Record<Entry['operation'], string> = { missing: 'Missing', upgrade: 'Upgrade' };
 
-  let app = $state('');
+  let app = $state<(typeof apps)[number][0]>('all');
   let search = $state('');
   let pageSize = $state(20);
   let pageNo = $state(1);
@@ -29,7 +31,7 @@
 
   function query(withPaging: boolean): string {
     const q = new URLSearchParams();
-    if (app) q.set('app', app);
+    if (app !== 'all') q.set('app', app);
     if (withPaging) {
       if (search.trim()) q.set('search', search.trim());
       q.set('page', String(pageNo));
@@ -56,7 +58,11 @@
     }
   }
 
-  load();
+  // Loads on the first run and whenever the tab changes.
+  $effect(() => {
+    void app;
+    untrack(refilter);
+  });
 
   let typing: ReturnType<typeof setTimeout> | undefined;
   function searched() {
@@ -78,7 +84,7 @@
   }
 
   async function clear() {
-    const scope = app ? `all ${apps.find(([v]) => v === app)![1]} history` : 'all history';
+    const scope = app !== 'all' ? `all ${apps.find(([v]) => v === app)![1]} history` : 'all history';
     if (!confirm(`Clear ${scope}? This cannot be undone.`)) return;
     try {
       const r = await api<{ deleted: number }>('DELETE', `/api/history${query(false)}`);
@@ -97,13 +103,10 @@
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
+<Tabs tabs={apps} bind:active={app} label="History by app" />
+
+<div role="tabpanel" id={`panel-${app}`} aria-labelledby={`tab-${app}`}>
 <div class="history-controls">
-  <label>
-    <span class="small muted">App</span>
-    <select bind:value={app} onchange={refilter}>
-      {#each apps as [value, label] (value)}<option {value}>{label}</option>{/each}
-    </select>
-  </label>
   <label class="grow">
     <span class="small muted">Search</span>
     <input type="search" bind:value={search} oninput={searched} placeholder="Title, instance or ID" />
@@ -121,7 +124,7 @@
 {:else if !data}
   <p class="muted">Loading…</p>
 {:else if data.total_entries === 0}
-  <p class="muted card">{search.trim() || app ? 'No history matches these filters.' : 'No history yet. Searches show up here once a cycle has run.'}</p>
+  <p class="muted card">{search.trim() ? 'No history matches this search.' : `No ${app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run.`}</p>
 {:else}
   <div class="table-wrap card" class:busy={loading}>
     <table>
@@ -147,6 +150,7 @@
     <button onclick={() => go(data!.current_page + 1)} disabled={loading || data.current_page >= data.total_pages}>Next</button>
   </div>
 {/if}
+</div>
 
 <style>
   .history-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 1rem; }
