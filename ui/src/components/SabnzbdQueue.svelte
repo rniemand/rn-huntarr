@@ -56,8 +56,9 @@
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
     <span class="status small" class:error={result?.online === false && instance.enabled}>{statusLine}</span>
+    <span class="spacer"></span>
+    {#if instance.api_url}<a class="button" href={instance.api_url} target="_blank" rel="noopener noreferrer">Open</a>{/if}
     {#if queue}
-      <span class="spacer"></span>
       {#if queue.paused}
         <button class="primary" disabled={busy} onclick={() => setPaused(false)}>Resume all</button>
       {:else}

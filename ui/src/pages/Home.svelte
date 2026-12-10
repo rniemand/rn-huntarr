@@ -160,6 +160,7 @@
                 </div>
               {/if}
               <div class="row-actions">
+                {#if i.api_url}<a class="button" href={i.api_url} target="_blank" rel="noopener noreferrer">Open</a>{/if}
                 <button onclick={() => runInstance(i)} disabled={!i.enabled || i.paused || i.state === 'running'}>Run now</button>
                 {#if i.paused}
                   <button onclick={() => resume(i)}>Resume</button>

@@ -3,6 +3,11 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
+  // Bootstrap Icons (MIT), inlined at build time so they take the text colour.
+  import tv from 'bootstrap-icons/icons/tv.svg?raw';
+  import film from 'bootstrap-icons/icons/film.svg?raw';
+  import music from 'bootstrap-icons/icons/music-note-beamed.svg?raw';
+  import download from 'bootstrap-icons/icons/cloud-arrow-down.svg?raw';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
@@ -13,10 +18,10 @@
     .catch(() => {});
 
   const apps = [
-    ['/apps/sonarr', 'Sonarr'],
-    ['/apps/radarr', 'Radarr'],
-    ['/apps/lidarr', 'Lidarr'],
-    ['/apps/sabnzbd', 'SABnzbd'],
+    ['/apps/sonarr', 'Sonarr', tv],
+    ['/apps/radarr', 'Radarr', film],
+    ['/apps/lidarr', 'Lidarr', music],
+    ['/apps/sabnzbd', 'SABnzbd', download],
   ];
   const links = $derived([
     ['/swaparr', 'Swaparr'],
@@ -44,8 +49,8 @@
     <a class="brand" href="/">rn-huntarr</a>
     <a href="/" class:active={route.path === '/'}>Home</a>
     <span class="group">Apps</span>
-    {#each apps as [href, label] (href)}
-      <a class="sub" {href} class:active={route.path === href}>{label}</a>
+    {#each apps as [href, label, icon] (href)}
+      <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true">{@html icon}</span>{label}</a>
     {/each}
     {#each links as [href, label] (href)}
       <a {href} class:active={route.path === href}>{label}</a>

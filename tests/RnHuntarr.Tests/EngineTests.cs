@@ -92,6 +92,7 @@ public sealed class EngineTests : IAsyncDisposable
         Assert.True(row["online"]!.GetValue<bool>());
         Assert.Equal("4.0.14.2939", row["version"]!.GetValue<string>());
         Assert.Equal("OK", row["last_result"]!.GetValue<string>());
+        Assert.StartsWith("http", row["api_url"]!.GetValue<string>()); // the Home Open link
         Assert.Equal(start.AddMilliseconds(Jitter).AddSeconds(900), row["next_cycle_at"]!.GetValue<DateTimeOffset>());
     }
 

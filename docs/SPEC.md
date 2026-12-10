@@ -354,7 +354,7 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 
 - **STAT-01** Lifetime counters per instance (rolled up per app): `hunted` ("Searches Triggered", items) and `upgraded` ("Upgrades Triggered", items); +1 per item, consistently (fixes DEF-04).
 - **STAT-02** `GET /api/stats` → `{apps:{app:{hunted, upgraded, instances:{id:{hunted, upgraded}}}}}`; `POST /api/stats/reset {app?, instance_id?}` resets an instance, an app or all (confirmation in UI).
-- **STAT-03** Home dashboard ("Live Hunts Executed"): one card per app (unconfigured apps dimmed) listing its instances with connection status (online/offline/disabled/paused, `GET /api/status` checked with ≤5 s timeout), hunted/upgraded counters, hourly-cap meter, and "run now" buttons.
+- **STAT-03** Home dashboard ("Live Hunts Executed"): one card per app (unconfigured apps dimmed) listing its instances with connection status (online/offline/disabled/paused, `GET /api/status` checked with ≤5 s timeout), hunted/upgraded counters, hourly-cap meter, "run now" buttons, and an Open button that opens the instance URL in a new tab.
 - **STAT-04** MUST show per instance: idle / running / sleeping, last cycle result, and "next cycle at".
 
 ## 12. Scheduler — `SCHED`
@@ -441,7 +441,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET/POST /api/apps/{app}/instances` | List / create instances (API key never returned, SEC-07) | `/api/settings/{app}` |
 | `GET/PUT/DELETE /api/instances/{id}` | Read / update / delete one instance | — |
 | `POST /api/instances/test-connection {app, api_url, api_key?, instance_id?}` | Probe `system/status`; `{success, message, version}` with friendly errors (DNS, refused, 401 bad key, 403, 404 not an *arr, 5xx, timeout). `instance_id` reuses the stored key | `/api/{app}/test-connection` |
-| `GET /api/status` | Per instance: enabled, paused, online, loop state, last/next cycle | `/api/status/{app}`, `/api/configured-apps` |
+| `GET /api/status` | Per instance: name, URL, enabled, paused, online, loop state, last/next cycle | `/api/status/{app}`, `/api/configured-apps` |
 | `POST /api/run-now/{app}`, `POST /api/run-now/instance/{id}` | §8.3 | `/api/cycle/reset/{app}` |
 | `GET /api/stats`, `POST /api/stats/reset` | §11 | same |
 | `GET /api/hourly-caps` | §8.1 | same |

@@ -123,6 +123,7 @@ export interface InstanceStatus {
   instance_id: string;
   app: AppName;
   name: string;
+  api_url: string; // for the Open link on Home
   enabled: boolean;
   paused: boolean;
   online: boolean | null;
