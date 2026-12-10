@@ -44,7 +44,7 @@ public static class HistoryEndpoints
                 .Skip((current - 1) * size).Take(size).AsEnumerable()
                 .Select(h => new HistoryEntryDto(h.Id, h.Timestamp, h.DisplayName, h.EntityKey, h.InstanceId,
                     names.GetValueOrDefault(h.InstanceId, "(unknown)"), h.App, h.Operation, h.ItemsInCommand, HowLongAgo(now - h.Timestamp),
-                    h.LinkPath is { } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null))
+                    h.LinkPath is { Length: > 0 } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null))
                 .ToList();
             return Results.Ok(new HistoryPageDto(entries, total, pages, current));
         });

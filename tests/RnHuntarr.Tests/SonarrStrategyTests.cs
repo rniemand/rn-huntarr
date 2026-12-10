@@ -186,7 +186,7 @@ public sealed class SonarrStrategyTests : IDisposable
         await Upgrade();
         Assert.Equal([[518]], Searches);
         var entry = _h.Db().History.Single();
-        Assert.Equal(("The Big Bang Theory - S01E01 - Pilot", "upgrade"), (entry.DisplayName, entry.Operation));
+        Assert.Equal(("The Big Bang Theory - S01E01 - Pilot", "upgrade", "/series/the-big-bang-theory"), (entry.DisplayName, entry.Operation, entry.LinkPath));
         Assert.Equal(1, _h.Db().Stats.Single().Upgraded);
     }
 
@@ -286,6 +286,7 @@ public sealed class SonarrStrategyTests : IDisposable
         var db = _h.Db();
         var entry = db.History.Single();
         Assert.Equal(("The Big Bang Theory - S01 - COMPLETE SEASON PACK", "season:2_1", "upgrade"), (entry.DisplayName, entry.EntityKey, entry.Operation));
+        Assert.Equal("/series/the-big-bang-theory", entry.LinkPath); // HIST-07
         Assert.Equal(1, db.Stats.Single().Upgraded);
         Assert.Equal(["episode:518", "season:2_1"], db.SearchedEntities.AsEnumerable().Select(e => $"{e.EntityType}:{e.EntityKey}").Order());
     }

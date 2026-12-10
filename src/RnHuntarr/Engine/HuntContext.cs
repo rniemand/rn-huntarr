@@ -5,8 +5,10 @@ namespace RnHuntarr.Engine;
 
 public enum HuntOperation { Missing, Upgrade }
 
-/// <summary>A history line for a command: e.g. "Show - S01E02 - Title" with key "episode:123".</summary>
-/// <summary>HIST-07: <paramref name="Link"/> is the item's page path in the *arr UI (e.g. "/series/firefly"), if known.</summary>
+/// <summary>
+/// A history line for a command: e.g. "Show - S01E02 - Title" with key "episode:123". HIST-07: <paramref name="Link"/>
+/// is the item's page path in the *arr UI (e.g. "/series/firefly"), if known.
+/// </summary>
 public sealed record HistoryItem(string DisplayName, string EntityKey, string? Link = null);
 
 /// <summary>Per-app search strategies (§6.3). Each sends its commands through <see cref="HuntContext.Search"/>.</summary>
@@ -15,6 +17,10 @@ public interface IHuntStrategy
     ArrApp App { get; }
     Task HuntMissing(HuntContext hunt, CancellationToken ct);
     Task HuntUpgrade(HuntContext hunt, CancellationToken ct);
+
+    /// <summary>HIST-08: page paths for history keys this app wrote; keys it can't resolve are left out.</summary>
+    Task<Dictionary<string, string>> Links(ArrClient client, IReadOnlyCollection<string> keys, CancellationToken ct) =>
+        Task.FromResult(new Dictionary<string, string>());
 }
 
 /// <summary>HUNT-20/28: filter first, then sample at random.</summary>

@@ -1,3 +1,4 @@
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
 namespace RnHuntarr.Engine.Strategies;
@@ -63,6 +64,23 @@ public sealed class LidarrStrategy : IHuntStrategy
     private static string AlbumKey(Album a) => $"album:{a.Id}";
 
     private static string ArtistKey(int id) => $"artist:{id}";
+
+    /// <summary>HIST-08: artist and album keys (albums link to their artist), via the artist list and batched <c>album?albumIds=</c>.</summary>
+    public async Task<Dictionary<string, string>> Links(ArrClient client, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var artistOf = new Dictionary<string, int>();
+        foreach (var key in keys)
+            if (key.StartsWith("artist:") && int.TryParse(key[7..], out var a)) artistOf[key] = a;
+        var albumIds = keys.Where(k => k.StartsWith("album:")).Select(k => int.TryParse(k[6..], out var id) ? id : 0).Where(id => id > 0).ToList();
+        foreach (var batch in albumIds.Chunk(SonarrStrategy.LinkBatch))
+            foreach (var album in await client.Get<List<Album>>("album?" + string.Join("&", batch.Select(i => $"albumIds={i}")), ct))
+                artistOf[AlbumKey(album)] = album.ArtistId;
+        if (artistOf.Count == 0) return [];
+
+        var artists = (await client.Get<List<Artist>>("artist", ct)).ToDictionary(a => a.Id);
+        return artistOf.Where(k => artists.ContainsKey(k.Value) && Link(artists[k.Value]) is not null)
+            .ToDictionary(k => k.Key, k => Link(artists[k.Value])!);
+    }
 
     /// <summary>HIST-07: the artist page, for albums too.</summary>
     public static string? Link(Artist? a) => a?.ForeignArtistId is { Length: > 0 } id ? $"/artist/{Uri.EscapeDataString(id)}" : null;

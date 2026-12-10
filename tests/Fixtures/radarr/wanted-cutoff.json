@@ -8,6 +8,7 @@
     {
       "id": 1,
       "title": "The Matrix",
+      "titleSlug": "603",
       "year": 1999,
       "monitored": true,
       "hasFile": true,

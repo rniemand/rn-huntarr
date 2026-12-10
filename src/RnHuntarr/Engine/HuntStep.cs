@@ -18,7 +18,38 @@ public sealed class HuntStep(
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        await BackfillLinks(db, instance, client, ct);
         return await Hunt(new HuntContext(db, instance, general, client, clock, random, log), instance, general, client, ct);
+    }
+
+    public const int LinkBackfillBatch = 1000;
+
+    /// <summary>
+    /// HIST-08: history rows with no link (written before HIST-07, or with no slug at the time) get one looked up,
+    /// newest first, up to <see cref="LinkBackfillBatch"/> a cycle. "" marks a row looked up with no result, so it
+    /// isn't asked again. A failed lookup is logged and retried next cycle; it never stops the hunt.
+    /// </summary>
+    private async Task BackfillLinks(HuntarrDb db, Instance instance, ArrClient client, CancellationToken ct)
+    {
+        if (strategies.FirstOrDefault(s => s.App == instance.App) is not { } strategy) return;
+        var rows = db.History.Where(h => h.InstanceId == instance.Id && h.LinkPath == null)
+            .OrderByDescending(h => h.Id).Take(LinkBackfillBatch).ToList();
+        if (rows.Count == 0) return;
+        try
+        {
+            var links = await strategy.Links(client, rows.Select(r => r.EntityKey).Distinct().ToList(), ct);
+            foreach (var row in rows) row.LinkPath = links.GetValueOrDefault(row.EntityKey, "");
+            db.SaveChanges();
+            log.LogDebug("Filled in {Found} of {Rows} history links", rows.Count(r => r.LinkPath!.Length > 0), rows.Count);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning("Could not look up history links ({Error}); trying again next cycle", ArrErrors.Describe(e, instance.App));
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
     private async Task<string?> Hunt(HuntContext hunt, Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)

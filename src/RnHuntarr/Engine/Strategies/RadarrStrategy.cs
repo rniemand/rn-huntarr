@@ -93,6 +93,16 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
 
     private static string Key(Movie m) => $"movie:{m.Id}";
 
+    /// <summary>HIST-08: movie keys, via the movie list.</summary>
+    public async Task<Dictionary<string, string>> Links(ArrClient client, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        if (!keys.Any(k => k.StartsWith("movie:"))) return [];
+        var wanted = keys.ToHashSet();
+        return (await client.Get<List<Movie>>("movie", ct))
+            .Where(m => wanted.Contains(Key(m)) && Link(m) is not null)
+            .ToDictionary(Key, m => Link(m)!);
+    }
+
     /// <summary>HIST-07: the movie page (Radarr's slug is the TMDb id from v4 on).</summary>
     public static string? Link(Movie m) => m.TitleSlug is { Length: > 0 } slug ? $"/movie/{Uri.EscapeDataString(slug)}" : null;
 

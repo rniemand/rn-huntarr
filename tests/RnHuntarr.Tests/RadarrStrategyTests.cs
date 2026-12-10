@@ -156,7 +156,7 @@ public sealed class RadarrStrategyTests : IDisposable
         Assert.Equal([1], SearchedIds);
         var db = _h.Db();
         var entry = db.History.Single();
-        Assert.Equal(("The Matrix (1999)", "upgrade"), (entry.DisplayName, entry.Operation));
+        Assert.Equal(("The Matrix (1999)", "upgrade", "/movie/603"), (entry.DisplayName, entry.Operation, entry.LinkPath));
         Assert.Equal((0, 1), (db.Stats.Single().Hunted, db.Stats.Single().Upgraded));
     }
 
@@ -168,6 +168,7 @@ public sealed class RadarrStrategyTests : IDisposable
 
         Assert.Equal(["wanted/cutoff?monitored=true&page=1&pageSize=1000", "qualityprofile", "movie"], _h.Gets);
         Assert.Equal([1], SearchedIds); // HDTV-720p ranks below the Bluray-1080p cutoff
+        Assert.Equal("/movie/603", _h.Db().History.Single().LinkPath); // HIST-07
     }
 
     [Theory]

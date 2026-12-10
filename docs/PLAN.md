@@ -62,6 +62,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S50 | Daily download limit | M5 Download clients | done |
 | S51 | Home card hover, daily limit bar on the SABnzbd card | M5 Download clients | done |
 | S52 | History entries link to the *arr app | M5 Download clients | done |
+| S53 | Backfill history links for older rows | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -427,12 +428,18 @@ Also in S28:
 - **Build:** `HistoryItem.Link` and `history.link_path` (migration `HistoryLinkPath`) set by the strategies from `series.titleSlug`, `movie.titleSlug` and `artist.foreignArtistId`; `GET /api/history` adds `link` (instance URL + path); `HistoryTable.svelte` makes the name a new-tab link.
 - **Done when:** `dotnet test` and the UI build are green; link paths covered in the Sonarr (episodes, season packs, shows), Radarr and Lidarr (artist, album) strategy tests and the endpoint join in `HistoryTests`; the History page and a Home card History tab checked in the browser.
 
+### S53 Backfill history links for older rows
+- **Spec:** HIST-07, HIST-08
+- **Build:** `IHuntStrategy.Links` (default: none) in the Sonarr, Radarr and Lidarr strategies; `HuntStep.BackfillLinks` before the hunt; `""` marks a row looked up with no result, and the history endpoint treats it as no link; upgrade link assertions in the strategy tests; `HistoryLinkTests`.
+- **Done when:** `dotnet test` is green; each app's lookup, the episode batching, the once-only backfill and a failed lookup (rows kept, hunt carries on) covered by tests.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S53:** Asked for as "link upgrades too", but new upgrade rows already linked (now asserted in the upgrade tests): the plain upgrade rows were written before S52, and upgrades are rarer because upgrades per cycle defaults to 0. The backfill fixes every older row, missing and upgrade alike, using one or two list calls plus batched id lookups per instance; it runs even when the hunt is gated (cap, queue, daily limit), as it only reads. Not tried against a real *arr; Sonarr's `episodeIds` and Lidarr's `albumIds` query parameters are from their v3/v1 APIs. README screenshots retaken (history rows still use hand-set paths; the stand-ins don't serve the lookup endpoints).
 - **S52:** The path is stored, not the full URL, so a changed instance URL still links; a deleted instance or one with no URL gives no link. Rows from before S52 stay plain text. Lidarr album entries link to the artist, as asked (Lidarr also has `/album/{foreignAlbumId}`). Radarr's `titleSlug` is the TMDb id from v4; on v3 it is a name slug, which v3 also routes. Not tried against a real *arr yet; the browser check used hand-set paths on the stand-ins. README screenshots retaken afterwards: the History shot gives every sample row a made-up path so the names show as links; Home keeps the 5 GB limit bar (1400x1396).
 - **S51:** UI only. The bar is under the title so it shows on both the Queue and History tabs. It is the total across enabled SABnzbd instances, as the limit is, though Home shows only the first instance's card. When SABnzbd can't be read the bar is hidden; Settings says why. No lift on hover, as the cards are large. README screenshots retaken with a 5 GB limit so Home shows the bar; Home is now 1400x1396.
 - **S50:** The limit is measured by SABnzbd, so it needs a SABnzbd instance; without one it does nothing. It stops searching only, not downloads already queued. The reached state lives in memory (a restart asks SABnzbd once more). `HuntStep` takes the limit as an optional constructor argument so the existing direct-construction tests didn't change. Checked in the browser against the stand-in SABnzbd (1.1 GB today): 5 GB showed "Downloaded today", 1 GB showed "Limit reached" and the next cycles of Sonarr, Sonarr 4K and Radarr reported the limit instead of searching. Not tried against a real SABnzbd. After S49/S50 the README screenshots were retaken; Home is now 1400x1357 (the SABnzbd card's tab strip).

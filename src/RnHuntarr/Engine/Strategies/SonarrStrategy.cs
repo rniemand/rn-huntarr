@@ -1,3 +1,4 @@
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
 namespace RnHuntarr.Engine.Strategies;
@@ -160,6 +161,29 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         return hunt.Search(op, command, season.Episodes.Count, [season.Key, .. season.Episodes.Select(Key)],
             [new HistoryItem(name, season.Key, Link(first.Series))], wait: true, ct);
     }
+
+    /// <summary>HIST-08: series, season and episode keys, via the series list and batched <c>episode?episodeIds=</c>.</summary>
+    public async Task<Dictionary<string, string>> Links(ArrClient client, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var seriesOf = new Dictionary<string, int>();
+        foreach (var key in keys)
+        {
+            var (type, id) = (key.Split(':')[0], key[(key.IndexOf(':') + 1)..]);
+            if (type == "series" && int.TryParse(id, out var s)) seriesOf[key] = s;
+            else if (type == "season" && int.TryParse(id.Split('_')[0], out var ss)) seriesOf[key] = ss;
+        }
+        var episodeIds = keys.Where(k => k.StartsWith("episode:")).Select(k => int.TryParse(k[8..], out var e) ? e : 0).Where(e => e > 0).ToList();
+        foreach (var batch in episodeIds.Chunk(LinkBatch))
+            foreach (var e in await client.Get<List<Episode>>("episode?" + string.Join("&", batch.Select(i => $"episodeIds={i}")), ct))
+                seriesOf[Key(e)] = e.SeriesId;
+        if (seriesOf.Count == 0) return [];
+
+        var series = (await client.Get<List<Series>>("series", ct)).ToDictionary(s => s.Id);
+        return seriesOf.Where(k => series.ContainsKey(k.Value) && Link(series[k.Value]) is not null)
+            .ToDictionary(k => k.Key, k => Link(series[k.Value])!);
+    }
+
+    public const int LinkBatch = 100;
 
     public sealed record Season(string Key, List<Episode> Episodes);
 

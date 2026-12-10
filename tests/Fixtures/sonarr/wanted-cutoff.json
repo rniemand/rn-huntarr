@@ -18,6 +18,7 @@
       "series": {
         "id": 2,
         "title": "The Big Bang Theory",
+        "titleSlug": "the-big-bang-theory",
         "year": 2007,
         "monitored": true
       }
