@@ -7,8 +7,7 @@ A .NET 10 + Svelte 5 replacement for Huntarr. Work in progress; see `docs/SPEC.m
 ```yaml
 services:
   rn-huntarr:
-    build: https://github.com/rniemand/rn-huntarr.git   # or a local checkout: build: .
-    image: rn-huntarr:local
+    image: niemandr/rn-huntarr:latest   # https://hub.docker.com/r/niemandr/rn-huntarr
     container_name: rn-huntarr
     ports:
       - "9705:9705"
@@ -24,10 +23,11 @@ services:
 `docker compose up -d`, then open http://localhost:9705 to create the account. Everything lives in `./config`
 (database, data-protection keys, logs); files are created `0600`. Instead of `PUID`/`PGID` you can use Docker's
 `user: "1000:1000"`, as long as `./config` is already writable by that user. `PORT` changes the listening port.
-The image has a `/ping` healthcheck. The same file is in the repository as `docker-compose.yml`.
+The image has a `/ping` healthcheck. To build from source instead, use the repository's `docker-compose.yml`
+(`build: .`).
 
 To build the image and publish it to Docker Hub (run `docker login` first), use
-`./scripts/docker-publish.ps1 -User <hub user>`. It tags `<hub user>/rn-huntarr:<version>` and `:latest`, and pushes only
+`./scripts/docker-publish.ps1 -User niemandr`. It tags `niemandr/rn-huntarr:<version>` and `:latest`, and pushes only
 if the build succeeds. Add `-Platform linux/amd64,linux/arm64` for a multi-arch image, or `-NoPush` to build only.
 
 ## Development
