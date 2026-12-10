@@ -52,6 +52,24 @@ export interface SabStatsResult {
   stats: SabStats | null;
 }
 
+/** SAB-08: one finished (or post-processing) download; `completed` is null until it is done. */
+export interface SabHistoryItem {
+  id: string;
+  name: string;
+  status: string;
+  size: string;
+  category: string | null;
+  fail_message: string | null;
+  completed: string | null;
+  how_long_ago: string;
+}
+
+export interface SabHistoryResult {
+  online: boolean;
+  error: string | null;
+  history: { entries: SabHistoryItem[]; total_entries: number; total_pages: number; current_page: number } | null;
+}
+
 /** Bytes as e.g. "1.2 GB" (1024-based, as SABnzbd shows them). */
 export function bytes(n: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];

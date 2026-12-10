@@ -432,6 +432,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/sabnzbd/test-connection {api_url, api_key?, instance_id?}` | Probe the queue; `{success, message, version}` | — |
 | `GET /api/sabnzbd/instances/{id}/queue` | `{online, error, queue}` (SAB-03) | — |
 | `GET /api/sabnzbd/instances/{id}/stats` | `{online, error, stats: {day, week, month, total}}` in bytes (SAB-07) | — |
+| `GET /api/sabnzbd/instances/{id}/history?page=&page_size=` | `{online, error, history: {entries, total_entries, total_pages, current_page}}`; page sizes as HIST-02 (SAB-08) | — |
 | `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
@@ -534,3 +535,4 @@ SABnzbd only, for now; more (history, speed limit, priorities) may follow.
 - **SAB-05** UI: Apps → SABnzbd page with one card per instance holding only its connection settings (no queue, so nothing refreshes while editing), a Primary badge or Make primary, Add (max 9), Remove with confirmation (UI-06).
 - **SAB-06** Exactly one instance is primary while any exist: the first added becomes primary, Make primary moves the flag, and deleting the primary promotes the first remaining one by name. A save never changes it. Home shows the primary's queue (SAB-03, SAB-04) above the *arr cards, polled every 3 s; with no SABnzbd configured, nothing is shown.
 - **SAB-07** The Home queue card ends with the instance's download totals from SABnzbd's `server_stats`: Today, This week, This month, All time, shown as sizes (1024-based, e.g. `1.1 GB`). Refreshed once a minute; hidden when SABnzbd can't be read.
+- **SAB-08** The Home SABnzbd card has Queue and History tabs (as STAT-06). History reads SABnzbd's `mode=history`, newest first, 10 per page with Previous/Next: name, status (Completed, Failed with its reason on hover, or a post-processing step), size, category and how long ago it completed. Loaded when the tab opens; not polled.

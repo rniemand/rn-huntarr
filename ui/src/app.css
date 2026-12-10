@@ -243,7 +243,7 @@ dialog.modal .close:hover { color: var(--text); }
 .bar.warn span { background: var(--warning); }
 .bar.bad span { background: var(--error); }
 .sab header { align-items: center; margin-bottom: 0.5rem; }
-.sab td:last-child { width: 1%; }
+.sab .queue td:last-child { width: 1%; }
 .sab .spacer { flex: 1; }
 .sab .table-wrap { overflow-x: auto; }
 .sab td.name { word-break: break-word; min-width: 12rem; }

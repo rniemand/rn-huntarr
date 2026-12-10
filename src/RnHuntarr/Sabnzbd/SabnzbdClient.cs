@@ -21,6 +21,13 @@ public sealed record SabnzbdItem(
     string Id, string Name, string Status, int Percentage, string Size, string SizeLeft, string TimeLeft,
     string? Category, string? Priority);
 
+/// <summary>SAB-08: one page of SABnzbd's history, newest first. <paramref name="CurrentPage"/> is 1-based.</summary>
+public sealed record SabnzbdHistoryPage(List<SabnzbdHistoryItem> Entries, int TotalEntries, int TotalPages, int CurrentPage);
+
+/// <summary><paramref name="Completed"/> is null while SABnzbd is still post-processing the download.</summary>
+public sealed record SabnzbdHistoryItem(
+    string Id, string Name, string Status, string Size, string? Category, string? FailMessage, DateTime? Completed, string HowLongAgo);
+
 /// <summary>
 /// Talks to SABnzbd's <c>/api?mode=…&amp;output=json&amp;apikey=…</c> API (SAB-02). TLS verification and redirects
 /// come from the same named HttpClients as the *arr clients (DEF-06); <c>api_timeout</c> applies per request.
@@ -56,6 +63,25 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
     {
         var s = await Call("mode=server_stats", ct);
         return new((long)Num(s, "day"), (long)Num(s, "week"), (long)Num(s, "month"), (long)Num(s, "total"));
+    }
+
+    public async Task<SabnzbdHistoryPage> GetHistory(int page, int pageSize, CancellationToken ct)
+    {
+        page = Math.Max(1, page);
+        var h = (await Call($"mode=history&start={(page - 1) * pageSize}&limit={pageSize}", ct)).GetProperty("history");
+        var now = clock.GetUtcNow();
+        var items = h.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
+            ? slots.EnumerateArray().Select(s =>
+            {
+                // "completed" is a Unix time in seconds; 0 while post-processing.
+                var completed = Num(s, "completed") is > 0 and var secs ? DateTimeOffset.FromUnixTimeSeconds((long)secs) : (DateTimeOffset?)null;
+                return new SabnzbdHistoryItem(Str(s, "nzo_id"), Str(s, "name"), Str(s, "status"), Str(s, "size"),
+                    NullIfEmpty(Str(s, "category")), NullIfEmpty(Str(s, "fail_message")), completed?.UtcDateTime,
+                    completed is { } c ? HistoryEndpoints.HowLongAgo(now - c) : "");
+            }).ToList()
+            : [];
+        var total = (int)Math.Max(Num(h, "noofslots"), (page - 1) * pageSize + items.Count);
+        return new(items, total, Math.Max(1, (total + pageSize - 1) / pageSize), page);
     }
 
     /// <summary>Pauses or resumes the whole queue, or one item when <paramref name="itemId"/> is given (SAB-04).</summary>

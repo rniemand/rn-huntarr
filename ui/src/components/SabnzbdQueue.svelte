@@ -3,6 +3,8 @@
   import { get, post, message } from '../lib/api';
   import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
+  import Tabs from './Tabs.svelte';
+  import SabnzbdHistory from './SabnzbdHistory.svelte';
   import * as icons from '../lib/icons';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while shown.
@@ -35,6 +37,10 @@
   const timer = setInterval(refresh, 3000);
   const statsTimer = setInterval(refreshStats, 60_000);
   onDestroy(() => { clearInterval(timer); clearInterval(statsTimer); });
+
+  // SAB-08: Queue and History tabs, as on the *arr cards (STAT-06); history loads when its tab opens.
+  const tabs = [['queue', 'Queue'], ['history', 'History']] as const;
+  let tab = $state<(typeof tabs)[number][0]>('queue');
 
   const periods: [keyof SabStats, string][] = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['total', 'All time']];
 
@@ -86,12 +92,14 @@
   </header>
   {#if actionError}<p class="error small" role="alert">{actionError}</p>{/if}
 
+  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" />
+  <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
     {#if queue.items.length === 0}
       <p class="muted small">The queue is empty.</p>
     {:else}
       <div class="table-wrap">
-        <table class="small">
+        <table class="small queue">
           <thead>
             <tr><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
           </thead>
@@ -134,5 +142,9 @@
         <div><dt>{label}</dt><dd>{bytes(stats[key])}</dd></div>
       {/each}
     </dl>
+  {/if}
+  </div>
+  {#if tab === 'history'}
+    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} /></div>
   {/if}
 </section>

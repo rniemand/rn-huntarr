@@ -1,0 +1,41 @@
+{
+  "history": {
+    "noofslots": 42,
+    "day_size": "1.1 GB",
+    "week_size": "92.0 GB",
+    "month_size": "425 GB",
+    "total_size": "9.0 TB",
+    "slots": [
+      {
+        "nzo_id": "SABnzbd_nzo_h1",
+        "name": "Some.Show.S01E02.1080p.WEB-DL",
+        "status": "Extracting",
+        "size": "2.1 GB",
+        "bytes": 2254857830,
+        "category": "tv",
+        "completed": 0,
+        "fail_message": ""
+      },
+      {
+        "nzo_id": "SABnzbd_nzo_h2",
+        "name": "Some.Movie.2023.2160p.UHD",
+        "status": "Completed",
+        "size": "18.4 GB",
+        "bytes": 19756849561,
+        "category": "movies",
+        "completed": 1796900000,
+        "fail_message": ""
+      },
+      {
+        "nzo_id": "SABnzbd_nzo_h3",
+        "name": "Some.Album.2024.FLAC",
+        "status": "Failed",
+        "size": "512 MB",
+        "bytes": 536870912,
+        "category": "*",
+        "completed": 1796890000,
+        "fail_message": "Aborted, cannot be completed"
+      }
+    ]
+  }
+}

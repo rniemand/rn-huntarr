@@ -17,6 +17,7 @@ public sealed class SabnzbdTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(
             path.Contains("mode=queue&start") ? Json(Fixture("sabnzbd/queue.json"))
             : path.Contains("mode=server_stats") ? Json(Fixture("sabnzbd/server_stats.json"))
+            : path.Contains("mode=history") ? Json(Fixture("sabnzbd/history.json"))
             : Json("""{"status": true}"""));
     }
 
@@ -142,6 +143,54 @@ public sealed class SabnzbdTests : IAsyncDisposable
         Assert.Equal((1234567890L, 98765432100L, 456789012345L, 9876543210123L),
             (s["day"]!.GetValue<long>(), s["week"]!.GetValue<long>(), s["month"]!.GetValue<long>(), s["total"]!.GetValue<long>()));
         Assert.Equal($"http://sab:8080/api?mode=server_stats&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
+    }
+
+    [Fact]
+    public async Task History_is_read_a_page_at_a_time()
+    {
+        var id = await Create();
+        var (status, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/history?page=2&page_size=10");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var h = body["history"]!;
+        Assert.Equal((42, 5, 2), (h["total_entries"]!.GetValue<int>(), h["total_pages"]!.GetValue<int>(), h["current_page"]!.GetValue<int>()));
+        var e = h["entries"]!.AsArray();
+        Assert.Equal(3, e.Count);
+        Assert.Equal(("SABnzbd_nzo_h2", "Some.Movie.2023.2160p.UHD", "Completed", "18.4 GB", "movies"),
+            (e[1]!["id"]!.GetValue<string>(), e[1]!["name"]!.GetValue<string>(), e[1]!["status"]!.GetValue<string>(),
+             e[1]!["size"]!.GetValue<string>(), e[1]!["category"]!.GetValue<string>()));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796900000).UtcDateTime, e[1]!["completed"]!.GetValue<DateTime>().ToUniversalTime());
+        Assert.EndsWith("ago", e[1]!["how_long_ago"]!.GetValue<string>());
+        Assert.Null(e[1]!["fail_message"]);
+        // Still post-processing: no completion time yet.
+        Assert.Equal(("Extracting", ""), (e[0]!["status"]!.GetValue<string>(), e[0]!["how_long_ago"]!.GetValue<string>()));
+        Assert.Null(e[0]!["completed"]);
+        Assert.Equal(("Failed", "Aborted, cannot be completed"), (e[2]!["status"]!.GetValue<string>(), e[2]!["fail_message"]!.GetValue<string>()));
+        Assert.Null(e[2]!["category"]); // "*" = default category
+
+        Assert.Equal($"http://sab:8080/api?mode=history&start=10&limit=10&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
+    }
+
+    [Theory]
+    [InlineData("", "start=0&limit=20")]
+    [InlineData("?page=0&page_size=5", "start=0&limit=10")]
+    [InlineData("?page=3&page_size=5000", "start=2000&limit=1000")]
+    public async Task History_page_and_size_are_clamped(string query, string expected)
+    {
+        var id = await Create();
+        await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/history{query}");
+        Assert.Contains($"mode=history&{expected}&", Assert.Single(_app.Arr.Requests).Url);
+    }
+
+    [Fact]
+    public async Task History_failures_and_unknown_instances()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("API Key Incorrect", HttpStatusCode.Forbidden));
+        var (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/history");
+        Assert.Equal((false, "The API key is wrong (SABnzbd refused it)."), (body["online"]!.GetValue<bool>(), body["error"]!.GetValue<string>()));
+        Assert.Null(body["history"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{Guid.NewGuid()}/history")).Status);
     }
 
     [Fact]

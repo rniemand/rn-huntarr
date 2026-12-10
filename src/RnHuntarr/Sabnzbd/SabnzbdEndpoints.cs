@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Mvc;
 using RnHuntarr.Data;
 using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
 
@@ -15,6 +16,8 @@ public static class SabnzbdEndpoints
     public sealed record QueueResult(bool Online, string? Error, SabnzbdQueue? Queue);
 
     public sealed record StatsResult(bool Online, string? Error, SabnzbdStats? Stats);
+
+    public sealed record HistoryResult(bool Online, string? Error, SabnzbdHistoryPage? History);
 
     public static void MapSabnzbdEndpoints(this IEndpointRouteBuilder app)
     {
@@ -102,6 +105,15 @@ public static class SabnzbdEndpoints
         {
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetStats(ct), ct);
             return found ? Results.Ok(new StatsResult(online, error, value)) : Results.NotFound();
+        });
+
+        // SAB-08: page sizes as for rn-huntarr's own history (HIST-02).
+        g.MapGet("/instances/{id:guid}/history", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db,
+            IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var size = HistoryEndpoints.ClampPageSize(pageSize);
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetHistory(page ?? 1, size, ct), ct);
+            return found ? Results.Ok(new HistoryResult(online, error, value)) : Results.NotFound();
         });
 
         // SAB-04: the whole queue, or one item.
