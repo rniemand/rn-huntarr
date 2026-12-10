@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Time.Testing;
 
 namespace RnHuntarr.Tests;
@@ -34,8 +35,11 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
-        builder.ConfigureServices(s =>
+        builder.ConfigureServices((ctx, s) =>
         {
+            // Minimal hosting fixes the web root when the builder is created, so a "webroot" setting is ignored; set it here.
+            if (settings?.GetValueOrDefault("webroot") is { } webRoot)
+                (ctx.HostingEnvironment.WebRootPath, ctx.HostingEnvironment.WebRootFileProvider) = (webRoot, new PhysicalFileProvider(webRoot));
             s.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(Clients));
             if (clock is not null) s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
             if (jitterMs is not null) s.Replace(ServiceDescriptor.Singleton<Random>(new TestRandom(jitterMs)));
