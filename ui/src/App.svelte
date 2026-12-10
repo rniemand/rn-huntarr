@@ -14,6 +14,7 @@
   import User from './pages/User.svelte';
   import Swaparr from './pages/Swaparr.svelte';
   import Scheduling from './pages/Scheduling.svelte';
+  import Sabnzbd from './pages/Sabnzbd.svelte';
   import type { AppName } from './lib/settings';
 
   let loadError = $state('');
@@ -58,6 +59,8 @@
   <Layout>
     {#if route.path === '/'}
       <Home />
+    {:else if route.path === '/apps/sabnzbd'}
+      <Sabnzbd />
     {:else if appMatch && apps[appMatch[1]]}
       {#key appMatch[1]}
         <AppPage app={appMatch[1] as AppName} />

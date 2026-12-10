@@ -7,3 +7,6 @@ fields we read plus a few neighbours. Never put real API keys or private hostnam
 
 `lidarr/wanted-missing.json` is recorded from Lidarr 3.1.6 (trimmed to the fields read); `lidarr/wanted-cutoff.json` is
 hand-made from those records, because a library without files has no cutoff-unmet albums.
+
+`sabnzbd/queue.json` is hand-written in the shape of SABnzbd 4.x `mode=queue&output=json` (numbers as strings, as
+SABnzbd sends them).

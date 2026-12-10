@@ -151,7 +151,9 @@ public sealed class ArrClient
 /// <summary>Turns client exceptions into messages safe to show the user (SEC-09: no response bodies echoed).</summary>
 public static class ArrErrors
 {
-    public static string Describe(Exception e, ArrApp app) => e switch
+    public static string Describe(Exception e, ArrApp app) => Describe(e, app.ToString());
+
+    public static string Describe(Exception e, string app) => e switch
     {
         TimeoutException => $"Timed out: {e.Message}",
         HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "The host name could not be resolved (DNS).",

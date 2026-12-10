@@ -140,6 +140,14 @@ button.danger { color: var(--error); border-color: color-mix(in srgb, var(--erro
 .bar { height: 0.45rem; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
 .bar span { display: block; height: 100%; }
 .bar.good span { background: #3fb950; }
+.sab header { align-items: center; margin-bottom: 0.75rem; }
+.sab .spacer { flex: 1; }
+.sab .table-wrap { overflow-x: auto; margin-bottom: 0.75rem; }
+.sab td.name { word-break: break-word; min-width: 12rem; }
+.sab td.progress { min-width: 9rem; }
+.sab td.progress .bar { margin-bottom: 0.2rem; }
+.sab details summary { cursor: pointer; color: var(--muted); }
+.sab details[open] summary { margin-bottom: 0.75rem; }
 .bar.warn span { background: var(--warning); }
 .bar.bad span { background: var(--error); }
 @media (max-width: 768px) {

@@ -1,0 +1,48 @@
+{
+  "queue": {
+    "version": "4.4.1",
+    "paused": false,
+    "pause_int": "0",
+    "status": "Downloading",
+    "speedlimit": "100",
+    "speed": "12.3 M",
+    "kbpersec": "12595.20",
+    "size": "5.2 GB",
+    "sizeleft": "3.1 GB",
+    "mb": "5324.80",
+    "mbleft": "3174.40",
+    "timeleft": "0:04:18",
+    "noofslots": 2,
+    "noofslots_total": 3,
+    "slots": [
+      {
+        "index": 0,
+        "nzo_id": "SABnzbd_nzo_a1b2c3",
+        "filename": "Some.Show.S01E01.1080p.WEB-DL",
+        "status": "Downloading",
+        "percentage": "45",
+        "mb": "2048.00",
+        "mbleft": "1126.40",
+        "size": "2.0 GB",
+        "sizeleft": "1.1 GB",
+        "timeleft": "0:01:32",
+        "cat": "tv",
+        "priority": "Normal"
+      },
+      {
+        "index": 1,
+        "nzo_id": "SABnzbd_nzo_d4e5f6",
+        "filename": "Some.Movie.2024.2160p.UHD",
+        "status": "Paused",
+        "percentage": "0",
+        "mb": "3276.80",
+        "mbleft": "3276.80",
+        "size": "3.2 GB",
+        "sizeleft": "3.2 GB",
+        "timeleft": "0:00:00",
+        "cat": "*",
+        "priority": "Low"
+      }
+    ]
+  }
+}

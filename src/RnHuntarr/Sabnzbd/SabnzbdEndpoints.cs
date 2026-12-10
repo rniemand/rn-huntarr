@@ -1,0 +1,137 @@
+using System.Text.Json.Nodes;
+using RnHuntarr.Data;
+using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
+
+namespace RnHuntarr.Sabnzbd;
+
+/// <summary>SABnzbd instances, queue and pause/resume (SAB-01..05, S29).</summary>
+public static class SabnzbdEndpoints
+{
+    public const int MaxInstances = SettingsEndpoints.MaxInstancesPerApp;
+
+    public sealed record TestRequest(string? ApiUrl, string? ApiKey, Guid? InstanceId);
+
+    /// <summary><paramref name="Queue"/> is null when SABnzbd couldn't be read; <paramref name="Error"/> says why.</summary>
+    public sealed record QueueResult(bool Online, string? Error, SabnzbdQueue? Queue);
+
+    public static void MapSabnzbdEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/sabnzbd");
+
+        g.MapGet("/instances", (HuntarrDb db) => db.SabnzbdInstances.OrderBy(i => i.Name).ToList());
+
+        g.MapPost("/instances", (JsonObject body, HuntarrDb db, Json json) =>
+        {
+            var existing = db.SabnzbdInstances.ToList();
+            if (existing.Count >= MaxInstances)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["instances"] = [$"At most {MaxInstances} SABnzbd instances."] });
+            var names = existing.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var fresh = new SabnzbdInstance { Name = Enumerable.Range(1, MaxInstances + 1).Select(n => $"SABnzbd {n}").First(n => !names.Contains(n)) };
+            var errors = SettingsEndpoints.Merge(fresh, body, json, out var instance, m => m.Id = fresh.Id);
+            if (errors.Count == 0) errors = CheckUnique(instance, existing);
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+            db.SabnzbdInstances.Add(instance);
+            db.SaveChanges();
+            return Results.Created($"/api/sabnzbd/instances/{instance.Id}", instance);
+        });
+
+        g.MapPut("/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json) =>
+        {
+            if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
+            var errors = SettingsEndpoints.Merge(current, body, json, out var merged, m => m.Id = id);
+            if (errors.Count == 0) errors = CheckUnique(merged, db.SabnzbdInstances.Where(i => i.Id != id).ToList());
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+            db.Entry(current).CurrentValues.SetValues(merged);
+            db.SaveChanges();
+            return Results.Ok(current);
+        });
+
+        g.MapDelete("/instances/{id:guid}", (Guid id, HuntarrDb db) =>
+        {
+            if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
+            db.SabnzbdInstances.Remove(current); // nothing else refers to it, so no soft delete
+            db.SaveChanges();
+            return Results.NoContent();
+        });
+
+        g.MapPost("/test-connection", async (TestRequest req, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            var url = Instance.NormalizeUrl(req.ApiUrl ?? "");
+            if (!Instance.IsHttpUrl(url)) errors["api_url"] = ["Must be an http:// or https:// URL."];
+            var key = req.ApiKey ?? "";
+            // As for the *arrs: the stored key is only sent to the instance's saved URL (SEC-09).
+            if (key.Length == 0 && req.InstanceId is { } id && db.SabnzbdInstances.Find(id) is { } stored
+                && string.Equals(stored.ApiUrl, url, StringComparison.OrdinalIgnoreCase))
+                key = stored.ApiKey;
+            if (key.Length == 0) errors["api_key"] = ["Enter the API key (a saved key is only reused for the saved URL)."];
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            try
+            {
+                // The queue call needs a valid key (mode=version doesn't), so it checks both reachability and the key.
+                var queue = await SabnzbdClient.Create(http, url, key, db.GeneralSettings.Single(), clock).GetQueue(ct);
+                return Results.Ok(new SettingsEndpoints.TestConnectionResult(true, $"Connected to SABnzbd {queue.Version}".TrimEnd() + ".", queue.Version));
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Ok(new SettingsEndpoints.TestConnectionResult(false, SabnzbdClient.Describe(e)));
+            }
+        });
+
+        g.MapGet("/instances/{id:guid}/queue", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (db.SabnzbdInstances.Find(id) is not { } i) return Results.NotFound();
+            if (!i.Enabled) return Results.Ok(new QueueResult(false, "Disabled.", null));
+            if (i.ApiUrl.Length == 0 || !i.HasApiKey) return Results.Ok(new QueueResult(false, "Add the URL and API key first.", null));
+            try
+            {
+                return Results.Ok(new QueueResult(true, null, await SabnzbdClient.Create(http, i, db.GeneralSettings.Single(), clock).GetQueue(ct)));
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Ok(new QueueResult(false, SabnzbdClient.Describe(e), null));
+            }
+        });
+
+        // SAB-04: the whole queue, or one item.
+        g.MapPost("/instances/{id:guid}/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            SetPaused(id, true, null, db, http, clock, logs, ct));
+        g.MapPost("/instances/{id:guid}/resume", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            SetPaused(id, false, null, db, http, clock, logs, ct));
+        g.MapPost("/instances/{id:guid}/queue/{itemId}/pause", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            SetPaused(id, true, itemId, db, http, clock, logs, ct));
+        g.MapPost("/instances/{id:guid}/queue/{itemId}/resume", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            SetPaused(id, false, itemId, db, http, clock, logs, ct));
+    }
+
+    private static async Task<IResult> SetPaused(Guid id, bool paused, string? itemId, HuntarrDb db, IHttpClientFactory http,
+        TimeProvider clock, ILoggerFactory logs, CancellationToken ct)
+    {
+        if (db.SabnzbdInstances.Find(id) is not { } i) return Results.NotFound();
+        if (!i.Enabled || i.ApiUrl.Length == 0 || !i.HasApiKey)
+            return Results.Json(new { error = "This SABnzbd instance is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
+        try
+        {
+            await SabnzbdClient.Create(http, i, db.GeneralSettings.Single(), clock).SetPaused(paused, itemId, ct);
+            logs.CreateLogger("RnHuntarr.Sabnzbd").LogInformation("SABnzbd {Name}: {Action} {Target}",
+                i.Name, paused ? "paused" : "resumed", itemId is null ? "the queue" : $"item {itemId}");
+            return Results.NoContent();
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return Results.Json(new { error = SabnzbdClient.Describe(e) }, statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    private static Dictionary<string, string[]> CheckUnique(SabnzbdInstance instance, List<SabnzbdInstance> others)
+    {
+        var errors = new Dictionary<string, string[]>();
+        others = others.Where(o => o.Id != instance.Id).ToList();
+        if (others.Any(o => string.Equals(o.Name, instance.Name, StringComparison.OrdinalIgnoreCase)))
+            errors["name"] = ["Another SABnzbd instance already has this name."];
+        if (instance.ApiUrl.Length > 0 && others.Any(o => string.Equals(o.ApiUrl, instance.ApiUrl, StringComparison.OrdinalIgnoreCase)))
+            errors["api_url"] = ["Another SABnzbd instance already uses this URL."];
+        return errors;
+    }
+}

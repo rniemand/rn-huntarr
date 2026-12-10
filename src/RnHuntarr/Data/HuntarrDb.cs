@@ -19,6 +19,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<SwaparrRemoved> SwaparrRemoved => Set<SwaparrRemoved>();
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<ScheduleRun> ScheduleRuns => Set<ScheduleRun>();
+    public DbSet<SabnzbdInstance> SabnzbdInstances => Set<SabnzbdInstance>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -36,6 +37,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<SwaparrRemoved>().ToTable("swaparr_removed").HasKey(r => new { r.InstanceId, r.Hash });
         b.Entity<Schedule>().ToTable("schedules");
         b.Entity<ScheduleRun>().ToTable("schedule_runs");
+        b.Entity<SabnzbdInstance>().ToTable("sabnzbd_instances");
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())

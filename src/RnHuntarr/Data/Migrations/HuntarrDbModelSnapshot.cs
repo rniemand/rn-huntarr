@@ -314,6 +314,39 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("stats", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.SabnzbdInstance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApiKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("ApiUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_url");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("sabnzbd_instances", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Schedule", b =>
                 {
                     b.Property<Guid>("Id")

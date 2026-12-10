@@ -38,6 +38,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S26 | Scheduler engine + API | M4 Ops | done |
 | S27 | Scheduling page | M4 Ops | done |
 | S28 | OpenAPI, integration tests, hardening pass | M4 Ops | done |
+| S29 | SABnzbd: instances, queue, pause/resume | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -282,11 +283,21 @@ Also in S28:
 - [x] **OPS-06** `ArrIntegrationTests` (Testcontainers; runs only with `RNH_INTEGRATION=1`, as in the new CI `integration` job) against Sonarr 4.0.20, Radarr 7.0.3 and Lidarr 3.1.6. Each test covers: system status, queue size, the Swaparr queue read, a real command waited to completion, and a full hunt step + Swaparr cycle with no errors or warnings. All three passed locally.
 - [x] **OPS-04** Docker image with 27 instances (3 apps × 9; Readarr dropped, D-20), all cycling every 60 s against an unreachable host, with Swaparr on, after 4 minutes: **112.8 MiB** container memory (`docker stats`), CPU about 0.4–0.5 %, process uid 1000, `/config` files 0600. With ASP.NET's default Server GC it was 131 MiB, so the app now uses workstation, non-concurrent GC (csproj). Process RSS, which counts the shared runtime files, is 187 MB.
 
+## M5 — Download clients
+
+### S29 SABnzbd
+- **Spec:** SAB-01–05, D-27, §16 `/api/sabnzbd/*`, UI-01
+- **Build:** `sabnzbd_instances` table with CRUD and test connection; `SabnzbdClient` (queue, pause/resume queue or item); queue and pause/resume endpoints; Apps → SABnzbd page.
+- **Done when:** fake-HTTP tests cover CRUD and validation, queue parsing, error messages, pause/resume queries and the SSL client choice; checked in the browser against a real SABnzbd.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S29:** SABnzbd was out of scope in §2.2 and was added at the user's request (SPEC §21, D-27). New code: `Data/SabnzbdInstance.cs` (plus `IHasApiKey`, so `SettingsEndpoints.Merge` keeps write-only keys for both kinds of instance), `Sabnzbd/SabnzbdClient.cs`, `Sabnzbd/SabnzbdEndpoints.cs`, migration `Sabnzbd`, `ui/src/pages/Sabnzbd.svelte`, `ui/src/components/SabnzbdCard.svelte`. `ArrErrors.Describe` now also takes an app name string. Tests: `SabnzbdTests` (16). Checked against a real SABnzbd 5.1.3 container (linuxserver image) with an NZB added: queue, pause/resume of one item and of the queue, wrong key, offline. That run found the 403 wrong-key reply and the `noofslots_total` quirk (D-27).
+- **S29 shortcuts:** the queue shows the first 100 items (`SabnzbdClient.QueueLimit`); the fixture is hand-written in the 4.x/5.x shape. No Home dashboard card and no SABnzbd integration test in CI yet.
 
 - **S28:** The checklist under the S28 slice above ticks off SEC-01..11 and DEF-01..15 with their tests. New in this slice:
   - `/api/openapi.json`;

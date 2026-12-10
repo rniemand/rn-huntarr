@@ -1,0 +1,104 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Sabnzbd;
+
+/// <summary>SABnzbd refused the request: a 401/403, or <c>{"status": false, "error": …}</c> from older versions.</summary>
+public sealed class SabnzbdException(string message) : Exception(message);
+
+public sealed record SabnzbdQueue(
+    string Status, bool Paused, double KbPerSec, string SizeLeft, string TimeLeft, int TotalItems, string? Version,
+    List<SabnzbdItem> Items);
+
+public sealed record SabnzbdItem(
+    string Id, string Name, string Status, int Percentage, string Size, string SizeLeft, string TimeLeft,
+    string? Category, string? Priority);
+
+/// <summary>
+/// Talks to SABnzbd's <c>/api?mode=…&amp;output=json&amp;apikey=…</c> API (SAB-02). TLS verification and redirects
+/// come from the same named HttpClients as the *arr clients (DEF-06); <c>api_timeout</c> applies per request.
+/// </summary>
+public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey, TimeSpan timeout, TimeProvider clock)
+{
+    /// <summary>shortcut: the queue shows its first 100 items; page with start/limit if bigger queues matter.</summary>
+    public const int QueueLimit = 100;
+
+    public static SabnzbdClient Create(IHttpClientFactory http, SabnzbdInstance instance, GeneralSettings general, TimeProvider clock) =>
+        Create(http, instance.ApiUrl, instance.ApiKey, general, clock);
+
+    public static SabnzbdClient Create(IHttpClientFactory http, string apiUrl, string apiKey, GeneralSettings general, TimeProvider clock) =>
+        new(http.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified),
+            apiUrl, apiKey, TimeSpan.FromSeconds(general.ApiTimeout), clock);
+
+    public async Task<SabnzbdQueue> GetQueue(CancellationToken ct)
+    {
+        var q = (await Call($"mode=queue&start=0&limit={QueueLimit}", ct)).GetProperty("queue");
+        var items = q.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
+            ? slots.EnumerateArray().Select(s => new SabnzbdItem(
+                Str(s, "nzo_id"), Str(s, "filename"), Str(s, "status"), (int)Math.Round(Num(s, "percentage")),
+                Str(s, "size"), Str(s, "sizeleft"), Str(s, "timeleft"), NullIfEmpty(Str(s, "cat")), NullIfEmpty(Str(s, "priority")))).ToList()
+            : [];
+        return new(Str(q, "status"), q.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True,
+            Num(q, "kbpersec"), Str(q, "sizeleft"), Str(q, "timeleft"),
+            // noofslots_total leaves out paused items (SABnzbd 5.1), so take the largest count we're given.
+            (int)Math.Max(items.Count, Math.Max(Num(q, "noofslots"), Num(q, "noofslots_total"))),
+            NullIfEmpty(Str(q, "version")), items);
+    }
+
+    /// <summary>Pauses or resumes the whole queue, or one item when <paramref name="itemId"/> is given (SAB-04).</summary>
+    public async Task SetPaused(bool paused, string? itemId, CancellationToken ct)
+    {
+        var verb = paused ? "pause" : "resume";
+        var query = itemId is null ? $"mode={verb}" : $"mode=queue&name={verb}&value={Uri.EscapeDataString(itemId)}";
+        var result = await Call(query, ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException($"SABnzbd did not {verb} {(itemId is null ? "the queue" : "the item")}.");
+    }
+
+    private async Task<JsonElement> Call(string query, CancellationToken ct)
+    {
+        using var timeoutCts = new CancellationTokenSource(timeout, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+        var url = $"{apiUrl.TrimEnd('/')}/api?{query}&output=json&apikey={Uri.EscapeDataString(apiKey)}";
+        try
+        {
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            // SABnzbd 5 answers a wrong or missing key with a plain-text 403 ("API Key Incorrect").
+            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
+                throw new SabnzbdException("The API key is wrong (SABnzbd refused it).");
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>(linked.Token);
+            if (json.ValueKind != JsonValueKind.Object) throw new JsonException("Not a JSON object.");
+            // A wrong key is a 200 with {"status": false, "error": "API Key Incorrect"}.
+            if (json.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
+                throw new SabnzbdException($"SABnzbd: {error.GetString()}");
+            return json;
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No response within {timeout.TotalSeconds:0} s.");
+        }
+    }
+
+    /// <summary>A friendly, key-free message for the UI (SEC-09).</summary>
+    public static string Describe(Exception e) => e is SabnzbdException ? e.Message : ArrErrors.Describe(e, "SABnzbd");
+
+    // SABnzbd sends most numbers as strings ("45", "1234.5").
+    private static string Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) ? v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString() ?? "",
+            JsonValueKind.Number => v.GetRawText(),
+            _ => "",
+        } : "";
+
+    private static double Num(JsonElement e, string name) =>
+        double.TryParse(Str(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static string? NullIfEmpty(string s) => s.Length == 0 || s == "*" ? null : s;
+}

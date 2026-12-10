@@ -16,6 +16,7 @@
     ['/apps/sonarr', 'Sonarr'],
     ['/apps/radarr', 'Radarr'],
     ['/apps/lidarr', 'Lidarr'],
+    ['/apps/sabnzbd', 'SABnzbd'],
   ];
   const links = $derived([
     ['/swaparr', 'Swaparr'],

@@ -135,7 +135,7 @@ public sealed class AppDefaults : SearchSettings
     }
 }
 
-public sealed class Instance : SearchSettings
+public sealed class Instance : SearchSettings, IHasApiKey
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     [Required(ErrorMessage = "Required."), StringLength(100, ErrorMessage = "At most {1} characters.")]

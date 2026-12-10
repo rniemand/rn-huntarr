@@ -1,0 +1,199 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+public sealed class SabnzbdTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+
+    public SabnzbdTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(path.Contains("mode=queue&start")
+            ? Json(Fixture("sabnzbd/queue.json"))
+            : Json("""{"status": true}"""));
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<(HttpStatusCode Status, JsonObject Body)> Send(HttpMethod method, string path, object? body = null)
+    {
+        using var req = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        using var res = await _http.SendAsync(req);
+        var text = await res.Content.ReadAsStringAsync();
+        return (res.StatusCode, text.Length > 0 && text[0] == '{' ? JsonNode.Parse(text)!.AsObject() : []);
+    }
+
+    private async Task<string> Create(object? body = null)
+    {
+        var (status, created) = await Send(HttpMethod.Post, "/api/sabnzbd/instances", body ?? new { api_url = "http://sab:8080/", api_key = Key });
+        Assert.Equal(HttpStatusCode.Created, status);
+        return created["id"]!.GetValue<string>();
+    }
+
+    private static string[] Fields(JsonObject problem) => problem["errors"]!.AsObject().Select(e => e.Key).ToArray();
+
+    [Fact]
+    public async Task Instances_are_created_named_updated_and_deleted_and_never_return_the_key()
+    {
+        var id = await Create();
+        var list = await _http.GetFromJsonAsync<JsonArray>("/api/sabnzbd/instances");
+        var saved = Assert.Single(list!)!.AsObject();
+        Assert.Equal("SABnzbd 1", saved["name"]!.GetValue<string>());
+        Assert.Equal("http://sab:8080", saved["api_url"]!.GetValue<string>());
+        Assert.True(saved["has_api_key"]!.GetValue<bool>());
+        Assert.True(saved["enabled"]!.GetValue<bool>());
+        Assert.DoesNotContain(Key, list!.ToJsonString());
+
+        // A partial update keeps the stored key.
+        var (status, updated) = await Send(HttpMethod.Put, $"/api/sabnzbd/instances/{id}", new { name = "Usenet", enabled = false });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(("Usenet", false, true), (updated["name"]!.GetValue<string>(), updated["enabled"]!.GetValue<bool>(), updated["has_api_key"]!.GetValue<bool>()));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{id}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{id}")).Status);
+        Assert.Empty((await _http.GetFromJsonAsync<JsonArray>("/api/sabnzbd/instances"))!);
+    }
+
+    [Fact]
+    public async Task Invalid_urls_duplicates_and_a_tenth_instance_are_rejected()
+    {
+        var (status, problem) = await Send(HttpMethod.Post, "/api/sabnzbd/instances", new { api_url = "ftp://sab" });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(["api_url"], Fields(problem));
+
+        var first = await Create(new { name = "Main", api_url = "http://sab:8080" });
+        (status, problem) = await Send(HttpMethod.Post, "/api/sabnzbd/instances", new { name = "main", api_url = "http://SAB:8080/" });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(["name", "api_url"], Fields(problem));
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/sabnzbd/instances/{first}", new { name = "Main" })).Status);
+
+        for (var n = 2; n <= 9; n++) await Create(new { });
+        (status, problem) = await Send(HttpMethod.Post, "/api/sabnzbd/instances", new { });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(["instances"], Fields(problem));
+    }
+
+    [Fact]
+    public async Task Queue_is_read_and_normalised()
+    {
+        var id = await Create();
+        var (status, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(body["online"]!.GetValue<bool>());
+        var q = body["queue"]!;
+        Assert.Equal(("Downloading", false, 12595.2, "3.1 GB", "0:04:18", 3, "4.4.1"),
+            (q["status"]!.GetValue<string>(), q["paused"]!.GetValue<bool>(), q["kb_per_sec"]!.GetValue<double>(),
+             q["size_left"]!.GetValue<string>(), q["time_left"]!.GetValue<string>(), q["total_items"]!.GetValue<int>(), q["version"]!.GetValue<string>()));
+        var items = q["items"]!.AsArray();
+        Assert.Equal(2, items.Count);
+        Assert.Equal(("SABnzbd_nzo_a1b2c3", "Some.Show.S01E01.1080p.WEB-DL", "Downloading", 45, "2.0 GB", "1.1 GB", "tv", "Normal"),
+            (items[0]!["id"]!.GetValue<string>(), items[0]!["name"]!.GetValue<string>(), items[0]!["status"]!.GetValue<string>(),
+             items[0]!["percentage"]!.GetValue<int>(), items[0]!["size"]!.GetValue<string>(), items[0]!["size_left"]!.GetValue<string>(),
+             items[0]!["category"]!.GetValue<string>(), items[0]!["priority"]!.GetValue<string>()));
+        Assert.Null(items[1]!["category"]); // SABnzbd's "*" = default category
+
+        var req = Assert.Single(_app.Arr.Requests);
+        Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=100&output=json&apikey={Key}", req.Url);
+        Assert.Equal(["arr"], _app.Clients.Names); // the same verified client as the *arrs (DEF-06)
+    }
+
+    [Fact]
+    public async Task Paused_items_count_although_noofslots_total_leaves_them_out()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""
+            {"queue": {"status": "Paused", "paused": true, "noofslots": 1, "noofslots_total": 0,
+              "slots": [{"nzo_id": "x", "filename": "A", "status": "Paused", "percentage": "0"}]}}
+            """));
+        var (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
+        Assert.Equal(1, body["queue"]!["total_items"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("""{"status": false, "error": "API Key Incorrect"}""", 200, "SABnzbd: API Key Incorrect")]
+    [InlineData("API Key Incorrect", 403, "The API key is wrong (SABnzbd refused it).")]
+    [InlineData("", 500, "SABnzbd returned a server error (500).")]
+    [InlineData("<html></html>", 200, "The response is not from a SABnzbd API.")]
+    public async Task Queue_failures_are_reported_without_failing_the_request(string response, int code, string message)
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json(response, (HttpStatusCode)code));
+
+        var (status, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal((false, message), (body["online"]!.GetValue<bool>(), body["error"]!.GetValue<string>()));
+        Assert.Null(body["queue"]);
+    }
+
+    [Fact]
+    public async Task A_disabled_instance_is_not_contacted()
+    {
+        var id = await Create(new { api_url = "http://sab:8080", api_key = Key, enabled = false });
+        var (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
+        Assert.Equal("Disabled.", body["error"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/pause")).Status);
+        Assert.Empty(_app.Arr.Requests);
+    }
+
+    [Theory]
+    [InlineData("pause", null, "mode=pause")]
+    [InlineData("resume", null, "mode=resume")]
+    [InlineData("pause", "SABnzbd_nzo_a1b2c3", "mode=queue&name=pause&value=SABnzbd_nzo_a1b2c3")]
+    [InlineData("resume", "SABnzbd_nzo_d4e5f6", "mode=queue&name=resume&value=SABnzbd_nzo_d4e5f6")]
+    public async Task Pause_and_resume_the_queue_or_one_item(string action, string? item, string query)
+    {
+        var id = await Create();
+        var path = item is null ? $"/api/sabnzbd/instances/{id}/{action}" : $"/api/sabnzbd/instances/{id}/queue/{item}/{action}";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, path)).Status);
+        Assert.Equal($"http://sab:8080/api?{query}&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
+    }
+
+    [Fact]
+    public async Task A_refused_pause_is_a_502_with_the_reason()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": false}"""));
+        var (status, body) = await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/pause");
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not pause the queue."), (status, body["error"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Test_connection_reports_the_version_and_reuses_the_stored_key_only_for_the_saved_url()
+    {
+        var (_, ok) = await Send(HttpMethod.Post, "/api/sabnzbd/test-connection", new { api_url = "http://sab:8080/", api_key = Key });
+        Assert.Equal((true, "Connected to SABnzbd 4.4.1.", "4.4.1"),
+            (ok["success"]!.GetValue<bool>(), ok["message"]!.GetValue<string>(), ok["version"]!.GetValue<string>()));
+
+        var id = await Create();
+        var (status, _) = await Send(HttpMethod.Post, "/api/sabnzbd/test-connection", new { api_url = "http://sab:8080", instance_id = id });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        var before = _app.Arr.Requests.Count;
+        (status, var problem) = await Send(HttpMethod.Post, "/api/sabnzbd/test-connection", new { api_url = "http://evil:8080", instance_id = id });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(["api_key"], Fields(problem));
+        Assert.Equal(before, _app.Arr.Requests.Count);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": false, "error": "API Key Incorrect"}"""));
+        var (_, bad) = await Send(HttpMethod.Post, "/api/sabnzbd/test-connection", new { api_url = "http://sab:8080", api_key = "wrong" });
+        Assert.Equal((false, "SABnzbd: API Key Incorrect"), (bad["success"]!.GetValue<bool>(), bad["message"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Ssl_verify_off_uses_the_unverified_client()
+    {
+        var id = await Create();
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, "/api/settings/general", new { ssl_verify = false })).Status);
+        await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
+        Assert.Equal(["arr-no-ssl-verify"], _app.Clients.Names);
+    }
+}

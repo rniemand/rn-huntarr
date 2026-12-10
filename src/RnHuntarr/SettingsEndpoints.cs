@@ -180,7 +180,7 @@ public static class SettingsEndpoints
     /// Unknown and read-only fields are ignored. <c>api_key</c> is write-only: absent or null keeps the stored key.
     /// Returns the field errors; <paramref name="merged"/> is only usable when there are none.
     /// </summary>
-    private static Dictionary<string, string[]> Merge<T>(T current, JsonObject body, Json json, out T merged, Action<T>? protect = null)
+    internal static Dictionary<string, string[]> Merge<T>(T current, JsonObject body, Json json, out T merged, Action<T>? protect = null)
         where T : class
     {
         var node = JsonSerializer.SerializeToNode(current, json.Value.SerializerOptions)!.AsObject();
@@ -198,7 +198,7 @@ public static class SettingsEndpoints
             return new() { [field] = ["Invalid value."] };
         }
 
-        if (merged is Instance mi && current is Instance ci)
+        if (merged is IHasApiKey mi && current is IHasApiKey ci)
             mi.ApiKey = body["api_key"] is JsonValue v && v.TryGetValue<string>(out var key) ? key : ci.ApiKey;
         protect?.Invoke(merged);
 

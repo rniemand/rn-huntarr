@@ -45,13 +45,14 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 | Auth | Single local user, optional TOTP 2FA, three auth modes (login / local-network bypass / no login for SSO proxy) |
 | UI | Single-page web UI: Home dashboard, Apps (settings per app), Swaparr, History, Logs, Scheduling, Settings, User |
 | Deployment | Single Docker container, port 9705, all state in `/config` |
+| Download clients | SABnzbd (§21): queue and download status, pause/resume the queue or one item; up to 9 instances |
 
 ### 2.2 Out of scope (explicitly dropped)
 
 - **Whisparr v2 and Whisparr v3 ("Eros")** — deferred (D-2). Their reference behaviour is kept in §6.3 marked *Deferred* so they can be added later.
 - **Notifications** (Discord/Apprise/webhooks) — not in v1 (D-8).
 - **Importing an existing newtarr/Huntarr config** — not needed (D-7); fresh config only.
-- Huntarr 7.x+ features: Requestarr, Prowlarr management, Plex OAuth, multi-user/roles, NZB/Torrent clients, built-in libraries.
+- Huntarr 7.x+ features: Requestarr, Prowlarr management, Plex OAuth, multi-user/roles, torrent clients and other NZB clients (SABnzbd is in, §21), built-in libraries.
 - Telemetry, update checks, phone-home, sponsor/community promo panels, the "Cleanuperr" advert page.
 - Windows service install/management (`--install-service` etc.) and PyInstaller bundling — **MAY** be added later.
 - Container timezone switching (disabled upstream: `/api/settings/apply-timezone` returns "disabled").
@@ -450,13 +451,17 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET /api/swaparr/status`, `POST /api/swaparr/reset` | §9 | same |
 | `POST /api/instances/{id}/pause`, `POST /api/instances/{id}/resume` | Manual pause/resume (SCHED-05) | — |
 | `DELETE /api/instances/{id}/cap-override` | Clear a schedule's cap override (SCHED-02) | — |
+| `GET/POST /api/sabnzbd/instances`, `PUT/DELETE /api/sabnzbd/instances/{id}` | SABnzbd instances (§21; key never returned) | — |
+| `POST /api/sabnzbd/test-connection {api_url, api_key?, instance_id?}` | Probe the queue; `{success, message, version}` | — |
+| `GET /api/sabnzbd/instances/{id}/queue` | `{online, error, queue}` (SAB-03) | — |
+| `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode` | §14 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
 | `GET /api/user`, `PUT /api/user/username`, `PUT /api/user/password`, `POST /api/user/2fa/setup`, `POST /api/user/2fa/verify`, `POST /api/user/2fa/disable` | §14 | `/api/user/*` |
 
 ## 17. Web UI — `UI`
 
-- **UI-01** Single-page app with left sidebar: **Home**, **Apps** (sub-nav: Sonarr, Radarr, Lidarr), **Swaparr**, **History**, **Logs**, **Scheduling**, **Settings**, **User** (hidden in bypass modes), version in footer.
+- **UI-01** Single-page app with left sidebar: **Home**, **Apps** (sub-nav: Sonarr, Radarr, Lidarr, SABnzbd), **Swaparr**, **History**, **Logs**, **Scheduling**, **Settings**, **User** (hidden in bypass modes), version in footer.
 - **UI-02** App page per app: "App defaults" form plus one card per instance. Each instance card: connection (name, URL, API key write-only, enabled toggle, **Test Connection** with inline result + version), its Search Settings and Additional Options (§5.1), status line (online, state, next cycle, cap usage), **Run now**, **Reset state**, remove. **Add Instance** (max 9) pre-fills from app defaults or "copy from…". Every field has a help tooltip.
 - **UI-03** Save/Reset buttons enabled only when the form is dirty; warn on navigating away with unsaved changes.
 - **UI-04** Settings page: System (debug, server time/TZ), Stateful Management (re-search hours + summary + reset all), Security (auth mode, trusted proxies, SSL verify), Advanced (§5.2), History retention.
@@ -510,6 +515,7 @@ Agreed with the project owner on 2026-12-09.
 | D-24 | Swaparr API (S25): `GET /api/swaparr/status` also returns `instances` (id, app, name, `swaparr_enabled`, `paused`, tracked `items` with queue id, name, last-seen status, strikes, last strike; most strikes first) for the page. `total_tracked` = tracked rows (incl. queued items in their grace hour), `currently_striked` = rows with ≥ 1 strike, `removed` = lifetime count. `POST /api/swaparr/reset` takes `{instance_id}` / `{app}` / nothing like the other resets (an unknown id deletes 0) and clears strikes only: removed-items records stay, so a removed release that comes back is still re-removed. The opt-in toggle is the instance's `swaparr_enabled` via `PUT /api/instances/{id}` | SWAP-07, SWAP-08 |
 | D-25 | Scheduler (S26): `api-N` accepts N from 1 to 500 (the hourly-cap range; the UI offers 5–100). Days are stored lower-case, Monday first, without duplicates. A window that crosses midnight (e.g. 23:58) fires for the day it started, matched against that day's weekday. Changing an entry's hour or minute clears its last-fired date so the new time can fire today. `PUT /api/schedules/{id}` updates only the fields sent. Run statuses: `success`; `skipped` (an app or global target with no instances); `error` (a deleted instance target or an unknown action/target). The execution log is persisted (`schedule_runs`, last 50); `GET /api/schedules/history` returns it newest first, with the entry's `id`. Schedule changes are logged to the system log | SCHED-01–07, SCHED-09 |
 | D-26 | Ops (S28): `/api/openapi.json` (OpenAPI 3, generated) needs a session like the rest of `/api`. Integration tests against real *arr containers run in a separate CI job (`RNH_INTEGRATION=1`) and are skipped in the default `dotnet test`. The app uses workstation, non-concurrent GC to meet OPS-04 (measured 113 MiB with 27 instances) | §16, OPS-04, OPS-06 |
+| D-27 | SABnzbd (S29, added after v1 at the user's request): a separate `sabnzbd_instances` table and `/api/sabnzbd` endpoints, not an `ArrApp`, because it has no search settings, loop, state or history. Delete is a hard delete. Calls reuse the *arr HttpClients (SSL verify, no redirects, `api_timeout`). The key goes in the `apikey` query parameter (SABnzbd has no header), which the log redaction already masks. A wrong key is a plain-text 403 in SABnzbd 5 and `{"status": false, "error"}` in older versions; both read "the API key is wrong". The queue shows the first 100 items; the item count is the largest of the list length, `noofslots` and `noofslots_total` (5.1 leaves paused items out of the latter). The page polls every 3 s while open; nothing runs in the background | SAB-01–05 |
 
 ### Remaining open questions
 
@@ -521,3 +527,13 @@ None.
 2. **Breadth:** Lidarr; History; Stats dashboard; Settings page; local-bypass and no-login modes; 2FA.
 3. **Ops:** Swaparr, Scheduler, security hardening review (§14.1), OpenAPI.
 4. **Later:** Whisparr v2/v3 (D-2), notifications (D-8), metrics.
+
+## 21. Download clients — `SAB`
+
+SABnzbd only, for now; more (history, speed limit, priorities) may follow.
+
+- **SAB-01** Up to 9 SABnzbd instances, each with name (unique), URL (http/https, unique), API key (write-only, SEC-07) and `enabled`. Not part of the hunt engine.
+- **SAB-02** Talk to `{url}/api?mode=…&output=json&apikey=…` with the general `ssl_verify` and `api_timeout`, no redirects (SEC-09). Test connection reads the queue (which needs a valid key) and reports the version; errors are friendly and never contain the key.
+- **SAB-03** Queue view per enabled instance: overall status (Downloading/Paused/Idle), speed, items, size left, ETA, and per item name, status, progress %, size left, ETA, category. Offline or misconfigured instances show the reason.
+- **SAB-04** Pause and resume the whole queue, and one item (by `nzo_id`). Actions are written to the system log.
+- **SAB-05** UI: Apps → SABnzbd page with one card per instance (queue first, connection settings folded away once saved), Add (max 9), Remove with confirmation (UI-06).
