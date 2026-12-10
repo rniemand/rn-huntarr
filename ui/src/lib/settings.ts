@@ -13,7 +13,6 @@ export interface SearchSettings {
   upgrade_count: number;
   skip_future: boolean;
   max_download_queue_size: number | null;
-  swaparr_enabled: boolean;
   missing_mode: string | null;
   upgrade_mode: string | null;
   release_type: string | null;
@@ -80,15 +79,13 @@ export function searchFields(app: AppName): Field[] {
       help: 'Only search items that are monitored (and whose series, artist or author is monitored).' },
     { key: 'skip_future', label: 'Skip future releases', type: 'bool',
       help: 'Skip items that are not released yet or have no release date.' },
-    { key: 'swaparr_enabled', label: 'Swaparr', type: 'bool',
-      help: 'Run Swaparr on this instance. Only takes effect when Swaparr is enabled in its own settings.' },
   );
   return fields;
 }
 
 export const searchKeys: (keyof SearchSettings)[] = [
   'sleep_duration', 'hourly_cap', 'monitored_only', 'missing_count', 'upgrade_count', 'skip_future',
-  'max_download_queue_size', 'swaparr_enabled', 'missing_mode', 'upgrade_mode', 'release_type',
+  'max_download_queue_size', 'missing_mode', 'upgrade_mode', 'release_type',
 ];
 
 export function pickSearch(from: SearchSettings): Partial<SearchSettings> {

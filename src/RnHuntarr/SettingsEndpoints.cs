@@ -38,17 +38,6 @@ public static class SettingsEndpoints
             return Results.Ok(current);
         });
 
-        app.MapGet("/api/settings/swaparr", (HuntarrDb db) => db.SwaparrSettings.Single());
-        app.MapPut("/api/settings/swaparr", (JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
-        {
-            var current = db.SwaparrSettings.Single();
-            if (Merge(current, body, json, out var merged) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
-            db.Entry(current).CurrentValues.SetValues(merged);
-            db.SaveChanges();
-            changed.Publish();
-            return Results.Ok(current);
-        });
-
         app.MapGet("/api/apps/{app}/defaults", (string app, HuntarrDb db) =>
             ParseApp(app) is { } a ? Results.Ok(db.AppDefaults.Single(d => d.App == a)) : Results.NotFound());
         app.MapPut("/api/apps/{app}/defaults", (string app, JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
@@ -103,8 +92,6 @@ public static class SettingsEndpoints
         {
             if (Find(db, id) is not { } current) return Results.NotFound();
             // CFG-07 / STATE-08: soft delete keeps the row (and history) for history names; state, stats and caps go.
-            db.SwaparrStrikes.Where(s => s.InstanceId == id).ExecuteDelete();
-            db.SwaparrRemoved.Where(r => r.InstanceId == id).ExecuteDelete();
             db.SearchedEntities.Where(s => s.InstanceId == id).ExecuteDelete();
             db.Stats.Where(s => s.InstanceId == id).ExecuteDelete();
             db.HourlyCaps.Where(c => c.InstanceId == id).ExecuteDelete();

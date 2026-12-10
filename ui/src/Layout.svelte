@@ -20,7 +20,6 @@
     ['/apps/sabnzbd', 'SABnzbd', download],
   ];
   const links = $derived([
-    ['/swaparr', 'Swaparr'],
     ['/history', 'History'],
     ['/logs', 'Logs'],
     ['/scheduling', 'Scheduling'],

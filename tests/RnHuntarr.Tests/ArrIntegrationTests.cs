@@ -18,7 +18,7 @@ public sealed class IntegrationFactAttribute : FactAttribute
 }
 
 /// <summary>
-/// OPS-06: our client, hunt step and Swaparr against real Sonarr/Radarr/Lidarr (linuxserver images, empty libraries):
+/// OPS-06: our client, hunt step against real Sonarr/Radarr/Lidarr (linuxserver images, empty libraries):
 /// the endpoints we call exist and parse, commands run to completion, and a full cycle reports no errors.
 /// </summary>
 public sealed class ArrIntegrationTests
@@ -58,17 +58,12 @@ public sealed class ArrIntegrationTests
         var status = await client.GetSystemStatus(default); // HUNT-04
         Assert.False(string.IsNullOrEmpty(status.Version));
         Assert.Equal(0, await client.GetQueueSize(default)); // HUNT-06
-        Assert.Empty(await Swaparr.FetchQueue(client, app, default)); // SWAP-01
 
         var id = await client.PostCommand(new { name = command }, default); // HUNT-23/24
         Assert.Equal(CommandOutcome.Completed, await client.WaitForCommand(id, 1, 30, default));
 
-        // A whole cycle: both hunt modes plus Swaparr, through the real strategies.
+        // A whole cycle: both hunt modes, through the real strategies.
         h.Instance.UpgradeCount = 1;
-        h.Instance.SwaparrEnabled = true;
-        var db = h.Db();
-        db.SwaparrSettings.Single().Enabled = true;
-        db.SaveChanges();
         IHuntStrategy[] strategies =
             [new SonarrStrategy(NullLogger<SonarrStrategy>.Instance), new RadarrStrategy(NullLogger<RadarrStrategy>.Instance), new LidarrStrategy()];
         var step = new HuntStep(h.Scopes, strategies, h.Clock, new Random(1), new ListLogger<HuntStep>(h.Log));

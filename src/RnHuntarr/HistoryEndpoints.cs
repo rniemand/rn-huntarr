@@ -54,14 +54,14 @@ public static class HistoryEndpoints
 
     private static readonly Dictionary<string, string[]> UnknownApp = new() { ["app"] = ["Unknown app."] };
 
-    /// <summary>No app = all; otherwise a supported app or swaparr. Null when the app is unknown.</summary>
+    /// <summary>No app = all; otherwise a supported app. Null when the app is unknown.</summary>
     private static IQueryable<HistoryEntry>? Filter(HuntarrDb db, string? app, Guid? instanceId)
     {
         var query = db.History.AsNoTracking();
         if (!string.IsNullOrEmpty(app))
         {
             var name = app.ToLowerInvariant();
-            if (name != "swaparr" && SettingsEndpoints.ParseApp(name) is null) return null;
+            if (SettingsEndpoints.ParseApp(name) is null) return null;
             query = query.Where(h => h.App == name);
         }
         return instanceId is { } id ? query.Where(h => h.InstanceId == id) : query;

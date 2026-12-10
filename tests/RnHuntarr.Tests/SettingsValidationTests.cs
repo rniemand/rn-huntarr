@@ -16,7 +16,6 @@ public class SettingsValidationTests
     public void Built_in_defaults_are_valid()
     {
         Assert.Empty(SettingsValidator.Validate(new GeneralSettings()));
-        Assert.Empty(SettingsValidator.Validate(new SwaparrSettings()));
         foreach (var app in Enum.GetValues<ArrApp>())
         {
             Assert.Empty(SettingsValidator.Validate(AppDefaults.BuiltIn(app)));
@@ -32,7 +31,6 @@ public class SettingsValidationTests
     [InlineData("general", nameof(GeneralSettings.CommandWaitAttempts), "command_wait_attempts", 1, null)]
     [InlineData("general", nameof(GeneralSettings.MaxDownloadQueueSize), "max_download_queue_size", -1, null)]
     [InlineData("general", nameof(GeneralSettings.HistoryRetentionDays), "history_retention_days", 1, 3650)]
-    [InlineData("swaparr", nameof(SwaparrSettings.MaxStrikes), "max_strikes", 1, 10)]
     [InlineData("instance", nameof(Instance.SleepDuration), "sleep_duration", 60, 604800)]
     [InlineData("instance", nameof(Instance.HourlyCap), "hourly_cap", 1, 500)]
     [InlineData("instance", nameof(Instance.MissingCount), "missing_count", 0, 100)]
@@ -48,7 +46,6 @@ public class SettingsValidationTests
         object Make() => kind switch
         {
             "general" => new GeneralSettings(),
-            "swaparr" => new SwaparrSettings(),
             "instance" => NewInstance(),
             _ => AppDefaults.BuiltIn(ArrApp.Sonarr),
         };
@@ -80,17 +77,6 @@ public class SettingsValidationTests
         var errors = SettingsValidator.Validate(new GeneralSettings { TrustedProxies = ["127.0.0.1", proxy] });
         Assert.Equal(valid, !errors.ContainsKey("trusted_proxies"));
     }
-
-    [Theory]
-    [InlineData(nameof(SwaparrSettings.MaxDownloadTime), "30m", true)]
-    [InlineData(nameof(SwaparrSettings.MaxDownloadTime), "1d", true)]
-    [InlineData(nameof(SwaparrSettings.MaxDownloadTime), "0h", false)]
-    [InlineData(nameof(SwaparrSettings.MaxDownloadTime), "2 hours", false)]
-    [InlineData(nameof(SwaparrSettings.IgnoreAboveSize), "1.5TB", true)]
-    [InlineData(nameof(SwaparrSettings.IgnoreAboveSize), "500mb", true)]
-    [InlineData(nameof(SwaparrSettings.IgnoreAboveSize), "25 GiB", false)]
-    public void Swaparr_formats(string property, string value, bool valid) =>
-        Assert.Equal(valid, With(new SwaparrSettings(), property, value).Count == 0);
 
     [Theory]
     [InlineData(ArrApp.Sonarr, nameof(Instance.MissingMode), "shows", true)]

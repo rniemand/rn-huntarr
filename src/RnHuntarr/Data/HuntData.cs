@@ -33,9 +33,9 @@ public sealed class HistoryEntry
     /// <summary>Full key, e.g. "episode:123".</summary>
     public string EntityKey { get; set; } = "";
     public Guid InstanceId { get; set; }
-    /// <summary>sonarr, radarr, lidarr or swaparr (readarr in older rows).</summary>
+    /// <summary>sonarr, radarr or lidarr (readarr or swaparr in older rows).</summary>
     public string App { get; set; } = "";
-    /// <summary>missing, upgrade or swaparr_removed.</summary>
+    /// <summary>missing or upgrade (swaparr_removed in older rows).</summary>
     public string Operation { get; set; } = "";
     public int ItemsInCommand { get; set; }
 }
@@ -46,32 +46,4 @@ public sealed class InstanceStats
     public Guid InstanceId { get; set; }
     public long Hunted { get; set; }
     public long Upgraded { get; set; }
-    /// <summary>SWAP-09: queue items Swaparr removed (not in dry run).</summary>
-    public long SwaparrRemoved { get; set; }
-}
-
-/// <summary>SWAP-03: a queue item Swaparr is watching on one instance (DEF-08: per instance, not per app).</summary>
-public sealed class SwaparrStrike
-{
-    public Guid InstanceId { get; set; }
-    public long QueueId { get; set; }
-    public string Name { get; set; } = "";
-    /// <summary>The queue status seen on the last run (SWAP-08 table).</summary>
-    public string Status { get; set; } = "";
-    public int Strikes { get; set; }
-    /// <summary>SWAP-05 step 4: when the item was first seen queued (the 1-hour grace timer).</summary>
-    public DateTime? QueuedSince { get; set; }
-    public DateTime? FirstStrikeAt { get; set; }
-    public DateTime? LastStrikeAt { get; set; }
-}
-
-/// <summary>SWAP-03: something Swaparr removed, keyed by a hash of name and size so a re-added copy is spotted.</summary>
-public sealed class SwaparrRemoved
-{
-    public Guid InstanceId { get; set; }
-    public string Hash { get; set; } = "";
-    public string Name { get; set; } = "";
-    public long Size { get; set; }
-    public DateTime RemovedAt { get; set; }
-    public string Reason { get; set; } = "";
 }

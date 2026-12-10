@@ -19,9 +19,9 @@ public sealed class OpenApiTests : IAsyncDisposable
         Assert.Equal("rn-huntarr API", doc.GetProperty("info").GetProperty("title").GetString());
         var paths = doc.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
         foreach (var path in new[] { "/api/status", "/api/settings/general", "/api/instances/{id}", "/api/history", "/api/schedules",
-                     "/api/swaparr/status", "/api/user/2fa/setup", "/api/auth/login", "/api/logs/stream" })
+                     "/api/sabnzbd/instances", "/api/user/2fa/setup", "/api/auth/login", "/api/logs/stream" })
             Assert.Contains(path, paths);
-        Assert.Contains("max_strikes", doc.GetProperty("components").GetProperty("schemas").GetProperty("SwaparrSettings").GetProperty("properties")
+        Assert.Contains("api_timeout", doc.GetProperty("components").GetProperty("schemas").GetProperty("GeneralSettings").GetProperty("properties")
             .EnumerateObject().Select(p => p.Name));
     }
 

@@ -42,21 +42,6 @@ public sealed class GeneralSettings : IValidatableObject
     }
 }
 
-/// <summary>§5.3 Swaparr settings; a single row (Id = 1).</summary>
-public sealed class SwaparrSettings
-{
-    [JsonIgnore] public int Id { get; set; } = 1;
-
-    public bool Enabled { get; set; }
-    [Range(1, 10, ErrorMessage = GeneralSettings.RangeMsg)] public int MaxStrikes { get; set; } = 3;
-    [RegularExpression(@"^[1-9]\d*[mhd]$", ErrorMessage = "Use <number><m|h|d>, e.g. 2h.")]
-    public string MaxDownloadTime { get; set; } = "2h";
-    [RegularExpression(@"(?i)^\d+(\.\d+)?(B|KB|MB|GB|TB)$", ErrorMessage = "Use <number><B|KB|MB|GB|TB>, e.g. 25GB.")]
-    public string IgnoreAboveSize { get; set; } = "25GB";
-    public bool RemoveFromClient { get; set; } = true;
-    public bool DryRun { get; set; }
-}
-
 /// <summary>§5.1 search settings shared by app defaults and instances (D-5).</summary>
 public abstract class SearchSettings : IValidatableObject
 {
@@ -69,7 +54,6 @@ public abstract class SearchSettings : IValidatableObject
     [Range(0, 100, ErrorMessage = GeneralSettings.RangeMsg)] public int UpgradeCount { get; set; }
     public bool SkipFuture { get; set; } = true;
     [Range(-1, int.MaxValue, ErrorMessage = GeneralSettings.MinMsg)] public int? MaxDownloadQueueSize { get; set; }
-    public bool SwaparrEnabled { get; set; }
 
     // App-specific (§5.1); null for apps that don't have the key. The first allowed value is the default.
     public string? MissingMode { get; set; }

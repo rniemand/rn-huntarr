@@ -7,7 +7,6 @@ namespace RnHuntarr.Data;
 public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(options)
 {
     public DbSet<GeneralSettings> GeneralSettings => Set<GeneralSettings>();
-    public DbSet<SwaparrSettings> SwaparrSettings => Set<SwaparrSettings>();
     public DbSet<AppDefaults> AppDefaults => Set<AppDefaults>();
     public DbSet<Instance> Instances => Set<Instance>();
     public DbSet<SearchedEntity> SearchedEntities => Set<SearchedEntity>();
@@ -15,8 +14,6 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<HistoryEntry> History => Set<HistoryEntry>();
     public DbSet<InstanceStats> Stats => Set<InstanceStats>();
     public DbSet<User> Users => Set<User>();
-    public DbSet<SwaparrStrike> SwaparrStrikes => Set<SwaparrStrike>();
-    public DbSet<SwaparrRemoved> SwaparrRemoved => Set<SwaparrRemoved>();
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<ScheduleRun> ScheduleRuns => Set<ScheduleRun>();
     public DbSet<SabnzbdInstance> SabnzbdInstances => Set<SabnzbdInstance>();
@@ -24,7 +21,6 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<GeneralSettings>().ToTable("general_settings").Property(s => s.Id).ValueGeneratedNever();
-        b.Entity<SwaparrSettings>().ToTable("swaparr_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<AppDefaults>().ToTable("app_defaults").HasKey(d => d.App);
         b.Entity<Instance>().ToTable("instances");
         b.Entity<SearchedEntity>().ToTable("searched_entities").HasKey(s => new { s.InstanceId, s.EntityType, s.EntityKey });
@@ -33,8 +29,6 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<HistoryEntry>().HasIndex(h => h.Timestamp); // HIST-02 ordering, HIST-05 prune
         b.Entity<HistoryEntry>().HasIndex(h => h.InstanceId);
         b.Entity<InstanceStats>().ToTable("stats").HasKey(s => s.InstanceId);
-        b.Entity<SwaparrStrike>().ToTable("swaparr_strikes").HasKey(s => new { s.InstanceId, s.QueueId });
-        b.Entity<SwaparrRemoved>().ToTable("swaparr_removed").HasKey(r => new { r.InstanceId, r.Hash });
         b.Entity<Schedule>().ToTable("schedules");
         b.Entity<ScheduleRun>().ToTable("schedule_runs");
         b.Entity<SabnzbdInstance>().ToTable("sabnzbd_instances");
@@ -60,7 +54,6 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     {
         Database.Migrate();
         if (!GeneralSettings.Any()) GeneralSettings.Add(new());
-        if (!SwaparrSettings.Any()) SwaparrSettings.Add(new());
         var existing = AppDefaults.Select(d => d.App).ToHashSet();
         AppDefaults.AddRange(Enum.GetValues<ArrApp>().Where(a => !existing.Contains(a)).Select(Data.AppDefaults.BuiltIn));
         SaveChanges();

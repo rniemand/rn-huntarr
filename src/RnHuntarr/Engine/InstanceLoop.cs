@@ -101,7 +101,7 @@ public sealed class InstanceLoop(
                 }
                 runNow = false;
 
-                if (instance.Paused) // HUNT-03: no hunting and no Swaparr; wait for resume or a settings change
+                if (instance.Paused) // HUNT-03: no hunting; wait for resume or a settings change
                 {
                     if (!wasPaused) log.LogInformation("Paused; waiting to be resumed");
                     wasPaused = true;

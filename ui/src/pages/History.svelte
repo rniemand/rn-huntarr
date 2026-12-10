@@ -9,14 +9,14 @@
     entity_key: string;
     instance_name: string;
     app: string;
-    operation: 'missing' | 'upgrade' | 'swaparr_removed';
+    operation: 'missing' | 'upgrade';
     how_long_ago: string;
   }
   interface Page { entries: Entry[]; total_entries: number; total_pages: number; current_page: number }
 
-  const apps: [string, string][] = [['', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'], ['swaparr', 'Swaparr']];
+  const apps: [string, string][] = [['', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr']];
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
-  const operations: Record<Entry['operation'], string> = { missing: 'Missing', upgrade: 'Upgrade', swaparr_removed: 'Removed' };
+  const operations: Record<Entry['operation'], string> = { missing: 'Missing', upgrade: 'Upgrade' };
 
   let app = $state('');
   let search = $state('');
@@ -132,7 +132,7 @@
         {#each data.entries as entry (entry.id)}
           <tr>
             <td>{entry.display_name}</td>
-            <td><span class="badge {entry.operation === 'upgrade' ? 'good' : entry.operation === 'swaparr_removed' ? 'warn' : 'muted'}">{operations[entry.operation] ?? entry.operation}</span></td>
+            <td><span class="badge {entry.operation === 'upgrade' ? 'good' : 'muted'}">{operations[entry.operation] ?? entry.operation}</span></td>
             <td class="muted small">{entry.entity_key}</td>
             <td>{entry.instance_name}</td>
             <td class="muted" title={new Date(entry.timestamp).toLocaleString()}>{entry.how_long_ago}</td>

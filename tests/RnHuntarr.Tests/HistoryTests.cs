@@ -98,11 +98,10 @@ public sealed class HistoryApiTests : IAsyncDisposable
         var radarr = await Create("radarr", "Radarr");
         Add(sonarr, "sonarr", "Firefly", "episode:1", TimeSpan.FromHours(1));
         Add(radarr, "radarr", "Heat", "movie:7", TimeSpan.FromHours(2));
-        Add(radarr, "swaparr", "Heat.1995.1080p", "movie:7", TimeSpan.FromHours(3), "swaparr_removed");
 
         Assert.Equal(["Firefly"], Names(await Get("?app=sonarr")));
-        Assert.Equal(["Heat.1995.1080p"], Names(await Get("?app=swaparr")));
-        Assert.Equal(["Heat", "Heat.1995.1080p"], Names(await Get($"?instance_id={radarr}")));
+        Assert.Equal(["Heat"], Names(await Get($"?instance_id={radarr}")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/history?app=swaparr")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/history?app=readarr")).StatusCode);
     }
 

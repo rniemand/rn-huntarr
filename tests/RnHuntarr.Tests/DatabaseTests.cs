@@ -18,7 +18,6 @@ public sealed class DatabaseTests : IAsyncDisposable
         Assert.Empty(db.Database.GetPendingMigrations());
 
         Assert.Equivalent(new GeneralSettings(), db.GeneralSettings.Single());
-        Assert.Equivalent(new SwaparrSettings(), db.SwaparrSettings.Single());
         foreach (var app in Enum.GetValues<ArrApp>())
             Assert.Equivalent(AppDefaults.BuiltIn(app), db.AppDefaults.Single(d => d.App == app));
         Assert.Empty(db.Instances);

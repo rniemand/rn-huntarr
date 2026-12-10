@@ -19,7 +19,7 @@ added or when an RSS feed announces it; anything that was missed (old episodes, 
 existed, releases below the quality cutoff) stays "wanted" forever. Huntarr **back-fills** libraries by
 periodically, slowly and randomly asking each *arr instance to search for a few *missing* items and a few
 *cutoff-unmet* (upgradeable) items, while staying gentle on indexers via per-cycle limits, hourly caps and
-queue-size limits. It also optionally removes stalled downloads (**Swaparr**).
+queue-size limits. (Swaparr, the stalled-download remover, was removed: D-29.)
 
 It does **not** download anything itself, talk to indexers directly, or manage requests. It only calls the
 *arr apps' own REST APIs.
@@ -36,14 +36,13 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 | Search strategies | Sonarr: episodes / season packs / shows; Lidarr: artist / album; Radarr release-date type |
 | Rate limiting | Items-per-cycle, sleep between cycles, hourly cap per instance (counts search commands), max download-queue size, command wait/poll |
 | De-duplication | Remember each searched item per instance; it becomes eligible again N hours after its last search (D-4); manual reset |
-| Swaparr | Strike-based removal (+ blocklist) of stalled/slow/metadata-stuck downloads |
 | Scheduler | Time/day-of-week actions: pause/resume hunting, override hourly cap — globally, per app or per instance |
 | History | Per-instance log of every item searched, searchable + paginated |
 | Statistics | Lifetime "Searches Triggered"/"Upgrades Triggered" per instance (rolled up per app); live hourly API usage |
 | Logs | Per-app log files, live streaming to the UI with filter/search |
-| Manual controls | "Reset cycle" (run now), reset stats, reset state, reset Swaparr strikes, clear history, test connection |
+| Manual controls | "Reset cycle" (run now), reset stats, reset state, clear history, test connection |
 | Auth | Single local user, optional TOTP 2FA, three auth modes (login / local-network bypass / no login for SSO proxy) |
-| UI | Single-page web UI: Home dashboard, Apps (settings per app), Swaparr, History, Logs, Scheduling, Settings, User |
+| UI | Single-page web UI: Home dashboard, Apps (settings per app), History, Logs, Scheduling, Settings, User |
 | Deployment | Single Docker container, port 9705, all state in `/config` |
 | Download clients | SABnzbd (§21): queue and download status, pause/resume the queue or one item; up to 9 instances |
 
@@ -64,15 +63,14 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 
 | Term | Meaning |
 |---|---|
-| **App / app type** | One of `sonarr`, `radarr`, `lidarr` (dropped: `readarr`, D-20; deferred: `whisparr`, `eros`). Plus pseudo-apps `swaparr`, `general`. |
+| **App / app type** | One of `sonarr`, `radarr`, `lidarr` (dropped: `readarr`, D-20; deferred: `whisparr`, `eros`). Plus the pseudo-app `general`. |
 | **Instance** | One configured server of an app type (name, URL, API key, enabled). |
-| **Cycle** | One pass of an instance's loop (hunt + Swaparr), followed by a sleep. |
+| **Cycle** | One pass of an instance's loop (the hunt), followed by a sleep. |
 | **Missing** | Monitored item with no file (*arr "Wanted → Missing"). |
 | **Upgrade / cutoff unmet** | Item that has a file below its quality profile's cutoff (*arr "Wanted → Cutoff Unmet"). |
 | **Hunt** | Triggering an *arr search command for an item. |
 | **Recently searched** | Item/group searched on an instance less than `research_after_hours` ago; skipped by selection (§7). §6.3 says "drop processed" for this. |
 | **Hourly cap** | Max search commands per instance per clock hour (D-3, D-5). |
-| **Strike** | Swaparr counter for a queue item that looks stalled. |
 
 ---
 
@@ -132,7 +130,6 @@ Every instance:
 | `upgrade_count` | int | `0` | Upgrade units per cycle, 0–100; 0 disables |
 | `skip_future` | bool | `true` | Skip items whose release date is in the future **or unknown** (D-6) |
 | `max_download_queue_size` | int? | `null` | Per-instance override of the general value (§5.2); `null` = inherit |
-| `swaparr_enabled` | bool | `false` | Run Swaparr on this instance (D-12); only effective when Swaparr is enabled globally |
 | `paused` | bool | `false` | Set by the scheduler or the dashboard Pause/Resume button (SCHED-05); separate from `enabled`. Not part of app defaults |
 | `cap_override` | int? | `null` | Set by a scheduled "API limit" (D-11); persisted; `null` = use `hourly_cap`. Not part of app defaults |
 
@@ -174,16 +171,9 @@ Dropped upstream keys: `log_refresh_interval_seconds` (logs are streamed), `disp
 
 - **CFG-10** Saving general settings MUST apply log-level changes immediately.
 
-### 5.3 Swaparr settings (`swaparr`)
+### 5.3 Swaparr settings
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | false | Master switch; each instance also opts in via `swaparr_enabled` (D-12) |
-| `max_strikes` | 3 | 1–10 strikes before removal |
-| `max_download_time` | `"2h"` | `<int><m|h|d>`; ETA ≥ this earns a strike. Invalid → 2h |
-| `ignore_above_size` | `"25GB"` | `<number><B|KB|MB|GB|TB>` (binary multiples); items ≥ this are never touched. Invalid → 25GB |
-| `remove_from_client` | true | Pass `removeFromClient=true` to *arr |
-| `dry_run` | false | Log decisions, never delete |
+*(Removed with Swaparr, D-29.)*
 
 ---
 
@@ -199,12 +189,12 @@ Each cycle, in order:
 
 1. **HUNT-01** Reload the instance's settings and general settings. On failure wait 60 s and retry.
 2. **HUNT-02** *(removed — state expiry is now per item, evaluated at selection time, §7; fixes DEF-01.)*
-3. **HUNT-03** If the instance is paused → idle until resumed. (Disabled instances or ones without URL/key have no loop, ARCH-03.) A paused instance runs neither hunts nor Swaparr (Swaparr's blocklist removals make the *arr search again).
+3. **HUNT-03** If the instance is paused → idle until resumed. (Disabled instances or ones without URL/key have no loop, ARCH-03.) A paused instance runs no hunts.
 4. **HUNT-04** Connection check: `GET {url}/api/{v}/system/status` with `X-Api-Key`. Fail → log, mark instance offline in the UI, sleep, next cycle.
 5. **HUNT-05** Hourly-cap check (§8.1). Exhausted → log "`<instance>` hourly cap reached N of M", skip to step 8.
 6. **HUNT-06** Queue check: if the effective `max_download_queue_size` (instance value, else general) `≥ 0` and the queue `totalRecords ≥` it → skip to step 8. Queue-read errors → proceed anyway.
 7. **HUNT-07** If `missing_count` > 0: run the app's *missing* strategy (§6.3). **HUNT-08** Then if `upgrade_count` > 0: run the *upgrade* strategy. Both stop early if the hourly cap runs out mid-batch.
-8. **HUNT-09** If Swaparr is enabled globally **and** for this instance: run Swaparr for this instance (§9). Swaparr MUST run even when steps 5–6 skipped hunting (a full queue is exactly when stalled downloads need clearing — DEF-15).
+8. **HUNT-09** *(removed with Swaparr, D-29.)*
 9. **HUNT-10** Record cycle result and next-cycle time; expose both to the UI (status card) and log "Next cycle for `<instance>` at `<datetime>`".
 10. **HUNT-11** Sleep `sleep_duration`, waking immediately on (a) shutdown, (b) a **manual "run now"** for this instance or its app (§8.3), (c) settings change.
 
@@ -320,34 +310,18 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 
 ---
 
-## 9. Swaparr (stalled-download remover) — `SWAP`
+## 9. Swaparr (removed)
 
-Runs at the end of each instance cycle (same cadence as that instance's `sleep_duration`) when enabled, even if hunting was skipped (DEF-15). Applies to all four apps. Thresholds are global (§5.3); each instance opts in with `swaparr_enabled` (D-12); state is per instance.
-
-- **SWAP-01** Fetch the full queue: `GET /api/{v}/queue?page=N&pageSize=100` until all records read (v3 apps: `records`/`totalRecords`; v1 apps: list).
-- **SWAP-02** Normalise each record to `{id, name (movie/series/album/book title or record title), size, status (lowercased), eta seconds (parsed from timeleft "HH:MM:SS"), error_message}`.
-- **SWAP-03** Persist **per instance** (upstream per app, so queue ids from different instances collide — DEF-08): `strikes` `{queueId: {strikes, name, first_strike_time, last_strike_time, removed?, removed_time?}}` and `removed_items` `{hash(name+size): {name, size, removed_time, reason}}`.
-- **SWAP-04** Drop strike entries whose queue id no longer exists; drop removed-item records older than 30 days.
-- **SWAP-05** Decision per item, in order:
-  1. Hash matches an item removed < 7 days ago → **re-remove** immediately (it reappeared).
-  2. `size ≥ ignore_above_size` → ignore.
-  3. `status == "delay"` → ignore.
-  4. `status == "queued"` and no metadata problem → start a 1-hour grace timer on first sight; ignore while within it.
-  5. Strike if: metadata problem (`"metadata"` in status or error message) → reason "Metadata"; else `eta ≥ max_download_time` → "ETA too long"; else `eta == 0` and status not queued/delay → "No progress".
-  6. When strikes ≥ `max_strikes` → `DELETE /api/{v}/queue/{id}?removeFromClient={bool}&blocklist=true`; record in removed_items.
-- **SWAP-06** `dry_run` MUST log "Would Remove"/"Would Re-remove" and never delete.
-- **SWAP-07** API: `GET /api/swaparr/status` → `{enabled, settings, statistics:{instance_id:{total_tracked, currently_striked, removed}}}`; `GET|PUT /api/settings/swaparr`; `POST /api/swaparr/reset {instance_id?}` clears strikes (one instance or all).
-- **SWAP-08** UI: Swaparr page with settings form, "Beta – only for torrent users" note, and a status table per instance listing currently tracked items (name, status, strikes, last strike), with each instance's opt-in toggle. Item names MUST be rendered as text (XSS, §14.1).
-- **SWAP-09** Swaparr removals MUST be written to History under app `swaparr` (the history store supports it; upstream never writes) and counted in the per-instance `removed` statistic (SWAP-07).
+*Swaparr (SWAP-01–09) was removed in S31 (D-29). Section kept so numbering stays stable.*
 
 ---
 
 ## 10. History — `HIST`
 
-- **HIST-01** Each hunt appends `{timestamp, display_name, entity_key, instance_id, app, operation: missing|upgrade|swaparr_removed, items_in_command}`. Instance name is joined at read time (renames keep history).
+- **HIST-01** Each hunt appends `{timestamp, display_name, entity_key, instance_id, app, operation: missing|upgrade, items_in_command}` (older rows may have app `swaparr` / operation `swaparr_removed`; they show under All). Instance name is joined at read time (renames keep history).
 - **HIST-02** `GET /api/history?app=&instance_id=&search=&page=&page_size=` (no `app` = all) → `{entries[] (+how_long_ago "N minutes ago"), total_entries, total_pages, current_page}`; page sizes 10/20/30/50/100/250/1000 (default 20); search is case-insensitive over name, instance name and id; page clamped to range.
 - **HIST-03** `DELETE /api/history?app=&instance_id=` clears history (UI confirmation required).
-- **HIST-04** UI History page: app filter (All, each app, Swaparr), search box, page-size select, table *Processed Information · Operation · ID · Instance · How long ago*, prev/next pagination, Clear button, empty and loading states.
+- **HIST-04** UI History page: app filter (All, each app), search box, page-size select, table *Processed Information · Operation · ID · Instance · How long ago*, prev/next pagination, Clear button, empty and loading states.
 - **HIST-05** MUST have retention: `history_retention_days` (§5.2, default 90), pruned daily (upstream grows unbounded).
 
 ## 11. Statistics & dashboard — `STAT`
@@ -371,10 +345,10 @@ Runs at the end of each instance cycle (same cadence as that instance's `sleep_d
 
 ## 13. Logs — `LOG`
 
-- **LOG-01** Separate log files per app (`sonarr.log`, `radarr.log`, `lidarr.log`, `swaparr.log`) plus system log (`rn-huntarr.log`); each line carries the instance name; format `YYYY-MM-DD HH:MM:SS - <logger> - LEVEL - message`; also to stdout. Level INFO, DEBUG when `debug_mode`.
+- **LOG-01** Separate log files per app (`sonarr.log`, `radarr.log`, `lidarr.log`) plus system log (`rn-huntarr.log`); each line carries the instance name; format `YYYY-MM-DD HH:MM:SS - <logger> - LEVEL - message`; also to stdout. Level INFO, DEBUG when `debug_mode`.
 - **LOG-02** MUST rotate (default 10 MB × 5 files per log) — upstream never rotates.
 - **LOG-03** `GET /api/logs/stream?app=all|system|<app>&instance=<id>?` Server-Sent Events: on connect send the last ~5 KB, then tail new lines (≤100 lines per read), prefix `[APP]` in `all` mode, keep-alive comment every ~15 s, max 10 concurrent streams (429 beyond), `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
-- **LOG-04** UI Logs page: app selector (All, each app, Swaparr, System), instance filter, level filter, connection status indicator, auto-scroll toggle, client-side search with result count and clear, clear view button, level colouring. Lines MUST be rendered as text.
+- **LOG-04** UI Logs page: app selector (All, each app, System), instance filter, level filter, connection status indicator, auto-scroll toggle, client-side search with result count and clear, clear view button, level colouring. Lines MUST be rendered as text.
 - **LOG-05** API keys MUST be redacted from all logs.
 
 ## 14. Authentication & user — `AUTH`
@@ -399,7 +373,7 @@ Upstream ships 5 critical / 14 high findings (`SECURITY-AUDIT.md`). The replacem
 - **SEC-03** Persist sessions (or use signed tokens) so restarts don't log everyone out; bound absolute lifetime.
 - **SEC-04** Only trust `X-Forwarded-For` from configured trusted proxies; otherwise use the socket address for local-bypass decisions.
 - **SEC-05** CSRF protection on all state-changing endpoints; no wildcard CORS.
-- **SEC-06** Never render server/user data with `innerHTML` (logs, Swaparr names, settings values, errors, schedules); add a strict CSP and standard security headers.
+- **SEC-06** Never render server/user data with `innerHTML` (logs, queue item names, settings values, errors, schedules); add a strict CSP and standard security headers.
 - **SEC-07** Never return API keys to the browser in clear after save (mask; send only on explicit reveal or not at all).
 - **SEC-08** Rate-limit login; generic error messages (no username enumeration).
 - **SEC-09** Test-connection endpoints accept only http/https, return sanitised errors (limit SSRF blast radius).
@@ -436,7 +410,6 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET /ping` | Health → `{"status":"OK"}` (no auth) | same |
 | `GET /api/system/info` | Version, server time + TZ, uptime | `/version.txt` |
 | `GET/PUT /api/settings/general` | General settings (§5.2) | `/api/settings/general` |
-| `GET/PUT /api/settings/swaparr` | Swaparr settings (§5.3) | `/api/swaparr/settings` |
 | `GET/PUT /api/apps/{app}/defaults` | App default search settings (§5.1) | — |
 | `GET/POST /api/apps/{app}/instances` | List / create instances (API key never returned, SEC-07) | `/api/settings/{app}` |
 | `GET/PUT/DELETE /api/instances/{id}` | Read / update / delete one instance | — |
@@ -448,7 +421,6 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET /api/state/summary`, `POST /api/state/reset` | §7 | `/api/stateful/*` |
 | `GET/DELETE /api/history` (`?app=&instance_id=&search=&page=&page_size=`) | §10 | `/api/history/{app}` |
 | `GET/POST /api/schedules`, `PUT/DELETE /api/schedules/{id}`, `GET /api/schedules/history` | §12 | `/api/scheduler/*` |
-| `GET /api/swaparr/status`, `POST /api/swaparr/reset` | §9 | same |
 | `POST /api/instances/{id}/pause`, `POST /api/instances/{id}/resume` | Manual pause/resume (SCHED-05) | — |
 | `DELETE /api/instances/{id}/cap-override` | Clear a schedule's cap override (SCHED-02) | — |
 | `GET/POST /api/sabnzbd/instances`, `PUT/DELETE /api/sabnzbd/instances/{id}` | SABnzbd instances (§21; key never returned) | — |
@@ -462,7 +434,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 
 ## 17. Web UI — `UI`
 
-- **UI-01** Single-page app with left sidebar: **Home**, **Apps** (sub-nav: Sonarr, Radarr, Lidarr, SABnzbd), **Swaparr**, **History**, **Logs**, **Scheduling**, **Settings**, **User** (hidden in bypass modes), version in footer.
+- **UI-01** Single-page app with left sidebar: **Home**, **Apps** (sub-nav: Sonarr, Radarr, Lidarr, SABnzbd), **History**, **Logs**, **Scheduling**, **Settings**, **User** (hidden in bypass modes), version in footer.
 - **UI-02** App page per app: "App defaults" form plus one card per instance. Each instance card: connection (name, URL, API key write-only, enabled toggle, **Test Connection** with inline result + version), its Search Settings and Additional Options (§5.1), status line (online, state, next cycle, cap usage), **Run now**, **Reset state**, remove. **Add Instance** (max 9) pre-fills from app defaults or "copy from…". Every field has a help tooltip.
 - **UI-03** Save/Reset buttons enabled only when the form is dirty; warn on navigating away with unsaved changes.
 - **UI-04** Settings page: System (debug, server time/TZ), Stateful Management (re-search hours + summary + reset all), Security (auth mode, trusted proxies, SSL verify), Advanced (§5.2), History retention.
@@ -474,14 +446,14 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-01** Docker image (based on the official .NET runtime image, multi-arch amd64/arm64), port **9705** (env `PORT`), volume `/config`, env `TZ` (image includes tzdata/ICU), `PUID`/`PGID` (entrypoint chowns `/config` then drops to that user; the app never runs as root, SEC-10; a plain Docker `user:` also works); healthcheck on `/ping`; restart-safe.
 - **OPS-02** On-disk layout:
   ```
-  /config/rn-huntarr.db        SQLite: settings, instances, state, stats, caps, history, schedules, swaparr, user, sessions
+  /config/rn-huntarr.db        SQLite: settings, instances, state, stats, caps, history, schedules, sabnzbd, user, sessions
   /config/data-protection/     ASP.NET Core key ring (cookie/session signing, SEC-01)
   /config/logs/*.log           rotating logs (§13)
   ```
 - **OPS-03** No import of newtarr/Huntarr config (D-7). A fresh start opens the setup wizard.
 - **OPS-04** Resource use: idle CPU ≈ 0; memory SHOULD stay < 150 MB with 4 apps × 9 instances.
 - **OPS-05** Reasonable load on *arr: never fetch full libraries more often than once per cycle per instance; prefer `wanted/*` endpoints with random-page sampling.
-- **OPS-06** xUnit tests for every selection strategy, the cap/state logic and the Swaparr decision table, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr containers (Testcontainers) in CI.
+- **OPS-06** xUnit tests for every selection strategy, the cap/state logic, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr containers (Testcontainers) in CI.
 - **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
 
 ## 19. Decisions
@@ -501,8 +473,8 @@ Agreed with the project owner on 2026-12-09.
 | D-9 | Main deployment is **standalone on LAN** → default auth mode is **Login** with setup wizard | §5.2, AUTH-01/02 |
 | D-10 | UI: **Svelte 5** SPA, built to static files and served by ASP.NET Core | ARCH-07, §17 |
 | D-11 | Scheduled "API limit" sets a **temporary override**; the configured cap is kept | SCHED-02, CAP-05 |
-| D-12 | Swaparr: **global thresholds + per-instance opt-in** | §5.1, §5.3, §9 |
-| D-13 | Scheduler pause stops hunts **and** Swaparr for the instance (decided by spec author) | HUNT-03 |
+| D-12 | *(superseded by D-29)* Swaparr: **global thresholds + per-instance opt-in** | §5.1, §5.3, §9 |
+| D-13 | Scheduler pause stops hunts (and formerly Swaparr) for the instance (decided by spec author) | HUNT-03 |
 | D-14 | Target current stable *arr releases (Sonarr v4, Radarr v5, Lidarr v2, Readarr 0.4; live checks so far ran on Sonarr 4.0.20, Radarr 7.0.3, Lidarr 3.1.6); prefer `wanted/*` endpoints (decided by spec author) | §6.3, OPS-05 |
 | D-15 | `auth_mode` stored/sent as `login` \| `local_bypass` \| `no_login` (decided during S02) | §5.2, AUTH-01 |
 | D-16 | A settings change wakes a sleeping loop only to re-plan its sleep (next cycle = last cycle end + `sleep_duration`); it never starts a hunt by itself (decided during S06) | CFG-06, HUNT-11 |
@@ -512,12 +484,13 @@ Agreed with the project owner on 2026-12-09.
 | D-20 | **Readarr dropped from v1** (resolves Q-7). The last images (0.4.18/0.4.19, June 2025) can't add authors or books because their metadata server (`api.bookinfo.club`) is gone, so nothing could be tested. The `readarr` enum value and any existing rows stay (no migration); the API answers 404 for it, the engine never runs a Readarr instance, and the UI doesn't show it. §6.3 Readarr is kept for a maintained fork. Owner decision during S19 | §2, D-2, §6.3, Q-7 |
 | D-21 | Bypass modes (S22): the client address comes from the socket, or from `Forwarded` (preferred) / `X-Forwarded-For` only when the socket peer is in `trusted_proxies`, taking the rightmost hop that isn't itself a trusted proxy; an unparsable hop, or forwarding headers from an untrusted peer, make the request non-local. The resolved address also feeds the login rate limit and logs. Trusted proxies are read per request, so changes need no restart. A request let in by a bypass has no username (`GET /api/auth/mode` → `authenticated: true, username: null`); a real session keeps its username. With no account the wizard runs in Login and Local-bypass modes but not in No-login mode, and switching No-login back to Login with no account reopens it (AUTH-02). State-changing requests still need the CSRF header in every mode | AUTH-01, AUTH-02, AUTH-05, SEC-04, SEC-05 |
 | D-22 | TOTP (S23): RFC 6238 HMAC-SHA1, 30 s, 6 digits, 160-bit secret, ±1 step for clock drift; a code's step is stored and codes at or before it are refused (no replay). Setup hands out a pending secret (QR as a PNG data URL plus the base32 key) that only becomes active once a code from it verifies. Login answers a wrong password with the usual error, and only once the password is right with `401 {two_factor_required: true}` (no code sent, or a wrong one). Username/password change and 2FA verify/disable share the 5-per-minute sign-in limit; a password change rotates the security stamp (other sessions end, this one is re-issued). `/api/user` needs a real session: a bypassed request gets 403 | AUTH-03, AUTH-04, AUTH-05, SEC-08 |
-| D-23 | Swaparr details (S24): the queue is read with the app's include flag (`includeSeries` / `includeMovie` / `includeAlbum`) so names are titles; a missing or unparsable `timeleft` counts as ETA 0. Strikes are never reset while the item stays in the queue. The queued grace timer is kept on the strike row. Removal re-counts as a strike and needs `strikes + 1 ≥ max_strikes`; a failed DELETE keeps the strikes and is retried next cycle. Re-remove restarts that release's 7-day window. History gets one row per removal (`entity_key` `queue:<id>`, 1 item) and stats a lifetime `swaparr_removed` counter. Dry run keeps striking and logs "Would Remove" every cycle but writes no history, stats or removed-items. A Swaparr error is added to the cycle's status line and doesn't fail the hunt | SWAP-01–06, SWAP-09 |
-| D-24 | Swaparr API (S25): `GET /api/swaparr/status` also returns `instances` (id, app, name, `swaparr_enabled`, `paused`, tracked `items` with queue id, name, last-seen status, strikes, last strike; most strikes first) for the page. `total_tracked` = tracked rows (incl. queued items in their grace hour), `currently_striked` = rows with ≥ 1 strike, `removed` = lifetime count. `POST /api/swaparr/reset` takes `{instance_id}` / `{app}` / nothing like the other resets (an unknown id deletes 0) and clears strikes only: removed-items records stay, so a removed release that comes back is still re-removed. The opt-in toggle is the instance's `swaparr_enabled` via `PUT /api/instances/{id}` | SWAP-07, SWAP-08 |
+| D-23 | *(superseded by D-29)* Swaparr details (S24): the queue is read with the app's include flag (`includeSeries` / `includeMovie` / `includeAlbum`) so names are titles; a missing or unparsable `timeleft` counts as ETA 0. Strikes are never reset while the item stays in the queue. The queued grace timer is kept on the strike row. Removal re-counts as a strike and needs `strikes + 1 ≥ max_strikes`; a failed DELETE keeps the strikes and is retried next cycle. Re-remove restarts that release's 7-day window. History gets one row per removal (`entity_key` `queue:<id>`, 1 item) and stats a lifetime `swaparr_removed` counter. Dry run keeps striking and logs "Would Remove" every cycle but writes no history, stats or removed-items. A Swaparr error is added to the cycle's status line and doesn't fail the hunt | SWAP-01–06, SWAP-09 |
+| D-24 | *(superseded by D-29)* Swaparr API (S25): `GET /api/swaparr/status` also returns `instances` (id, app, name, `swaparr_enabled`, `paused`, tracked `items` with queue id, name, last-seen status, strikes, last strike; most strikes first) for the page. `total_tracked` = tracked rows (incl. queued items in their grace hour), `currently_striked` = rows with ≥ 1 strike, `removed` = lifetime count. `POST /api/swaparr/reset` takes `{instance_id}` / `{app}` / nothing like the other resets (an unknown id deletes 0) and clears strikes only: removed-items records stay, so a removed release that comes back is still re-removed. The opt-in toggle is the instance's `swaparr_enabled` via `PUT /api/instances/{id}` | SWAP-07, SWAP-08 |
 | D-25 | Scheduler (S26): `api-N` accepts N from 1 to 500 (the hourly-cap range; the UI offers 5–100). Days are stored lower-case, Monday first, without duplicates. A window that crosses midnight (e.g. 23:58) fires for the day it started, matched against that day's weekday. Changing an entry's hour or minute clears its last-fired date so the new time can fire today. `PUT /api/schedules/{id}` updates only the fields sent. Run statuses: `success`; `skipped` (an app or global target with no instances); `error` (a deleted instance target or an unknown action/target). The execution log is persisted (`schedule_runs`, last 50); `GET /api/schedules/history` returns it newest first, with the entry's `id`. Schedule changes are logged to the system log | SCHED-01–07, SCHED-09 |
 | D-26 | Ops (S28): `/api/openapi.json` (OpenAPI 3, generated) needs a session like the rest of `/api`. Integration tests against real *arr containers run in a separate CI job (`RNH_INTEGRATION=1`) and are skipped in the default `dotnet test`. The app uses workstation, non-concurrent GC to meet OPS-04 (measured 113 MiB with 27 instances) | §16, OPS-04, OPS-06 |
 | D-27 | SABnzbd (S29, added after v1 at the user's request): a separate `sabnzbd_instances` table and `/api/sabnzbd` endpoints, not an `ArrApp`, because it has no search settings, loop, state or history. Delete is a hard delete. Calls reuse the *arr HttpClients (SSL verify, no redirects, `api_timeout`). The key goes in the `apikey` query parameter (SABnzbd has no header), which the log redaction already masks. A wrong key is a plain-text 403 in SABnzbd 5 and `{"status": false, "error"}` in older versions; both read "the API key is wrong". The queue shows the first 100 items; the item count is the largest of the list length, `noofslots` and `noofslots_total` (5.1 leaves paused items out of the latter). The page polls every 3 s while open; nothing runs in the background | SAB-01–05 |
 | D-28 | SABnzbd queue moved to Home (S30, at the user's request): polling on the Apps page reset cards while editing. Only the primary instance's queue is shown; other instances are connection settings only for now. Primary is a column on `sabnzbd_instances`, set only by `POST /api/sabnzbd/instances/{id}/primary`, so it cannot be cleared or doubled by a save; the migration makes the first existing instance (by name) primary | SAB-03, SAB-05, SAB-06 |
+| D-29 | Swaparr removed (S31, at the user's request: not used). Its code, API (`/api/settings/swaparr`, `/api/swaparr/*`), page, per-instance `swaparr_enabled` and log file are gone; migration `RemoveSwaparr` drops `swaparr_settings`, `swaparr_strikes`, `swaparr_removed`, `stats.swaparr_removed` and the `swaparr_enabled` columns. Old History rows with app `swaparr` are kept (shown under All; the app filter no longer accepts `swaparr`) and age out with retention | §5.3, §9, HUNT-09, HIST-01, LOG-01 |
 
 ### Remaining open questions
 
@@ -527,7 +500,7 @@ None.
 
 1. **Core:** SQLite schema + settings, instance loops, Sonarr & Radarr hunts (all modes), per-item state, hourly cap, queue limit, run-now, logs, Login auth + setup wizard, minimal UI (apps + home + logs), Docker.
 2. **Breadth:** Lidarr; History; Stats dashboard; Settings page; local-bypass and no-login modes; 2FA.
-3. **Ops:** Swaparr, Scheduler, security hardening review (§14.1), OpenAPI.
+3. **Ops:** Scheduler, security hardening review (§14.1), OpenAPI.
 4. **Later:** Whisparr v2/v3 (D-2), notifications (D-8), metrics.
 
 ## 21. Download clients — `SAB`

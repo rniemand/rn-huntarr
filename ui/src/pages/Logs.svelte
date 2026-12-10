@@ -6,8 +6,7 @@
 
   // LOG-04: live view of GET /api/logs/stream (LOG-03). Lines are plain text, never HTML.
   const sources: [string, string][] = [
-    ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'],
-    ['swaparr', 'Swaparr'], ['system', 'System'],
+    ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'], ['system', 'System'],
   ];
   const levels = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
   const MAX_LINES = 5000;
@@ -112,7 +111,7 @@
   </label>
   <label>
     <span class="small muted">Instance</span>
-    <select bind:value={instance} onchange={connect} disabled={source === 'system' || source === 'swaparr'}>
+    <select bind:value={instance} onchange={connect} disabled={source === 'system'}>
       <option value="">All instances</option>
       {#each choices as i (i.instance_id)}
         <option value={i.instance_id}>{source === 'all' ? `${appTitles[i.app]} · ${i.name}` : i.name}</option>

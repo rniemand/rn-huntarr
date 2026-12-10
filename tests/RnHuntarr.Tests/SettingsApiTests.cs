@@ -42,7 +42,7 @@ public sealed class SettingsApiTests : IAsyncDisposable
         return json["id"]!.GetValue<Guid>();
     }
 
-    // --- general & swaparr ---------------------------------------------------------------------------------------
+    // --- general ----------------------------------------------------------------------------------------------------------
 
     [Fact]
     public async Task General_settings_get_defaults_and_partial_put()
@@ -82,19 +82,6 @@ public sealed class SettingsApiTests : IAsyncDisposable
         Assert.Equal([field], ErrorFields(problem));
         Assert.Equivalent(new GeneralSettings(), Db().GeneralSettings.Single()); // nothing saved
         Assert.Empty(_changes);
-    }
-
-    [Fact]
-    public async Task Swaparr_settings_round_trip_and_validation()
-    {
-        var (ok, body, _) = await Send(HttpMethod.Put, "/api/settings/swaparr", new { enabled = true, max_download_time = "6h" });
-        Assert.Equal(HttpStatusCode.OK, ok);
-        Assert.True(body["enabled"]!.GetValue<bool>());
-        Assert.Equal("6h", Db().SwaparrSettings.Single().MaxDownloadTime);
-
-        var (bad, problem, _) = await Send(HttpMethod.Put, "/api/settings/swaparr", new { max_strikes = 11, ignore_above_size = "big" });
-        Assert.Equal(HttpStatusCode.BadRequest, bad);
-        Assert.Equal(["ignore_above_size", "max_strikes"], ErrorFields(problem).Order());
     }
 
     // --- app defaults ----------------------------------------------------------------------------------------------

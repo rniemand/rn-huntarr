@@ -12,7 +12,6 @@
   import History from './pages/History.svelte';
   import Settings from './pages/Settings.svelte';
   import User from './pages/User.svelte';
-  import Swaparr from './pages/Swaparr.svelte';
   import Scheduling from './pages/Scheduling.svelte';
   import Sabnzbd from './pages/Sabnzbd.svelte';
   import type { AppName } from './lib/settings';
@@ -69,8 +68,6 @@
       <User />
     {:else if route.path === '/scheduling'}
       <Scheduling />
-    {:else if route.path === '/swaparr'}
-      <Swaparr />
     {:else if route.path === '/settings'}
       <Settings />
     {:else if route.path === '/history'}

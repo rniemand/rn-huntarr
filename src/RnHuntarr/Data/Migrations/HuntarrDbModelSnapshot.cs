@@ -55,10 +55,6 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("sleep_duration");
 
-                    b.Property<bool>("SwaparrEnabled")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("swaparr_enabled");
-
                     b.Property<int>("UpgradeCount")
                         .HasColumnType("INTEGER")
                         .HasColumnName("upgrade_count");
@@ -273,10 +269,6 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("sleep_duration");
 
-                    b.Property<bool>("SwaparrEnabled")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("swaparr_enabled");
-
                     b.Property<int>("UpgradeCount")
                         .HasColumnType("INTEGER")
                         .HasColumnName("upgrade_count");
@@ -300,10 +292,6 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<long>("Hunted")
                         .HasColumnType("INTEGER")
                         .HasColumnName("hunted");
-
-                    b.Property<long>("SwaparrRemoved")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("swaparr_removed");
 
                     b.Property<long>("Upgraded")
                         .HasColumnType("INTEGER")
@@ -463,117 +451,6 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("InstanceId", "EntityType", "EntityKey");
 
                     b.ToTable("searched_entities", (string)null);
-                });
-
-            modelBuilder.Entity("RnHuntarr.Data.SwaparrRemoved", b =>
-                {
-                    b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("instance_id");
-
-                    b.Property<string>("Hash")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("hash");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("name");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("reason");
-
-                    b.Property<DateTime>("RemovedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("removed_at");
-
-                    b.Property<long>("Size")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("size");
-
-                    b.HasKey("InstanceId", "Hash");
-
-                    b.ToTable("swaparr_removed", (string)null);
-                });
-
-            modelBuilder.Entity("RnHuntarr.Data.SwaparrSettings", b =>
-                {
-                    b.Property<int>("Id")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("id");
-
-                    b.Property<bool>("DryRun")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("dry_run");
-
-                    b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("enabled");
-
-                    b.Property<string>("IgnoreAboveSize")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("ignore_above_size");
-
-                    b.Property<string>("MaxDownloadTime")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("max_download_time");
-
-                    b.Property<int>("MaxStrikes")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("max_strikes");
-
-                    b.Property<bool>("RemoveFromClient")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("remove_from_client");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("swaparr_settings", (string)null);
-                });
-
-            modelBuilder.Entity("RnHuntarr.Data.SwaparrStrike", b =>
-                {
-                    b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("instance_id");
-
-                    b.Property<long>("QueueId")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("queue_id");
-
-                    b.Property<DateTime?>("FirstStrikeAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("first_strike_at");
-
-                    b.Property<DateTime?>("LastStrikeAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("last_strike_at");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("name");
-
-                    b.Property<DateTime?>("QueuedSince")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("queued_since");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("status");
-
-                    b.Property<int>("Strikes")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("strikes");
-
-                    b.HasKey("InstanceId", "QueueId");
-
-                    b.ToTable("swaparr_strikes", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.User", b =>
