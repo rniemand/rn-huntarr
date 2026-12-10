@@ -26,7 +26,7 @@ export interface Instance extends SearchSettings {
   enabled: boolean;
   paused: boolean;
   cap_override: number | null;
-  import_path: string | null; // IMPORT-01, Sonarr only
+  import_path: string | null; // IMPORT-01
 }
 
 export type Field<K extends string = keyof SearchSettings> =

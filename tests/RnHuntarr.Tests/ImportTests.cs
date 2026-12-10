@@ -1,11 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using RnHuntarr.Data;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>IMPORT-01/02: a Sonarr instance's import folder and the automatic import it triggers.</summary>
+/// <summary>IMPORT-01/02: an instance's import folder and the automatic import it triggers.</summary>
 public sealed class ImportTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
@@ -80,12 +81,25 @@ public sealed class ImportTests : IAsyncDisposable
         Assert.Contains("401", body["error"]!.GetValue<string>());
     }
 
-    [Fact]
-    public async Task Only_sonarr_accepts_an_import_folder()
+    [Theory]
+    [InlineData("radarr", "DownloadedMoviesScan", "/data/movies/")]
+    [InlineData("lidarr", "DownloadedAlbumsScan", "/data/music/")]
+    public async Task Radarr_and_lidarr_get_their_own_scan_command(string app, string name, string folder)
     {
-        var (code, problem) = await Send(HttpMethod.Post, "/api/apps/radarr/instances", new { import_path = "/data/movies" });
+        var id = await Create(app, new { api_url = "http://arr:7878", api_key = Key, import_path = folder });
 
-        Assert.Equal(HttpStatusCode.BadRequest, code);
-        Assert.Contains("import_path", problem["errors"]!.AsObject().Select(e => e.Key));
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Post, $"/api/instances/{id}/import")).Status);
+
+        var command = JsonNode.Parse(Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post).Body!)!;
+        Assert.Equal((name, folder), (command["name"]!.GetValue<string>(), command["path"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void Readarr_has_no_import_folder()
+    {
+        var instance = new Instance { App = ArrApp.Readarr, Name = "Books", ImportPath = "/data/books" };
+        var results = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+        System.ComponentModel.DataAnnotations.Validator.TryValidateObject(instance, new(instance), results, true);
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(Instance.ImportPath)));
     }
 }

@@ -55,16 +55,16 @@ public static class EngineEndpoints
             _ => "not_running",
         });
 
-    /// <summary>IMPORT-02: asks Sonarr to scan the instance's import folder (DownloadedEpisodesScan) and import what it finds.</summary>
+    /// <summary>IMPORT-02: asks the *arr to scan the instance's import folder and import what it finds.</summary>
     private static async Task<IResult> Import(Guid id, HuntarrDb db, ArrClientFactory arr, ILoggerFactory logs, CancellationToken ct)
     {
         if (Live(db).SingleOrDefault(i => i.Id == id) is not { } i) return Results.NotFound();
-        if (i.App != ArrApp.Sonarr || i.ImportPath is null || i.ApiUrl.Length == 0 || !i.HasApiKey)
+        if (!Instance.ImportCommands.TryGetValue(i.App, out var name) || i.ImportPath is null || i.ApiUrl.Length == 0 || !i.HasApiKey)
             return Results.Json(new { error = "This instance has no import folder or connection set." }, statusCode: StatusCodes.Status409Conflict);
         try
         {
             var command = await arr.Create(i, db.GeneralSettings.Single())
-                .PostCommand(new { name = "DownloadedEpisodesScan", path = i.ImportPath }, ct);
+                .PostCommand(new { name, path = i.ImportPath }, ct);
             logs.CreateLogger("RnHuntarr.Import").LogInformation("{Name}: automatic import of {Path} started (command {Id})", i.Name, i.ImportPath, command);
             return Results.Ok(new { command_id = command });
         }

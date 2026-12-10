@@ -132,7 +132,7 @@ Every instance:
 | `max_download_queue_size` | int? | `null` | Per-instance override of the general value (§5.2); `null` = inherit |
 | `paused` | bool | `false` | Set by the scheduler or the dashboard Pause/Resume button (SCHED-05); separate from `enabled`. Not part of app defaults |
 | `cap_override` | int? | `null` | Set by a scheduled "API limit" (D-11); persisted; `null` = use `hourly_cap`. Not part of app defaults |
-| `import_path` | string? | `null` | Sonarr only: folder for automatic import (IMPORT-01), up to 500 characters, trimmed; empty = `null`. Not part of app defaults |
+| `import_path` | string? | `null` | Folder for automatic import (IMPORT-01), up to 500 characters, trimmed; empty = `null`. Not part of app defaults |
 
 App-specific instance keys:
 
@@ -321,11 +321,11 @@ For capped connections (S50, at the user's request). Needs at least one SABnzbd 
 
 ### 8.5 Automatic import — `IMPORT`
 
-At the user's request (S55): lets Sonarr pick up files dropped in a folder outside its download clients.
+At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up files dropped in a folder outside its download clients.
 
-- **IMPORT-01** A Sonarr instance may have an `import_path` (§5.1), the folder as Sonarr sees it, e.g. `/data/tv/`. Other apps reject it with a field error. `GET /api/status` returns it.
-- **IMPORT-02** `POST /api/instances/{id}/import` sends Sonarr the `DownloadedEpisodesScan` command with `path` = `import_path` (Sonarr's automatic import of a folder) and returns `{command_id}` without waiting for it; logged at INFO. 409 when the instance has no import folder, URL or key; 502 with an ArrErrors message when Sonarr fails. It does not count against the hourly cap and ignores paused/enabled, as it is not a search.
-- **IMPORT-03** The Home card shows a "Trigger automatic import of <folder>" button on each Sonarr instance row that has an import folder; the result shows in the page's status line.
+- **IMPORT-01** An instance may have an `import_path` (§5.1), the folder as the *arr sees it, e.g. `/data/tv/`. Readarr (dropped, D-20) rejects it with a field error. `GET /api/status` returns it.
+- **IMPORT-02** `POST /api/instances/{id}/import` sends the *arr's folder-scan command with `path` = `import_path`: Sonarr `DownloadedEpisodesScan`, Radarr `DownloadedMoviesScan`, Lidarr `DownloadedAlbumsScan` (each app's automatic import of a folder) and returns `{command_id}` without waiting for it; logged at INFO. 409 when the instance has no import folder, URL or key; 502 with an ArrErrors message when the *arr fails. It does not count against the hourly cap and ignores paused/enabled, as it is not a search.
+- **IMPORT-03** The Home card shows a "Trigger automatic import of <folder>" button on each instance row that has an import folder; the result shows in the page's status line.
 
 ---
 
@@ -448,7 +448,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET/DELETE /api/history` (`?app=&instance_id=&search=&page=&page_size=`) | §10 | `/api/history/{app}` |
 | `GET/POST /api/schedules`, `PUT/DELETE /api/schedules/{id}`, `GET /api/schedules/history` | §12 | `/api/scheduler/*` |
 | `POST /api/instances/{id}/pause`, `POST /api/instances/{id}/resume` | Manual pause/resume (SCHED-05) | — |
-| `POST /api/instances/{id}/import` | Sonarr automatic import (IMPORT-02) | — |
+| `POST /api/instances/{id}/import` | Automatic import from a folder (IMPORT-02) | — |
 | `DELETE /api/instances/{id}/cap-override` | Clear a schedule's cap override (SCHED-02) | — |
 | `GET/POST /api/sabnzbd/instances`, `PUT/DELETE /api/sabnzbd/instances/{id}` | SABnzbd instances (§21; key never returned) | — |
 | `POST /api/sabnzbd/test-connection {api_url, api_key?, instance_id?}` | Probe the queue; `{success, message, version}` | — |

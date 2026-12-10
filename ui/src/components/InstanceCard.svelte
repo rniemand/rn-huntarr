@@ -25,6 +25,7 @@
 
   // Cards are keyed by instance id and own their draft, so the props are read once.
   const fields = untrack(() => searchFields(app));
+  const importExample: Record<AppName, string> = { sonarr: '/data/tv/', radarr: '/data/movies/', lidarr: '/data/music/' };
   const cardId = untrack(() => `instance-${instance.id ?? 'new'}`);
   let base = $state(untrack(() => structuredClone($state.snapshot(instance))));
   let draft = $state(untrack(() => structuredClone($state.snapshot(instance))));
@@ -165,15 +166,13 @@
         </label>
         {#if errors.api_key}<p class="error small">{errors.api_key[0]}</p>{/if}
       </div>
-      {#if app === 'sonarr'}
-        <div class="field">
-          <label for={`${cardId}-import`}>
-            <span>Import folder <Help text="Optional. A folder for Sonarr's automatic import, as Sonarr sees it (for example /data/tv/). When set, the Home card gets a button that asks Sonarr to scan it and import what it finds." /></span>
-            <input id={`${cardId}-import`} bind:value={draft.import_path} maxlength="500" placeholder="/data/tv/" autocomplete="off" />
-          </label>
-          {#if errors.import_path}<p class="error small">{errors.import_path[0]}</p>{/if}
-        </div>
-      {/if}
+      <div class="field">
+        <label for={`${cardId}-import`}>
+          <span>Import folder <Help text={`Optional. A folder for ${appTitles[app]}'s automatic import, as ${appTitles[app]} sees it (for example ${importExample[app]}). When set, the Home card gets a button that asks ${appTitles[app]} to scan it and import what it finds.`} /></span>
+          <input id={`${cardId}-import`} bind:value={draft.import_path} maxlength="500" placeholder={importExample[app]} autocomplete="off" />
+        </label>
+        {#if errors.import_path}<p class="error small">{errors.import_path[0]}</p>{/if}
+      </div>
       <div class="field wide">
         <label class="check" for={`${cardId}-enabled`}>
           <input id={`${cardId}-enabled`} type="checkbox" bind:checked={draft.enabled} />

@@ -36,6 +36,8 @@ Up to 9 instances of each, each with its own settings.
 - **Scheduling**: pause, resume or change the API limit at set times, for everything, one app or one instance.
 - **Daily download limit**: on a capped connection, stop searching for the rest of the day once SABnzbd has
   downloaded a set number of GB (Settings → General → Downloads; 0 = off). Searching resumes at midnight.
+- **Automatic import**: give an instance an import folder and its Home row gets a button that asks Sonarr, Radarr
+  or Lidarr to scan that folder and import what it finds.
 - **History and logs**: a searchable record of every item searched, and live, filterable logs.
 - **Secure by default**: one local account with optional two-factor sign-in (TOTP); or skip sign-in on your home
   network, or behind your own SSO proxy.

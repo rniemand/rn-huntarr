@@ -65,6 +65,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S53 | Backfill history links for older rows | M5 Download clients | done |
 | S54 | Hourly searches bar split by missing and upgrade | M5 Download clients | done |
 | S55 | Sonarr automatic import from a folder | M5 Download clients | done |
+| S56 | Radarr and Lidarr automatic import | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -445,12 +446,18 @@ Also in S28:
 - **Build:** `instances.import_path` (migration `InstanceImportPath`), Sonarr-only validation; `import_path` in `/api/status`; `POST /api/instances/{id}/import` in `EngineEndpoints`; an "Import folder" field on Sonarr instance cards; the import button on Home rows; `ImportTests`.
 - **Done when:** `dotnet test` and the UI build are green; the command sent, the 409/404/502 cases and the Sonarr-only rule covered by tests; the button checked in the browser.
 
+### S56 Radarr and Lidarr automatic import
+- **Spec:** IMPORT-01, IMPORT-02, IMPORT-03
+- **Build:** `Instance.ImportCommands` maps each app to its scan command (validation and the endpoint both use it); the Import folder field on every instance card, with an app-specific example; README feature line; `ImportTests` covers Radarr, Lidarr and the Readarr rejection.
+- **Done when:** `dotnet test` and the UI build are green; README screenshots retaken with import folders set.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S56:** Radarr uses `DownloadedMoviesScan` and Lidarr `DownloadedAlbumsScan`, the same commands their own "drone factory" style folder import uses; both take `path`. Not tried against a real Radarr or Lidarr. README screenshots retaken: Sonarr, Radarr and Lidarr in the shots config have import folders, so Home shows the button and the Sonarr settings shot shows the field.
 - **S55:** Uses Sonarr's `DownloadedEpisodesScan` command, which imports a folder the same way Sonarr does for completed downloads (its "manual import" screen is interactive, so not usable here). Sonarr's default import mode applies (move for files not from a download client). The button only starts the command and doesn't wait; check Sonarr's activity for the outcome. Checked in the browser against the stand-in Sonarr (it had to start reading request bodies, as .NET sends JSON chunked). Not tried against a real Sonarr; README screenshots not retaken.
 - **S54:** Missing is blue (the accent), upgrade purple, so neither reads as the old good/warn/bad fill. That drops the amber ≥80 % bar state; the count text turns red once the cap is reached instead, and the CAP-03 log warning at 80 % is unchanged. The old whole-bar native title (items this hour) is gone; items are in the segment tooltips. README screenshots retaken with an upgrade share seeded for this hour.
 - **S53:** Asked for as "link upgrades too", but new upgrade rows already linked (now asserted in the upgrade tests): the plain upgrade rows were written before S52, and upgrades are rarer because upgrades per cycle defaults to 0. The backfill fixes every older row, missing and upgrade alike, using one or two list calls plus batched id lookups per instance; it runs even when the hunt is gated (cap, queue, daily limit), as it only reads. Not tried against a real *arr; Sonarr's `episodeIds` and Lidarr's `albumIds` query parameters are from their v3/v1 APIs. README screenshots retaken (history rows still use hand-set paths; the stand-ins don't serve the lookup endpoints).
