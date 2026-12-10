@@ -67,6 +67,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S55 | Sonarr automatic import from a folder | M5 Download clients | done |
 | S56 | Radarr and Lidarr automatic import | M5 Download clients | done |
 | S57 | Logs tab on the Home app cards | M5 Download clients | done |
+| S58 | Whole-card hover, delete SABnzbd history entries | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -457,12 +458,18 @@ Also in S28:
 - **Build:** `Arr/ArrLogEndpoints.cs` (`GET /api/instances/{id}/arr-logs`); `components/ArrLogs.svelte` as the third card tab, mounted only while open; `ArrLogTests`.
 - **Done when:** `dotnet test` and the UI build are green; v3 and v1 paths, `after`, and the 404/409/502 cases covered by tests; loading, following new lines, switching instance and stopping on tab close checked in the browser.
 
+### S58 Whole-card hover, delete SABnzbd history entries
+- **Spec:** SAB-09
+- **Build:** `.app-card:hover` tints the whole card; the instance-row hover and table-row hover inside cards are gone. `SabnzbdClient.DeleteHistory`; `DELETE /api/sabnzbd/instances/{id}/history/{item_id}` through a shared `Act` helper (also used by pause/resume); a trash `IconButton` (new `danger` hover) per History row and a `Modal` to confirm.
+- **Done when:** `dotnet test` and the UI build are green; the delete call, a refusal and an unknown instance covered in `SabnzbdTests`; hover, Cancel and Delete checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S58:** The "sub-portion" was the instance row's own hover background (from S38), which lit one row inside the card while the card's S51 border and shadow were hard to see. Now only the card changes: a light background tint plus the S51 border and shadow; rows and tables inside Home cards have no hover of their own (tables on other pages keep theirs). The delete removes the history entry only, not files: SABnzbd's `del_files` (failed jobs only) isn't offered. Checked in the browser against the stand-in SABnzbd, which now handles deletes; not tried against a real SABnzbd. No README screenshot change.
 - **S57:** Polled (every 5 s, `after` the last id) rather than streamed: the *arr REST API has no log stream endpoint. Only the newest 100 entries are read per poll, so a burst of more than 100 lines within 5 s leaves a gap. Entries come from the *arr's log database, which holds INFO and above unless its log level is raised. Checked in the browser against the stand-ins (which now serve a log that grows every 4 s); not tried against a real *arr. Switching instance first carried over the old instance's last id; the reload now hangs off an `$effect` on the chosen instance. README screenshots retaken afterwards (6c79c67): Home shows the Logs tab on each app card, still on Overview; no shot of an open log.
 - **S56:** Radarr uses `DownloadedMoviesScan` and Lidarr `DownloadedAlbumsScan`, the same commands their own "drone factory" style folder import uses; both take `path`. Checked against the stand-ins: the import endpoint returned 200 for Sonarr, Radarr and Lidarr. Not tried against a real Radarr or Lidarr. The S55 Sonarr-only check is gone; Readarr is now the only app that rejects an import folder. README screenshots retaken: Sonarr, Radarr and Lidarr in the shots config have import folders, so Home shows the button and the Sonarr settings shot shows the field.
 - **S55:** Uses Sonarr's `DownloadedEpisodesScan` command, which imports a folder the same way Sonarr does for completed downloads (its "manual import" screen is interactive, so not usable here). Sonarr's default import mode applies (move for files not from a download client). The button only starts the command and doesn't wait; check Sonarr's activity for the outcome. Checked in the browser against the stand-in Sonarr (it had to start reading request bodies, as .NET sends JSON chunked). Not tried against a real Sonarr; README screenshots not retaken.

@@ -266,6 +266,23 @@ public sealed class SabnzbdTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Deleting_a_history_entry_asks_sabnzbd_and_reports_a_refusal()
+    {
+        var id = await Create();
+        var path = $"/api/sabnzbd/instances/{id}/history/SABnzbd_nzo_h3";
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": true}""")); // the default answers mode=history with a page
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Delete, path)).Status);
+        Assert.Equal($"http://sab:8080/api?mode=history&name=delete&value=SABnzbd_nzo_h3&output=json&apikey={Key}",
+            Assert.Single(_app.Arr.Requests).Url);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": false}"""));
+        var (status, body) = await Send(HttpMethod.Delete, path);
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not delete the history entry."), (status, body["error"]!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{Guid.NewGuid()}/history/x")).Status);
+    }
+
+    [Fact]
     public async Task Test_connection_reports_the_version_and_reuses_the_stored_key_only_for_the_saved_url()
     {
         var (_, ok) = await Send(HttpMethod.Post, "/api/sabnzbd/test-connection", new { api_url = "http://sab:8080/", api_key = Key });

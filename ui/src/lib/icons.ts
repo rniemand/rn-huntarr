@@ -9,6 +9,7 @@ export { default as pause } from 'bootstrap-icons/icons/pause-fill.svg?url';
 export { default as play } from 'bootstrap-icons/icons/play-fill.svg?url';
 export { default as reset } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';
 export { default as importFolder } from 'bootstrap-icons/icons/box-arrow-in-down.svg?url';
+export { default as trash } from 'bootstrap-icons/icons/trash3.svg?url';
 export { default as clear } from 'bootstrap-icons/icons/x-lg.svg?url';
 export { default as github } from 'bootstrap-icons/icons/github.svg?url';
 export { default as docker } from 'bootstrap-icons/icons/box-seam.svg?url'; // Bootstrap Icons has no Docker logo

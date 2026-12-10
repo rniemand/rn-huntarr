@@ -94,6 +94,14 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
             throw new SabnzbdException($"SABnzbd did not {verb} {(itemId is null ? "the queue" : "the item")}.");
     }
 
+    /// <summary>SAB-09: removes one entry from SABnzbd's history (its files are left alone).</summary>
+    public async Task DeleteHistory(string itemId, CancellationToken ct)
+    {
+        var result = await Call($"mode=history&name=delete&value={Uri.EscapeDataString(itemId)}", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException("SABnzbd did not delete the history entry.");
+    }
+
     private async Task<JsonElement> Call(string query, CancellationToken ct)
     {
         using var timeoutCts = new CancellationTokenSource(timeout, clock);

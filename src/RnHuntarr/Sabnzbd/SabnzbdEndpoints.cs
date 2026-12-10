@@ -120,6 +120,10 @@ public static class SabnzbdEndpoints
             return found ? Results.Ok(new HistoryResult(online, error, value)) : Results.NotFound();
         });
 
+        // SAB-09
+        g.MapDelete("/instances/{id:guid}/history/{itemId}", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Act(id, db, http, clock, logs, (c, ct) => c.DeleteHistory(itemId, ct), $"deleted history entry {itemId}", ct));
+
         // SAB-04: the whole queue, or one item.
         g.MapPost("/instances/{id:guid}/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             SetPaused(id, true, null, db, http, clock, logs, ct));
@@ -148,17 +152,22 @@ public static class SabnzbdEndpoints
         }
     }
 
-    private static async Task<IResult> SetPaused(Guid id, bool paused, string? itemId, HuntarrDb db, IHttpClientFactory http,
-        TimeProvider clock, ILoggerFactory logs, CancellationToken ct)
+    private static Task<IResult> SetPaused(Guid id, bool paused, string? itemId, HuntarrDb db, IHttpClientFactory http,
+        TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+        Act(id, db, http, clock, logs, (c, ct) => c.SetPaused(paused, itemId, ct),
+            $"{(paused ? "paused" : "resumed")} {(itemId is null ? "the queue" : $"item {itemId}")}", ct);
+
+    /// <summary>One change on a saved instance: 409 when it can't be used, 502 with a message when SABnzbd fails.</summary>
+    private static async Task<IResult> Act(Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs,
+        Func<SabnzbdClient, CancellationToken, Task> action, string done, CancellationToken ct)
     {
         if (db.SabnzbdInstances.Find(id) is not { } i) return Results.NotFound();
         if (!i.Enabled || i.ApiUrl.Length == 0 || !i.HasApiKey)
             return Results.Json(new { error = "This SABnzbd instance is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
         try
         {
-            await SabnzbdClient.Create(http, i, db.GeneralSettings.Single(), clock).SetPaused(paused, itemId, ct);
-            logs.CreateLogger("RnHuntarr.Sabnzbd").LogInformation("SABnzbd {Name}: {Action} {Target}",
-                i.Name, paused ? "paused" : "resumed", itemId is null ? "the queue" : $"item {itemId}");
+            await action(SabnzbdClient.Create(http, i, db.GeneralSettings.Single(), clock), ct);
+            logs.CreateLogger("RnHuntarr.Sabnzbd").LogInformation("SABnzbd {Name}: {Done}", i.Name, done);
             return Results.NoContent();
         }
         catch (Exception e) when (!ct.IsCancellationRequested)

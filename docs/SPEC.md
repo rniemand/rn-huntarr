@@ -459,6 +459,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET /api/sabnzbd/daily-limit` | `{limit_gb, downloaded, reached, resumes_at, error}` (LIMIT-03) | — |
 | `GET /api/sabnzbd/instances/{id}/history?page=&page_size=` | `{online, error, history: {entries, total_entries, total_pages, current_page}}`; page sizes as HIST-02 (SAB-08) | — |
 | `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
+| `DELETE /api/sabnzbd/instances/{id}/history/{item_id}` | SAB-09 | — |
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
 | `GET /api/instances/{id}/arr-logs` | The instance's own log (ALOG-01) | — |
@@ -563,3 +564,4 @@ SABnzbd only, for now; more (history, speed limit, priorities) may follow.
 - **SAB-06** Exactly one instance is primary while any exist: the first added becomes primary, Make primary moves the flag, and deleting the primary promotes the first remaining one by name. A save never changes it. Home shows the primary's queue (SAB-03, SAB-04) above the *arr cards, polled every 3 s; with no SABnzbd configured, nothing is shown.
 - **SAB-07** The Home queue card ends with the instance's download totals from SABnzbd's `server_stats`: Today, This week, This month, All time, shown as sizes (1024-based, e.g. `1.1 GB`). Refreshed once a minute; hidden when SABnzbd can't be read.
 - **SAB-08** The Home SABnzbd card has Queue and History tabs (as STAT-06). History reads SABnzbd's `mode=history`, newest first, 10 per page with Previous/Next: name, status (Completed, Failed with its reason on hover, or a post-processing step), size, category and how long ago it completed. Loaded when the tab opens; not polled.
+- **SAB-09** (S58, at the user's request) Each History row has a delete button. It opens a confirmation modal naming the entry (Cancel / Delete); Delete calls `DELETE /api/sabnzbd/instances/{id}/history/{item_id}`, which sends SABnzbd `mode=history&name=delete&value=<nzo_id>` (the entry only; downloaded files are kept), then the page reloads (one page back if it was the last entry on a later page). 204 on success, 409 when the instance is disabled or has no URL or key, 502 with the reason when SABnzbd fails, which the modal shows.
