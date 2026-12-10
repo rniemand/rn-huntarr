@@ -103,8 +103,13 @@ button.link { display: inline; min-height: 0; background: none; border: none; pa
 button.link:hover:not(:disabled) { text-decoration: underline; }
 button.link.danger { color: var(--error); }
 
-table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); }
+/* Tables: compact rows, a quiet uppercase header and a row hover. */
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+th, td { text-align: left; padding: 0.3rem 0.6rem; border-bottom: 1px solid var(--border); }
+th { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+tbody tr { transition: background-color var(--ease); }
+tbody tr:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+tbody tr:last-child td { border-bottom: none; }
 
 .steps { display: flex; gap: 0.5rem; list-style: none; padding: 0; margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
 .steps li { flex: 1; border-top: 3px solid var(--border); padding-top: 0.25rem; }
@@ -138,7 +143,6 @@ th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(
   .sidebar.open { transform: none; }
   .scrim { display: block; position: fixed; inset: 0; z-index: 3; background: rgb(0 0 0 / 0.5); border: none; border-radius: 0; min-height: 0; }
   .content { padding: 1rem; }
-  table { font-size: 0.9rem; }
 }
 
 /* Forms on the app pages. */

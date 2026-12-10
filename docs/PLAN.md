@@ -54,6 +54,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S42 | Chunkier progress bars | M5 Download clients | done |
 | S43 | Overview and History tabs on Home app cards | M5 Download clients | done |
 | S44 | Home card tab styling | M5 Download clients | done |
+| S45 | Compact tables with row hover | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -379,12 +380,18 @@ Also in S28:
 - **Build:** card tabs in `app.css` become a compact segmented control (selected tab tinted with the accent); the first instance row in a card panel loses its top border.
 - **Done when:** UI build is clean; tabs, keyboard focus and the single rule checked in the browser.
 
+### S45 Compact tables with row hover
+- **Spec:** UI-09
+- **Build:** global table rules in `app.css`: 0.875 rem text, tighter cell padding, small uppercase muted headers, a subtle row hover, no rule under the last row; README screenshots retaken.
+- **Done when:** UI build is clean; History, Home card history and the SABnzbd queue checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S45:** UI only. The phone-width table font override was dropped (the base size is now smaller than it). Home screenshot is now 1400x1290 to fit the card tabs.
 - **S44:** UI only. The double rule was the tab strip's bottom border plus the first instance row's top border. Page-level tabs keep the underline style; only `.app-card .tabs` changed.
 - **S43:** UI only, no new endpoint (uses `GET /api/history?app=`). Unconfigured app cards keep their "Not configured" line without tabs.
 - **S42:** UI only. A 0 % bar stays empty (the minimum width is dropped for `width: 0%`). Screenshots retaken the S41 way, with hourly_caps rows seeded so the meters show.

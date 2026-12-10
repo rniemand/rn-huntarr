@@ -32,7 +32,7 @@ Up to 9 instances of each, each with its own settings.
   download-queue limit, per instance.
 - **No repeat searches**: an item is skipped for a set number of hours after it was searched.
 - **Live dashboard**: connection status, hunt counters, hourly cap usage and library counts (missing, cutoff
-  unmet, upcoming, queued) for every instance.
+  unmet, upcoming, queued) for every instance, with each app's recent searches one tab away.
 - **Scheduling**: pause, resume or change the API limit at set times, for everything, one app or one instance.
 - **History and logs**: a searchable record of every item searched, and live, filterable logs.
 - **Secure by default**: one local account with optional two-factor sign-in (TOTP); or skip sign-in on your home
