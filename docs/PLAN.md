@@ -49,6 +49,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S37 | History tabs | M5 Download clients | done |
 | S38 | Standard form controls and UI polish | M5 Download clients | done |
 | S39 | GitHub and Docker Hub links in the sidebar | M5 Download clients | done |
+| S40 | User page tabs and modals | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -350,12 +351,18 @@ Also in S28:
 - **Build:** two muted links above the user block in `Layout.svelte`.
 - **Done when:** UI build is clean; links and their targets checked in the browser.
 
+### S40 User page tabs and modals
+- **Spec:** UI-11, UI-12, D-36
+- **Build:** `components/Modal.svelte` (Scheduling moved onto it); Account / Two-factor tabs on `User.svelte` with each change in a modal.
+- **Done when:** UI build and svelte-check are clean; username change (wrong and right password), 2FA on and off, Escape, and the Scheduling modal checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S40:** UI only. 2FA was switched on and off in the browser with real TOTP codes. Opening a modal clears its fields and the last note.
 - **S39:** Bootstrap Icons has no Docker logo, so Docker Hub uses `box-seam`.
 - **S38:** UI only. Audit found inputs and selects at different heights, the textarea styled on one page only, unthemed checkboxes, no focus ring on selects/textareas, boxed fieldsets inside cards, three card-heading sizes, and per-page copies of form/label/checkbox rules. Settings sections are `fieldset.card`; the Scheduling Days legend is styled as a label (it captions a field, not a section).
 - **S37:** UI only; the API is unchanged (`?app=`). Switching tabs goes back to page 1 and keeps the search text.

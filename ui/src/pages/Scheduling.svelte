@@ -3,6 +3,7 @@
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import Tabs from '../components/Tabs.svelte';
+  import Modal from '../components/Modal.svelte';
 
   // SCHED-08: add/list/delete schedules, execution history; SCHED-09 server time and zone; SCHED-02 active overrides.
   interface Schedule { id: string; hour: number; minute: number; days: string[]; action: string; target: string; enabled: boolean; last_fired_on: string | null }
@@ -40,7 +41,7 @@
   let addNote = $state('');
   let formError = $state('');
   let busy = $state(false);
-  let dialog: HTMLDialogElement;
+  let adding = $state(false);
 
   // SCHED-10: two tabs; adding happens in a static modal.
   const tabs = [['schedules', 'Schedules'], ['history', 'History']] as const;
@@ -48,9 +49,9 @@
 
   function openAdd() {
     [errors, formError, addNote] = [{}, '', ''];
-    dialog.showModal();
+    adding = true;
   }
-  const closeAdd = () => dialog.close();
+  const closeAdd = () => (adding = false);
 
   // Server wall clock: the time from /api/system/info carries the server's UTC offset; keep it ticking locally.
   let skew = 0;
@@ -227,14 +228,8 @@
   </div>
 {/if}
 
-<!-- Static modal: only Cancel or the close button shut it (no Escape, no backdrop click). -->
-<dialog class="modal" bind:this={dialog} aria-labelledby="add-title" oncancel={(e) => e.preventDefault()}
-  onkeydown={(e) => e.key === 'Escape' && e.preventDefault()}>
+<Modal bind:open={adding} title="Add a schedule">
   <form onsubmit={add}>
-    <header>
-      <h2 id="add-title">Add a schedule</h2>
-      <button type="button" class="close" aria-label="Close" onclick={closeAdd}>×</button>
-    </header>
     {@render serverTime()}
     <div class="row">
       <label>Time
@@ -280,12 +275,10 @@
       <button class="primary" disabled={busy}>Add</button>
     </div>
   </form>
-</dialog>
+</Modal>
 
 <style>
   .sched { display: grid; gap: 1rem; max-width: 60rem; }
-  .modal header { display: flex; align-items: center; justify-content: space-between; }
-  .modal .actions { justify-content: flex-end; }
   .row { display: flex; flex-wrap: wrap; gap: 1rem; }
   .time { display: flex; align-items: center; gap: 0.3rem; }
   .days { display: flex; flex-wrap: wrap; gap: 0.75rem; border: none; padding: 0; margin: 0; }

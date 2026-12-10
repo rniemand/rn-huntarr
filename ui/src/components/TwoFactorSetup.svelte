@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { post, message, ApiError } from '../lib/api';
 
-  // AUTH-04: QR code + secret with copy, then a code to switch it on. Used by the User page and the setup wizard.
-  let { ondone }: { ondone: () => void } = $props();
+  // AUTH-04: QR code + secret with copy, then a code to switch it on. Used by the User page (in a modal, started at
+  // once, with Cancel) and the setup wizard.
+  let { ondone, autostart = false, oncancel }: { ondone: () => void; autostart?: boolean; oncancel?: () => void } = $props();
 
   let setup = $state<{ secret: string; otpauth_uri: string; qr_code: string } | null>(null);
   let code = $state('');
@@ -21,6 +23,8 @@
       busy = false;
     }
   }
+
+  if (untrack(() => autostart)) start(); // read once: the modal recreates this component on each open
 
   async function copy() {
     if (!setup) return;
@@ -45,7 +49,9 @@
   }
 </script>
 
-{#if !setup}
+{#if !setup && autostart}
+  <p class="muted small">{busy ? 'Preparing…' : ''}</p>
+{:else if !setup}
   <div class="actions">
     <button type="button" class="primary" disabled={busy} onclick={start}>Set up two-factor sign-in</button>
   </div>
@@ -62,6 +68,7 @@
       <input bind:value={code} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required />
     </label>
     <div class="actions">
+      {#if oncancel}<button type="button" onclick={oncancel}>Cancel</button>{/if}
       <button class="primary" disabled={busy || code.replace(/\s/g, '').length !== 6}>Turn on</button>
     </div>
   </form>
