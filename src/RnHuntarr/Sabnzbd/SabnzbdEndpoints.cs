@@ -4,7 +4,7 @@ using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Jso
 
 namespace RnHuntarr.Sabnzbd;
 
-/// <summary>SABnzbd instances, queue and pause/resume (SAB-01..05, S29).</summary>
+/// <summary>SABnzbd instances, queue and pause/resume (SAB-01..06, S29/S30).</summary>
 public static class SabnzbdEndpoints
 {
     public const int MaxInstances = SettingsEndpoints.MaxInstancesPerApp;
@@ -27,7 +27,7 @@ public static class SabnzbdEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["instances"] = [$"At most {MaxInstances} SABnzbd instances."] });
             var names = existing.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var fresh = new SabnzbdInstance { Name = Enumerable.Range(1, MaxInstances + 1).Select(n => $"SABnzbd {n}").First(n => !names.Contains(n)) };
-            var errors = SettingsEndpoints.Merge(fresh, body, json, out var instance, m => m.Id = fresh.Id);
+            var errors = SettingsEndpoints.Merge(fresh, body, json, out var instance, m => (m.Id, m.Primary) = (fresh.Id, existing.Count == 0)); // the first one is primary
             if (errors.Count == 0) errors = CheckUnique(instance, existing);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             db.SabnzbdInstances.Add(instance);
@@ -38,7 +38,7 @@ public static class SabnzbdEndpoints
         g.MapPut("/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json) =>
         {
             if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
-            var errors = SettingsEndpoints.Merge(current, body, json, out var merged, m => m.Id = id);
+            var errors = SettingsEndpoints.Merge(current, body, json, out var merged, m => (m.Id, m.Primary) = (id, current.Primary));
             if (errors.Count == 0) errors = CheckUnique(merged, db.SabnzbdInstances.Where(i => i.Id != id).ToList());
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             db.Entry(current).CurrentValues.SetValues(merged);
@@ -50,6 +50,17 @@ public static class SabnzbdEndpoints
         {
             if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
             db.SabnzbdInstances.Remove(current); // nothing else refers to it, so no soft delete
+            // Keep one primary while any instance is left (SAB-06).
+            if (current.Primary && db.SabnzbdInstances.Where(i => i.Id != id).OrderBy(i => i.Name).FirstOrDefault() is { } next)
+                next.Primary = true;
+            db.SaveChanges();
+            return Results.NoContent();
+        });
+
+        g.MapPost("/instances/{id:guid}/primary", (Guid id, HuntarrDb db) =>
+        {
+            if (db.SabnzbdInstances.Find(id) is null) return Results.NotFound();
+            foreach (var i in db.SabnzbdInstances) i.Primary = i.Id == id;
             db.SaveChanges();
             return Results.NoContent();
         });

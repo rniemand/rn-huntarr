@@ -20,6 +20,8 @@ public sealed class SabnzbdInstance : IValidatableObject, IHasApiKey
     [JsonIgnore, StringLength(200, ErrorMessage = "At most {1} characters.")] public string ApiKey { get; set; } = "";
     public bool HasApiKey => ApiKey.Length > 0;
     public bool Enabled { get; set; } = true;
+    /// <summary>The one whose queue shows on Home (SAB-06). Set only by POST .../primary, never by a save.</summary>
+    public bool Primary { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {

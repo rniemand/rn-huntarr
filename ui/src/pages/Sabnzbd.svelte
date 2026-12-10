@@ -8,15 +8,17 @@
   let newDraft = $state<SabInstance | null>(null);
   let error = $state('');
 
-  get<SabInstance[]>('/api/sabnzbd/instances')
-    .then((list) => (instances = list))
-    .catch((e) => (error = message(e)));
+  const load = () =>
+    get<SabInstance[]>('/api/sabnzbd/instances')
+      .then((list) => (instances = list))
+      .catch((e) => (error = message(e)));
+  load();
 
   function add() {
     const names = new Set(instances!.map((i) => i.name.toLowerCase()));
     let n = 1;
     while (names.has(`sabnzbd ${n}`)) n++;
-    newDraft = { id: null, name: `SABnzbd ${n}`, api_url: '', has_api_key: false, enabled: true };
+    newDraft = { id: null, name: `SABnzbd ${n}`, api_url: '', has_api_key: false, enabled: true, primary: false };
   }
 </script>
 
@@ -28,13 +30,14 @@
   <p class="muted">Loading…</p>
 {:else}
   {#if instances.length === 0 && !newDraft}
-    <p class="muted">SABnzbd is not configured. Add an instance to see its download queue.</p>
+    <p class="muted">SABnzbd is not configured. Add an instance to see its download queue on Home.</p>
   {/if}
 
   {#each instances as instance (instance.id)}
     <SabnzbdCard {instance}
       onsaved={(s) => (instances = instances!.map((i) => (i.id === s.id ? s : i)))}
-      onremoved={() => (instances = instances!.filter((i) => i.id !== instance.id))} />
+      onremoved={load}
+      onprimary={load} />
   {/each}
 
   {#if newDraft}
@@ -43,7 +46,8 @@
         instances = [...instances!, s];
         newDraft = null;
       }}
-      onremoved={() => (newDraft = null)} />
+      onremoved={() => (newDraft = null)}
+      onprimary={load} />
   {:else if instances.length < MAX_INSTANCES}
     <div class="actions add"><button class="primary" onclick={add}>Add SABnzbd</button></div>
   {:else}

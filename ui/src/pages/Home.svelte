@@ -2,6 +2,8 @@
   import { onDestroy } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
+  import type { SabInstance } from '../lib/sabnzbd';
+  import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
@@ -14,6 +16,13 @@
   let caps = $state<Record<string, Cap>>({});
   let error = $state('');
   let note = $state('');
+  let sabPrimary = $state<SabInstance | null>(null); // SAB-06
+
+  function loadSab() {
+    get<SabInstance[]>('/api/sabnzbd/instances')
+      .then((list) => (sabPrimary = list.find((i) => i.primary) ?? null))
+      .catch(() => {}); // the queue card shows its own errors; a failed list just leaves it as it was
+  }
 
   async function load() {
     try {
@@ -30,7 +39,11 @@
   }
 
   load();
-  const timer = setInterval(load, 30_000);
+  loadSab();
+  const timer = setInterval(() => {
+    load();
+    loadSab();
+  }, 30_000);
   onDestroy(() => clearInterval(timer));
 
   async function act(action: () => Promise<unknown>, done: string) {
@@ -89,6 +102,10 @@
   <button class="link small" onclick={() => resetStats()}>Reset all counters</button>
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
+
+{#if sabPrimary}
+  {#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} />{/key}
+{/if}
 
 {#if error}
   <p class="error">{error}</p>

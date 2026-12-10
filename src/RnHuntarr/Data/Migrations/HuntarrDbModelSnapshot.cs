@@ -342,6 +342,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
 
+                    b.Property<bool>("Primary")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("primary");
+
                     b.HasKey("Id");
 
                     b.ToTable("sabnzbd_instances", (string)null);

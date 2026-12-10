@@ -60,6 +60,32 @@ public sealed class SabnzbdTests : IAsyncDisposable
         Assert.Empty((await _http.GetFromJsonAsync<JsonArray>("/api/sabnzbd/instances"))!);
     }
 
+    private async Task<string?> PrimaryName() =>
+        (await _http.GetFromJsonAsync<JsonArray>("/api/sabnzbd/instances"))!
+            .Where(i => i!["primary"]!.GetValue<bool>()).Select(i => i!["name"]!.GetValue<string>()).SingleOrDefault();
+
+    [Fact]
+    public async Task Exactly_one_instance_is_primary_and_saves_cannot_change_it()
+    {
+        await Create(new { name = "A", api_url = "http://a:8080", primary = false });
+        var b = await Create(new { name = "B", api_url = "http://b:8080", primary = true });
+        var c = await Create(new { name = "C", api_url = "http://c:8080" });
+        Assert.Equal("A", await PrimaryName()); // the first is primary; a body's "primary" is ignored
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{c}/primary")).Status);
+        Assert.Equal("C", await PrimaryName());
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/sabnzbd/instances/{c}", new { primary = false })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/sabnzbd/instances/{b}", new { primary = true })).Status);
+        Assert.Equal("C", await PrimaryName());
+
+        // Deleting the primary promotes the first remaining one by name.
+        await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{c}");
+        Assert.Equal("A", await PrimaryName());
+        await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{b}"); // not primary: no change
+        Assert.Equal("A", await PrimaryName());
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{Guid.NewGuid()}/primary")).Status);
+    }
+
     [Fact]
     public async Task Invalid_urls_duplicates_and_a_tenth_instance_are_rejected()
     {

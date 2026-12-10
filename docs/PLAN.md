@@ -39,6 +39,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S27 | Scheduling page | M4 Ops | done |
 | S28 | OpenAPI, integration tests, hardening pass | M4 Ops | done |
 | S29 | SABnzbd: instances, queue, pause/resume | M5 Download clients | done |
+| S30 | SABnzbd primary instance, queue on Home | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -290,12 +291,19 @@ Also in S28:
 - **Build:** `sabnzbd_instances` table with CRUD and test connection; `SabnzbdClient` (queue, pause/resume queue or item); queue and pause/resume endpoints; Apps → SABnzbd page.
 - **Done when:** fake-HTTP tests cover CRUD and validation, queue parsing, error messages, pause/resume queries and the SSL client choice; checked in the browser against a real SABnzbd.
 
+### S30 SABnzbd primary instance, queue on Home
+- **Spec:** SAB-03, SAB-05, SAB-06, D-28
+- **Build:** `primary` column and `POST /api/sabnzbd/instances/{id}/primary`; queue moved out of the Apps card into `SabnzbdQueue.svelte`, shown on Home for the primary.
+- **Done when:** tests cover first-is-primary, Make primary, saves ignoring `primary`, and promotion on delete; Home and the Apps page checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S30:** The Apps → SABnzbd cards polled the queue every 3 s, which reset them while editing; the queue now lives on Home for the primary instance only (D-28). New: `ui/src/components/SabnzbdQueue.svelte` (the queue part of the old card), migration `SabnzbdPrimary` (column plus making the first existing instance primary). Tests: `SabnzbdTests` +1.
+- **S30 shortcuts:** non-primary instances have no queue view anywhere; add a picker or per-instance cards on Home if that's wanted.
 - **S29:** SABnzbd was out of scope in §2.2 and was added at the user's request (SPEC §21, D-27). New code: `Data/SabnzbdInstance.cs` (plus `IHasApiKey`, so `SettingsEndpoints.Merge` keeps write-only keys for both kinds of instance), `Sabnzbd/SabnzbdClient.cs`, `Sabnzbd/SabnzbdEndpoints.cs`, migration `Sabnzbd`, `ui/src/pages/Sabnzbd.svelte`, `ui/src/components/SabnzbdCard.svelte`. `ArrErrors.Describe` now also takes an app name string. Tests: `SabnzbdTests` (16). Checked against a real SABnzbd 5.1.3 container (linuxserver image) with an NZB added: queue, pause/resume of one item and of the queue, wrong key, offline. That run found the 403 wrong-key reply and the `noofslots_total` quirk (D-27).
 - **S29 shortcuts:** the queue shows the first 100 items (`SabnzbdClient.QueueLimit`); the fixture is hand-written in the 4.x/5.x shape. No Home dashboard card and no SABnzbd integration test in CI yet.
 

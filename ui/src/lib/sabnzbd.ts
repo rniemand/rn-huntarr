@@ -1,4 +1,4 @@
-// SABnzbd instances and queue (SPEC §21, SAB-01..05).
+// SABnzbd instances and queue (SPEC §21, SAB-01..06).
 
 export interface SabInstance {
   id: string | null; // null = not saved yet
@@ -6,6 +6,7 @@ export interface SabInstance {
   api_url: string;
   has_api_key: boolean;
   enabled: boolean;
+  primary: boolean; // SAB-06: shown on Home; set via POST .../primary
 }
 
 export interface SabItem {
