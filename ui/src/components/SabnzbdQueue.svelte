@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { get, post, message } from '../lib/api';
-  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type DailyLimit } from '../lib/sabnzbd';
+  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
@@ -24,11 +24,19 @@
 
   // SAB-07: totals change slowly, so once a minute is enough.
   let stats = $state<SabStats | null>(null);
+  let historyCount = $state(0);
   async function refreshStats() {
     try {
       stats = (await get<SabStatsResult>(`/api/sabnzbd/instances/${instance.id}/stats`)).stats;
     } catch {
       stats = null; // the queue's status line already says why
+    }
+    try {
+      // SAB-10: the History tab's count; page 1 is enough, it carries the total.
+      const h = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10`);
+      historyCount = h.history?.total_entries ?? 0;
+    } catch {
+      historyCount = 0;
     }
     try {
       limit = await get<DailyLimit>('/api/sabnzbd/daily-limit');
@@ -114,7 +122,7 @@
     </div>
   {/if}
 
-  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" />
+  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ history: historyCount }} />
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
     {#if queue.items.length === 0}
@@ -159,7 +167,7 @@
   {/if}
   </div>
   {#if tab === 'history'}
-    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} /></div>
+    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} ontotal={(n) => (historyCount = n)} /></div>
   {/if}
 
   {#if stats}

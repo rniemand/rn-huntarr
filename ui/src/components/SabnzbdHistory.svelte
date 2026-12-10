@@ -6,7 +6,8 @@
   import * as icons from '../lib/icons';
 
   // SAB-08: the History tab of the Home SABnzbd card. Mounted only while the tab is open, like AppHistory.
-  let { instance }: { instance: SabInstance } = $props();
+  // ontotal: the entry count after each load, for the tab's count (SAB-10).
+  let { instance, ontotal }: { instance: SabInstance; ontotal?: (total: number) => void } = $props();
 
   let result = $state<SabHistoryResult | null>(null);
   let loading = $state(false);
@@ -15,6 +16,7 @@
     loading = true;
     try {
       result = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=${page}&page_size=10`);
+      if (result.history) ontotal?.(result.history.total_entries);
     } catch (e) {
       result = { online: false, error: message(e), history: null };
     } finally {

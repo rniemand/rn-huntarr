@@ -71,6 +71,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S59 | Upgrades tab on the Home app cards | M5 Download clients | done |
 | S60 | Primary *arr instance, compact Home cards | M5 Download clients | done |
 | S61 | Light theme | M5 Download clients | done |
+| S62 | SABnzbd History tab count | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -481,11 +482,18 @@ Also in S28:
 - **Build:** a `:root[data-theme='light']` palette in `app.css`; the last hard-coded colours (good, upgrade, tooltip, badge borders) moved to variables; `lib/theme.svelte.ts` keeps the choice in `localStorage`; a Light mode / Dark mode button in the sidebar footer.
 - **Done when:** the UI build is green; both themes and the saved choice checked in the browser.
 
+### S62 SABnzbd History tab count
+- **Spec:** SAB-10
+- **Build:** a `counts` prop on `Tabs` (a number pill while above zero); `SabnzbdQueue` reads the history total with its minute stats poll; `SabnzbdHistory` reports the total after each load through `ontotal`.
+- **Done when:** the UI build is green; the pill and its update after a delete checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
+
+- **S62:** The count is SABnzbd's whole history total (`noofslots`), read as page 1 of the existing history endpoint, so no new API. It is polled with the stats once a minute rather than with the 3-second queue, since history changes only when a download finishes. Checked in the browser against the stand-ins: the pill shows 12, and deleting an entry drops it to 11 at once. README screenshots not retaken (Home would gain the pill).
 
 - **S61:** The theme is a per-browser choice, not a server setting, so it needs no API and works on the login page too. Dark stays the default rather than following the OS, as UI-05 asks; the theme is set from `main.ts` (the CSP blocks an inline script), so a light-mode page may flash dark for a moment while loading. Checked in the browser against the stand-ins: Home, an app settings page and Logs in light, then back to dark. README screenshots retaken afterwards in light mode (same sizes; the headless Chrome profile had `rn-huntarr.theme=light` set in its localStorage first, through a throw-away page in `wwwroot`).
 
