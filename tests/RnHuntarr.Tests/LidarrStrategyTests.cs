@@ -70,6 +70,7 @@ public sealed class LidarrStrategyTests : IDisposable
         Assert.Equal([1, 2], ArtistSearches.Order());
         var db = _h.Db();
         Assert.Equal(["Massive Attack", "Portishead"], db.History.Select(h => h.DisplayName).Order());
+        Assert.Equal(["/artist/10adbe5e-a2c0-4bf3-8249-2b4cbf6e6ca8", null], db.History.OrderBy(h => h.DisplayName).Select(h => h.LinkPath)); // HIST-07
         Assert.Equal([3, 5], db.History.OrderBy(h => h.DisplayName).Select(h => h.ItemsInCommand).Reverse()); // Portishead 3, Massive Attack 5
         Assert.Equal(8, db.Stats.Single().Hunted); // STAT-01: + albums covered
         Assert.Equal(2, db.HourlyCaps.Single().Commands);
@@ -165,6 +166,7 @@ public sealed class LidarrStrategyTests : IDisposable
         var db = _h.Db();
         Assert.Equal(3, db.Stats.Single().Upgraded);
         Assert.Equal(["Massive Attack - Blue Lines", "Portishead - Dummy", "Portishead - Portishead"], db.History.Select(h => h.DisplayName).Order());
+        Assert.Equal("/artist/10adbe5e-a2c0-4bf3-8249-2b4cbf6e6ca8", db.History.Single(h => h.DisplayName == "Massive Attack - Blue Lines").LinkPath); // albums link to the artist
         Assert.All(db.History, h => Assert.Equal("upgrade", h.Operation));
     }
 

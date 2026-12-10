@@ -93,8 +93,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             found++;
 
             var command = new { name = "EpisodeSearch", episodeIds = missing.Select(e => e.Id).ToArray() };
-            List<HistoryItem> history = [.. missing.Select(e => new HistoryItem(Name(e), Key(e))),
-                new($"{show.Title} - Complete Series ({missing.Count} episodes)", SeriesKey(show))];
+            List<HistoryItem> history = [.. missing.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series))),
+                new($"{show.Title} - Complete Series ({missing.Count} episodes)", SeriesKey(show), Link(show))];
             if (!await hunt.Search(HuntOperation.Missing, command, missing.Count, [SeriesKey(show), .. missing.Select(Key)], history, wait: true, ct))
                 return;
         }
@@ -147,7 +147,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             var episodes = series.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
             var command = new { name = "EpisodeSearch", episodeIds = episodes.Select(e => e.Id).ToArray() };
             if (!await hunt.Search(op, command, episodes.Count, episodes.Select(Key).ToList(),
-                    episodes.Select(e => new HistoryItem(Name(e), Key(e))).ToList(), wait: true, ct))
+                    episodes.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series))).ToList(), wait: true, ct))
                 return;
         }
     }
@@ -158,7 +158,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         var first = season.Episodes[0];
         var command = new { name = "SeasonSearch", seriesId = first.SeriesId, seasonNumber = first.SeasonNumber };
         return hunt.Search(op, command, season.Episodes.Count, [season.Key, .. season.Episodes.Select(Key)],
-            [new HistoryItem(name, season.Key)], wait: true, ct);
+            [new HistoryItem(name, season.Key, Link(first.Series))], wait: true, ct);
     }
 
     public sealed record Season(string Key, List<Episode> Episodes);
@@ -174,6 +174,9 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 
     private static string Key(Episode e) => $"episode:{e.Id}";
 
+    /// <summary>HIST-07: the series page.</summary>
+    public static string? Link(Series? s) => s?.TitleSlug is { Length: > 0 } slug ? $"/series/{Uri.EscapeDataString(slug)}" : null;
+
     public static string Name(Episode e) =>
         $"{SeriesTitle(e)} - S{e.SeasonNumber:00}E{e.EpisodeNumber:00}{(string.IsNullOrEmpty(e.Title) ? "" : $" - {e.Title}")}";
 
@@ -181,5 +184,5 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored,
         Series? Series, bool HasFile = false);
 
-    public sealed record Series(int Id, string? Title, bool Monitored);
+    public sealed record Series(int Id, string? Title, bool Monitored, string? TitleSlug = null);
 }

@@ -327,12 +327,13 @@ For capped connections (S50, at the user's request). Needs at least one SABnzbd 
 
 ## 10. History — `HIST`
 
-- **HIST-01** Each hunt appends `{timestamp, display_name, entity_key, instance_id, app, operation: missing|upgrade, items_in_command}` (older rows may have app `swaparr` / operation `swaparr_removed`; they show under All). Instance name is joined at read time (renames keep history).
-- **HIST-02** `GET /api/history?app=&instance_id=&search=&page=&page_size=` (no `app` = all) → `{entries[] (+how_long_ago "N minutes ago"), total_entries, total_pages, current_page}`; page sizes 10/20/30/50/100/250/1000 (default 20); search is case-insensitive over name, instance name and id; page clamped to range.
+- **HIST-01** Each hunt appends `{timestamp, display_name, entity_key, instance_id, app, operation: missing|upgrade, items_in_command, link_path}` (older rows may have app `swaparr` / operation `swaparr_removed`; they show under All). Instance name is joined at read time (renames keep history).
+- **HIST-02** `GET /api/history?app=&instance_id=&search=&page=&page_size=` (no `app` = all) → `{entries[] (+how_long_ago "N minutes ago", link), total_entries, total_pages, current_page}`; page sizes 10/20/30/50/100/250/1000 (default 20); search is case-insensitive over name, instance name and id; page clamped to range.
 - **HIST-03** `DELETE /api/history?app=&instance_id=` clears history (UI confirmation required).
 - **HIST-04** UI History page: app tabs (All, each app; HIST-06), search box, page-size select, table *Processed Information · Operation · ID · Instance · How long ago*, prev/next pagination, Clear button, empty and loading states.
 - **HIST-05** MUST have retention: `history_retention_days` (§5.2, default 90), pruned daily (upstream grows unbounded).
 - **HIST-06** The History page has tabs All / Sonarr / Radarr / Lidarr in place of the app filter; search, page size and Clear apply to the open tab.
+- **HIST-07** Each entry's name links to its page in the *arr app, opened in a new tab: Sonarr the series (`/series/{titleSlug}`), Radarr the movie (`/movie/{titleSlug}`), Lidarr the artist (`/artist/{foreignArtistId}`), albums included. The path is stored with the entry (`link_path`) and joined to the instance's current URL when read, so `link` is null for rows from before S52, rows from a deleted instance, or an instance with no URL; those show as plain text. Applies to the History page and the History tab of Home app cards.
 
 ## 11. Statistics & dashboard — `STAT`
 

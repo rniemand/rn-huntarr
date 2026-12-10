@@ -32,6 +32,8 @@ public sealed class HistoryEntry
     public string DisplayName { get; set; } = "";
     /// <summary>Full key, e.g. "episode:123".</summary>
     public string EntityKey { get; set; } = "";
+    /// <summary>HIST-07: the item's page in the *arr UI, relative to the instance URL; null in older rows.</summary>
+    public string? LinkPath { get; set; }
     public Guid InstanceId { get; set; }
     /// <summary>sonarr, radarr or lidarr (readarr or swaparr in older rows).</summary>
     public string App { get; set; } = "";

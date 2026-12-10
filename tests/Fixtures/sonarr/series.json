@@ -2,6 +2,7 @@
   {
     "id": 1,
     "title": "Firefly",
+    "titleSlug": "firefly",
     "year": 2002,
     "monitored": true,
     "status": "ended"

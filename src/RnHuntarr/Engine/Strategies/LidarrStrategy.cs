@@ -36,7 +36,7 @@ public sealed class LidarrStrategy : IHuntStrategy
             var name = list[0].Artist?.ArtistName ?? $"Artist {artist.Key}";
             // STAT-01: hunted grows by the albums this search covers.
             if (!await hunt.Search(HuntOperation.Missing, new { name = "ArtistSearch", artistId = artist.Key }, list.Count,
-                    [ArtistKey(artist.Key), .. list.Select(AlbumKey)], [new HistoryItem(name, ArtistKey(artist.Key))], wait: false, ct))
+                    [ArtistKey(artist.Key), .. list.Select(AlbumKey)], [new HistoryItem(name, ArtistKey(artist.Key), Link(list[0].Artist))], wait: false, ct))
                 return;
         }
     }
@@ -54,7 +54,7 @@ public sealed class LidarrStrategy : IHuntStrategy
         if (albums.Count == 0) return;
         await hunt.Search(op, new { name = "AlbumSearch", albumIds = albums.Select(a => a.Id).ToArray() }, albums.Count,
             albums.Select(AlbumKey).ToList(),
-            albums.Select(a => new HistoryItem($"{a.Artist?.ArtistName ?? $"Artist {a.ArtistId}"} - {a.Title}", AlbumKey(a))).ToList(),
+            albums.Select(a => new HistoryItem($"{a.Artist?.ArtistName ?? $"Artist {a.ArtistId}"} - {a.Title}", AlbumKey(a), Link(a.Artist))).ToList(),
             wait: false, ct);
     }
 
@@ -64,7 +64,10 @@ public sealed class LidarrStrategy : IHuntStrategy
 
     private static string ArtistKey(int id) => $"artist:{id}";
 
+    /// <summary>HIST-07: the artist page, for albums too.</summary>
+    public static string? Link(Artist? a) => a?.ForeignArtistId is { Length: > 0 } id ? $"/artist/{Uri.EscapeDataString(id)}" : null;
+
     public sealed record Album(int Id, string? Title, int ArtistId, bool Monitored, DateTimeOffset? ReleaseDate, Artist? Artist);
 
-    public sealed record Artist(int Id, string? ArtistName, bool Monitored);
+    public sealed record Artist(int Id, string? ArtistName, bool Monitored, string? ForeignArtistId = null);
 }

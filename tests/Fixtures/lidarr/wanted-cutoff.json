@@ -41,6 +41,7 @@
       "artist": {
         "id": 2,
         "artistName": "Massive Attack",
+        "foreignArtistId": "10adbe5e-a2c0-4bf3-8249-2b4cbf6e6ca8",
         "monitored": true
       }
     }

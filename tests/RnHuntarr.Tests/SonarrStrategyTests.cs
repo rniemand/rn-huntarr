@@ -88,7 +88,7 @@ public sealed class SonarrStrategyTests : IDisposable
 
         var db = _h.Db();
         Assert.Equal(7, db.History.Count());
-        Assert.Contains(db.History, h => h.DisplayName == "Family Guy - S01E01 - Death Has a Shadow");
+        Assert.Contains(db.History, h => h.DisplayName == "Family Guy - S01E01 - Death Has a Shadow" && h.LinkPath == "/series/family-guy"); // HIST-07
         Assert.All(db.History, h => Assert.Equal(("sonarr", "missing"), (h.App, h.Operation)));
         Assert.Equal(7, db.Stats.Single().Hunted);
         Assert.Equal((2, 7), (db.HourlyCaps.Single().Commands, db.HourlyCaps.Single().Items)); // one cap unit per series command
@@ -248,7 +248,8 @@ public sealed class SonarrStrategyTests : IDisposable
         await Missing();
 
         Assert.Equal([(1, 1)], Commands("SeasonSearch").Select(SeasonOf)); // DEF-09: S24 excluded
-        Assert.Equal("Family Guy - Season 1 (contains 3 missing episodes)", _h.Db().History.Single().DisplayName);
+        Assert.Equal(("Family Guy - Season 1 (contains 3 missing episodes)", "/series/family-guy"),
+            (_h.Db().History.Single().DisplayName, _h.Db().History.Single().LinkPath));
 
         _h.Instance.SkipFuture = false;
         _h.Clock.Advance(TimeSpan.FromDays(30));

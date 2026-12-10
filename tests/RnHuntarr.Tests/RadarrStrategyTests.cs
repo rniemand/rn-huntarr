@@ -61,6 +61,7 @@ public sealed class RadarrStrategyTests : IDisposable
         Assert.Equal([2, 3], SearchedIds);
         var db = _h.Db();
         Assert.Equal(["Inception (2010)", "Pulp Fiction (1994)"], db.History.Select(h => h.DisplayName).Order());
+        Assert.Equal([null, "/movie/680"], db.History.OrderBy(h => h.DisplayName).Select(h => h.LinkPath)); // HIST-07: Inception has no slug
         Assert.All(db.History, h => Assert.Equal(("radarr", "missing", 1), (h.App, h.Operation, h.ItemsInCommand)));
         Assert.Equal(2, db.Stats.Single().Hunted);
         Assert.Equal(["movie:2", "movie:3"], db.SearchedEntities.AsEnumerable().Select(s => $"{s.EntityType}:{s.EntityKey}").Order());

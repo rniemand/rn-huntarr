@@ -6,7 +6,8 @@ namespace RnHuntarr.Engine;
 public enum HuntOperation { Missing, Upgrade }
 
 /// <summary>A history line for a command: e.g. "Show - S01E02 - Title" with key "episode:123".</summary>
-public sealed record HistoryItem(string DisplayName, string EntityKey);
+/// <summary>HIST-07: <paramref name="Link"/> is the item's page path in the *arr UI (e.g. "/series/firefly"), if known.</summary>
+public sealed record HistoryItem(string DisplayName, string EntityKey, string? Link = null);
 
 /// <summary>Per-app search strategies (§6.3). Each sends its commands through <see cref="HuntContext.Search"/>.</summary>
 public interface IHuntStrategy
@@ -149,7 +150,7 @@ public sealed class HuntContext(
         var app = instance.App.ToString().ToLowerInvariant();
         db.History.AddRange(history.Select(h => new HistoryEntry
         {
-            Timestamp = now, DisplayName = h.DisplayName, EntityKey = h.EntityKey, InstanceId = id,
+            Timestamp = now, DisplayName = h.DisplayName, EntityKey = h.EntityKey, LinkPath = h.Link, InstanceId = id,
             App = app, Operation = operation, ItemsInCommand = items,
         }));
 

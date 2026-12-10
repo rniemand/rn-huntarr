@@ -61,6 +61,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S49 | SABnzbd history tab on the Home card | M5 Download clients | done |
 | S50 | Daily download limit | M5 Download clients | done |
 | S51 | Home card hover, daily limit bar on the SABnzbd card | M5 Download clients | done |
+| S52 | History entries link to the *arr app | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -421,12 +422,18 @@ Also in S28:
 - **Build:** `.app-card:hover` lightens the border and adds a shadow; `SabnzbdQueue.svelte` reads `GET /api/sabnzbd/daily-limit` with the minute stats refresh and, while a limit is set, shows a bar under the card title (green, amber from 80%, red once reached with the resume time); the `DailyLimit` type moves to `lib/sabnzbd.ts`.
 - **Done when:** the UI build is clean; hover and the bar at 5 GB, 1 GB (reached) and 0 (hidden) checked in the browser.
 
+### S52 History entries link to the *arr app
+- **Spec:** HIST-01, HIST-02, HIST-07
+- **Build:** `HistoryItem.Link` and `history.link_path` (migration `HistoryLinkPath`) set by the strategies from `series.titleSlug`, `movie.titleSlug` and `artist.foreignArtistId`; `GET /api/history` adds `link` (instance URL + path); `HistoryTable.svelte` makes the name a new-tab link.
+- **Done when:** `dotnet test` and the UI build are green; link paths covered in the Sonarr (episodes, season packs, shows), Radarr and Lidarr (artist, album) strategy tests and the endpoint join in `HistoryTests`; the History page and a Home card History tab checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S52:** The path is stored, not the full URL, so a changed instance URL still links; a deleted instance or one with no URL gives no link. Rows from before S52 stay plain text. Lidarr album entries link to the artist, as asked (Lidarr also has `/album/{foreignAlbumId}`). Radarr's `titleSlug` is the TMDb id from v4; on v3 it is a name slug, which v3 also routes. Not tried against a real *arr yet; the browser check used hand-set paths on the stand-ins.
 - **S51:** UI only. The bar is under the title so it shows on both the Queue and History tabs. It is the total across enabled SABnzbd instances, as the limit is, though Home shows only the first instance's card. When SABnzbd can't be read the bar is hidden; Settings says why. No lift on hover, as the cards are large. README screenshots retaken with a 5 GB limit so Home shows the bar; Home is now 1400x1396.
 - **S50:** The limit is measured by SABnzbd, so it needs a SABnzbd instance; without one it does nothing. It stops searching only, not downloads already queued. The reached state lives in memory (a restart asks SABnzbd once more). `HuntStep` takes the limit as an optional constructor argument so the existing direct-construction tests didn't change. Checked in the browser against the stand-in SABnzbd (1.1 GB today): 5 GB showed "Downloaded today", 1 GB showed "Limit reached" and the next cycles of Sonarr, Sonarr 4K and Radarr reported the limit instead of searching. Not tried against a real SABnzbd. After S49/S50 the README screenshots were retaken; Home is now 1400x1357 (the SABnzbd card's tab strip).
 - **S49:** The tab is on the Home card, not the Apps → SABnzbd page, which stays connection settings only (D-28). History is read live from SABnzbd, never stored, and only when the tab opens. `completed` is a Unix time and 0 while post-processing, shown as "—"; the total is the larger of `noofslots` and what the page reached. Page sizes reuse `HistoryEndpoints.ClampPageSize`. The card's narrow last column rule is scoped to the queue table (`.sab .queue`). Not tried against a real SABnzbd yet.

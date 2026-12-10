@@ -34,13 +34,13 @@ public sealed class HistoryApiTests : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private void Add(Guid instance, string app, string name, string key, TimeSpan age, string operation = "missing")
+    private void Add(Guid instance, string app, string name, string key, TimeSpan age, string operation = "missing", string? link = null)
     {
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         db.History.Add(new HistoryEntry
         {
-            Timestamp = Now - age, DisplayName = name, EntityKey = key, InstanceId = instance, App = app, Operation = operation, ItemsInCommand = 1,
+            Timestamp = Now - age, DisplayName = name, EntityKey = key, InstanceId = instance, App = app, Operation = operation, ItemsInCommand = 1, LinkPath = link,
         });
         db.SaveChanges();
     }
@@ -49,6 +49,23 @@ public sealed class HistoryApiTests : IAsyncDisposable
 
     private static List<string> Names(JsonElement page) =>
         page.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("display_name").GetString()!).ToList();
+
+    [Fact]
+    public async Task Links_to_the_item_on_the_instance_url() // HIST-07
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.Instances.Find(sonarr)!.ApiUrl = "http://sonarr:8989/";
+            db.SaveChanges();
+        }
+        Add(sonarr, "sonarr", "Firefly - S01E01 - Serenity", "episode:1", TimeSpan.FromMinutes(2), link: "/series/firefly");
+        Add(sonarr, "sonarr", "Old row", "episode:2", TimeSpan.FromMinutes(5));
+
+        var links = (await Get()).GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("link").GetString()).ToList();
+        Assert.Equal(["http://sonarr:8989/series/firefly", null], links);
+    }
 
     [Fact]
     public async Task Lists_newest_first_with_instance_names_and_age()

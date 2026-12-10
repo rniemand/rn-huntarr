@@ -93,20 +93,24 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
 
     private static string Key(Movie m) => $"movie:{m.Id}";
 
+    /// <summary>HIST-07: the movie page (Radarr's slug is the TMDb id from v4 on).</summary>
+    public static string? Link(Movie m) => m.TitleSlug is { Length: > 0 } slug ? $"/movie/{Uri.EscapeDataString(slug)}" : null;
+
     private static async Task Search(HuntContext hunt, HuntOperation op, List<Movie> movies, CancellationToken ct)
     {
         foreach (var m in movies)
         {
             var name = m.Year > 0 ? $"{m.Title} ({m.Year})" : m.Title ?? $"Movie {m.Id}";
             if (!await hunt.Search(op, new { name = "MoviesSearch", movieIds = new[] { m.Id } }, 1, [Key(m)],
-                    [new HistoryItem(name, Key(m))], wait: false, ct))
+                    [new HistoryItem(name, Key(m), Link(m))], wait: false, ct))
                 return;
         }
     }
 
     public sealed record Movie(
         int Id, string? Title, int Year, bool Monitored, bool HasFile, int QualityProfileId,
-        DateTimeOffset? InCinemas, DateTimeOffset? PhysicalRelease, DateTimeOffset? DigitalRelease, MovieFile? MovieFile);
+        DateTimeOffset? InCinemas, DateTimeOffset? PhysicalRelease, DateTimeOffset? DigitalRelease, MovieFile? MovieFile,
+        string? TitleSlug = null);
 
     public sealed record MovieFile(FileQuality? Quality);
 

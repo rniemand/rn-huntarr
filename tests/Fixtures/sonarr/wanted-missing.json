@@ -18,6 +18,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }
@@ -35,6 +36,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }
@@ -52,6 +54,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }
@@ -69,6 +72,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }
@@ -86,6 +90,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }
@@ -103,6 +108,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }
@@ -120,6 +126,7 @@
       "series": {
         "id": 1,
         "title": "Family Guy",
+        "titleSlug": "family-guy",
         "year": 1999,
         "monitored": true
       }

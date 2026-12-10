@@ -59,7 +59,7 @@ public sealed class SonarrShowsTests : IDisposable
 
         var db = _h.Db();
         var total = 13 + ExpectedMissing(2);
-        Assert.Contains(db.History, h => h.DisplayName == "Firefly - Complete Series (13 episodes)" && h.EntityKey == "series:1");
+        Assert.Contains(db.History, h => h.DisplayName == "Firefly - Complete Series (13 episodes)" && h.EntityKey == "series:1" && h.LinkPath == "/series/firefly");
         Assert.Contains(db.History, h => h.DisplayName == "Firefly - S01E02 - Bushwhacked" && h.ItemsInCommand == 13);
         Assert.Equal(total + 2, db.History.Count()); // per episode + one per series
         Assert.Equal(total, db.Stats.Single().Hunted);

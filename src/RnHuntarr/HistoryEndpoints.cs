@@ -6,7 +6,7 @@ namespace RnHuntarr;
 
 public sealed record HistoryEntryDto(
     long Id, DateTime Timestamp, string DisplayName, string EntityKey, Guid InstanceId, string InstanceName, string App,
-    string Operation, int ItemsInCommand, string HowLongAgo);
+    string Operation, int ItemsInCommand, string HowLongAgo, string? Link);
 
 public sealed record HistoryPageDto(List<HistoryEntryDto> Entries, int TotalEntries, int TotalPages, int CurrentPage);
 
@@ -24,8 +24,10 @@ public static class HistoryEndpoints
             if (Filter(db, app, instanceId) is not { } query) return Results.ValidationProblem(UnknownApp);
 
             // CFG-05/07: names are joined at read time, so renames show up and deleted instances are marked.
-            var names = db.Instances.AsNoTracking().Select(i => new { i.Id, i.Name, i.DeletedAt }).AsEnumerable()
-                .ToDictionary(i => i.Id, i => i.DeletedAt is null ? i.Name : $"{i.Name} (deleted)");
+            var instances = db.Instances.AsNoTracking().Select(i => new { i.Id, i.Name, i.DeletedAt, i.ApiUrl }).ToList();
+            var names = instances.ToDictionary(i => i.Id, i => i.DeletedAt is null ? i.Name : $"{i.Name} (deleted)");
+            // HIST-07: the stored path on the instance's current URL, so a changed URL still links.
+            var urls = instances.Where(i => i.DeletedAt is null && i.ApiUrl.Length > 0).ToDictionary(i => i.Id, i => i.ApiUrl);
             if (search?.Trim().ToLowerInvariant() is { Length: > 0 } s)
             {
                 var byName = names.Where(n => n.Value.Contains(s, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
@@ -41,7 +43,8 @@ public static class HistoryEndpoints
             var entries = query.OrderByDescending(h => h.Timestamp).ThenByDescending(h => h.Id)
                 .Skip((current - 1) * size).Take(size).AsEnumerable()
                 .Select(h => new HistoryEntryDto(h.Id, h.Timestamp, h.DisplayName, h.EntityKey, h.InstanceId,
-                    names.GetValueOrDefault(h.InstanceId, "(unknown)"), h.App, h.Operation, h.ItemsInCommand, HowLongAgo(now - h.Timestamp)))
+                    names.GetValueOrDefault(h.InstanceId, "(unknown)"), h.App, h.Operation, h.ItemsInCommand, HowLongAgo(now - h.Timestamp),
+                    h.LinkPath is { } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null))
                 .ToList();
             return Results.Ok(new HistoryPageDto(entries, total, pages, current));
         });

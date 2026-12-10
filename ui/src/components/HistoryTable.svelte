@@ -9,6 +9,8 @@
     app: string;
     operation: 'missing' | 'upgrade';
     how_long_ago: string;
+    /** HIST-07: the series, movie or artist page in the *arr app; null when unknown (older rows). */
+    link: string | null;
   }
   export interface HistoryPage { entries: HistoryEntry[]; total_entries: number; total_pages: number; current_page: number }
 </script>
@@ -25,7 +27,11 @@
   <tbody>
     {#each entries as entry (entry.id)}
       <tr>
-        <td>{entry.display_name}</td>
+        <td>
+          {#if entry.link}
+            <a href={entry.link} target="_blank" rel="noopener noreferrer" title={`Open in ${entry.instance_name}`}>{entry.display_name}</a>
+          {:else}{entry.display_name}{/if}
+        </td>
         <td><span class="badge {entry.operation === 'upgrade' ? 'good' : 'muted'}">{operations[entry.operation] ?? entry.operation}</span></td>
         <td class="muted small">{entry.entity_key}</td>
         <td>{entry.instance_name}</td>
