@@ -247,6 +247,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("hourly_cap");
 
+                    b.Property<string>("ImportPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("import_path");
+
                     b.Property<int?>("MaxDownloadQueueSize")
                         .HasColumnType("INTEGER")
                         .HasColumnName("max_download_queue_size");

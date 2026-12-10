@@ -65,6 +65,7 @@
       api_url: '',
       has_api_key: false,
       enabled: true,
+      import_path: null,
     };
     tab = 'new';
   }

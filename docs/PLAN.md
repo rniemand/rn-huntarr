@@ -64,6 +64,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S52 | History entries link to the *arr app | M5 Download clients | done |
 | S53 | Backfill history links for older rows | M5 Download clients | done |
 | S54 | Hourly searches bar split by missing and upgrade | M5 Download clients | done |
+| S55 | Sonarr automatic import from a folder | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -439,12 +440,18 @@ Also in S28:
 - **Build:** `hourly_caps.upgrade_commands` / `upgrade_items` (migration `HourlyCapUpgrades`) counted in `HuntContext.RecordCommand`; `GET /api/hourly-caps` adds `upgrade_commands_this_hour` / `upgrade_items_this_hour`; the Home bar (`.bar.split`) has missing, upgrade and remaining segments, each with a tooltip.
 - **Done when:** `dotnet test` and the UI build are green; the split counts and the endpoint fields covered by tests; the three tooltips checked in the browser.
 
+### S55 Sonarr automatic import from a folder
+- **Spec:** IMPORT-01, IMPORT-02, IMPORT-03
+- **Build:** `instances.import_path` (migration `InstanceImportPath`), Sonarr-only validation; `import_path` in `/api/status`; `POST /api/instances/{id}/import` in `EngineEndpoints`; an "Import folder" field on Sonarr instance cards; the import button on Home rows; `ImportTests`.
+- **Done when:** `dotnet test` and the UI build are green; the command sent, the 409/404/502 cases and the Sonarr-only rule covered by tests; the button checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S55:** Uses Sonarr's `DownloadedEpisodesScan` command, which imports a folder the same way Sonarr does for completed downloads (its "manual import" screen is interactive, so not usable here). Sonarr's default import mode applies (move for files not from a download client). The button only starts the command and doesn't wait; check Sonarr's activity for the outcome. Checked in the browser against the stand-in Sonarr (it had to start reading request bodies, as .NET sends JSON chunked). Not tried against a real Sonarr; README screenshots not retaken.
 - **S54:** Missing is blue (the accent), upgrade purple, so neither reads as the old good/warn/bad fill. That drops the amber ≥80 % bar state; the count text turns red once the cap is reached instead, and the CAP-03 log warning at 80 % is unchanged. The old whole-bar native title (items this hour) is gone; items are in the segment tooltips. README screenshots retaken with an upgrade share seeded for this hour.
 - **S53:** Asked for as "link upgrades too", but new upgrade rows already linked (now asserted in the upgrade tests): the plain upgrade rows were written before S52, and upgrades are rarer because upgrades per cycle defaults to 0. The backfill fixes every older row, missing and upgrade alike, using one or two list calls plus batched id lookups per instance; it runs even when the hunt is gated (cap, queue, daily limit), as it only reads. Not tried against a real *arr; Sonarr's `episodeIds` and Lidarr's `albumIds` query parameters are from their v3/v1 APIs. README screenshots retaken (history rows still use hand-set paths; the stand-ins don't serve the lookup endpoints).
 - **S52:** The path is stored, not the full URL, so a changed instance URL still links; a deleted instance or one with no URL gives no link. Rows from before S52 stay plain text. Lidarr album entries link to the artist, as asked (Lidarr also has `/album/{foreignAlbumId}`). Radarr's `titleSlug` is the TMDb id from v4; on v3 it is a name slug, which v3 also routes. Not tried against a real *arr yet; the browser check used hand-set paths on the stand-ins. README screenshots retaken afterwards: the History shot gives every sample row a made-up path so the names show as links; Home keeps the 5 GB limit bar (1400x1396).

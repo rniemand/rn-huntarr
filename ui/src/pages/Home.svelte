@@ -93,6 +93,9 @@
   const pause = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/pause`), `Paused ${i.name}.`);
   const clearOverride = (i: InstanceStatus) =>
     act(() => api('DELETE', `/api/instances/${i.instance_id}/cap-override`), `${i.name} is back to its configured API limit.`);
+  // IMPORT-02
+  const importNow = (i: InstanceStatus) =>
+    act(() => post(`/api/instances/${i.instance_id}/import`), `${i.name} is importing from ${i.import_path}.`);
   const resume = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/resume`), `Resumed ${i.name}.`);
 
   function resetStats(app?: AppName) {
@@ -228,6 +231,9 @@
                 {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
                 <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                   disabled={!i.enabled || i.paused || i.state === 'running'} />
+                {#if i.import_path}
+                  <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
+                {/if}
                 {#if i.paused}
                   <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
                 {:else}

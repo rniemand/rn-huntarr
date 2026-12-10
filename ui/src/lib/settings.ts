@@ -26,6 +26,7 @@ export interface Instance extends SearchSettings {
   enabled: boolean;
   paused: boolean;
   cap_override: number | null;
+  import_path: string | null; // IMPORT-01, Sonarr only
 }
 
 export type Field<K extends string = keyof SearchSettings> =
@@ -129,6 +130,7 @@ export interface InstanceStatus {
   last_result: string | null;
   last_cycle_at: string | null;
   next_cycle_at: string | null;
+  import_path: string | null;
 }
 
 /** A new, unsaved instance (the server fills in nothing until it is saved). */
@@ -138,8 +140,9 @@ export interface InstanceDraft extends SearchSettings {
   api_url: string;
   has_api_key: boolean;
   enabled: boolean;
+  import_path: string | null;
 }
 
 export function connectionAndSearch(i: InstanceDraft): Partial<InstanceDraft> {
-  return { name: i.name, api_url: i.api_url, enabled: i.enabled, ...pickSearch(i) };
+  return { name: i.name, api_url: i.api_url, enabled: i.enabled, import_path: i.import_path?.trim() || null, ...pickSearch(i) };
 }

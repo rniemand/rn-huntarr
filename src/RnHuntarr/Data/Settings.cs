@@ -135,10 +135,15 @@ public sealed class Instance : SearchSettings, IHasApiKey
     public bool Paused { get; set; }
     [Range(1, 500, ErrorMessage = GeneralSettings.RangeMsg)] public int? CapOverride { get; set; }
     [JsonIgnore] public DateTimeOffset? DeletedAt { get; set; }
+    /// <summary>IMPORT-01 (Sonarr only): the folder an automatic import scans, as Sonarr sees it; null = no import.</summary>
+    [StringLength(500, ErrorMessage = "At most {1} characters.")]
+    public string? ImportPath { get; set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim(); }
 
     public override IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         foreach (var r in base.Validate(context)) yield return r;
+        if (ImportPath is not null && App != ArrApp.Sonarr)
+            yield return new("Only Sonarr supports automatic import; leave empty.", [nameof(ImportPath)]);
         if (ApiUrl.Length > 0 && !IsHttpUrl(ApiUrl))
             yield return new("Must be an http:// or https:// URL.", [nameof(ApiUrl)]);
     }
