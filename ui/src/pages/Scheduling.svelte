@@ -37,7 +37,24 @@
   let target = $state('global');
   let errors = $state<Record<string, string[]>>({});
   let addNote = $state('');
+  let formError = $state('');
   let busy = $state(false);
+  let dialog: HTMLDialogElement;
+
+  // SCHED-10: two tabs; adding happens in a static modal.
+  const tabs = [['schedules', 'Schedules'], ['history', 'History']] as const;
+  let tab = $state<'schedules' | 'history'>('schedules');
+  function tabKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    tab = tab === 'schedules' ? 'history' : 'schedules';
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
+
+  function openAdd() {
+    [errors, formError, addNote] = [{}, '', ''];
+    dialog.showModal();
+  }
+  const closeAdd = () => dialog.close();
 
   // Server wall clock: the time from /api/system/info carries the server's UTC offset; keep it ticking locally.
   let skew = 0;
@@ -90,15 +107,15 @@
   async function add(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
-    errors = {};
-    addNote = '';
+    [errors, formError] = [{}, ''];
     try {
       await post('/api/schedules', { hour, minute, days: picked, action, target });
       addNote = `Added: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`;
+      closeAdd();
       await load();
     } catch (e) {
-      addNote = message(e);
-      if (e instanceof ApiError) errors = e.fields;
+      if (e instanceof ApiError && Object.keys(e.fields).length > 0) errors = e.fields;
+      else formError = message(e);
     } finally {
       busy = false;
     }
@@ -122,68 +139,36 @@
   const clearOverride = (c: Cap) => run(() => api('DELETE', `/api/instances/${c.instance_id}/cap-override`));
 </script>
 
-<h1>Scheduling</h1>
+<div class="page-head">
+  <h1>Scheduling</h1>
+  {#if tab === 'schedules' && schedules}<button class="primary" onclick={openAdd}>Add a schedule</button>{/if}
+</div>
+
+{#snippet serverTime()}
+  <p class="small muted" aria-live="off">
+    {#if info}Server time <strong>{serverClock}</strong> ({dayShort(serverDay)}) · time zone {info.timezone}. Schedules use this time.{:else}Loading server time…{/if}
+  </p>
+{/snippet}
+
+<div class="tabs" role="tablist" aria-label="Scheduling">
+  {#each tabs as [id, label] (id)}
+    <button role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} tabindex={tab === id ? 0 : -1}
+      onclick={() => (tab = id)} onkeydown={tabKey}>{label}</button>
+  {/each}
+</div>
 
 {#if loadError}
   <p class="error">{loadError}</p>
 {:else if !schedules}
   <p class="muted">Loading…</p>
-{:else}
-  <div class="sched">
-    <form class="card" onsubmit={add}>
-      <h2>Add a schedule</h2>
-      <p class="small muted" aria-live="off">
-        {#if info}Server time <strong>{serverClock}</strong> ({dayShort(serverDay)}) · time zone {info.timezone}. Schedules use this time.{:else}Loading server time…{/if}
-      </p>
-      <div class="row">
-        <label>Time
-          <span class="time">
-            <select bind:value={hour} aria-label="Hour">
-              {#each Array.from({ length: 24 }, (_, i) => i) as h (h)}<option value={h}>{pad(h)}</option>{/each}
-            </select>
-            :
-            <select bind:value={minute} aria-label="Minute">
-              {#each Array.from({ length: 60 }, (_, i) => i) as m (m)}<option value={m}>{pad(m)}</option>{/each}
-            </select>
-          </span>
-        </label>
-        <label>Action
-          <select bind:value={action}>
-            {#each actions as [value, label] (value)}<option {value}>{label}</option>{/each}
-          </select>
-        </label>
-        <label>Applies to
-          <select bind:value={target}>
-            <option value="global">All instances</option>
-            {#if configuredApps.length > 0}
-              <optgroup label="Apps">
-                {#each configuredApps as a (a)}<option value={`app:${a}`}>All {appTitles[a]}</option>{/each}
-              </optgroup>
-              <optgroup label="Instances">
-                {#each instances as i (i.instance_id)}<option value={`instance:${i.instance_id}`}>{appTitles[i.app]} · {i.name}</option>{/each}
-              </optgroup>
-            {/if}
-          </select>
-        </label>
-      </div>
-      <fieldset class="days">
-        <legend class="small">Days <span class="muted">(none = every day)</span></legend>
-        {#each days as d (d)}
-          <label class="check small"><input type="checkbox" value={d} bind:group={picked} /> {dayShort(d)}</label>
-        {/each}
-      </fieldset>
-      {#each Object.entries(errors) as [field, list] (field)}<p class="error small">{fieldNames[field] ?? field}: {list[0]}</p>{/each}
-      <div class="actions">
-        <button class="primary" disabled={busy}>Add</button>
-        {#if addNote && Object.keys(errors).length === 0}<span class="small" class:error={!addNote.startsWith('Added')} role="status">{addNote}</span>{/if}
-      </div>
-    </form>
-
+{:else if tab === 'schedules'}
+  <div class="sched" role="tabpanel" id="panel-schedules" aria-labelledby="tab-schedules">
     <section class="card">
-      <h2>Schedules</h2>
+      {@render serverTime()}
+      {#if addNote}<p class="small" role="status">{addNote}</p>{/if}
       {#if note}<p class="error small" role="alert">{note}</p>{/if}
       {#if schedules.length === 0}
-        <p class="muted">No schedules yet. Add one above, e.g. "Disable hunting" at night and "Enable hunting" in the morning.</p>
+        <p class="muted">No schedules yet. Use <strong>Add a schedule</strong>, e.g. "Disable hunting" at night and "Enable hunting" in the morning.</p>
       {:else}
         <div class="table-wrap">
           <table class="small">
@@ -219,7 +204,9 @@
         </ul>
       </section>
     {/if}
-
+  </div>
+{:else}
+  <div class="sched" role="tabpanel" id="panel-history" aria-labelledby="tab-history">
     <section class="card">
       <div class="heading">
         <h2>Execution history</h2>
@@ -249,10 +236,68 @@
   </div>
 {/if}
 
+<!-- Static modal: only Cancel or the close button shut it (no Escape, no backdrop click). -->
+<dialog class="modal" bind:this={dialog} aria-labelledby="add-title" oncancel={(e) => e.preventDefault()}
+  onkeydown={(e) => e.key === 'Escape' && e.preventDefault()}>
+  <form onsubmit={add}>
+    <header>
+      <h2 id="add-title">Add a schedule</h2>
+      <button type="button" class="close" aria-label="Close" onclick={closeAdd}>×</button>
+    </header>
+    {@render serverTime()}
+    <div class="row">
+      <label>Time
+        <span class="time">
+          <select bind:value={hour} aria-label="Hour">
+            {#each Array.from({ length: 24 }, (_, i) => i) as h (h)}<option value={h}>{pad(h)}</option>{/each}
+          </select>
+          :
+          <select bind:value={minute} aria-label="Minute">
+            {#each Array.from({ length: 60 }, (_, i) => i) as m (m)}<option value={m}>{pad(m)}</option>{/each}
+          </select>
+        </span>
+      </label>
+      <label>Action
+        <select bind:value={action}>
+          {#each actions as [value, label] (value)}<option {value}>{label}</option>{/each}
+        </select>
+      </label>
+      <label>Applies to
+        <select bind:value={target}>
+          <option value="global">All instances</option>
+          {#if configuredApps.length > 0}
+            <optgroup label="Apps">
+              {#each configuredApps as a (a)}<option value={`app:${a}`}>All {appTitles[a]}</option>{/each}
+            </optgroup>
+            <optgroup label="Instances">
+              {#each instances as i (i.instance_id)}<option value={`instance:${i.instance_id}`}>{appTitles[i.app]} · {i.name}</option>{/each}
+            </optgroup>
+          {/if}
+        </select>
+      </label>
+    </div>
+    <fieldset class="days">
+      <legend class="small">Days <span class="muted">(none = every day)</span></legend>
+      {#each days as d (d)}
+        <label class="check small"><input type="checkbox" value={d} bind:group={picked} /> {dayShort(d)}</label>
+      {/each}
+    </fieldset>
+    {#each Object.entries(errors) as [field, list] (field)}<p class="error small">{fieldNames[field] ?? field}: {list[0]}</p>{/each}
+    {#if formError}<p class="error small" role="alert">{formError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={closeAdd}>Cancel</button>
+      <button class="primary" disabled={busy}>Add</button>
+    </div>
+  </form>
+</dialog>
+
 <style>
   .sched { display: grid; gap: 1rem; max-width: 60rem; }
   .sched h2 { font-size: 1.1rem; margin: 0; }
-  .sched form { display: flex; flex-direction: column; gap: 0.75rem; }
+  .modal form { display: flex; flex-direction: column; gap: 0.75rem; }
+  .modal header { display: flex; align-items: center; justify-content: space-between; }
+  .modal h2 { font-size: 1.1rem; margin: 0; }
+  .modal .actions { justify-content: flex-end; }
   .row { display: flex; flex-wrap: wrap; gap: 1rem; }
   .row label { display: flex; flex-direction: column; gap: 0.3rem; }
   .time { display: flex; align-items: center; gap: 0.3rem; }

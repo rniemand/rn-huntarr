@@ -342,6 +342,7 @@ Random page sample of `10 × upgrade_count` cutoff-unmet episodes, drop unaired,
 - **SCHED-06** Keep an in-memory (SHOULD be persisted) execution log of the last 50 runs `{timestamp, id, action, target, status: success|error|skipped|info, message}`; `GET /api/schedules/history`.
 - **SCHED-07** API: CRUD on `/api/schedules` (validated).
 - **SCHED-08** UI Scheduling page: hour/minute pickers, day checkboxes, action select, app/instance select (populated from configured instances), Add button, list of schedules with delete, empty state, execution history.
+- **SCHED-10** The Scheduling page has two tabs: **Schedules** (the list, active scheduled API limits, and an "Add a schedule" button that opens the add form in a static modal: only Cancel or its close button shut it; Escape and clicking outside do nothing) and **History** (execution history).
 - **SCHED-09** Schedule times use the container timezone (`TZ`); the UI shows the server time and zone next to the pickers.
 
 ## 13. Logs — `LOG`
@@ -496,6 +497,7 @@ Agreed with the project owner on 2026-12-09.
 | D-29 | Swaparr removed (S31, at the user's request: not used). Its code, API (`/api/settings/swaparr`, `/api/swaparr/*`), page, per-instance `swaparr_enabled` and log file are gone; migration `RemoveSwaparr` drops `swaparr_settings`, `swaparr_strikes`, `swaparr_removed`, `stats.swaparr_removed` and the `swaparr_enabled` columns. Old History rows with app `swaparr` are kept (shown under All; the app filter no longer accepts `swaparr`) and age out with retention | §5.3, §9, HUNT-09, HIST-01, LOG-01 |
 | D-30 | SABnzbd download stats (S32, at the user's request): taken from `mode=server_stats` (all servers combined; SABnzbd's own day/week/month periods), returned as raw bytes and formatted in the UI. Separate endpoint from the queue so the 3 s queue poll doesn't also fetch totals | SAB-07 |
 | D-31 | *arr library counts on Home (S33, at the user's request): counted live with `pageSize=1` / the calendar list, not stored. No library size (the Radarr movie list can be many MB). One endpoint for all instances, polled every 60 s apart from the 30 s status poll | STAT-05 |
+| D-32 | Scheduling tabs and add modal (S34, at the user's request): a native `<dialog>` opened with `showModal()`; Escape is blocked on `keydown` and `cancel`. Tabs are local state (not in the URL); the page opens on Schedules. Shared `.tabs` / `dialog.modal` styles in `app.css` | SCHED-08, SCHED-10 |
 
 ### Remaining open questions
 
