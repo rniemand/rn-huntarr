@@ -51,6 +51,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S39 | GitHub and Docker Hub links in the sidebar | M5 Download clients | done |
 | S40 | User page tabs and modals | M5 Download clients | done |
 | S41 | README, screenshots and contributing guide | M5 Download clients | done |
+| S42 | Chunkier progress bars | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -361,12 +362,18 @@ Also in S28:
 - **Build:** README with the AI-written banner, supported apps, features, screenshots and a short quick start; `CONTRIBUTING.md`; screenshots in `docs/images`.
 - **Done when:** the README renders on GitHub and every link and image path resolves.
 
+### S42 Chunkier progress bars
+- **Spec:** UI-09
+- **Build:** one `.bar` style in `app.css` (0.75 rem track, rounded fill with a small minimum width, width transition) used by the hourly cap meters and the SABnzbd queue; README screenshots retaken.
+- **Done when:** UI build is clean; bars checked in the browser at 0 %, partial and near-full.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S42:** UI only. A 0 % bar stays empty (the minimum width is dropped for `width: 0%`). Screenshots retaken the S41 way, with hourly_caps rows seeded so the meters show.
 - **S41:** Docs only. Screenshots taken with headless Chrome (1400 px wide) against stand-in *arr/SABnzbd servers, made-up titles and no-login mode on a throwaway config; to retake them, seed the same way. The image publishing steps moved from the README to CONTRIBUTING.
 - **S40:** UI only. 2FA was switched on and off in the browser with real TOTP codes. Opening a modal clears its fields and the last note.
 - **S39:** Bootstrap Icons has no Docker logo, so Docker Hub uses `box-seam`.
