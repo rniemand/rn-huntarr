@@ -16,5 +16,6 @@ export { default as next } from 'bootstrap-icons/icons/chevron-right.svg?url';
 export { default as clear } from 'bootstrap-icons/icons/x-lg.svg?url';
 export { default as sun } from 'bootstrap-icons/icons/sun.svg?url';
 export { default as moon } from 'bootstrap-icons/icons/moon.svg?url';
+export { default as signOut } from 'bootstrap-icons/icons/box-arrow-right.svg?url';
 export { default as github } from 'bootstrap-icons/icons/github.svg?url';
 export { default as docker } from 'bootstrap-icons/icons/box-seam.svg?url'; // Bootstrap Icons has no Docker logo

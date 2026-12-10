@@ -3,7 +3,8 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, github, docker, sun, moon } from './lib/icons';
+  import { tv, film, music, download, github, docker, sun, moon, signOut } from './lib/icons';
+  import IconButton from './components/IconButton.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -67,8 +68,10 @@
         <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.light ? moon : sun}")`}></span>{theme.light ? 'Dark mode' : 'Light mode'}
       </button>
       {#if session.mode === 'login' && session.username}
-        <span class="muted">{session.username}</span>
-        <button class="link" onclick={() => logout()}>Sign out</button>
+        <div class="user">
+          <span class="muted">{session.username}</span>
+          <IconButton icon={signOut} label="Sign out" onclick={() => logout()} />
+        </div>
       {/if}
       <span class="muted small">v{version}</span>
     </div>

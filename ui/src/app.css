@@ -156,6 +156,8 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar .project-links a:hover { color: var(--text); }
 .sidebar .theme { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; font-weight: 400; min-height: 0; margin: 0 -0.6rem 0.4rem; padding: 0.3rem 0.6rem; background: none; border: none; color: var(--muted); font-size: 0.85rem; text-align: left; }
 .sidebar .theme:hover { color: var(--text); background: var(--panel-2); }
+.sidebar .user { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.sidebar .user .icon-btn { width: 1.6rem; height: 1.6rem; }
 .sidebar .footer { margin-top: auto; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem; border-top: 1px solid var(--border); }
 .content { padding: 1.5rem; min-width: 0; }
 .topbar, .scrim { display: none; }
