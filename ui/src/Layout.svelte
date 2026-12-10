@@ -3,11 +3,11 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  // Bootstrap Icons (MIT), inlined at build time so they take the text colour.
-  import tv from 'bootstrap-icons/icons/tv.svg?raw';
-  import film from 'bootstrap-icons/icons/film.svg?raw';
-  import music from 'bootstrap-icons/icons/music-note-beamed.svg?raw';
-  import download from 'bootstrap-icons/icons/cloud-arrow-down.svg?raw';
+  // Bootstrap Icons (MIT), drawn as a CSS mask so they take the text colour without rendering raw SVG markup.
+  import tv from 'bootstrap-icons/icons/tv.svg?url';
+  import film from 'bootstrap-icons/icons/film.svg?url';
+  import music from 'bootstrap-icons/icons/music-note-beamed.svg?url';
+  import download from 'bootstrap-icons/icons/cloud-arrow-down.svg?url';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
@@ -50,7 +50,7 @@
     <a href="/" class:active={route.path === '/'}>Home</a>
     <span class="group">Apps</span>
     {#each apps as [href, label, icon] (href)}
-      <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true">{@html icon}</span>{label}</a>
+      <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
     {/each}
     {#each links as [href, label] (href)}
       <a {href} class:active={route.path === href}>{label}</a>
