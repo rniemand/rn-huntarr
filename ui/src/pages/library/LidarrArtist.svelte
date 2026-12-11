@@ -1,0 +1,45 @@
+<script lang="ts">
+  import { get, message } from '../../lib/api';
+  import { cover, albumState, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import PosterTile from '../../components/PosterTile.svelte';
+  import LibraryHead from '../../components/LibraryHead.svelte';
+
+  // LIB-06: one artist: details, then the albums as a gallery of covers.
+  interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null }
+
+  let { id, artistId }: { id: string; artistId: string } = $props();
+  let artist = $state<Artist | null>(null);
+  let albums = $state<Album[] | null>(null);
+  let error = $state('');
+
+  $effect(() => {
+    Promise.all([get<Artist>(`/api/instances/${id}/artists/${artistId}`), get<Album[]>(`/api/instances/${id}/artists/${artistId}/albums`)])
+      .then(([a, list]) => ([artist, albums] = [a, list]))
+      .catch((e) => (error = message(e)));
+  });
+  // Downloaded is the usual case, so only the others get a badge on the cover.
+  const badge = (a: Album) => (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
+</script>
+
+{#if error}
+  <p class="error">{error}</p>
+{:else if artist === null || albums === null}
+  <p class="muted">Loading…</p>
+{:else}
+  <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square>
+    <div class="facts">
+      {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
+      {#if !artist.monitored}<span class="badge warn">Unmonitored</span>{/if}
+      {#if artist.statistics}<span class="muted small">{artist.statistics.track_file_count} / {artist.statistics.track_count} tracks downloaded</span>{/if}
+    </div>
+    {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}
+  </LibraryHead>
+  <h2>Albums</h2>
+  <div class="gallery small-tiles">
+    {#each albums as a (a.id)}
+      <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
+        subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} />
+    {/each}
+  </div>
+  {#if !albums.length}<p class="muted">No albums.</p>{/if}
+{/if}

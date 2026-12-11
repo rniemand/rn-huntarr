@@ -21,6 +21,14 @@ public sealed class LibraryTests : IAsyncDisposable
           "statistics": {"trackFileCount": 11, "trackCount": 11, "totalTrackCount": 11, "sizeOnDisk": 500000000}}]
         """;
 
+    private const string Tracks = """
+        [{"id": 2, "trackNumber": "2", "absoluteTrackNumber": 2, "mediumNumber": 1, "title": "Sour Times", "duration": 254000, "hasFile": true},
+         {"id": 1, "trackNumber": "1", "absoluteTrackNumber": 1, "mediumNumber": 1, "title": "Mysterons", "duration": 302000, "hasFile": true}]
+        """;
+
+    private static HttpResponseMessage Image(string text) =>
+        new(HttpStatusCode.OK) { Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(text)) { Headers = { ContentType = new("image/jpeg") } } };
+
     private readonly TestApp _app = new();
     private readonly HttpClient _http;
 
@@ -33,6 +41,12 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "movie" ? Json(Fixture("radarr/movie.json"))
             : path == "artist" ? Json(Artists)
             : path == "album?artistId=2" ? Json(Albums)
+            : path == "series/1" ? Json(JsonNode.Parse(Fixture("sonarr/series.json"))![0]!.ToJsonString())
+            : path == "movie/1" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![0]!.ToJsonString())
+            : path == "track?albumId=20" ? Json(Tracks)
+            : path == "/MediaCover/1/poster-500.jpg" ? Image("small")
+            : path == "/MediaCover/Albums/20/cover.jpg" ? Image("full")
+            : path == "/MediaCover/2/poster-500.jpg" ? Json("{}")
             : Status(HttpStatusCode.NotFound));
     }
 
@@ -100,6 +114,52 @@ public sealed class LibraryTests : IAsyncDisposable
         var (_, albums) = await Get($"/api/instances/{id}/artists/2/albums");
         Assert.Equal(["Dummy", "Third"], albums!.AsArray().Select(a => a!["title"]!.GetValue<string>()));
         Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/instances/{await Create("radarr")}/artists")).Item1);
+    }
+
+    [Fact]
+    public async Task Detail_endpoints_return_one_item()
+    {
+        var sonarr = await Create("sonarr");
+        Assert.Equal("Firefly", (await Get($"/api/instances/{sonarr}/series/1")).Item2!["title"]!.GetValue<string>());
+
+        var radarr = await Create("radarr");
+        var movie = (await Get($"/api/instances/{radarr}/movies/1")).Item2!;
+        Assert.Equal(("The Matrix", "HDTV-720p"), (movie["title"]!.GetValue<string>(), movie["quality"]!.GetValue<string>()));
+
+        var lidarr = await Create("lidarr");
+        var tracks = (await Get($"/api/instances/{lidarr}/albums/20/tracks")).Item2!.AsArray();
+        Assert.Equal(["Mysterons", "Sour Times"], tracks.Select(t => t!["title"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Covers_are_proxied_500px_first_then_the_original()
+    {
+        var id = await Create("lidarr");
+
+        using var small = await _http.GetAsync($"/api/instances/{id}/cover/1/poster.jpg");
+        Assert.Equal(HttpStatusCode.OK, small.StatusCode);
+        Assert.Equal(("small", "image/jpeg"), (await small.Content.ReadAsStringAsync(), small.Content.Headers.ContentType!.MediaType));
+        Assert.Equal((true, TimeSpan.FromDays(1)), (small.Headers.CacheControl!.Private, small.Headers.CacheControl.MaxAge));
+        Assert.Contains(_app.Arr.Requests, r => r.Url == "http://lidarr:8989/MediaCover/1/poster-500.jpg" && r.ApiKey == Key);
+
+        using var full = await _http.GetAsync($"/api/instances/{id}/cover/Albums/20/cover.jpg");
+        Assert.Equal("full", await full.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("2/poster.jpg")] // not an image
+    [InlineData("3/poster.jpg")] // missing in the *arr
+    [InlineData("1/..%2F..%2Fapi%2Fv1%2Fsystem%2Fstatus")] // not a cover path
+    [InlineData("1/poster.svg")]
+    public async Task Covers_are_images_only(string path)
+    {
+        var id = await Create("sonarr");
+        var before = _app.Arr.Requests.Count;
+
+        using var res = await _http.GetAsync($"/api/instances/{id}/cover/{path}");
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        if (!path.StartsWith('2') && !path.StartsWith('3')) Assert.Equal(before, _app.Arr.Requests.Count);
     }
 
     [Fact]

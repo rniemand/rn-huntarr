@@ -1,0 +1,52 @@
+<script module lang="ts">
+  const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
+</script>
+
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { get, message } from '../../lib/api';
+  import { cover, instanceName, matches, type ArrImage } from '../../lib/library';
+  import PosterTile from '../../components/PosterTile.svelte';
+
+  // LIB-02: a Sonarr instance's shows as a gallery of posters.
+  interface Series {
+    id: number; title: string; year: number; network: string | null; monitored: boolean; images: ArrImage[] | null;
+    statistics: { episode_file_count: number; episode_count: number } | null;
+  }
+
+  let { id }: { id: string } = $props();
+  let name = $state('');
+  let series = $state<Series[] | null>(null);
+  let error = $state('');
+  let filter = $state(untrack(() => filters[id] ?? '')); // the page is re-created for each id
+  $effect(() => {
+    filters[id] = filter;
+  });
+
+  $effect(() => {
+    instanceName(id, 'Sonarr').then((n) => (name = n)).catch(() => {});
+    get<Series[]>(`/api/instances/${id}/series`).then((s) => (series = s)).catch((e) => (error = message(e)));
+  });
+  const shown = $derived((series ?? []).filter((s) => matches(s.title, filter)));
+</script>
+
+<div class="page-head">
+  <h1>Sonarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
+  {#if series}<input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />{/if}
+</div>
+
+{#if error}
+  <p class="error">{error}</p>
+{:else if series === null}
+  <p class="muted">Loading…</p>
+{:else}
+  <p class="muted small">{filter.trim() ? `${shown.length} of ${series.length}` : series.length} shows</p>
+  <div class="gallery">
+    {#each shown as s (s.id)}
+      <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
+        subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
+        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
+    {/each}
+  </div>
+  {#if !shown.length}<p class="muted">No shows match.</p>{/if}
+{/if}

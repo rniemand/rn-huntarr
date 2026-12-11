@@ -286,3 +286,9 @@ dialog.modal .close:hover { color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
 }
+
+/* LIB-07: library galleries and detail pages. */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1.25rem 1rem; }
+.gallery.small-tiles { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.overview { max-width: 70ch; line-height: 1.5; }

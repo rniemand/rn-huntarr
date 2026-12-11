@@ -75,6 +75,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S63 | Sonarr library page | M5 Download clients | done |
 | S64 | Radarr library page | M5 Download clients | done |
 | S65 | Lidarr library page | M5 Download clients | done |
+| S66 | Library cover-art galleries | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -505,12 +506,18 @@ Also in S28:
 - **Build:** artist and album endpoints in `LibraryEndpoints`; `LidarrLibrary.svelte` at `/lidarr/<id>`; the Home card link now on every app card.
 - **Done when:** `LibraryTests` pass; the page and album expand checked in the browser.
 
+### S66 Library cover-art galleries
+- **Spec:** LIB-07
+- **Build:** `ArrClient.GetFile` (raw bytes; `Send` now takes a body reader); detail, tracks and cover endpoints in `LibraryEndpoints`; `PosterTile` and `LibraryHead` components and `lib/library.ts`; eight pages under `pages/library/` replacing the three list pages; App routes up to two numeric segments after the instance id.
+- **Done when:** `LibraryTests` pass (details, tracks, cover proxy incl. fallback and rejects); every level clicked through in the browser for all three apps; the filter survives going back.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S66:** Covers go through RnHuntarr because the CSP is `img-src 'self'` and `MediaCover` needs the API key; the path is pinned to the shape the *arrs use so the proxy can't be pointed at the API. The 500 px copies are what the *arrs make for their own UI; the original is the fallback (and a tile with no image shows its title instead). Seasons without their own poster use the show's. Checked in the browser against stand-ins serving generated PNGs (one album with no 500 px copy, to exercise the fallback). Not checked against real *arrs.
 - **S65:** Same shape as S63 one level shallower: artists expand to albums (no track list). Album status: downloaded (every track on disk), partial (some), unmonitored, unreleased, else missing. No Lidarr artist/album fixtures were recorded, so the test uses inline JSON in Lidarr 2.x's shape. Checked in the browser against the stand-ins.
 - **S64:** Same shape as S63 but a flat table, since movies have no seasons. Status: downloaded, unmonitored, unreleased (Radarr's `isAvailable` false), else missing. Checked in the browser against the stand-ins serving the Radarr fixture.
 - **S63:** Read-only and Sonarr only, as asked. The series list comes whole and is filtered in the browser; episodes load when a show is first opened. Episode status: downloaded, unmonitored, unaired (future or no air date), else missing. Checked in the browser against the stand-ins serving the Sonarr fixtures.

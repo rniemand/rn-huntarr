@@ -1,0 +1,39 @@
+// LIB-02/04/06/07: shared bits of the read-only library pages.
+import { get } from './api';
+import type { InstanceStatus } from './settings';
+
+export interface ArrImage { cover_type: string | null; url: string | null }
+export type Tone = 'good' | 'warn' | 'bad' | 'muted';
+
+/** The cover proxy URL for an image of the given type (poster, cover…), or null when the *arr has none. */
+export function cover(instanceId: string, images: ArrImage[] | null | undefined, type: string): string | null {
+  const url = images?.find((i) => i.cover_type === type)?.url;
+  const at = url?.indexOf('MediaCover/') ?? -1;
+  if (!url || at < 0) return null;
+  return `/api/instances/${instanceId}/cover/${url.slice(at + 'MediaCover/'.length).split('?')[0]}`;
+}
+
+/** The instance's name for the page title ('' while unknown, or when it is just the app's name). */
+export async function instanceName(id: string, appTitle: string): Promise<string> {
+  const name = (await get<InstanceStatus[]>('/api/status')).find((i) => i.instance_id === id)?.name ?? '';
+  return name === appTitle ? '' : name;
+}
+
+export const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
+export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : '—');
+export const matches = (text: string, filter: string) => text.toLowerCase().includes(filter.trim().toLowerCase());
+
+export interface LidarrStats { album_count: number; track_file_count: number; track_count: number; size_on_disk: number }
+export interface Album {
+  id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean;
+  statistics: LidarrStats | null; images: ArrImage[] | null;
+}
+
+export function albumState(a: Album): [string, Tone] {
+  const s = a.statistics;
+  if (s && s.track_count > 0 && s.track_file_count >= s.track_count) return ['Downloaded', 'good'];
+  if (s && s.track_file_count > 0) return ['Partial', 'warn'];
+  if (!a.monitored) return ['Unmonitored', 'muted'];
+  if (!a.release_date || new Date(a.release_date) > new Date()) return ['Unreleased', 'muted'];
+  return ['Missing', 'bad'];
+}

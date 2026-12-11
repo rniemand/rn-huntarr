@@ -118,13 +118,23 @@ public sealed class ArrClient
 
     public Task<T> Get<T>(string path, CancellationToken ct) => Send<T>(HttpMethod.Get, path, null, ct);
 
+    /// <summary>A GET of raw bytes (an image), with the response's content type. <paramref name="path"/> is relative to the API base.</summary>
+    public Task<(byte[] Bytes, string? ContentType)> GetFile(string path, CancellationToken ct) =>
+        Send(HttpMethod.Get, path, null, ct, async (c, t) => (await c.ReadAsByteArrayAsync(t), c.Headers.ContentType?.MediaType));
+
     /// <summary>A DELETE whose response body is ignored.</summary>
-    public Task Delete(string path, CancellationToken ct) => Send<object?>(HttpMethod.Delete, path, null, ct, readBody: false);
+    public Task Delete(string path, CancellationToken ct) => Send(HttpMethod.Delete, path, null, ct, Ignore);
 
     /// <summary>A PUT whose response body is ignored.</summary>
-    public Task Put(string path, object body, CancellationToken ct) => Send<object?>(HttpMethod.Put, path, body, ct, readBody: false);
+    public Task Put(string path, object body, CancellationToken ct) => Send(HttpMethod.Put, path, body, ct, Ignore);
 
-    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct, bool readBody = true)
+    private static readonly Func<HttpContent, CancellationToken, Task<object?>> Ignore = (_, _) => Task.FromResult<object?>(null);
+
+    private Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct) =>
+        Send(method, path, body, ct, async (c, t) => await c.ReadFromJsonAsync<T>(Json, t) ?? throw new JsonException("Empty response."));
+
+    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct,
+        Func<HttpContent, CancellationToken, Task<T>> read)
     {
         using var timeout = new CancellationTokenSource(_timeout, _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
@@ -138,8 +148,7 @@ public sealed class ArrClient
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!response.IsSuccessStatusCode)
                 throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
-            if (!readBody) return default!;
-            return await response.Content.ReadFromJsonAsync<T>(Json, linked.Token) ?? throw new JsonException("Empty response.");
+            return await read(response.Content, linked.Token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
         {
