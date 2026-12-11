@@ -45,6 +45,7 @@ Up to 9 instances of each, each with its own settings.
 | App settings | History |
 |---|---|
 | ![Sonarr settings](docs/images/sonarr.png) | ![History](docs/images/history.png) |
+| ![Lidarr settings](docs/images/lidarr.png) | ![SABnzbd settings](docs/images/sabnzbd.png) |
 
 ## Quick start
 
