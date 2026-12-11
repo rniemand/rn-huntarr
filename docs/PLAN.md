@@ -74,6 +74,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S62 | SABnzbd History tab count | M5 Download clients | done |
 | S63 | Sonarr library page | M5 Download clients | done |
 | S64 | Radarr library page | M5 Download clients | done |
+| S65 | Lidarr library page | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -499,12 +500,18 @@ Also in S28:
 - **Build:** the movies endpoint in `LibraryEndpoints` (renamed from `SonarrLibraryEndpoints`, the instance check now takes the app); `RadarrLibrary.svelte` at `/radarr/<id>`; the Home card link for Radarr too.
 - **Done when:** `LibraryTests` (renamed from `SonarrLibraryTests`) pass; the page checked in the browser.
 
+### S65 Lidarr library page
+- **Spec:** LIB-05, LIB-06
+- **Build:** artist and album endpoints in `LibraryEndpoints`; `LidarrLibrary.svelte` at `/lidarr/<id>`; the Home card link now on every app card.
+- **Done when:** `LibraryTests` pass; the page and album expand checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S65:** Same shape as S63 one level shallower: artists expand to albums (no track list). Album status: downloaded (every track on disk), partial (some), unmonitored, unreleased, else missing. No Lidarr artist/album fixtures were recorded, so the test uses inline JSON in Lidarr 2.x's shape. Checked in the browser against the stand-ins.
 - **S64:** Same shape as S63 but a flat table, since movies have no seasons. Status: downloaded, unmonitored, unreleased (Radarr's `isAvailable` false), else missing. Checked in the browser against the stand-ins serving the Radarr fixture.
 - **S63:** Read-only and Sonarr only, as asked. The series list comes whole and is filtered in the browser; episodes load when a show is first opened. Episode status: downloaded, unmonitored, unaired (future or no air date), else missing. Checked in the browser against the stand-ins serving the Sonarr fixtures.
 - **S62:** The count is SABnzbd's whole history total (`noofslots`), read as page 1 of the existing history endpoint, so no new API. It is polled with the stats once a minute rather than with the 3-second queue, since history changes only when a download finishes. Checked in the browser against the stand-ins: the pill shows 12, and deleting an entry drops it to 11 at once. README screenshots retaken afterwards (light mode): Home shows the History pill; Sonarr only changed in its times; History is unchanged. Retaken again after the sidebar version moved beside the GitHub link (all three shots).

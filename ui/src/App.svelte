@@ -16,6 +16,7 @@
   import Sabnzbd from './pages/Sabnzbd.svelte';
   import SonarrLibrary from './pages/SonarrLibrary.svelte';
   import RadarrLibrary from './pages/RadarrLibrary.svelte';
+  import LidarrLibrary from './pages/LidarrLibrary.svelte';
   import type { AppName } from './lib/settings';
 
   let loadError = $state('');
@@ -44,7 +45,7 @@
   const pages: Record<string, string> = {
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
-  const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr)\/([0-9a-f-]{36})$/)); // LIB-02, LIB-04
+  const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})$/)); // LIB-02, LIB-04, LIB-06
 </script>
 
 <svelte:window onclick={interceptLinks} />
@@ -69,7 +70,7 @@
       {/key}
     {:else if libraryMatch}
       {#key libraryMatch[2]}
-        {#if libraryMatch[1] === 'sonarr'}<SonarrLibrary id={libraryMatch[2]} />{:else}<RadarrLibrary id={libraryMatch[2]} />{/if}
+        {#if libraryMatch[1] === 'sonarr'}<SonarrLibrary id={libraryMatch[2]} />{:else if libraryMatch[1] === 'radarr'}<RadarrLibrary id={libraryMatch[2]} />{:else}<LidarrLibrary id={libraryMatch[2]} />{/if}
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />

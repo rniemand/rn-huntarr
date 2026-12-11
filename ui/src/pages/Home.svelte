@@ -19,6 +19,7 @@
   interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number }
   interface LibStats { instance_id: string; counts: LibCounts | null }
   const units: Record<AppName, string> = { sonarr: 'episodes', radarr: 'films', lidarr: 'albums' };
+  const libraryItems: Record<AppName, string> = { sonarr: 'shows', radarr: 'movies', lidarr: 'artists' }; // LIB-02/04/06
   interface Cap {
     instance_id: string; commands_this_hour: number; items_this_hour: number; limit: number; hourly_cap: number; cap_override: number | null;
     upgrade_commands_this_hour: number; upgrade_items_this_hour: number;
@@ -179,9 +180,7 @@
             <span class="spacer"></span>
             <div class="icon-row">
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
-              {#if app !== 'lidarr'}
-                <IconButton icon={icons.library} label={`Browse ${i.name} ${app === 'sonarr' ? 'shows' : 'movies'}`} href={`/${app}/${i.instance_id}`} sameTab />
-              {/if}
+              <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                 disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}
