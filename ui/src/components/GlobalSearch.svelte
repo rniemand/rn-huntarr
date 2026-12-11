@@ -5,7 +5,7 @@
   import IconButton from './IconButton.svelte';
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
-  // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape or a click on the backdrop closes it.
+  // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape, Cancel or a click on the backdrop closes it.
   interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null }
   const icons = { sonarr: tv, radarr: film, lidarr: music };
 
@@ -84,8 +84,11 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog class="global-search" bind:this={dialog} aria-label="Search libraries" onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="box">
-    <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder="Search shows, episodes, movies, artists, albums, tracks…"
-      aria-label="Search" aria-controls="global-search-results" aria-activedescendant={hits.length ? `global-search-${selected}` : undefined} autocomplete="off" />
+    <div class="field">
+      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder="Search shows, episodes, movies, artists, albums, tracks…"
+        aria-label="Search" aria-controls="global-search-results" aria-activedescendant={hits.length ? `global-search-${selected}` : undefined} autocomplete="off" />
+      <button type="button" class="link cancel" onclick={() => dialog.close()}>Cancel</button>
+    </div>
     {#if error}
       <p class="error status">{error}</p>
     {:else if query.trim() && !loading && hits.length === 0}
@@ -116,7 +119,8 @@
     width: min(40rem, calc(100vw - 2rem)); box-shadow: 0 20px 50px rgb(0 0 0 / 0.5); }
   .global-search::backdrop { background: rgb(0 0 0 / 0.45); backdrop-filter: blur(6px); }
   .box { display: flex; flex-direction: column; }
-  input { border: none; border-bottom: 1px solid var(--border); border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
+  .field { display: flex; align-items: center; gap: 0.5rem; padding-right: 1rem; border-bottom: 1px solid var(--border); }
+  input { flex: 1; min-width: 0; border: none; border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
   input:focus { outline: none; box-shadow: none; }
   .status { margin: 0; padding: 0.75rem 1rem; }
   ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60vh; overflow-y: auto; }
@@ -127,4 +131,10 @@
   .text { display: flex; flex-direction: column; min-width: 0; }
   .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--border); }
+  /* MOB-13: on a phone the dialog sits at the top, so it doesn't jump as results arrive and the keyboard covers less */
+  @media (max-width: 600px) {
+    .global-search { margin: 0.5rem auto auto; width: calc(100vw - 1rem); }
+    ul { max-height: 70dvh; }
+  }
+  @media (hover: none) and (pointer: coarse) { .hint { display: none; } } /* keyboard hints mean nothing on touch */
 </style>

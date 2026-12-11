@@ -116,7 +116,7 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ### Dialogs
 
-- [ ] **MOB-13 Global search on a phone.** `components/GlobalSearch.svelte:84,109,114-121`
+- [x] **MOB-13 Global search on a phone.** `components/GlobalSearch.svelte:84,109,114-121`
   - The dialog is vertically centred, so it jumps as results arrive, and the on-screen keyboard covers the lower part
     of the 60vh list.
   - The footer hint (arrow keys, Enter, Esc) means nothing on touch, and there is no visible close control (backdrop
