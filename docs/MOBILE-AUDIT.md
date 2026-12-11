@@ -26,7 +26,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     interactive search, delete) are off-screen.
   - Fix: at minimum, wrap the table in `<div class="table-wrap">` with `overflow-x: auto`. Better: give it a stacked
     layout under 600 px (MOB-10).
-- [ ] **MOB-03 Release picker: unusable on a phone.** `components/ReleasePicker.svelte:90-122,131-132`
+- [x] **MOB-03 Release picker: unusable on a phone.** `components/ReleasePicker.svelte:90-122,131-132`
   - What's wrong: at 375 px the eight columns squeeze the Release column to about 4 characters (`word-break:
     break-all`), so each row is about 500 px tall. The Download button is in the last column, off-screen to the right,
     and the table scrolls both ways inside a 60vh box. The list is used from the Upgrades tab (Manual search) and from

@@ -42,6 +42,11 @@
     else if (desc === text(c)) sort = null; // both directions seen: back to the *arr's order
     else desc = !desc;
   }
+  // MOB-03: narrow screens hide the headings, so a select picks the sort (each column's natural direction).
+  function sortTo(value: string) {
+    const c = value as Column | '';
+    [sort, desc] = c ? [c, !text(c)] : [null, false];
+  }
   const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
   const shown = $derived.by(() => {
     if (!releases || !sort) return releases;
@@ -87,6 +92,12 @@
   {:else if shown === null || shown.length === 0}
     <p class="muted">No releases found.</p>
   {:else}
+    <label class="sort-select inline small">Sort
+      <select value={sort ?? ''} onchange={(e) => sortTo(e.currentTarget.value)}>
+        <option value="">{app}'s order</option>
+        {#each columns as [c, label] (c)}<option value={c}>{label}</option>{/each}
+      </select>
+    </label>
     <div class="releases">
       <table class="small">
         <thead>
@@ -102,15 +113,16 @@
             <tr>
               <td class="title">
                 {r.title ?? ''}
-                {#if !r.approved}<span class="badge bad" use:tip={r.rejections.join('; ') || `Rejected by ${app}`}>Rejected</span>{/if}
+                {#if !r.approved}<span class="badge bad" use:tip={r.rejections.join('; ') || `Rejected by ${app}`}>Rejected</span>
+                  <span class="reasons muted">{r.rejections.join('; ') || `Rejected by ${app}`}</span>{/if}
               </td>
               <td class="muted">{r.indexer ?? ''}</td>
               <td>{r.quality ?? ''}</td>
               <td class="muted">{gb(r.size)}</td>
               <td class="muted">{age(r.age_hours)}</td>
-              <td class="muted">{r.protocol === 'torrent' ? `${r.seeders ?? 0} / ${r.leechers ?? 0}` : ''}</td>
-              <td class="muted">{r.custom_format_score}</td>
-              <td>
+              <td class="muted" data-label="Peers">{r.protocol === 'torrent' ? `${r.seeders ?? 0} / ${r.leechers ?? 0}` : ''}</td>
+              <td class="muted" data-label="Score">{r.custom_format_score}</td>
+              <td class="grab">
                 <IconButton plain icon={icons.download} disabled={grabbing !== null}
                   label={r.approved ? `Download ${r.title ?? 'this release'}` : `Download anyway (${app} rejected it: ${r.rejections.join('; ')})`}
                   onclick={() => grab(r)} />
@@ -122,7 +134,7 @@
     </div>
   {/if}
   <p class="muted small">
-    {sort ? 'Click a heading again to reverse, then to return to' : 'In'} {app}'s order{sort ? '' : ': best first; click a heading to sort'}.
+    <span class="headings-hint">{sort ? 'Click a heading again to reverse, then to return to' : 'In'} {app}'s order{sort ? '' : ': best first; click a heading to sort'}.</span>
     Rejected releases can still be downloaded.
   </p>
 </Modal>
@@ -135,4 +147,22 @@
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
   th[aria-sort='ascending'] button::after { content: ' ▲'; }
   th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .sort-select, .reasons { display: none; }
+
+  /* MOB-03: under 640 px each release is a card: title, then a meta line, then a full-width download button. */
+  @media (max-width: 640px) {
+    .sort-select { display: flex; margin-bottom: 0.5rem; }
+    .sort-select select { flex: 1; }
+    .releases thead { display: none; }
+    .releases table, .releases tbody { display: block; }
+    .releases tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.75rem; padding: 0.65rem 0; border-bottom: 1px solid var(--border); }
+    .releases td { display: block; padding: 0; border: none; }
+    .releases td:empty { display: none; }
+    .releases td[data-label]::before { content: attr(data-label) ' '; }
+    .releases .title { flex-basis: 100%; word-break: normal; overflow-wrap: anywhere; font-weight: 600; }
+    .headings-hint { display: none; }
+    .reasons { display: block; font-weight: normal; margin-top: 0.15rem; }
+    .releases .grab { flex-basis: 100%; margin-top: 0.4rem; }
+    .releases .grab :global(.icon-btn) { width: 100%; height: 44px; border: 1px solid var(--border); }
+  }
 </style>
