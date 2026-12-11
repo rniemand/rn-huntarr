@@ -40,7 +40,7 @@ public sealed record LidarrTrackFile(int Id);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile);
 
-/// <summary>LIB-17/19: one release from a Sonarr or Radarr interactive search, as the *arr ranks it (both use this shape).</summary>
+/// <summary>LIB-17/19/21: one release from a Sonarr, Radarr or Lidarr interactive search, as the *arr ranks it (all three use this shape).</summary>
 public sealed record ArrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
     RadarrQuality? Quality, string? Protocol, int? Seeders, int? Leechers, bool Approved, List<string>? Rejections,
     int CustomFormatScore, int QualityWeight = 0);
@@ -58,7 +58,7 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..19: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..21: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -190,11 +190,16 @@ public static partial class LibraryEndpoints
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?episodeId={episodeId}", ct)).Select(ArrRelease.From))));
 
-        // LIB-19: the same for a Radarr movie; the grab below serves both.
+        // LIB-19/21: the same for a Radarr movie and a Lidarr album; the grab below serves all three.
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}/releases", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?movieId={movieId}", ct)).Select(ArrRelease.From))));
+
+        app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/releases", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?albumId={albumId}", ct)).Select(ArrRelease.From))));
 
         app.MapPost("/api/instances/{id:guid}/releases", (Guid id, GrabBody body, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
         {
@@ -202,7 +207,7 @@ public static partial class LibraryEndpoints
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["release"] = ["guid and indexer_id are required."] }));
             return With(null, id, db, arr, ct, async (client, instance) =>
             {
-                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr or ArrApp.Lidarr)) return Results.NotFound(); // not Readarr (dropped)
                 try
                 {
                     await client.Post("release", new { guid = body.Guid, indexerId = body.IndexerId }, ct);

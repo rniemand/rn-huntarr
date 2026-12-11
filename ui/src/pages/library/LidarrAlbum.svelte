@@ -6,8 +6,9 @@
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
+  import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
 
-  // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files.
+  // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean }
 
   let { id, artistId, albumId }: { id: string; artistId: string; albumId: string } = $props();
@@ -16,6 +17,7 @@
   let tracks = $state<Track[] | null>(null);
   let error = $state('');
   let note = $state<{ ok: boolean; text: string } | null>(null);
+  let picking = $state<ReleaseSearch | null>(null);
 
   const load = () =>
     Promise.all([
@@ -81,6 +83,8 @@
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
     <div class="icon-row tight">
       <IconButton plain icon={icons.search} label={`Search for ${album.title}`} onclick={search} />
+      <IconButton plain icon={icons.releases} label={`Interactive search for ${album.title}: pick the release`}
+        onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
       <IconButton plain icon={icons.trash} label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
         onclick={() => { deleteError = ''; deleting = true; }} />
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
@@ -104,6 +108,8 @@
     </table>
   </div>
 {/if}
+
+<ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
 
 <Modal bind:open={deleting} title="Delete album files">
   <form onsubmit={confirmDelete}>

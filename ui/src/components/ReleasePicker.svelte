@@ -6,7 +6,7 @@
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
 
-  // LIB-17/19: an interactive search in a modal: the *arr's releases for one episode or movie, in its order, and a grab per row.
+  // LIB-17/19/21: an interactive search in a modal: the *arr's releases for one episode, movie or album, in its order, and a grab per row.
   interface Release {
     guid: string; indexer_id: number; indexer: string | null; title: string | null; size: number; age_hours: number;
     quality: string | null; protocol: string | null; seeders: number | null; leechers: number | null; approved: boolean;
@@ -15,7 +15,7 @@
   export interface ReleaseSearch { url: string; title: string; what: string }
 
   let { instanceId, app, search = $bindable(null), ongrabbed }: {
-    instanceId: string; app: 'Sonarr' | 'Radarr'; search: ReleaseSearch | null; ongrabbed: (text: string) => void;
+    instanceId: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; search: ReleaseSearch | null; ongrabbed: (text: string) => void;
   } = $props();
 
   let releases = $state<Release[] | null>(null);

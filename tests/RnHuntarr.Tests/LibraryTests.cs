@@ -77,6 +77,11 @@ public sealed class LibraryTests : IAsyncDisposable
                   "ageHours": 2000, "quality": {"quality": {"id": 19, "name": "Bluray-2160p"}}, "protocol": "usenet", "approved": true,
                   "rejections": [], "customFormatScore": 50}]
                 """)
+            : path == "release?albumId=20" ? Json("""
+                [{"guid": "a1", "indexerId": 7, "indexer": "Redacted", "title": "Portishead - Dummy (1994) [FLAC]", "size": 300000000,
+                  "ageHours": 50, "quality": {"quality": {"id": 6, "name": "FLAC"}}, "qualityWeight": 600, "protocol": "torrent",
+                  "seeders": 20, "leechers": 0, "approved": true, "rejections": []}]
+                """)
             : path == "release" ? Json("{}")
             : path == "command" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "queued"}""")
             : path == "artist/2" ? Json(JsonNode.Parse(Artists)![0]!.ToJsonString())
@@ -328,10 +333,19 @@ public sealed class LibraryTests : IAsyncDisposable
         using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "m1", indexer_id = 6 });
         Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
         Assert.EndsWith("/api/v3/release", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post).Url);
+    }
 
-        var lidarr = await Create("lidarr"); // Lidarr's releases are not part of this
-        using var none = await _http.PostAsJsonAsync($"/api/instances/{lidarr}/releases", new { guid = "m1", indexer_id = 6 });
-        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+    [Fact] // LIB-21
+    public async Task Album_releases_are_listed_and_grabbed_through_lidarrs_v1_api()
+    {
+        var id = await Create("lidarr");
+        var release = Assert.Single((await _http.GetFromJsonAsync<JsonArray>($"/api/instances/{id}/albums/20/releases"))!)!;
+        Assert.Equal("FLAC", (string?)release["quality"]);
+        Assert.Equal(0, (int)release["custom_format_score"]!); // Lidarr may not send one
+
+        using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "a1", indexer_id = 7 });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/api/v1/release", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post).Url);
     }
 
     [Fact] // LIB-17

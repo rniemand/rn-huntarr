@@ -90,6 +90,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S78 | Season count on show posters | M5 Download clients | done |
 | S79 | Radarr interactive search | M5 Download clients | done |
 | S80 | Sortable release list | M5 Download clients | done |
+| S81 | Lidarr interactive search | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -594,6 +595,11 @@ Also in S28:
 - **Spec:** LIB-20
 - **Build:** sortable headings in `ReleasePicker.svelte` (the `ArrUpgrades` pattern); `quality_weight` on `ArrRelease`.
 - **Done when:** `LibraryTests` check `quality_weight`; UI build passes; each column's sort checked in the browser.
+
+### S81 Lidarr interactive search
+- **Spec:** LIB-21
+- **Build:** an album releases endpoint; the grab accepts Lidarr; `ReleasePicker` on `LidarrAlbum.svelte`.
+- **Done when:** `LibraryTests` cover the album list and grab on `/api/v1`; UI build passes; the album modal checked in the browser.
 
 ---
 
