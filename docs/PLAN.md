@@ -94,6 +94,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S82 | Sonarr release calendar | M5 Download clients | done |
 | S83 | Radarr release calendar | M5 Download clients | done |
 | S84 | Lidarr release calendar | M5 Download clients | done |
+| S85 | Calendar link on every library page | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -618,6 +619,11 @@ Also in S28:
 - **Spec:** LIB-24
 - **Build:** the calendar endpoint serves Lidarr (v1, `includeArtist`); `LidarrCalendar.svelte` on `ReleaseCalendar`, linked from the artists gallery; `dateOf` moved to `lib/library.ts`; an amber edge for partial albums.
 - **Done when:** `LibraryTests` cover the Lidarr calendar on `/api/v1`; UI build passes; the calendar, its colours and album links checked in the browser.
+
+### S85 Calendar link on every library page
+- **Spec:** LIB-25
+- **Build:** `LibraryHead` shows the calendar icon beside the breadcrumbs (its first crumb is the gallery); the galleries show theirs outside the loaded-only tools.
+- **Done when:** UI build passes; the link checked on every library page of each app in the browser.
 
 ---
 

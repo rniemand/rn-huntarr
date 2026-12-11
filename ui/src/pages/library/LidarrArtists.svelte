@@ -34,13 +34,13 @@
 
 <div class="page-head">
   <h1>Lidarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
-  {#if artists}
-    <div class="tools">
+  <div class="tools">
+    {#if artists}
       <UnmonitoredToggle />
       <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
-      <IconButton icon={icons.calendar} label="Calendar" href={`/lidarr/${id}/calendar`} sameTab />
-    </div>
-  {/if}
+    {/if}
+    <IconButton icon={icons.calendar} label="Calendar" href={`/lidarr/${id}/calendar`} sameTab />
+  </div>
 </div>
 
 {#if error}

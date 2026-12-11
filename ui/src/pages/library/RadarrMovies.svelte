@@ -43,13 +43,13 @@
 
 <div class="page-head">
   <h1>Radarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
-  {#if movies}
-    <div class="tools">
+  <div class="tools">
+    {#if movies}
       <UnmonitoredToggle />
       <input type="search" placeholder="Filter movies" aria-label="Filter movies" bind:value={filter} />
-      <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
-    </div>
-  {/if}
+    {/if}
+    <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
+  </div>
 </div>
 
 {#if error}

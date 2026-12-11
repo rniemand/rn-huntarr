@@ -42,13 +42,13 @@
 
 <div class="page-head">
   <h1>Sonarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
-  {#if series}
-    <div class="tools">
+  <div class="tools">
+    {#if series}
       <UnmonitoredToggle />
       <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
-      <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
-    </div>
-  {/if}
+    {/if}
+    <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
+  </div>
 </div>
 
 {#if error}

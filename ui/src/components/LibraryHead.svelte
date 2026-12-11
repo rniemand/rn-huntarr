@@ -17,10 +17,14 @@
   let failed = $state(false);
 </script>
 
-<nav class="crumbs small" aria-label="Breadcrumbs">
-  {#each crumbs as [label, href] (href)}<a {href}>{label}</a><span class="sep muted" aria-hidden="true">›</span>{/each}
-  <span aria-current="page">{title}</span>
-</nav>
+<div class="top">
+  <nav class="crumbs small" aria-label="Breadcrumbs">
+    {#each crumbs as [label, href] (href)}<a {href}>{label}</a><span class="sep muted" aria-hidden="true">›</span>{/each}
+    <span aria-current="page">{title}</span>
+  </nav>
+  <!-- LIB-25: the instance's calendar from every library page; crumbs[0] is the library gallery -->
+  <IconButton icon={icons.calendar} label="Calendar" href={`${crumbs[0][1]}/calendar`} sameTab />
+</div>
 <div class="detail">
   {#if src && !failed}
     <img class="art" class:square {src} alt="" onerror={() => (failed = true)} />
@@ -35,7 +39,7 @@
 </div>
 
 <style>
-  .crumbs { margin-bottom: 0.75rem; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
   .sep { margin: 0 0.4rem; }
   .detail { display: flex; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; }
   .art { width: 180px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); flex: none; }
