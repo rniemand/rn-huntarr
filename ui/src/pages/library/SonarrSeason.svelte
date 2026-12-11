@@ -80,7 +80,7 @@
   {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="card">
     <table>
-      <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>Monitored</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th></th></tr></thead>
       <tbody>
         {#each episodes as e (e.id)}
           {@const [label, tone] = episodeState(e)}
@@ -89,17 +89,17 @@
             <td>{e.title ?? ''}</td>
             <td class="muted">{date(e.air_date_utc)}</td>
             <td><span class="badge {tone}">{label}</span></td>
-            <td><MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} label={`Monitor ${code(e)}`} /></td>
             <td>
-              <div class="icon-row">
-                <IconButton icon={icons.search} label={`Search for ${code(e)}`} onclick={() => search(e)} />
-                <IconButton icon={icons.trash} label={`Delete the file for ${code(e)}`} tone="danger" disabled={!e.has_file}
+              <div class="icon-row tight">
+                <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
+                <IconButton plain icon={icons.search} label={`Search for ${code(e)}`} onclick={() => search(e)} />
+                <IconButton plain icon={icons.trash} label={`Delete the file for ${code(e)}`} tone="danger" disabled={!e.has_file}
                   onclick={() => { deleteError = ''; deleting = e; }} />
               </div>
             </td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="muted">No episodes.</td></tr>
+          <tr><td colspan="5" class="muted">No episodes.</td></tr>
         {/each}
       </tbody>
     </table>

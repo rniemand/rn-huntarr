@@ -80,6 +80,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S68 | Open library items in the *arr | M5 Download clients | done |
 | S69 | Hide unmonitored library items | M5 Download clients | done |
 | S70 | Sonarr episode actions | M5 Download clients | done |
+| S71 | Radarr movie actions | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -535,12 +536,18 @@ Also in S28:
 - **Build:** episode monitor, file delete and search endpoints in `LibraryEndpoints` (`SonarrEpisode` gains `EpisodeFileId`); `SonarrSeason.svelte` gets Monitored and action columns and a delete modal; `MonitorToggle` gains a bare-checkbox mode.
 - **Done when:** `LibraryTests` pass (monitor body, delete reads the file id and refuses episodes without a file, search command); each action checked in the browser.
 
+### S71 Radarr movie actions
+- **Spec:** LIB-12
+- **Build:** movie file delete and search endpoints in `LibraryEndpoints` (`RadarrMovieFile` gains `Id`); search and delete buttons and a delete modal on `RadarrMovie.svelte`.
+- **Done when:** `LibraryTests` pass (delete reads the file id and refuses movies without a file, search command); both actions checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S71:** Mirrors S70; the monitored toggle was already on the movie page (S67), so only search and delete were added.
 - **S70:** "Delete episode" deletes the episode's file: Sonarr has no way to delete an episode itself (it comes from the metadata). The file id is looked up server-side so the browser can't name another file. Manual searches are left out of the cap and History because the user asked for them, like a search started in Sonarr's own UI.
 - **S69:** Browser-only, no API change: the lists already carry `monitored`. One shared setting rather than one per page, since someone who hides unmonitored items wants them hidden everywhere; kept in localStorage like the theme (UI-13).
 - **S68:** Links use the same *arr paths as History (HIST-07), plus Lidarr's `album/<foreignAlbumId>`. A season links to its show, since Sonarr has no season page. The instance URL is the one RnHuntarr talks to; if that's an internal address the link only works where it resolves, same as the Home card's open button.

@@ -19,7 +19,7 @@ public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, 
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
-public sealed record RadarrMovieFile(RadarrQuality? Quality);
+public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null);
@@ -41,7 +41,7 @@ public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackN
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..11: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..12: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -157,6 +157,25 @@ public static partial class LibraryEndpoints
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
                 await client.PostCommand(new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
+                return Results.NoContent();
+            }));
+
+        // LIB-12: the same search and file delete for a Radarr movie (its monitored toggle is LIB-08).
+        app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}/file", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
+                if (!movie.HasFile || movie.MovieFile is not { Id: > 0 } file) return Results.NotFound();
+                await client.Delete($"moviefile/{file.Id}", ct);
+                return Results.NoContent();
+            }));
+
+        app.MapPost("/api/instances/{id:guid}/movies/{movieId:int}/search", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                await client.PostCommand(new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
                 return Results.NoContent();
             }));
 

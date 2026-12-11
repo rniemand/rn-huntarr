@@ -112,6 +112,11 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
 .icon-btn.primary:hover:not(:disabled) { color: var(--accent-text); }
 .icon-btn.danger:hover:not(:disabled) { border-color: var(--error); color: var(--error); }
 .icon-row { display: flex; align-items: center; gap: 0.35rem; }
+/* Per-item actions in table rows and item pages: the icon alone, coloured on hover, so rows stay compact. */
+.icon-btn.plain { width: 1.6rem; height: 1.6rem; border-color: transparent; background: transparent; color: var(--muted); }
+.icon-btn.plain:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
+.icon-btn.plain[aria-pressed='true'] { color: var(--accent); }
+.icon-row.tight { gap: 0.1rem; }
 .cap .icon-btn, .sab td .icon-btn { width: 1.5rem; height: 1.5rem; vertical-align: middle; } /* inline in a line of text or a table row */
 .cap .icon-btn .icon, .sab td .icon-btn .icon { width: 0.8rem; height: 0.8rem; }
 /* Bootstrap's Tooltip JS, styled here instead of importing Bootstrap's CSS (which would restyle the whole app). */

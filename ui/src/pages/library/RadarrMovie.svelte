@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { get, message } from '../../lib/api';
+  import { api, get, post, message } from '../../lib/api';
   import { cover, gb, type ArrImage, type Tone } from '../../lib/library';
+  import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import Modal from '../../components/Modal.svelte';
 
-  // LIB-04: one movie: its poster and details.
+  // LIB-04: one movie: its poster and details. LIB-12: search for it, and delete its file.
   interface Movie {
     id: number; title: string; year: number; status: string | null; studio: string | null; monitored: boolean; has_file: boolean;
     is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
@@ -13,15 +16,45 @@
   let { id, movieId }: { id: string; movieId: string } = $props();
   let movie = $state<Movie | null>(null);
   let error = $state('');
+  let note = $state<{ ok: boolean; text: string } | null>(null);
 
+  const load = () => get<Movie>(`/api/instances/${id}/movies/${movieId}`).then((m) => (movie = m));
   $effect(() => {
-    get<Movie>(`/api/instances/${id}/movies/${movieId}`).then((m) => (movie = m)).catch((e) => (error = message(e)));
+    load().catch((e) => (error = message(e)));
   });
 
   function movieState(m: Movie): [string, Tone] {
     if (m.has_file) return ['Downloaded', 'good'];
     if (!m.monitored) return ['Unmonitored', 'muted'];
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
+  }
+
+  async function search() {
+    try {
+      await post(`/api/instances/${id}/movies/${movieId}/search`);
+      note = { ok: true, text: 'Search started.' };
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    }
+  }
+
+  let deleting = $state(false);
+  let deleteError = $state('');
+  let busy = $state(false);
+
+  async function confirmDelete(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    try {
+      await api('DELETE', `/api/instances/${id}/movies/${movieId}/file`);
+      note = { ok: true, text: 'Deleted the movie file.' };
+      deleting = false;
+      await load(); // Radarr may also unmonitor it, depending on its settings
+    } catch (err) {
+      deleteError = message(err);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
@@ -38,6 +71,24 @@
       <MonitorToggle bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
     </div>
     {#if movie.has_file}<p class="muted small">{movie.quality ?? 'Unknown quality'} · {gb(movie.size_on_disk)}</p>{/if}
+    <div class="icon-row tight">
+      <IconButton plain icon={icons.search} label={`Search for ${movie.title}`} onclick={search} />
+      <IconButton plain icon={icons.trash} label={`Delete the file for ${movie.title}`} tone="danger" disabled={!movie.has_file}
+        onclick={() => { deleteError = ''; deleting = true; }} />
+      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
+    </div>
     {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}
   </LibraryHead>
 {/if}
+
+<Modal bind:open={deleting} title="Delete movie file">
+  <form onsubmit={confirmDelete}>
+    <p>Delete the file for <strong>{movie?.title}{movie?.year ? ` (${movie.year})` : ''}</strong>?</p>
+    <p class="muted small">Radarr deletes the file from disk (or moves it to its recycle bin, if one is set). The movie stays in Radarr. This cannot be undone here.</p>
+    {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (deleting = false)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete</button>
+    </div>
+  </form>
+</Modal>

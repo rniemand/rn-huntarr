@@ -52,7 +52,8 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "series/7" ? Json(Show)
             : path == "episode/101" ? Json("""{"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 55}""")
             : path == "episode/102" ? Json("""{"id": 102, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false, "monitored": true, "episodeFileId": 0}""")
-            : path is "episode/monitor" or "episodefile/55" ? Json("[]")
+            : path is "episode/monitor" or "episodefile/55" or "moviefile/1" ? Json("[]")
+            : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
             : path == "command" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "queued"}""")
             : path == "artist/2" ? Json(JsonNode.Parse(Artists)![0]!.ToJsonString())
             : path == "album/20" ? Json(JsonNode.Parse(Albums)![1]!.ToJsonString())
@@ -259,6 +260,24 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
         var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "EpisodeSearch", "episodeIds": [101]}"""), JsonNode.Parse(post.Body!)), post.Body);
+    }
+
+    [Fact] // LIB-12
+    public async Task Movie_delete_removes_its_own_file_and_search_posts_a_movie_search()
+    {
+        var id = await Create("radarr");
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/movies/1/file");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/api/v3/moviefile/1", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url);
+        using var none = await _http.DeleteAsync($"/api/instances/{id}/movies/2/file"); // no file: nothing to delete
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete);
+
+        using var search = await _http.PostAsync($"/api/instances/{id}/movies/1/search", null);
+        Assert.Equal(HttpStatusCode.NoContent, search.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "MoviesSearch", "movieIds": [1]}"""), JsonNode.Parse(post.Body!)), post.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("sonarr")}/movies/1/search", null)).StatusCode);
     }
 
     [Fact]
