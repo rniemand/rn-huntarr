@@ -219,10 +219,12 @@ fieldset.card + fieldset.card { margin-top: 0; }
   border: 1px solid var(--border); color: var(--muted); font-size: 0.7rem; cursor: help; vertical-align: middle;
   padding: 0; min-height: 0; background: none; line-height: 1; transition: color var(--ease), border-color var(--ease);
 }
-.help:hover, .help:focus-visible { color: var(--text); border-color: var(--border-strong); }
-.help:hover::after, .help:focus::after {
-  content: attr(data-help); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%);
-  width: max-content; max-width: 18rem; padding: 0.5rem 0.6rem; border-radius: 6px; z-index: 5;
+.help:hover, .help:focus-visible, .help[aria-expanded='true'] { color: var(--text); border-color: var(--border-strong); }
+.help::before { content: ''; position: absolute; inset: -13px; } /* MOB-06: a 44 px tap area around the 18 px marker */
+/* MOB-06: Help.svelte shifts it sideways (margin-left) to keep it 8 px inside the screen. */
+.help-pop {
+  position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); cursor: auto;
+  width: max-content; max-width: min(18rem, calc(100vw - 16px)); padding: 0.5rem 0.6rem; border-radius: 6px; z-index: 5;
   background: var(--tooltip-bg); border: 1px solid var(--border); color: var(--text); font-size: 0.8rem; line-height: 1.35;
   white-space: normal; text-align: left;
 }

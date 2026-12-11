@@ -50,7 +50,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     label or an overflow menu instead. For the item pages and the Upgrades row, show short labels next to the icons
     under 600 px ("Search", "Pick release", "Delete"). The Home card header can stay icons if MOB-07 makes them bigger,
     because that row repeats on every card.
-- [ ] **MOB-06 Help "?" popovers: hover-only, and clipped off the left edge.** `components/Help.svelte:6`, `app.css:206-217`
+- [x] **MOB-06 Help "?" popovers: hover-only, and clipped off the left edge.** `components/Help.svelte:6`, `app.css:206-217`
   - What's wrong: the help text is a CSS `::after` shown on `:hover` / `:focus`. iOS Safari does not focus a button on
     tap, so whether it shows at all varies, and it never closes on a second tap. It is centred on an 18 px button with
     `max-width: 18rem`, so near the left edge it runs off-screen. Checked at 375 px on `/apps/sabnzbd`: the "API key"
