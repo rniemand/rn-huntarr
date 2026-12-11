@@ -46,6 +46,6 @@
   .art.square { aspect-ratio: 1; }
   .info { min-width: 0; flex: 1; }
   .title { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
-  .title h1 { margin: 0; }
+  .title h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; } /* a long title wraps instead of squashing the buttons (MOB-23) */
   @media (max-width: 600px) { .art { width: 110px; } }
 </style>

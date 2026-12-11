@@ -180,7 +180,7 @@ Several items share a root cause, so the first few fixes clear a lot:
   - At 375 px the Settings tabs are 350 px in a 345 px strip, so "Advanced" is clipped with nothing to show there is
     more. The same will happen with long instance names on `/apps/*`.
   - Fix: add a fade mask at the edges when the strip overflows, or let it wrap below 400 px.
-- [ ] **MOB-23 Icon buttons get squashed next to long titles.** `components/LibraryHead.svelte:42,48`
+- [x] **MOB-23 Icon buttons get squashed next to long titles.** `components/LibraryHead.svelte:42,48`
   - With a long album or artist name, the Calendar and "Open in Lidarr" buttons shrink to 17–24 px wide: flex items
     need `flex: none`. Checked on a Lidarr album at 375 px.
   - Fix: `.icon-btn { flex: none }` in `app.css:110`.

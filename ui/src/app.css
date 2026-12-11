@@ -108,7 +108,7 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
 @media not ((hover: none) and (pointer: coarse)) { :where(button:hover:not(:disabled)) { background: var(--hover); border-color: var(--border-strong); } }
 :where(button:active:not(:disabled)) { transform: translateY(1px); }
 /* Icon-only buttons (IconButton.svelte); the tooltip says what they do. */
-.icon-btn { display: inline-grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--panel-2); color: var(--text); transition: border-color var(--ease), color var(--ease), background-color var(--ease); }
+.icon-btn { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--panel-2); color: var(--text); transition: border-color var(--ease), color var(--ease), background-color var(--ease); }
 @media not ((hover: none) and (pointer: coarse)) { .icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); } }
 @media not ((hover: none) and (pointer: coarse)) { .icon-btn.primary:hover:not(:disabled) { color: var(--accent-text); } }
 @media not ((hover: none) and (pointer: coarse)) { .icon-btn.danger:hover:not(:disabled) { border-color: var(--error); color: var(--error); } }
