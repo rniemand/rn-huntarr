@@ -125,7 +125,7 @@ Several items share a root cause, so the first few fixes clear a lot:
   - Fix: under 600 px, pin the dialog to the top (`margin-top: 0.5rem`), use `max-height: 70dvh` on the list, and hide
     the hint on `(hover: none)`. Add a Cancel or × button beside the input, and enlarge the hit icon (MOB-07). The
     `onmousemove` selection (line 97) is harmless on touch, so leave it.
-- [ ] **MOB-14 Modal close button is 24 px, and modals are not full-screen on phones.** `app.css:230-231,239`, `components/Modal.svelte:20`
+- [x] **MOB-14 Modal close button is 24 px, and modals are not full-screen on phones.** `app.css:230-231,239`, `components/Modal.svelte:20`
   - `dialog.modal` is `calc(100vw - 2rem)` with 1.25rem of padding, which leaves about 300 px of content at 375 px.
     The × is 24 × 24 in the corner, and Escape is disabled by design (UI-11), so the × is the only way out.
   - Fix: under 600 px, `dialog.modal { width: 100%; max-width: none; max-height: 100dvh; margin: auto 0 0;
