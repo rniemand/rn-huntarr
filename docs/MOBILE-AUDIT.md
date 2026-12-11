@@ -140,7 +140,7 @@ Several items share a root cause, so the first few fixes clear a lot:
   - Fix: `@media (pointer: coarse) { input, select, textarea { font-size: 16px } }`. The `.small` on the Upgrades
     search (`components/ArrUpgrades.svelte:96`) and the Logs-tab select (`components/ArrLogs.svelte:87`) need it too.
   - Don't disable zoom in the viewport meta.
-- [ ] **MOB-16 Logs page: the log box sits under 370 px of controls and is a scroll trap.** `pages/Logs.svelte:105-139,150`
+- [x] **MOB-16 Logs page: the log box sits under 370 px of controls and is a scroll trap.** `pages/Logs.svelte:105-139,150`
   - At 375 px the five controls take 367 px. `.log-view` is then `calc(100vh - 14rem)` = 602 px, so it runs off the
     bottom, and its inner scroll fights the page scroll.
   - Fix: under 600 px, put Source, Instance and Level in one collapsible "Filters" row (or a 2-column grid). Use

@@ -150,6 +150,15 @@
     margin: 0; padding: 0.75rem; height: calc(100vh - 14rem); min-height: 20rem; overflow: auto;
     font: 0.8rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
   }
+  /* MOB-16: on a phone the controls take two columns, and the log box is no taller than the screen, so the page
+     scrolls to it and then its own scroll takes over instead of the two fighting */
+  @media (max-width: 600px) {
+    .log-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem 0.75rem; align-items: end; }
+    .log-controls label:not(.check) { min-width: 0; }
+    .log-controls select { width: 100%; }
+    .log-controls .grow { grid-column: 1 / -1; min-width: 0; }
+    .log-view { height: calc(100dvh - 5rem); min-height: 15rem; }
+  }
   .lvl-0 { color: var(--muted); }
   .lvl-2 { color: var(--warning); }
   .lvl-3, .lvl-4 { color: var(--error); }
