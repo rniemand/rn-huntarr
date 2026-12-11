@@ -189,7 +189,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     "·" separator ends a line.
   - Fix: under 480 px, drop the separator (line 178), put the counts on their own line, and give the icon row the full
     width (`flex-basis: 100%`).
-- [ ] **MOB-25 Season chips and calendar entries are 26 px tall.** `pages/library/SonarrSeason.svelte:134`, `components/ReleaseCalendar.svelte:147`
+- [x] **MOB-25 Season chips and calendar entries are 26 px tall.** `pages/library/SonarrSeason.svelte:134`, `components/ReleaseCalendar.svelte:147`
   - Fix: `padding-block` to reach about 36–44 px on coarse pointers. The calendar's agenda view itself works well at
     375 px (checked), and long show titles ellipsize correctly.
 - [ ] **MOB-26 The library page head stacks the filter and the calendar button awkwardly.** `pages/library/SonarrShows.svelte:45-51` (and the Radarr and Lidarr equivalents)

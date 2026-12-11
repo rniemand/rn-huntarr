@@ -133,5 +133,6 @@
   .season-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
   .season-nav a { padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text); text-decoration: none; }
   @media not ((hover: none) and (pointer: coarse)) { .season-nav a:hover { border-color: var(--accent); color: var(--accent); } } /* MOB-12 */
+  @media (pointer: coarse) { .season-nav a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.9rem; } } /* MOB-25: tap size */
   .season-nav a.current { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 </style>

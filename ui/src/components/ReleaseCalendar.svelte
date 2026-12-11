@@ -132,6 +132,7 @@
     color: var(--text); text-decoration: none; background: var(--panel-2); border-left: 3px solid var(--muted); white-space: nowrap; overflow: hidden;
   }
   @media not ((hover: none) and (pointer: coarse)) { .ep:hover { background: var(--hover); } } /* MOB-12 */
+  @media (pointer: coarse) { .ep { min-height: 44px; justify-content: center; } } /* MOB-25: tap size */
   .ep.good { border-left-color: var(--good); }
   .ep.bad { border-left-color: var(--error); }
   .ep.warn { border-left-color: var(--warning); }
@@ -145,7 +146,7 @@
     .weekday, .day.empty, .day.out { display: none; }
     .day { min-height: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
     .wd { display: inline; }
-    .ep { flex-direction: row; justify-content: space-between; gap: 0.75rem; font-size: 0.85rem; padding: 0.3rem 0.5rem; }
+    .ep { flex-direction: row; justify-content: space-between; align-items: center; gap: 0.75rem; font-size: 0.85rem; padding: 0.3rem 0.5rem; }
     .meta { font-size: inherit; flex: none; }
     .show { min-width: 0; }
     .sub { display: block; font-size: 0.78rem; }
