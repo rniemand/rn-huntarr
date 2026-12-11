@@ -287,7 +287,7 @@ dialog.modal .close:hover { color: var(--text); }
 .sab header { align-items: center; margin-bottom: 0.5rem; }
 .sab .queue td:last-child { width: 1%; }
 .sab .spacer { flex: 1; }
-.sab .table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; } /* a wide table scrolls inside its card, not the page (MOB-02) */
 .sab td.name { word-break: break-word; min-width: 12rem; }
 .sab td.progress { min-width: 9rem; }
 .sab details summary { cursor: pointer; color: var(--muted); }

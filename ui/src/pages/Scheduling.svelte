@@ -285,7 +285,6 @@
   /* A field caption, not a section: styled like a label. */
   .days legend { margin-bottom: 0.1rem; font-size: 0.85rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
   .heading { display: flex; align-items: center; gap: 0.75rem; }
-  .table-wrap { overflow-x: auto; }
   tr.off td { opacity: 0.55; }
   .overrides { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; }
 </style>

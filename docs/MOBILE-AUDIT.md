@@ -20,7 +20,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     the `.table-wrap` inside cannot shrink.
   - Fix: `.apps { grid-template-columns: minmax(0, 1fr); }`. This was checked in the preview: the page stays 375 px and
     the table scrolls inside its card.
-- [ ] **MOB-02 Sonarr season page: the episode table has no scroll wrapper, so the phone zooms the page out.** `pages/library/SonarrSeason.svelte:88-115`
+- [x] **MOB-02 Sonarr season page: the episode table has no scroll wrapper, so the phone zooms the page out.** `pages/library/SonarrSeason.svelte:88-115`
   - What's wrong: below about 590 px, the six-column table is about 522 px wide and spills out of its `.card`. The
     layout viewport grows to 538 px, the page renders zoomed out, and the per-episode actions (monitor, search,
     interactive search, delete) are off-screen.

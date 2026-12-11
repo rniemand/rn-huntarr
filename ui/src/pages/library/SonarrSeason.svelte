@@ -85,7 +85,7 @@
     </nav>
   {/if}
   {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
-  <div class="card">
+  <div class="card table-wrap">
     <table>
       <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>File</th><th></th></tr></thead>
       <tbody>

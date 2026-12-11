@@ -128,7 +128,7 @@
 <style>
   .history-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 1rem; }
   .history-controls .grow { flex: 1; min-width: 14rem; }
-  .table-wrap { padding: 0; overflow-x: auto; }
+  .table-wrap { padding: 0; }
   .table-wrap.busy { opacity: 0.6; }
   .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 1rem; }
 </style>

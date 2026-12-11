@@ -273,6 +273,5 @@
 <style>
   .settings { gap: 1rem; max-width: 60rem; }
   .panel:not([hidden]) { display: grid; gap: 1rem; }
-  .table-wrap { overflow-x: auto; }
   .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0; border-top: 1px solid var(--border); }
 </style>

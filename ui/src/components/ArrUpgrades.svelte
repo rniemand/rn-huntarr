@@ -166,7 +166,6 @@
   .upg :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .item-name { word-break: break-word; }
-  .table-wrap { overflow-x: auto; }
   .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
   .spacer { flex: 1; }
 </style>

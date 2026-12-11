@@ -43,7 +43,6 @@
 {/if}
 
 <style>
-  .table-wrap { overflow-x: auto; }
   .table-wrap.busy { opacity: 0.6; }
   .pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
   .spacer { flex: 1; }
