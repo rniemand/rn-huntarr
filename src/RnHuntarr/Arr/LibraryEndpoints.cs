@@ -15,7 +15,7 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
-    bool HasFile, bool Monitored);
+    bool HasFile, bool Monitored, int EpisodeFileId = 0);
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
@@ -41,7 +41,7 @@ public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackN
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..08: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..11: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -129,6 +129,37 @@ public static partial class LibraryEndpoints
         app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct));
 
+        // LIB-11: per-episode actions on the season page.
+        app.MapPut("/api/instances/{id:guid}/episodes/{episodeId:int}/monitored", (Guid id, int episodeId, MonitoredBody body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) => body.Monitored is not { } monitored
+            ? Task.FromResult(MonitoredRequired())
+            : With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                await client.Put("episode/monitor", new { episodeIds = new[] { episodeId }, monitored }, ct);
+                return Results.NoContent();
+            }));
+
+        // Deletes the episode's file from disk (Sonarr keeps the episode itself). The file id is read from Sonarr, not taken
+        // from the browser, so only the file of this episode can go.
+        app.MapDelete("/api/instances/{id:guid}/episodes/{episodeId:int}/file", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var episode = await client.Get<SonarrEpisode>($"episode/{episodeId}", ct);
+                if (!episode.HasFile || episode.EpisodeFileId <= 0) return Results.NotFound();
+                await client.Delete($"episodefile/{episode.EpisodeFileId}", ct);
+                return Results.NoContent();
+            }));
+
+        // A manual search: not counted against the hourly cap and not written to History, like a search started in Sonarr.
+        app.MapPost("/api/instances/{id:guid}/episodes/{episodeId:int}/search", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                await client.PostCommand(new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
+                return Results.NoContent();
+            }));
+
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
         // The 500 px copy the *arr keeps first, then the original.
@@ -168,11 +199,13 @@ public static partial class LibraryEndpoints
     private static string? Link(Instance instance, string page, string? key) =>
         key is { Length: > 0 } ? $"{instance.ApiUrl.TrimEnd('/')}/{page}/{Uri.EscapeDataString(key)}" : null;
 
+    private static IResult MonitoredRequired() =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["monitored"] = ["Required."] });
+
     private static Task<IResult> SetMonitored(ArrApp kind, Guid id, string path, MonitoredBody body, HuntarrDb db, ArrClientFactory arr,
         CancellationToken ct, Func<JsonObject, JsonObject?>? part = null)
     {
-        if (body.Monitored is not { } monitored)
-            return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["monitored"] = ["Required."] }));
+        if (body.Monitored is not { } monitored) return Task.FromResult(MonitoredRequired());
         return With(kind, id, db, arr, ct, async (client, _) =>
         {
             var item = await client.Get<JsonObject>(path, ct);

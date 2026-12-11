@@ -10,6 +10,7 @@ export { default as pause } from 'bootstrap-icons/icons/pause-fill.svg?url';
 export { default as play } from 'bootstrap-icons/icons/play-fill.svg?url';
 export { default as reset } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';
 export { default as importFolder } from 'bootstrap-icons/icons/box-arrow-in-down.svg?url';
+export { default as search } from 'bootstrap-icons/icons/search.svg?url';
 export { default as trash } from 'bootstrap-icons/icons/trash3.svg?url';
 export { default as ignore } from 'bootstrap-icons/icons/eye-slash.svg?url';
 export { default as previous } from 'bootstrap-icons/icons/chevron-left.svg?url';
