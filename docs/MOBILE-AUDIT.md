@@ -174,7 +174,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     sidebar, and the Settings sticky save bar (`pages/Settings.svelte:277`, `padding-bottom`).
   - Done ahead of MOB-21: `viewport-fit=cover`, with the insets added to the topbar, sidebar, page content (both
     layouts, so landscape is covered), sign-in screens, phone bottom-sheet modals, global search and the save bar.
-- [ ] **MOB-21 Add to Home Screen.** `index.html`: there is no `theme-color` and no apple-touch-icon or manifest. That's
+- [x] **MOB-21 Add to Home Screen.** `index.html`: there is no `theme-color` and no apple-touch-icon or manifest. That's
   optional, but cheap: `<meta name="theme-color" content="#1a1f25">` for the browser bar alone helps.
 - [ ] **MOB-22 Scrolling tab strips give no sign that they scroll.** `app.css:226` (`scrollbar-width: none`)
   - At 375 px the Settings tabs are 350 px in a 345 px strip, so "Advanced" is clipped with nothing to show there is
