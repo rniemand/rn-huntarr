@@ -72,6 +72,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S60 | Primary *arr instance, compact Home cards | M5 Download clients | done |
 | S61 | Light theme | M5 Download clients | done |
 | S62 | SABnzbd History tab count | M5 Download clients | done |
+| S63 | Sonarr library page | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -487,12 +488,18 @@ Also in S28:
 - **Build:** a `counts` prop on `Tabs` (a number pill while above zero); `SabnzbdQueue` reads the history total with its minute stats poll; `SabnzbdHistory` reports the total after each load through `ontotal`.
 - **Done when:** the UI build is green; the pill and its update after a delete checked in the browser.
 
+### S63 Sonarr library page
+- **Spec:** LIB-01, LIB-02
+- **Build:** `SonarrLibraryEndpoints` (series and per-series episodes, Sonarr only); `SonarrLibrary.svelte` at `/sonarr/<id>`; a same-tab `IconButton` on the Sonarr Home card (`sameTab` prop).
+- **Done when:** `SonarrLibraryTests` pass; the page, show and season expand, and filter checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S63:** Read-only and Sonarr only, as asked. The series list comes whole and is filtered in the browser; episodes load when a show is first opened. Episode status: downloaded, unmonitored, unaired (future or no air date), else missing. Checked in the browser against the stand-ins serving the Sonarr fixtures.
 - **S62:** The count is SABnzbd's whole history total (`noofslots`), read as page 1 of the existing history endpoint, so no new API. It is polled with the stats once a minute rather than with the 3-second queue, since history changes only when a download finishes. Checked in the browser against the stand-ins: the pill shows 12, and deleting an entry drops it to 11 at once. README screenshots retaken afterwards (light mode): Home shows the History pill; Sonarr only changed in its times; History is unchanged. Retaken again after the sidebar version moved beside the GitHub link (all three shots).
 
 - **S61:** The theme is a per-browser choice, not a server setting, so it needs no API and works on the login page too. Dark stays the default rather than following the OS, as UI-05 asks; the theme is set from `main.ts` (the CSP blocks an inline script), so a light-mode page may flash dark for a moment while loading. Checked in the browser against the stand-ins: Home, an app settings page and Logs in light, then back to dark. README screenshots retaken afterwards in light mode (same sizes; the headless Chrome profile had `rn-huntarr.theme=light` set in its localStorage first, through a throw-away page in `wwwroot`).

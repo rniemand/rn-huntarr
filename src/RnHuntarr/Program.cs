@@ -80,6 +80,7 @@ app.MapEngineEndpoints();
 app.MapStatsEndpoints();
 app.MapLogEndpoints();
 app.MapArrLogEndpoints();
+app.MapSonarrLibraryEndpoints();
 app.MapUpgradeEndpoints();
 app.MapHistoryEndpoints();
 app.MapStateEndpoints();

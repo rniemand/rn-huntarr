@@ -179,6 +179,7 @@
             <span class="spacer"></span>
             <div class="icon-row">
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
+              {#if app === 'sonarr'}<IconButton icon={icons.library} label={`Browse ${i.name} shows`} href={`/sonarr/${i.instance_id}`} sameTab />{/if}
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                 disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}

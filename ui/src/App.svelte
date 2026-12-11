@@ -14,6 +14,7 @@
   import User from './pages/User.svelte';
   import Scheduling from './pages/Scheduling.svelte';
   import Sabnzbd from './pages/Sabnzbd.svelte';
+  import SonarrLibrary from './pages/SonarrLibrary.svelte';
   import type { AppName } from './lib/settings';
 
   let loadError = $state('');
@@ -42,6 +43,7 @@
   const pages: Record<string, string> = {
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
+  const libraryMatch = $derived(route.path.match(/^\/sonarr\/([0-9a-f-]{36})$/)); // LIB-02
 </script>
 
 <svelte:window onclick={interceptLinks} />
@@ -64,6 +66,8 @@
       {#key appMatch[1]}
         <AppPage app={appMatch[1] as AppName} />
       {/key}
+    {:else if libraryMatch}
+      {#key libraryMatch[1]}<SonarrLibrary id={libraryMatch[1]} />{/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
     {:else if route.path === '/scheduling'}

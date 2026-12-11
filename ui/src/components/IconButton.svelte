@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tip } from '../lib/tooltip';
 
-  // An icon-only button (or a new-tab link when href is set); label is both the tooltip and the accessible name.
+  // An icon-only button (or a link when href is set, in a new tab unless sameTab); label is both the tooltip and the accessible name.
   let {
     icon,
     label,
@@ -9,11 +9,12 @@
     href,
     disabled = false,
     tone = '',
-  }: { icon: string; label: string; onclick?: () => void; href?: string; disabled?: boolean; tone?: '' | 'primary' | 'danger' } = $props();
+    sameTab = false,
+  }: { icon: string; label: string; onclick?: () => void; href?: string; disabled?: boolean; tone?: '' | 'primary' | 'danger'; sameTab?: boolean } = $props();
 </script>
 
 {#if href}
-  <a class="icon-btn" {href} target="_blank" rel="noopener noreferrer" aria-label={label} use:tip={label}>
+  <a class="icon-btn" {href} target={sameTab ? undefined : '_blank'} rel={sameTab ? undefined : 'noopener noreferrer'} aria-label={label} use:tip={label}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>
   </a>
 {:else}
