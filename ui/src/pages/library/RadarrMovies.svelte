@@ -7,6 +7,8 @@
   import { get, message } from '../../lib/api';
   import { cover, instanceName, matches, type ArrImage, type Tone } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
+  import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
+  import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters.
   interface Movie { id: number; title: string; year: number; monitored: boolean; has_file: boolean; is_available: boolean; images: ArrImage[] | null }
@@ -31,12 +33,17 @@
     if (!m.monitored) return ['Unmonitored', 'muted'];
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
   }
-  const shown = $derived((movies ?? []).filter((m) => matches(m.title, filter)));
+  const shown = $derived(visible(movies ?? []).filter((m) => matches(m.title, filter)));
 </script>
 
 <div class="page-head">
   <h1>Radarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
-  {#if movies}<input type="search" placeholder="Filter movies" aria-label="Filter movies" bind:value={filter} />{/if}
+  {#if movies}
+    <div class="tools">
+      <UnmonitoredToggle />
+      <input type="search" placeholder="Filter movies" aria-label="Filter movies" bind:value={filter} />
+    </div>
+  {/if}
 </div>
 
 {#if error}
@@ -44,7 +51,7 @@
 {:else if movies === null}
   <p class="muted">Loading…</p>
 {:else}
-  <p class="muted small">{filter.trim() ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>
+  <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>
   <div class="gallery">
     {#each shown as m (m.id)}
       <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={m.year ? String(m.year) : ''} badge={badge(m)} />

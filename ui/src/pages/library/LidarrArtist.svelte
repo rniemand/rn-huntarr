@@ -2,6 +2,8 @@
   import { get, message } from '../../lib/api';
   import { cover, albumState, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
+  import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
+  import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
 
@@ -35,12 +37,12 @@
     </div>
     {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}
   </LibraryHead>
-  <h2>Albums</h2>
+  <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
   <div class="gallery small-tiles">
-    {#each albums as a (a.id)}
+    {#each visible(albums) as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
         subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} />
     {/each}
   </div>
-  {#if !albums.length}<p class="muted">No albums.</p>{/if}
+  {#if !visible(albums).length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}
 {/if}

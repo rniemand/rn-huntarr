@@ -7,6 +7,8 @@
   import { get, message } from '../../lib/api';
   import { cover, instanceName, matches, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
+  import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
+  import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
   interface Artist { id: number; artist_name: string; monitored: boolean; statistics: LidarrStats | null; images: ArrImage[] | null }
@@ -24,13 +26,18 @@
     instanceName(id, 'Lidarr').then((n) => (name = n)).catch(() => {});
     get<Artist[]>(`/api/instances/${id}/artists`).then((a) => (artists = a)).catch((e) => (error = message(e)));
   });
-  const shown = $derived((artists ?? []).filter((a) => matches(a.artist_name, filter)));
+  const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter)));
   const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
 </script>
 
 <div class="page-head">
   <h1>Lidarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
-  {#if artists}<input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />{/if}
+  {#if artists}
+    <div class="tools">
+      <UnmonitoredToggle />
+      <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
+    </div>
+  {/if}
 </div>
 
 {#if error}
@@ -38,7 +45,7 @@
 {:else if artists === null}
   <p class="muted">Loading…</p>
 {:else}
-  <p class="muted small">{filter.trim() ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
+  <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
   <div class="gallery">
     {#each shown as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square

@@ -7,6 +7,8 @@
   import { get, message } from '../../lib/api';
   import { cover, instanceName, matches, type ArrImage } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
+  import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
+  import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
 
   // LIB-02: a Sonarr instance's shows as a gallery of posters.
   interface Series {
@@ -27,12 +29,17 @@
     instanceName(id, 'Sonarr').then((n) => (name = n)).catch(() => {});
     get<Series[]>(`/api/instances/${id}/series`).then((s) => (series = s)).catch((e) => (error = message(e)));
   });
-  const shown = $derived((series ?? []).filter((s) => matches(s.title, filter)));
+  const shown = $derived(visible(series ?? []).filter((s) => matches(s.title, filter)));
 </script>
 
 <div class="page-head">
   <h1>Sonarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
-  {#if series}<input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />{/if}
+  {#if series}
+    <div class="tools">
+      <UnmonitoredToggle />
+      <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
+    </div>
+  {/if}
 </div>
 
 {#if error}
@@ -40,7 +47,7 @@
 {:else if series === null}
   <p class="muted">Loading…</p>
 {:else}
-  <p class="muted small">{filter.trim() ? `${shown.length} of ${series.length}` : series.length} shows</p>
+  <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
   <div class="gallery">
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}

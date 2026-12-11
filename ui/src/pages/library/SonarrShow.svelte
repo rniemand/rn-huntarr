@@ -2,6 +2,8 @@
   import { get, message } from '../../lib/api';
   import { cover, type ArrImage } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
+  import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
+  import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
 
@@ -39,9 +41,9 @@
     </div>
     {#if series.overview}<p class="overview">{series.overview}</p>{/if}
   </LibraryHead>
-  <h2>Seasons</h2>
+  <div class="section-head"><h2>Seasons</h2><UnmonitoredToggle /></div>
   <div class="gallery small-tiles">
-    {#each seasons as s (s.season_number)}
+    {#each visible(seasons) as s (s.season_number)}
       <PosterTile href={`/sonarr/${id}/${series.id}/${s.season_number}`} src={cover(id, s.images, 'poster') ?? poster}
         title={s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`}
         subtitle={s.statistics ? `${s.statistics.episode_file_count} / ${s.statistics.total_episode_count} episodes` : ''}

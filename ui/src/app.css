@@ -215,6 +215,8 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .page-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
 .page-head .actions { margin: 0 0 1rem; }
 .page-head > button { margin-bottom: 1rem; }
+.page-head .tools, .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.section-head { justify-content: space-between; }
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
 .tabs [role='tab'] { flex: none; min-height: 0; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 0.5rem 0.9rem; color: var(--muted); margin-bottom: -1px; transition: color var(--ease), border-color var(--ease); }
