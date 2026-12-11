@@ -305,6 +305,26 @@ dialog.modal .close:hover { color: var(--text); }
 .sab td.progress { min-width: 9rem; }
 .sab details summary { cursor: pointer; color: var(--muted); }
 .sab details[open] summary { margin-bottom: 0.75rem; }
+/* MOB-07/08/09: touch screens get ~44 px tap targets; mouse users keep the compact sizes. Last in the file so it wins
+   over the size rules above; labelled buttons (MOB-05) keep their auto width. */
+@media (pointer: coarse) {
+  :root { --control-h: 44px; }
+  .icon-btn:not(:has(.icon-text)) { width: 44px; }
+  .icon-btn { height: 44px; }
+  .icon-btn.plain, .cap .icon-btn, .sab td .icon-btn, .sidebar .user .icon-btn { height: 40px; }
+  .icon-btn.plain:not(:has(.icon-text)), .cap .icon-btn:not(:has(.icon-text)), .sab td .icon-btn:not(:has(.icon-text)),
+    .sidebar .user .icon-btn { width: 40px; }
+  .icon-row.tight { gap: 0.35rem; }
+  .menu { min-height: 44px; min-width: 44px; }
+  .tabs [role='tab'] { min-height: 44px; }
+  .app-card .tabs [role='tab'] { min-height: 40px; padding-inline: 0.9rem; } /* + the 3 px tab-bar padding = 46 px */
+  /* Text links used as buttons: a taller hit area without moving the text. */
+  button.link, a.browse { position: relative; }
+  button.link::before, a.browse::before { content: ''; position: absolute; inset: calc(50% - 22px) -0.25rem; } /* 44 px tall */
+  input[type='checkbox'], input[type='radio'] { width: 1.25rem; height: 1.25rem; }
+  label.check { min-height: 44px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
 }

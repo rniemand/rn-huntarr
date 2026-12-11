@@ -164,6 +164,7 @@
   /* Compact rows: the icon button sets the row height, so shrink it here. */
   .upg td { padding-block: 0.15rem; }
   .upg :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
+  @media (pointer: coarse) { .upg :global(.icon-btn) { width: 40px; height: 40px; } } /* MOB-07 */
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   /* MOB-05: on narrow screens the labelled actions go on their own line under the name and date. */
   @media (max-width: 600px) {

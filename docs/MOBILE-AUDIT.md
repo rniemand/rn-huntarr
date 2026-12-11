@@ -63,16 +63,16 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ### Tap targets
 
-- [ ] **MOB-07 Icon buttons are 24–30 px.** `app.css:110,116,120,168`, `components/ArrUpgrades.svelte:166`
+- [x] **MOB-07 Icon buttons are 24–30 px.** `app.css:110,116,120,168`, `components/ArrUpgrades.svelte:166`
   - `.icon-btn` is 30 × 30. `plain` is 24 × 24 (60 of them on a season page). The Upgrades rows force 24 px, SAB rows
     23 px, and the sidebar Sign out 24 px.
   - Fix: under `@media (pointer: coarse)`, set `.icon-btn` to 2.75rem (about 44 px) and `plain` to 2.5rem with a
     transparent hit area. Add `gap` in `.icon-row.tight`. Keep the compact sizes for fine pointers.
-- [ ] **MOB-08 Controls are 33–34 px tall, and tabs 24–33 px.** `app.css:21` (`--control-h: 2.25rem`), `app.css:227,263`, `app.css:177` (menu button 32 × 30)
+- [x] **MOB-08 Controls are 33–34 px tall, and tabs 24–33 px.** `app.css:21` (`--control-h: 2.25rem`), `app.css:227,263`, `app.css:177` (menu button 32 × 30)
   - Fix: under `(pointer: coarse)`, set `--control-h: 2.75rem`, card-tab padding to `0.55rem 0.9rem`, and make the
     `.menu` button 44 × 44. Text links used as buttons need padding too: "Reset all counters", "Make primary",
     "Browse library", "Delete" and "Clear" on Scheduling, and the sort headings in tables (15–17 px tall).
-- [ ] **MOB-09 Checkboxes are 15 px.** `app.css:96`; bare ones at `pages/Scheduling.svelte:176`, `label.check` rows at 21 px
+- [x] **MOB-09 Checkboxes are 15 px.** `app.css:96`; bare ones at `pages/Scheduling.svelte:176`, `label.check` rows at 21 px
   - Fix: on coarse pointers, set `label.check { min-height: 44px }` and make the inputs 1.25rem. Wrap the schedule-row
     checkbox in a label with padding.
 

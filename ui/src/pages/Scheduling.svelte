@@ -173,7 +173,7 @@
                   <td>{actionLabel(s.action)}</td>
                   <td>{targetLabel(s.target)}</td>
                   <td>{s.last_fired_on ?? '—'}</td>
-                  <td><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></td>
+                  <td><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
                   <td><button type="button" class="link danger" onclick={() => remove(s)}>Delete</button></td>
                 </tr>
               {/each}
