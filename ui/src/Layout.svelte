@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
@@ -10,6 +11,10 @@
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
+  // MOB-19: below 768 px the sidebar is a slide-in menu; while it's closed it is only moved off-screen, so it's made inert
+  const narrow = new MediaQuery('max-width: 768px');
+  let menuButton: HTMLButtonElement;
+  let sidebar: HTMLElement;
   let globalSearch: GlobalSearch;
   let version = $state('');
 
@@ -40,16 +45,34 @@
     route.path; // close the mobile menu after navigating
     menuOpen = false;
   });
+
+  $effect(() => {
+    document.documentElement.style.overflow = menuOpen && narrow.current ? 'hidden' : ''; // the page doesn't scroll behind the menu
+  });
+
+  async function openMenu() {
+    menuOpen = true;
+    await tick();
+    sidebar.querySelector<HTMLElement>('a, button')?.focus();
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    menuButton.focus();
+  }
+
 </script>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && menuOpen && closeMenu()} />
 
 <div class="shell">
   <header class="topbar">
-    <button class="menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>☰</button>
+    <button class="menu" bind:this={menuButton} aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen ? closeMenu() : openMenu())}>☰</button>
     <span class="brand">RnHuntarr</span>
     <IconButton icon={search} label="Search" onclick={() => globalSearch.show()} />
   </header>
 
-  <nav class="sidebar" class:open={menuOpen} aria-label="Main">
+  <nav class="sidebar" class:open={menuOpen} bind:this={sidebar} aria-label="Main" inert={narrow.current && !menuOpen}>
     <a class="brand" href="/">RnHuntarr</a>
     <a href="/" class:active={route.path === '/'}>Home</a>
     <button type="button" class="nav-search" onclick={() => { menuOpen = false; globalSearch.show(); }}>
@@ -84,12 +107,12 @@
   </nav>
 
   {#if menuOpen}
-    <button class="scrim" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>
+    <button class="scrim" aria-label="Close menu" onclick={closeMenu}></button>
   {/if}
 
   <GlobalSearch bind:this={globalSearch} />
 
-  <main class="content">
+  <main class="content" inert={menuOpen && narrow.current}>
     {@render children()}
   </main>
 </div>
