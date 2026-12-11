@@ -3,13 +3,14 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, github, docker, sun, moon, signOut } from './lib/icons';
+  import { tv, film, music, download, github, docker, sun, moon, signOut, search } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
+  let globalSearch: GlobalSearch;
   let version = $state('');
 
   get<{ version: string }>('/api/system/info')
@@ -45,11 +46,15 @@
   <header class="topbar">
     <button class="menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>☰</button>
     <span class="brand">RnHuntarr</span>
+    <IconButton icon={search} label="Search" onclick={() => globalSearch.show()} />
   </header>
 
   <nav class="sidebar" class:open={menuOpen} aria-label="Main">
     <a class="brand" href="/">RnHuntarr</a>
     <a href="/" class:active={route.path === '/'}>Home</a>
+    <button type="button" class="nav-search" onclick={() => { menuOpen = false; globalSearch.show(); }}>
+      <span class="icon" aria-hidden="true" style:mask-image={`url("${search}")`}></span>Search<kbd class="muted small">Ctrl Space</kbd>
+    </button>
     <span class="group">Apps</span>
     {#each apps as [href, label, icon] (href)}
       <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
@@ -82,7 +87,7 @@
     <button class="scrim" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>
   {/if}
 
-  <GlobalSearch />
+  <GlobalSearch bind:this={globalSearch} />
 
   <main class="content">
     {@render children()}

@@ -4,7 +4,7 @@
   import { tv, film, music, open as openIcon } from '../lib/icons';
   import IconButton from './IconButton.svelte';
 
-  // LIB-26: Ctrl+Space opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
+  // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
   // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape or a click on the backdrop closes it.
   interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null }
   const icons = { sonarr: tv, radarr: film, lidarr: music };
@@ -19,7 +19,8 @@
   let seq = 0;
   let timer: ReturnType<typeof setTimeout>;
 
-  function show() {
+  /** MOB-04: also opened from the search buttons in the layout, for touch devices. */
+  export function show() {
     query = '';
     hits = [];
     error = '';

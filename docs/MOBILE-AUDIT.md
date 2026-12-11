@@ -35,7 +35,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     `overflow-wrap: anywhere`), then a meta line (indexer · quality · size · age · peers · score), then a full-width or
     44 px Download button. Sorting needs a `<select>` in place of the column headings. Show the rejection reasons as
     text under the title, not only as a tooltip (MOB-06).
-- [ ] **MOB-04 Global search: can't be opened without a keyboard.** `components/GlobalSearch.svelte:31-37`, `Layout.svelte:45-48`
+- [x] **MOB-04 Global search: can't be opened without a keyboard.** `components/GlobalSearch.svelte:31-37`, `Layout.svelte:45-48`
   - What's wrong: Ctrl+Space is the only way to open it. There is no button anywhere, so phones and tablets cannot use
     LIB-26 at all.
   - Fix: export `show()` (or a small store) and add a search icon button to the mobile topbar (right-aligned) and a
