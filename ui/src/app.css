@@ -236,6 +236,11 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .page-head .actions { margin: 0 0 1rem; }
 .page-head > button { margin-bottom: 1rem; }
 .page-head .tools, .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+@media (max-width: 600px) { /* MOB-26: on the library pages the toggle takes a line, then the filter fills the row beside its icons */
+  .page-head .tools:has(input[type='search']) { flex-basis: 100%; margin-bottom: 1rem; }
+  .page-head .tools:has(input[type='search']) label.check { flex-basis: 100%; }
+  .page-head .tools input[type='search'] { flex: 1; min-width: 0; }
+}
 .section-head { justify-content: space-between; }
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
