@@ -2,7 +2,8 @@
 
 The web UI checked on phones (360–430 px) and tablets (768 and 820 px), and its code read, on 2026-12-11 (after S87).
 It was run in the preview at 375 × 812, 768 × 1024 and 820 × 1180, against stand-ins serving `tests/Fixtures`.
-Nothing is fixed yet. Work through the list one item at a time, top to bottom, and tick each item when it's done.
+**Status: complete.** All 27 items (MOB-01 to MOB-27) are fixed and ticked, the last on 2026-12-11. Line references
+below are as found, not as fixed.
 
 **Blocking**: a phone can't do the job, or the whole page scrolls sideways. **Awkward**: it works but is hard to use.
 **Polish**: small things. Line numbers are as of S87. "Phone" means 360–430 px unless a width is given.
