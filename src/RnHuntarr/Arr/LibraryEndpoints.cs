@@ -40,15 +40,16 @@ public sealed record LidarrTrackFile(int Id);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile);
 
-/// <summary>LIB-17: one release from a Sonarr interactive search, as Sonarr ranks it.</summary>
-public sealed record SonarrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
+/// <summary>LIB-17/19: one release from a Sonarr or Radarr interactive search, as the *arr ranks it (both use this shape).</summary>
+public sealed record ArrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
     RadarrQuality? Quality, string? Protocol, int? Seeders, int? Leechers, bool Approved, List<string>? Rejections,
-    int CustomFormatScore);
-public sealed record SonarrRelease(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
-    string? Quality, string? Protocol, int? Seeders, int? Leechers, bool Approved, List<string> Rejections, int CustomFormatScore)
+    int CustomFormatScore, int QualityWeight = 0);
+public sealed record ArrRelease(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
+    string? Quality, string? Protocol, int? Seeders, int? Leechers, bool Approved, List<string> Rejections, int CustomFormatScore,
+    int QualityWeight) // the *arr's own quality ranking, for sorting by quality (LIB-20)
 {
-    public static SonarrRelease From(SonarrReleaseIn r) => new(r.Guid, r.IndexerId, r.Indexer, r.Title, r.Size, r.AgeHours,
-        r.Quality?.Quality?.Name, r.Protocol, r.Seeders, r.Leechers, r.Approved, r.Rejections ?? [], r.CustomFormatScore);
+    public static ArrRelease From(ArrReleaseIn r) => new(r.Guid, r.IndexerId, r.Indexer, r.Title, r.Size, r.AgeHours,
+        r.Quality?.Quality?.Name, r.Protocol, r.Seeders, r.Leechers, r.Approved, r.Rejections ?? [], r.CustomFormatScore, r.QualityWeight);
 }
 
 /// <summary>LIB-17: the release to grab, as the release list gave it.</summary>
@@ -57,7 +58,7 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..17: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..19: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -187,21 +188,28 @@ public static partial class LibraryEndpoints
         app.MapGet("/api/instances/{id:guid}/episodes/{episodeId:int}/releases", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<SonarrReleaseIn>>($"release?episodeId={episodeId}", ct)).Select(SonarrRelease.From))));
+                Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?episodeId={episodeId}", ct)).Select(ArrRelease.From))));
+
+        // LIB-19: the same for a Radarr movie; the grab below serves both.
+        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}/releases", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?movieId={movieId}", ct)).Select(ArrRelease.From))));
 
         app.MapPost("/api/instances/{id:guid}/releases", (Guid id, GrabBody body, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(body.Guid) || body.IndexerId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["release"] = ["guid and indexer_id are required."] }));
-            return With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            return With(null, id, db, arr, ct, async (client, instance) =>
             {
+                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 try
                 {
                     await client.Post("release", new { guid = body.Guid, indexerId = body.IndexerId }, ct);
                 }
                 catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
                 {
-                    return Results.Json(new { error = "Sonarr no longer has this release; search again." }, statusCode: StatusCodes.Status409Conflict);
+                    return Results.Json(new { error = $"{instance.App} no longer has this release; search again." }, statusCode: StatusCodes.Status409Conflict);
                 }
                 return Results.NoContent();
             });

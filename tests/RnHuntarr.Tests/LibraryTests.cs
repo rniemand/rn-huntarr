@@ -66,11 +66,16 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "release?episodeId=102" ? Json("""
                 [{"guid": "abc", "indexerId": 4, "indexer": "NZBgeek", "title": "Firefly.S01E02.1080p.WEB-DL", "size": 2147483648,
                   "ageHours": 30.5, "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}, "protocol": "usenet", "approved": true,
-                  "rejections": [], "customFormatScore": 10},
+                  "rejections": [], "customFormatScore": 10, "qualityWeight": 1501},
                  {"guid": "def", "indexerId": 5, "indexer": "Tracker", "title": "Firefly.S01E02.720p.HDTV", "size": 734003200,
                   "ageHours": 9000, "quality": {"quality": {"id": 4, "name": "HDTV-720p"}}, "protocol": "torrent", "seeders": 12,
                   "leechers": 3, "approved": false, "rejections": ["Existing file on disk is of equal or higher preference"],
                   "customFormatScore": 0}]
+                """)
+            : path == "release?movieId=2" ? Json("""
+                [{"guid": "m1", "indexerId": 6, "indexer": "NZBgeek", "title": "Movie.2010.2160p.UHD.BluRay", "size": 40000000000,
+                  "ageHours": 2000, "quality": {"quality": {"id": 19, "name": "Bluray-2160p"}}, "protocol": "usenet", "approved": true,
+                  "rejections": [], "customFormatScore": 50}]
                 """)
             : path == "release" ? Json("{}")
             : path == "command" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "queued"}""")
@@ -299,6 +304,7 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(2, releases.Count);
         Assert.Equal("WEBDL-1080p", (string?)releases[0]!["quality"]);
         Assert.Equal(4, (int)releases[0]!["indexer_id"]!);
+        Assert.Equal(1501, (int)releases[0]!["quality_weight"]!); // LIB-20
         Assert.Equal(12, (int)releases[1]!["seeders"]!);
         Assert.Equal("Existing file on disk is of equal or higher preference", (string?)releases[1]!["rejections"]![0]);
 
@@ -310,6 +316,22 @@ public sealed class LibraryTests : IAsyncDisposable
 
         using var bad = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "" , indexer_id = 4 });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact] // LIB-19
+    public async Task Movie_releases_are_listed_and_grabbed()
+    {
+        var id = await Create("radarr");
+        var releases = (await _http.GetFromJsonAsync<JsonArray>($"/api/instances/{id}/movies/2/releases"))!;
+        Assert.Equal("Bluray-2160p", (string?)Assert.Single(releases)!["quality"]);
+
+        using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "m1", indexer_id = 6 });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/api/v3/release", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post).Url);
+
+        var lidarr = await Create("lidarr"); // Lidarr's releases are not part of this
+        using var none = await _http.PostAsJsonAsync($"/api/instances/{lidarr}/releases", new { guid = "m1", indexer_id = 6 });
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
     }
 
     [Fact] // LIB-17

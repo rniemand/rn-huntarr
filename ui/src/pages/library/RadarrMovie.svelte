@@ -6,8 +6,9 @@
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
+  import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
 
-  // LIB-04: one movie: its poster and details. LIB-12: search for it, and delete its file.
+  // LIB-04: one movie: its poster and details. LIB-12: search for it, and delete its file. LIB-19: an interactive search, picking the release to grab.
   interface Movie {
     id: number; title: string; year: number; status: string | null; studio: string | null; monitored: boolean; has_file: boolean;
     is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
@@ -17,6 +18,7 @@
   let movie = $state<Movie | null>(null);
   let error = $state('');
   let note = $state<{ ok: boolean; text: string } | null>(null);
+  let picking = $state<ReleaseSearch | null>(null);
 
   const load = () => get<Movie>(`/api/instances/${id}/movies/${movieId}`).then((m) => (movie = m));
   $effect(() => {
@@ -73,6 +75,8 @@
     {#if movie.has_file}<p class="muted small">{movie.quality ?? 'Unknown quality'} · {gb(movie.size_on_disk)}</p>{/if}
     <div class="icon-row tight">
       <IconButton plain icon={icons.search} label={`Search for ${movie.title}`} onclick={search} />
+      <IconButton plain icon={icons.releases} label={`Interactive search for ${movie.title}: pick the release`}
+        onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
       <IconButton plain icon={icons.trash} label={`Delete the file for ${movie.title}`} tone="danger" disabled={!movie.has_file}
         onclick={() => { deleteError = ''; deleting = true; }} />
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
@@ -80,6 +84,8 @@
     {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}
   </LibraryHead>
 {/if}
+
+<ReleasePicker instanceId={id} app="Radarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
 
 <Modal bind:open={deleting} title="Delete movie file">
   <form onsubmit={confirmDelete}>

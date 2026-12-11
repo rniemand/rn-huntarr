@@ -88,6 +88,8 @@ and this plan disagree, the spec wins; fix the plan.
 | S76 | Radarr movie file quality and size | M5 Download clients | done |
 | S77 | Sonarr interactive search | M5 Download clients | done |
 | S78 | Season count on show posters | M5 Download clients | done |
+| S79 | Radarr interactive search | M5 Download clients | done |
+| S80 | Sortable release list | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -582,6 +584,16 @@ Also in S28:
 - **Spec:** LIB-18
 - **Build:** a `corner` label on `PosterTile`, set by the Sonarr gallery.
 - **Done when:** UI build passes; the posters checked in the browser.
+
+### S79 Radarr interactive search
+- **Spec:** LIB-19
+- **Build:** a movie releases endpoint; the grab accepts Radarr; the release modal moves from `SonarrSeason.svelte` into `ReleasePicker.svelte`, used by both pages.
+- **Done when:** `LibraryTests` cover the movie list and grab and refuse Lidarr; UI build passes; the movie modal checked in the browser.
+
+### S80 Sortable release list
+- **Spec:** LIB-20
+- **Build:** sortable headings in `ReleasePicker.svelte` (the `ArrUpgrades` pattern); `quality_weight` on `ArrRelease`.
+- **Done when:** `LibraryTests` check `quality_weight`; UI build passes; each column's sort checked in the browser.
 
 ---
 
