@@ -14,7 +14,7 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ## Blocking
 
-- [ ] **MOB-01 Home cards: opening a History tab makes the whole page scroll sideways.** `app.css:241` (`.apps`)
+- [x] **MOB-01 Home cards: opening a History tab makes the whole page scroll sideways.** `app.css:241` (`.apps`)
   - What's wrong: below about 545 px, opening any app card's History tab (`AppHistory` → `HistoryTable`) widens every
     card to the table's min-content width (515 px at 375 px wide). `.apps` is a grid with an implicit `auto` column, so
     the `.table-wrap` inside cannot shrink.
