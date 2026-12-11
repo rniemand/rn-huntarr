@@ -90,7 +90,7 @@
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </div>
   </LibraryHead>
-  <div class="card">
+  <div class="card table-wrap">
     <table>
       <thead><tr><th>#</th><th>Title</th><th>Length</th><th>Status</th></tr></thead>
       <tbody>

@@ -64,17 +64,17 @@
   <p class="muted small">SABnzbd has no history yet.</p>
 {:else}
   <div class="table-wrap" class:busy={loading}>
-    <table class="small">
+    <table class="small stack">
       <thead>
         <tr><th>Name</th><th>Status</th><th>Size</th><th>Category</th><th>Completed</th><th></th></tr>
       </thead>
       <tbody>
         {#each data.entries as item (item.id)}
           <tr>
-            <td class="name">{item.name}</td>
+            <td class="name primary">{item.name}</td>
             <td><span class="badge {tone(item.status)}" title={item.fail_message ?? undefined}>{item.status}</span></td>
             <td>{item.size}</td>
-            <td>{item.category ?? '—'}</td>
+            <td data-label="Category">{item.category ?? '—'}</td>
             <td class="muted" title={item.completed ? new Date(item.completed).toLocaleString() : undefined}>{item.how_long_ago || '—'}</td>
             <td class="row-action">
               <IconButton icon={icons.trash} tone="danger" label="Delete this entry from SABnzbd's history" disabled={busy}

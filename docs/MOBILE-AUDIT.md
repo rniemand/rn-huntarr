@@ -78,18 +78,18 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ### Tables
 
-- [ ] **MOB-10 Data tables scroll sideways on phones; give them a stacked layout.** Each one is a separate item:
-  - [ ] Season episodes, `pages/library/SonarrSeason.svelte:89` (after MOB-02): show the title on one line, then aired ·
+- [x] **MOB-10 Data tables scroll sideways on phones; give them a stacked layout.** Each one is a separate item:
+  - [x] Season episodes, `pages/library/SonarrSeason.svelte:89` (after MOB-02): show the title on one line, then aired ·
     status · file, then the actions row.
-  - [ ] SAB queue, `components/SabnzbdQueue.svelte:132-161`. The `min-width: 12rem` / `9rem` (`app.css:291-292`) make
+  - [x] SAB queue, `components/SabnzbdQueue.svelte:132-161`. The `min-width: 12rem` / `9rem` (`app.css:291-292`) make
     the table 625 px, so at 375 px only Name and Status show, and the per-item pause/resume is off-screen. Show the
     name, a full-width progress bar, then "45% of 2 GB · 1.1 GB left · ETA · category" and the pause button.
-  - [ ] SAB history, `components/SabnzbdHistory.svelte:66-87` (6 columns, delete in the last one).
-  - [ ] History, `components/HistoryTable.svelte:23-42`, used on `/history` and in the Home card (483 px; the Instance
+  - [x] SAB history, `components/SabnzbdHistory.svelte:66-87` (6 columns, delete in the last one).
+  - [x] History, `components/HistoryTable.svelte:23-42`, used on `/history` and in the Home card (483 px; the Instance
     column wraps to one word per line).
-  - [ ] Schedules and Execution history, `pages/Scheduling.svelte:166,211` (7 and 5 columns; Delete is last).
-  - [ ] Search-state summary, `pages/Settings.svelte:217` (4 columns; scrolling is acceptable, lowest priority).
-  - [ ] Album tracks, `pages/library/LidarrAlbum.svelte:93-109`: it fits at 375 px, but it has no wrapper. Add
+  - [x] Schedules and Execution history, `pages/Scheduling.svelte:166,211` (7 and 5 columns; Delete is last).
+  - [x] Search-state summary, `pages/Settings.svelte:217` (4 columns; scrolling is acceptable, lowest priority).
+  - [x] Album tracks, `pages/library/LidarrAlbum.svelte:93-109`: it fits at 375 px, but it has no wrapper. Add
     `.table-wrap` so long titles can't break the page.
   - The Upgrades table (`components/ArrUpgrades.svelte:102`) is fine at 375 px once MOB-05/07 are done.
   - Suggested approach: one shared rule under 600 px, for example `table.stack` with `display: block` rows and

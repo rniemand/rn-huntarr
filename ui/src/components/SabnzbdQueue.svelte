@@ -129,25 +129,25 @@
       <p class="muted small">The queue is empty.</p>
     {:else}
       <div class="table-wrap">
-        <table class="small queue">
+        <table class="small queue stack">
           <thead>
             <tr><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
           </thead>
           <tbody>
             {#each queue.items as item (item.id)}
               <tr>
-                <td class="name">{item.name}</td>
+                <td class="name primary">{item.name}</td>
                 <td>{item.status}</td>
-                <td class="progress">
+                <td class="progress full">
                   <div class="bar good" role="progressbar" aria-label="Downloaded" aria-valuemin="0" aria-valuemax="100"
                     aria-valuenow={item.percentage}>
                     <span style:width={`${Math.min(100, Math.max(0, item.percentage))}%`}></span>
                   </div>
                   <span class="muted">{item.percentage}% of {item.size}</span>
                 </td>
-                <td>{item.size_left}</td>
-                <td>{item.time_left}</td>
-                <td>{item.category ?? '—'}</td>
+                <td data-label="Left">{item.size_left}</td>
+                <td data-label="ETA">{item.time_left}</td>
+                <td data-label="Category">{item.category ?? '—'}</td>
                 <td>
                   {#if item.status === 'Paused'}
                     <IconButton icon={icons.play} label="Resume this download" disabled={busy} onclick={() => setPaused(false, item.id)} />

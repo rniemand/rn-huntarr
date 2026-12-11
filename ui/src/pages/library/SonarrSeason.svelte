@@ -86,18 +86,18 @@
   {/if}
   {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="card table-wrap">
-    <table>
+    <table class="stack">
       <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>File</th><th></th></tr></thead>
       <tbody>
         {#each episodes as e (e.id)}
           {@const [label, tone] = episodeState(e)}
           <tr>
-            <td>{e.episode_number}</td>
-            <td>{e.title ?? ''}</td>
+            <td class="lead">{e.episode_number}</td>
+            <td class="primary">{e.title ?? ''}</td>
             <td class="muted">{date(e.air_date_utc)}</td>
             <td><span class="badge {tone}">{label}</span></td>
             <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}</td>
-            <td>
+            <td class="full">
               <div class="icon-row tight">
                 <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
                 <IconButton plain icon={icons.search} text="Search" label={`Search for ${code(e)}`} onclick={() => search(e)} />

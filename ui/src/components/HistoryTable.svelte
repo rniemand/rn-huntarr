@@ -20,20 +20,20 @@
   const operations: Record<HistoryEntry['operation'], string> = { missing: 'Missing', upgrade: 'Upgrade' };
 </script>
 
-<table>
+<table class="stack">
   <thead>
     <tr><th>Processed information</th><th>Operation</th><th>ID</th><th>Instance</th><th>How long ago</th></tr>
   </thead>
   <tbody>
     {#each entries as entry (entry.id)}
       <tr>
-        <td>
+        <td class="primary">
           {#if entry.link}
             <a href={entry.link} target="_blank" rel="noopener noreferrer" title={`Open in ${entry.instance_name}`}>{entry.display_name}</a>
           {:else}{entry.display_name}{/if}
         </td>
         <td><span class="badge {entry.operation === 'upgrade' ? 'good' : 'muted'}">{operations[entry.operation] ?? entry.operation}</span></td>
-        <td class="muted small">{entry.entity_key}</td>
+        <td class="muted small" data-label="ID">{entry.entity_key}</td>
         <td>{entry.instance_name}</td>
         <td class="muted" title={new Date(entry.timestamp).toLocaleString()}>{entry.how_long_ago}</td>
       </tr>

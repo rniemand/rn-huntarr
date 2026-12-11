@@ -300,9 +300,23 @@ dialog.modal .close:hover { color: var(--text); }
 .sab header { align-items: center; margin-bottom: 0.5rem; }
 .sab .queue td:last-child { width: 1%; }
 .sab .spacer { flex: 1; }
-.table-wrap { overflow-x: auto; } /* a wide table scrolls inside its card, not the page (MOB-02) */
-.sab td.name { word-break: break-word; min-width: 12rem; }
-.sab td.progress { min-width: 9rem; }
+.table-wrap { overflow: auto hidden; } /* a wide table scrolls sideways inside its card, not the page (MOB-02); never up and down, which tap areas (MOB-08) could cause */
+/* MOB-10: table.stack becomes one block per row under 600 px. Cells flow on lines: td.primary takes a line of its own
+   (beside a td.lead such as an episode number), td.full takes a whole line, and td[data-label] is prefixed with it. */
+@media (max-width: 600px) {
+  table.stack thead { display: none; }
+  table.stack, table.stack tbody { display: block; }
+  table.stack tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
+  table.stack td { display: block; padding: 0; border: none; min-width: 0; width: auto !important; } /* beats the components' width: 1% action cells */
+  table.stack td:empty { display: none; }
+  table.stack td.lead { min-width: 1.5rem; }
+  table.stack td.primary { flex: 1 1 100%; font-weight: 600; overflow-wrap: anywhere; }
+  table.stack td.lead + td.primary { flex-basis: calc(100% - 2.25rem - 0.75rem); }
+  table.stack td.full { flex-basis: 100%; }
+  table.stack td[data-label]::before { content: attr(data-label) ' '; color: var(--muted); }
+  table.stack td:has(> label.check) { display: flex; align-items: center; gap: 0.35rem; }
+}
+@media (min-width: 601px) { .sab td.name { word-break: break-word; min-width: 12rem; } .sab td.progress { min-width: 9rem; } } /* stacked below (MOB-10) */
 .sab details summary { cursor: pointer; color: var(--muted); }
 .sab details[open] summary { margin-bottom: 0.75rem; }
 /* MOB-07/08/09: touch screens get ~44 px tap targets; mouse users keep the compact sizes. Last in the file so it wins

@@ -214,15 +214,15 @@
           <p class="muted small">No instances yet.</p>
         {:else}
           <div class="table-wrap">
-            <table class="small">
+            <table class="small stack">
               <thead><tr><th>Instance</th><th>Tracked items</th><th>In cool-down</th><th>Next item eligible</th></tr></thead>
               <tbody>
                 {#each summary.instances as row (row.instance_id)}
                   <tr>
-                    <td>{appTitles[row.app] ?? row.app} · {row.name}</td>
-                    <td>{row.tracked}</td>
-                    <td>{row.in_cooldown}</td>
-                    <td>{when(row.next_eligible_at)}</td>
+                    <td class="primary">{appTitles[row.app] ?? row.app} · {row.name}</td>
+                    <td data-label="Tracked">{row.tracked}</td>
+                    <td data-label="In cool-down">{row.in_cooldown}</td>
+                    <td data-label="Next eligible">{when(row.next_eligible_at)}</td>
                   </tr>
                 {/each}
               </tbody>

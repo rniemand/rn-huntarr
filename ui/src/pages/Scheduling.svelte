@@ -163,17 +163,17 @@
         <p class="muted">No schedules yet. Use <strong>Add a schedule</strong>, e.g. "Disable hunting" at night and "Enable hunting" in the morning.</p>
       {:else}
         <div class="table-wrap">
-          <table class="small">
+          <table class="small stack">
             <thead><tr><th>Time</th><th>Days</th><th>Action</th><th>Applies to</th><th>Last run</th><th>On</th><th></th></tr></thead>
             <tbody>
               {#each schedules as s (s.id)}
                 <tr class:off={!s.enabled}>
-                  <td>{pad(s.hour)}:{pad(s.minute)}</td>
-                  <td>{dayLabel(s.days)}</td>
+                  <td class="lead">{pad(s.hour)}:{pad(s.minute)}</td>
+                  <td class="primary">{dayLabel(s.days)}</td>
                   <td>{actionLabel(s.action)}</td>
                   <td>{targetLabel(s.target)}</td>
-                  <td>{s.last_fired_on ?? '—'}</td>
-                  <td><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
+                  <td data-label="Last run">{s.last_fired_on ?? '—'}</td>
+                  <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
                   <td><button type="button" class="link danger" onclick={() => remove(s)}>Delete</button></td>
                 </tr>
               {/each}
@@ -208,7 +208,7 @@
         <p class="muted">Nothing has run yet.</p>
       {:else}
         <div class="table-wrap">
-          <table class="small">
+          <table class="small stack">
             <thead><tr><th>When</th><th>Action</th><th>Applies to</th><th>Result</th><th>Details</th></tr></thead>
             <tbody>
               {#each runs as r, n (n)}
@@ -217,7 +217,7 @@
                   <td>{actionLabel(r.action)}</td>
                   <td>{targetLabel(r.target)}</td>
                   <td><span class="badge" class:good={r.status === 'success'} class:bad={r.status === 'error'} class:muted={r.status === 'skipped' || r.status === 'info'}>{r.status}</span></td>
-                  <td>{r.message}</td>
+                  <td class="full">{r.message}</td>
                 </tr>
               {/each}
             </tbody>
