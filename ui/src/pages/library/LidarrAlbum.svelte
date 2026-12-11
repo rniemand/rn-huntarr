@@ -82,10 +82,10 @@
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
     <div class="icon-row tight">
-      <IconButton plain icon={icons.search} label={`Search for ${album.title}`} onclick={search} />
-      <IconButton plain icon={icons.releases} label={`Interactive search for ${album.title}: pick the release`}
+      <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} onclick={search} />
+      <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
         onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
-      <IconButton plain icon={icons.trash} label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
+      <IconButton plain icon={icons.trash} text="Delete" label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
         onclick={() => { deleteError = ''; deleting = true; }} />
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </div>

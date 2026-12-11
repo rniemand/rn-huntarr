@@ -40,7 +40,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     LIB-26 at all.
   - Fix: export `show()` (or a small store) and add a search icon button to the mobile topbar (right-aligned) and a
     "Search" entry to the sidebar, which also helps desktop mouse users. Keep Ctrl+Space.
-- [ ] **MOB-05 Icon-only buttons have no visible label on touch.** `lib/tooltip.ts:6`, `components/IconButton.svelte:19,23`
+- [x] **MOB-05 Icon-only buttons have no visible label on touch.** `lib/tooltip.ts:6`, `components/IconButton.svelte:19,23`
   - What's wrong: every icon button's only label is a Bootstrap tooltip on `hover focus`. On touch, a tap shows the tip
     at best, often after the action has already run, and it stays until the next tap. Rows of look-alike icons
     therefore can't be told apart before tapping. Examples: Home card header (open, browse, run, import, pause, reset),

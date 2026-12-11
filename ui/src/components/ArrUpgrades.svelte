@@ -117,10 +117,10 @@
               </td>
               <td class="muted">{day(item.date)}</td>
               <td class="row-action">
-                <IconButton icon={icons.search} label={`Automatic search: ${appTitles[app]} grabs the best release`} onclick={() => searchNow(item)} />
-                <IconButton icon={icons.releases} label="Manual search: pick the release"
+                <IconButton icon={icons.search} text="Search" label={`Automatic search: ${appTitles[app]} grabs the best release`} onclick={() => searchNow(item)} />
+                <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release"
                   onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
-                <IconButton icon={icons.ignore} tone="danger" label={`Stop upgrading: unmonitor in ${appTitles[app]}`} disabled={busy}
+                <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`Stop upgrading: unmonitor in ${appTitles[app]}`} disabled={busy}
                   onclick={() => { ignoreError = ''; ignoring = item; }} />
               </td>
             </tr>
@@ -165,6 +165,14 @@
   .upg td { padding-block: 0.15rem; }
   .upg :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
+  /* MOB-05: on narrow screens the labelled actions go on their own line under the name and date. */
+  @media (max-width: 600px) {
+    .upg tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
+    .upg th, .upg td { border: none; }
+    .upg .name { flex: 1; }
+    .upg .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
+    .upg :global(.icon-btn:has(.icon-text)) { width: auto; } /* room for the label */
+  }
   .item-name { word-break: break-word; }
   .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
   .spacer { flex: 1; }
