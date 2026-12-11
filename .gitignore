@@ -486,3 +486,6 @@ config/
 
 # UI build output (npm run build in ui/)
 src/RnHuntarr/wwwroot/
+
+# Claude Code: personal settings stay local; launch.json (dev server for the preview pane) is shared
+.claude/settings.local.json
