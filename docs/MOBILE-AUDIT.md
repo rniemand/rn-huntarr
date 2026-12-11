@@ -148,8 +148,10 @@ Several items share a root cause, so the first few fixes clear a lot:
     the auto-scroll.
   - The Home Logs tab (`components/ArrLogs.svelte:89`, 20rem plus `resize: vertical`) is acceptable. The resize handle
     is useless on touch, but harmless.
-- [ ] **MOB-17 Number inputs don't bring up the numeric keypad on iOS.** `components/SearchFields.svelte:31`
+- [x] **MOB-17 Number inputs don't bring up the numeric keypad on iOS.** `components/SearchFields.svelte:31`
   - `type="number"` with `step="1"` shows the full keyboard with a number row on iOS. Add `inputmode="numeric"`.
+    Done for fields whose minimum is 0 or more; Max download queue (min -1) keeps the default keyboard, because the
+    numeric keypad has no minus key.
 
 ### Shell (Layout)
 

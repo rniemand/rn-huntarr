@@ -28,7 +28,7 @@
               {#each f.options as [v, label] (v)}<option value={v}>{label}</option>{/each}
             </select>
           {:else}
-            <input {id} type="number" min={f.min} max={f.max} step="1" bind:value={value[f.key]}
+            <input {id} type="number" inputmode={(f.min ?? -1) >= 0 ? 'numeric' : undefined} min={f.min} max={f.max} step="1" bind:value={value[f.key]}
               placeholder={f.nullable ? 'Inherit' : ''} />
           {/if}
         </label>
