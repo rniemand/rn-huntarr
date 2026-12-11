@@ -1,0 +1,100 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using RnHuntarr.Arr;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>LIB-26: the global search across every Sonarr, Radarr and Lidarr instance.</summary>
+public sealed class SearchTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+
+    public SearchTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "series" => Json("""[{"id": 7, "title": "Firefly", "year": 2002, "titleSlug": "firefly"}, {"id": 8, "title": "Dark", "year": 2017}]"""),
+            "episode?seriesId=7" => Json("""[{"seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "title": "Serenity"}, {"seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "The Train Job"}]"""),
+            "episode?seriesId=8" => Json("""[{"seriesId": 8, "seasonNumber": 1, "episodeNumber": 1, "title": "Secrets"}, {"seriesId": 8, "seasonNumber": 1, "episodeNumber": 2, "title": null}]"""),
+            "movie" => Json("""[{"id": 3, "title": "Serenity", "year": 2005, "titleSlug": "serenity-2005"}, {"id": 4, "title": "Dark City", "year": 1998}]"""),
+            "artist" => Json("""[{"id": 2, "artistName": "Portishead", "foreignArtistId": "p-1"}]"""),
+            "album" => Json("""[{"id": 20, "artistId": 2, "title": "Dummy", "foreignAlbumId": "d-1"}]"""),
+            "track?artistId=2" => Json("""[{"albumId": 20, "title": "Sour Times"}, {"albumId": 20, "title": "Dark Train"}]"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<string> Create(string app)
+    {
+        using var res = await _http.PostAsync($"/api/apps/{app}/instances",
+            System.Net.Http.Json.JsonContent.Create(new { api_url = $"http://{app}:8989", api_key = Key }));
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+    }
+
+    private async Task<JsonArray> Search(string q)
+    {
+        using var res = await _http.GetAsync($"/api/search?q={Uri.EscapeDataString(q)}");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray();
+    }
+
+    [Fact]
+    public async Task Finds_shows_episodes_movies_artists_albums_and_tracks_best_first()
+    {
+        var sonarr = await Create("sonarr");
+        var radarr = await Create("radarr");
+        var lidarr = await Create("lidarr");
+
+        var serenity = await Search("serenity");
+        Assert.Equal(["Movie", "Episode"], serenity.Select(h => h!["kind"]!.GetValue<string>())); // same title: the movie first
+        Assert.Equal($"/radarr/{radarr}/3", serenity[0]!["path"]!.GetValue<string>());
+        Assert.Equal("http://radarr:8989/movie/serenity-2005", serenity[0]!["link"]!.GetValue<string>());
+        Assert.Equal($"/sonarr/{sonarr}/7/1", serenity[1]!["path"]!.GetValue<string>());
+        Assert.Equal("Firefly · S01E01", serenity[1]!["subtitle"]!.GetValue<string>());
+
+        var dark = await Search("dark");
+        Assert.Equal(["Dark", "Dark City", "Dark Train", "Secrets"], dark.Select(h => h!["title"]!.GetValue<string>()));
+        Assert.Equal($"/lidarr/{lidarr}/2/20", dark[2]!["path"]!.GetValue<string>());
+        Assert.Equal("http://lidarr:8989/album/d-1", dark[2]!["link"]!.GetValue<string>());
+
+        // every word, across the episode title and its show
+        Assert.Equal(["The Train Job"], (await Search("firefly train")).Select(h => h!["title"]!.GetValue<string>()));
+        Assert.Equal("Portishead", (await Search("portis"))[0]!["title"]!.GetValue<string>());
+        Assert.Empty(await Search(""));
+        Assert.Empty(await Search("zzz"));
+    }
+
+    [Fact]
+    public async Task Skips_an_instance_that_fails_and_caps_at_ten()
+    {
+        await Create("radarr");
+        await Create("sonarr");
+        _app.Arr.Respond = (path, _) => Task.FromResult(path == "movie"
+            ? Json("[" + string.Join(",", Enumerable.Range(1, 15).Select(n => $$"""{"id": {{n}}, "title": "Movie {{n}}", "year": 2000}""")) + "]")
+            : Status(HttpStatusCode.InternalServerError));
+
+        Assert.Equal(10, (await Search("movie")).Count);
+        Assert.Equal(10, (await Search("movi")).Count);
+        // both libraries read once: the failed one is not asked again on the next keystroke
+        Assert.Equal(1, _app.Arr.Requests.Count(r => r.Url.EndsWith("/series")));
+        Assert.Equal(1, _app.Arr.Requests.Count(r => r.Url.EndsWith("/movie")));
+    }
+
+    [Theory]
+    [InlineData("dark", "Dark", 1000)]
+    [InlineData("dark", "Dark City", 795)]
+    [InlineData("city", "Dark City", 595)]
+    [InlineData("ark", "Dark", 399)]
+    [InlineData("firefly job", "The Train Job", 0)]
+    public void Scores_title_matches(string q, string title, int score) => Assert.Equal(score, SearchIndex.Score(q, title, null));
+
+    [Fact]
+    public void Words_may_match_the_subtitle() => Assert.True(SearchIndex.Score("firefly job", "The Train Job", "Firefly · S01E02") > 0);
+}

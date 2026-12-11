@@ -1,0 +1,129 @@
+<script lang="ts">
+  import { get, message } from '../lib/api';
+  import { navigate } from '../lib/router.svelte';
+  import { tv, film, music, open as openIcon } from '../lib/icons';
+  import IconButton from './IconButton.svelte';
+
+  // LIB-26: Ctrl+Space opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
+  // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape or a click on the backdrop closes it.
+  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null }
+  const icons = { sonarr: tv, radarr: film, lidarr: music };
+
+  let dialog: HTMLDialogElement;
+  let input = $state<HTMLInputElement>();
+  let query = $state('');
+  let hits = $state<Hit[]>([]);
+  let selected = $state(0);
+  let loading = $state(false);
+  let error = $state('');
+  let seq = 0;
+  let timer: ReturnType<typeof setTimeout>;
+
+  function show() {
+    query = '';
+    hits = [];
+    error = '';
+    dialog.showModal();
+    input?.focus();
+    get('/api/search').catch(() => {}); // builds the indexes while the user types
+  }
+
+  function onkey(e: KeyboardEvent) {
+    if (e.ctrlKey && e.code === 'Space') {
+      e.preventDefault();
+      if (dialog.open) dialog.close();
+      else show();
+    }
+  }
+
+  function search() {
+    clearTimeout(timer);
+    const q = query.trim();
+    const mine = ++seq;
+    if (!q) {
+      hits = [];
+      loading = false;
+      return;
+    }
+    loading = true;
+    timer = setTimeout(async () => {
+      try {
+        const found = await get<Hit[]>(`/api/search?q=${encodeURIComponent(q)}`);
+        if (mine !== seq) return; // a newer query is on its way
+        hits = found;
+        selected = 0;
+        error = '';
+      } catch (e) {
+        if (mine === seq) error = message(e);
+      } finally {
+        if (mine === seq) loading = false;
+      }
+    }, 200);
+  }
+
+  function go(hit: Hit | undefined) {
+    if (!hit) return;
+    dialog.close();
+    navigate(hit.path);
+  }
+
+  function onInputKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (hits.length) selected = (selected + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      go(hits[selected]);
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onkey} />
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog class="global-search" bind:this={dialog} aria-label="Search libraries" onclick={(e) => e.target === dialog && dialog.close()}>
+  <div class="box">
+    <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder="Search shows, episodes, movies, artists, albums, tracks…"
+      aria-label="Search" aria-controls="global-search-results" aria-activedescendant={hits.length ? `global-search-${selected}` : undefined} autocomplete="off" />
+    {#if error}
+      <p class="error status">{error}</p>
+    {:else if query.trim() && !loading && hits.length === 0}
+      <p class="muted status">No matches.</p>
+    {:else if loading && hits.length === 0}
+      <p class="muted status">Searching…</p>
+    {/if}
+    <ul id="global-search-results" role="listbox" aria-label="Results">
+      {#each hits as hit, i (hit.path + hit.kind + hit.title + i)}
+        <li id="global-search-{i}" role="option" aria-selected={i === selected} class:selected={i === selected} onmousemove={() => (selected = i)}>
+          <a class="hit" href={hit.path} onclick={(e) => { e.preventDefault(); go(hit); }} tabindex="-1">
+            <span class="icon" aria-hidden="true" style:mask-image={`url("${icons[hit.app]}")`}></span>
+            <span class="text">
+              <span class="title">{hit.title}</span>
+              <span class="muted small">{hit.kind}{hit.subtitle ? ` · ${hit.subtitle}` : ''} · {hit.instance_name}</span>
+            </span>
+          </a>
+          {#if hit.link}<IconButton icon={openIcon} label="Open in {hit.instance_name}" href={hit.link} plain />{/if}
+        </li>
+      {/each}
+    </ul>
+    <p class="muted small hint">↑ ↓ to choose · Enter to open · Esc to close</p>
+  </div>
+</dialog>
+
+<style>
+  .global-search { padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text);
+    width: min(40rem, calc(100vw - 2rem)); box-shadow: 0 20px 50px rgb(0 0 0 / 0.5); }
+  .global-search::backdrop { background: rgb(0 0 0 / 0.45); backdrop-filter: blur(6px); }
+  .box { display: flex; flex-direction: column; }
+  input { border: none; border-bottom: 1px solid var(--border); border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
+  input:focus { outline: none; box-shadow: none; }
+  .status { margin: 0; padding: 0.75rem 1rem; }
+  ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60vh; overflow-y: auto; }
+  ul:empty { display: none; }
+  li { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.5rem; }
+  li.selected { background: var(--hover); }
+  .hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 1rem; color: inherit; text-decoration: none; }
+  .text { display: flex; flex-direction: column; min-width: 0; }
+  .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hint { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--border); }
+</style>

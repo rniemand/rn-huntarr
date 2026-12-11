@@ -38,6 +38,7 @@ builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.RadarrS
 builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.SonarrStrategy>();
 builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.LidarrStrategy>();
 builder.Services.AddSingleton<Supervisor>();
+builder.Services.AddSingleton<RnHuntarr.Arr.SearchIndex>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddHostedService<DailyPruner>();
 builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
@@ -81,6 +82,7 @@ app.MapStatsEndpoints();
 app.MapLogEndpoints();
 app.MapArrLogEndpoints();
 app.MapLibraryEndpoints();
+app.MapSearchEndpoints();
 app.MapUpgradeEndpoints();
 app.MapHistoryEndpoints();
 app.MapStateEndpoints();

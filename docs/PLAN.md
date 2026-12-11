@@ -95,6 +95,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S83 | Radarr release calendar | M5 Download clients | done |
 | S84 | Lidarr release calendar | M5 Download clients | done |
 | S85 | Calendar link on every library page | M5 Download clients | done |
+| S86 | Global search | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -625,12 +626,18 @@ Also in S28:
 - **Build:** `LibraryHead` shows the calendar icon beside the breadcrumbs (its first crumb is the gallery); the galleries show theirs outside the loaded-only tools.
 - **Done when:** UI build passes; the link checked on every library page of each app in the browser.
 
+### S86 Global search
+- **Spec:** LIB-26
+- **Build:** `Arr/SearchEndpoints.cs`: a singleton `SearchIndex` (per-instance library snapshot, 10 min; failures 1 min) and `GET /api/search`; `components/GlobalSearch.svelte` in `Layout`, opened with Ctrl+Space.
+- **Done when:** `SearchTests` cover matching, ranking, the cap of 10, links and paths, and a failing instance; UI build passes; the dialog, keyboard use and navigation checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S86:** Sonarr and Lidarr list episodes and tracks only per show / artist, so each search can't ask the *arrs live; a whole-library snapshot per instance is kept for 10 minutes instead (edits in the *arr show up late). Seasons get no results of their own: an episode's context carries `SxxEyy` and the show. Checked in the browser against stand-ins serving the Sonarr/Radarr fixtures and inline Lidarr data; an unreachable instance first made every keystroke wait ~2 s, hence the 1-minute failure cache and the 5 s cap.
 - **S77:** The grab sends only guid and indexer id: Sonarr finds the release in its search cache by those, as its own UI does. A release Sonarr can't map to the episode (its UI's "override" flow) is out of scope; Sonarr's error comes back as a 502 with its summary. Only Sonarr for now. Found on the way: tooltips inside a modal were drawn under it (Bootstrap put them on `<body>`, below the dialog's top layer); `tip` now puts them in the dialog.
 - **S75:** Added after a "Could not connect." seen twice against the stand-ins and never reproduced: that summary hid which of several transport failures it was. Logged once, in `ArrClient.Send`, so every caller (pages, engine, stats) gets it. An *arr that's down logs a Warning per failed request; the engine and stats already log a line per failure, so it roughly doubles those lines rather than adding new noise. SABnzbd's client is left alone: its API key is in the URL.
 - **S73:** The files come from `episodefile?seriesId=` (one more request, both fetched together) rather than `episode?includeEpisodeFile=true`, which older Sonarr v3 builds don't support. Quality and size sit in one column to keep the table compact.

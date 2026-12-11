@@ -5,6 +5,7 @@
   import { session, logout } from './lib/session.svelte';
   import { tv, film, music, download, github, docker, sun, moon, signOut } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
+  import GlobalSearch from './components/GlobalSearch.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -80,6 +81,8 @@
   {#if menuOpen}
     <button class="scrim" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>
   {/if}
+
+  <GlobalSearch />
 
   <main class="content">
     {@render children()}
