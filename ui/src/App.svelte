@@ -1,6 +1,7 @@
 <script lang="ts">
   import { setUnauthorizedHandler, message } from './lib/api';
-  import { route, navigate, interceptLinks } from './lib/router.svelte';
+  import { route, navigate, interceptLinks, leaving } from './lib/router.svelte';
+  import Modal from './components/Modal.svelte';
   import { session, refreshSession } from './lib/session.svelte';
   import Layout from './Layout.svelte';
   import Login from './pages/Login.svelte';
@@ -48,6 +49,13 @@
       navigate('/', true, true);
     }
   });
+
+  function leave(e: SubmitEvent) {
+    e.preventDefault();
+    const go = leaving.go;
+    leaving.go = null;
+    go?.();
+  }
 
   const apps: Record<string, string> = { sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr' };
   const pages: Record<string, string> = {
@@ -111,3 +119,13 @@
     {/if}
   </Layout>
 {/if}
+
+<Modal bind:open={() => leaving.go !== null, (v) => { if (!v) leaving.go = null; }} title="Unsaved changes">
+  <form onsubmit={leave}>
+    <p>You have unsaved changes. Leave this page and discard them?</p>
+    <div class="actions">
+      <button type="button" onclick={() => (leaving.go = null)}>Cancel</button>
+      <button class="danger">Leave</button>
+    </div>
+  </form>
+</Modal>

@@ -129,8 +129,11 @@
   }
 
   const toggle = (s: Schedule) => run(() => put(`/api/schedules/${s.id}`, { enabled: !s.enabled }));
-  function remove(s: Schedule) {
-    if (!confirm(`Delete the schedule "${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}"?`)) return;
+  let deleting = $state<Schedule | null>(null); // MOB-27: asked in the app's Modal (UI-06)
+  function remove(e: SubmitEvent) {
+    e.preventDefault();
+    const s = deleting!;
+    deleting = null;
     run(() => api('DELETE', `/api/schedules/${s.id}`));
   }
   const clearOverride = (c: Cap) => run(() => api('DELETE', `/api/instances/${c.instance_id}/cap-override`));
@@ -174,7 +177,7 @@
                   <td>{targetLabel(s.target)}</td>
                   <td data-label="Last run">{s.last_fired_on ?? '—'}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
-                  <td><button type="button" class="link danger" onclick={() => remove(s)}>Delete</button></td>
+                  <td><button type="button" class="link danger" onclick={() => (deleting = s)}>Delete</button></td>
                 </tr>
               {/each}
             </tbody>
@@ -273,6 +276,16 @@
     <div class="actions">
       <button type="button" onclick={closeAdd}>Cancel</button>
       <button class="primary" disabled={busy}>Add</button>
+    </div>
+  </form>
+</Modal>
+
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete schedule">
+  <form onsubmit={remove}>
+    <p>Delete the schedule "{deleting && `${actionLabel(deleting.action)} at ${pad(deleting.hour)}:${pad(deleting.minute)}`}"?</p>
+    <div class="actions">
+      <button type="button" onclick={() => (deleting = null)}>Cancel</button>
+      <button class="danger">Delete</button>
     </div>
   </form>
 </Modal>

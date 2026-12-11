@@ -1,21 +1,20 @@
 // Minimal history router: the current path as state, pushState navigation, back/forward support.
-// Leaving a page with unsaved changes asks first (UI-03).
+// Leaving a page with unsaved changes asks first (UI-03), in the Modal App.svelte shows while `leaving.go` is set (MOB-27).
 import { anyDirty, clearAll } from './dirty.svelte';
 
 export const route = $state({ path: location.pathname });
 
-function mayLeave(): boolean {
-  if (!anyDirty()) return true;
-  if (!confirm('You have unsaved changes. Leave this page and discard them?')) return false;
-  clearAll();
-  return true;
-}
+/** The held navigation: App.svelte calls it on Leave and clears it on Cancel. */
+export const leaving = $state<{ go: (() => void) | null }>({ go: null });
 
 /** `force` skips the unsaved-changes question (used for auth redirects). */
 export function navigate(path: string, replace = false, force = false) {
   if (path === route.path) return;
   if (force) clearAll();
-  else if (!mayLeave()) return;
+  else if (anyDirty()) {
+    leaving.go = () => navigate(path, replace, true);
+    return;
+  }
   if (replace) history.replaceState(null, '', path);
   else history.pushState(null, '', path);
   route.path = path;
@@ -24,8 +23,10 @@ export function navigate(path: string, replace = false, force = false) {
 
 window.addEventListener('popstate', () => {
   if (location.pathname === route.path) return;
-  if (!mayLeave()) {
-    history.pushState(null, '', route.path); // undo the back/forward step
+  if (anyDirty()) {
+    const path = location.pathname;
+    history.pushState(null, '', route.path); // undo the back/forward step until the Modal is answered
+    leaving.go = () => navigate(path, false, true);
     return;
   }
   route.path = location.pathname;

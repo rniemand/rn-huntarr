@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import Tabs from '../components/Tabs.svelte';
+  import Modal from '../components/Modal.svelte';
   import HistoryTable, { type HistoryPage as Page } from '../components/HistoryTable.svelte';
 
   // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history. HIST-06: one tab per app.
@@ -71,9 +72,12 @@
     load();
   }
 
-  async function clear() {
-    const scope = app !== 'all' ? `all ${apps.find(([v]) => v === app)![1]} history` : 'all history';
-    if (!confirm(`Clear ${scope}? This cannot be undone.`)) return;
+  let clearing = $state(false); // MOB-27: asked in the app's Modal (UI-06)
+  const scope = $derived(app !== 'all' ? `all ${apps.find(([v]) => v === app)![1]} history` : 'all history');
+
+  async function clear(e: SubmitEvent) {
+    e.preventDefault();
+    clearing = false;
     try {
       const r = await api<{ deleted: number }>('DELETE', `/api/history${query(false)}`);
       note = `Cleared ${r.deleted} ${r.deleted === 1 ? 'entry' : 'entries'}.`;
@@ -87,7 +91,7 @@
 
 <div class="page-head">
   <h1>History</h1>
-  <button class="danger" onclick={clear} disabled={!data || data.total_entries === 0}>Clear</button>
+  <button class="danger" onclick={() => (clearing = true)} disabled={!data || data.total_entries === 0}>Clear</button>
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
@@ -124,6 +128,16 @@
   </div>
 {/if}
 </div>
+
+<Modal bind:open={clearing} title="Clear history">
+  <form onsubmit={clear}>
+    <p>Clear {scope}? This cannot be undone.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (clearing = false)}>Cancel</button>
+      <button class="danger">Clear</button>
+    </div>
+  </form>
+</Modal>
 
 <style>
   .history-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 1rem; }

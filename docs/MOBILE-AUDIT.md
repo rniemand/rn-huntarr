@@ -198,8 +198,9 @@ Several items share a root cause, so the first few fixes clear a lot:
 - [x] **MOB-27 `confirm()` dialogs** (Home reset counters, Remove instance, Reset state): native and fine on mobile. If the
   modals are redone (MOB-14), consider moving these to `Modal` for consistency (UI-06). Optional.
   - Done: Home reset counters, Remove instance (arr and SABnzbd cards) and Settings Reset all state use `Modal` with
-    Cancel and a danger confirm button, same wording. History Clear, Scheduling Delete, the card Reset state and the
-    unsaved-changes guard still use `confirm()`.
+    Cancel and a danger confirm button, same wording.
+  - Then the rest too: History Clear, Scheduling Delete, the card Reset state, and the unsaved-changes guard (UI-03),
+    which `router.svelte.ts` now holds in `leaving.go` while `App.svelte` shows the Modal. No `confirm()` is left.
 
 ## Checked and fine
 
