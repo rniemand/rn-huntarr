@@ -18,6 +18,7 @@
   import SonarrShow from './pages/library/SonarrShow.svelte';
   import SonarrSeason from './pages/library/SonarrSeason.svelte';
   import SonarrCalendar from './pages/library/SonarrCalendar.svelte';
+  import RadarrCalendar from './pages/library/RadarrCalendar.svelte';
   import RadarrMovies from './pages/library/RadarrMovies.svelte';
   import RadarrMovie from './pages/library/RadarrMovie.svelte';
   import LidarrArtists from './pages/library/LidarrArtists.svelte';
@@ -51,7 +52,7 @@
   const pages: Record<string, string> = {
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
-  const calendarMatch = $derived(route.path.match(/^\/sonarr\/([0-9a-f-]{36})\/calendar$/)); // LIB-22
+  const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23
   const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})(?:\/(\d+))?(?:\/(\d+))?$/)); // LIB-02, LIB-04, LIB-06
 </script>
 
@@ -76,7 +77,9 @@
         <AppPage app={appMatch[1] as AppName} />
       {/key}
     {:else if calendarMatch}
-      {#key calendarMatch[1]}<SonarrCalendar id={calendarMatch[1]} />{/key}
+      {#key route.path}
+        {#if calendarMatch[1] === 'sonarr'}<SonarrCalendar id={calendarMatch[2]} />{:else}<RadarrCalendar id={calendarMatch[2]} />{/if}
+      {/key}
     {:else if libraryMatch}
       {@const [, app, id, a, b] = libraryMatch}
       {#key route.path}

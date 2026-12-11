@@ -92,6 +92,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S80 | Sortable release list | M5 Download clients | done |
 | S81 | Lidarr interactive search | M5 Download clients | done |
 | S82 | Sonarr release calendar | M5 Download clients | done |
+| S83 | Radarr release calendar | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -606,6 +607,11 @@ Also in S28:
 - **Spec:** LIB-22
 - **Build:** a calendar endpoint over Sonarr's `calendar`; `SonarrCalendar.svelte` (month grid, agenda on narrow screens) at `/sonarr/<id>/calendar`, linked from the shows gallery; `episodeState` moved to `lib/library.ts` for the season page and calendar.
 - **Done when:** `LibraryTests` cover the range, show titles, order and the 400s; UI build passes; month grid, paging, links, the unmonitored toggle and the mobile agenda checked in the browser.
+
+### S83 Radarr release calendar
+- **Spec:** LIB-23
+- **Build:** the calendar endpoint serves Radarr; the grid moves to `components/ReleaseCalendar.svelte` (entries built by each page), used by `SonarrCalendar.svelte` and the new `RadarrCalendar.svelte`, linked from the movies gallery.
+- **Done when:** `LibraryTests` cover the Radarr calendar and a 404 for Lidarr; UI build passes; both calendars checked in the browser.
 
 ---
 

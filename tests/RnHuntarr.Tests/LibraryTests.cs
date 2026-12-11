@@ -69,6 +69,12 @@ public sealed class LibraryTests : IAsyncDisposable
                  {"id": 8, "seriesId": 3, "seasonNumber": 1, "episodeNumber": 4, "title": "Sooner", "airDateUtc": "2026-12-03T20:00:00Z",
                   "hasFile": true, "monitored": true, "series": {"title": "Andor"}}]
                 """)
+            : path == "calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true" ? Json("""
+                [{"id": 2, "title": "Zodiac", "year": 2007, "digitalRelease": "2026-12-18T00:00:00Z", "hasFile": false, "monitored": true,
+                  "isAvailable": true},
+                 {"id": 1, "title": "Arrival", "year": 2026, "inCinemas": "2026-12-04T00:00:00Z", "physicalRelease": "2027-01-08T00:00:00Z",
+                  "hasFile": false, "monitored": true, "isAvailable": false}]
+                """)
             : path == "release?episodeId=102" ? Json("""
                 [{"guid": "abc", "indexerId": 4, "indexer": "NZBgeek", "title": "Firefly.S01E02.1080p.WEB-DL", "size": 2147483648,
                   "ageHours": 30.5, "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}, "protocol": "usenet", "approved": true,
@@ -322,6 +328,21 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         using var missing = await _http.GetAsync($"/api/instances/{id}/calendar?start=2026-01-01T00:00:00Z");
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+    }
+
+    [Fact] // LIB-23
+    public async Task Calendar_lists_radarr_movies_with_their_release_dates_by_title()
+    {
+        var id = await Create("radarr");
+        var movies = (await _http.GetFromJsonAsync<JsonArray>($"/api/instances/{id}/calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z"))!;
+        Assert.Equal(["Arrival", "Zodiac"], movies.Select(m => (string)m!["title"]!));
+        Assert.Equal(DateTimeOffset.Parse("2026-12-04T00:00:00Z"), (DateTimeOffset)movies[0]!["in_cinemas"]!);
+        Assert.Null(movies[0]!["digital_release"]);
+        Assert.False((bool)movies[0]!["is_available"]!);
+
+        var lidarr = await Create("lidarr");
+        using var res = await _http.GetAsync($"/api/instances/{lidarr}/calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z");
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
     }
 
     [Fact] // LIB-17

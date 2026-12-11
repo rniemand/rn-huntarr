@@ -6,6 +6,8 @@
   import { untrack } from 'svelte';
   import { get, message } from '../../lib/api';
   import { cover, gb, instanceName, matches, type ArrImage, type Tone } from '../../lib/library';
+  import IconButton from '../../components/IconButton.svelte';
+  import * as icons from '../../lib/icons';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -45,6 +47,7 @@
     <div class="tools">
       <UnmonitoredToggle />
       <input type="search" placeholder="Filter movies" aria-label="Filter movies" bind:value={filter} />
+      <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
     </div>
   {/if}
 </div>
