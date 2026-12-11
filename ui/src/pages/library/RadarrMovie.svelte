@@ -7,7 +7,7 @@
   // LIB-04: one movie: its poster and details.
   interface Movie {
     id: number; title: string; year: number; status: string | null; studio: string | null; monitored: boolean; has_file: boolean;
-    is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null;
+    is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
   }
 
   let { id, movieId }: { id: string; movieId: string } = $props();
@@ -31,7 +31,7 @@
   <p class="muted">Loading…</p>
 {:else}
   {@const [label, tone] = movieState(movie)}
-  <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')}>
+  <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]}>
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>

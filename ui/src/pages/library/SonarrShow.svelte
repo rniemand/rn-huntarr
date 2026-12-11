@@ -10,7 +10,7 @@
   interface Season { season_number: number; monitored: boolean; statistics: Stats | null; images: ArrImage[] | null }
   interface Series {
     id: number; title: string; year: number; status: string | null; network: string | null; monitored: boolean;
-    overview: string | null; seasons: Season[] | null; statistics: Stats | null; images: ArrImage[] | null;
+    overview: string | null; seasons: Season[] | null; statistics: Stats | null; images: ArrImage[] | null; link: string | null;
   }
 
   let { id, seriesId }: { id: string; seriesId: string } = $props();
@@ -30,7 +30,7 @@
   <p class="muted">Loading…</p>
 {:else}
   {@const poster = cover(id, series.images, 'poster')}
-  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster}>
+  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster} link={['Sonarr', series.link]}>
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>
       {#if series.status}<span class="badge muted">{series.status}</span>{/if}

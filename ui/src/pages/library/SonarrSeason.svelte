@@ -6,7 +6,7 @@
 
   // LIB-02: one season: its episodes with aired date and status.
   interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
-  interface Series { id: number; title: string; seasons: Season[] | null; images: ArrImage[] | null }
+  interface Series { id: number; title: string; seasons: Season[] | null; images: ArrImage[] | null; link: string | null }
   interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean }
 
   let { id, seriesId, season }: { id: string; seriesId: string; season: string } = $props();
@@ -36,7 +36,7 @@
 {:else}
   {@const current = series.seasons?.find((s) => s.season_number === Number(season))}
   {@const art = cover(id, current?.images, 'poster') ?? cover(id, series.images, 'poster')}
-  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art}>
+  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art} link={['Sonarr', series.link]}>
     <div class="facts">
       <span class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</span>
       {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}

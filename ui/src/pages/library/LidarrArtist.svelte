@@ -6,7 +6,7 @@
   import MonitorToggle from '../../components/MonitorToggle.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
-  interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null }
+  interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null }
 
   let { id, artistId }: { id: string; artistId: string } = $props();
   let artist = $state<Artist | null>(null);
@@ -27,7 +27,7 @@
 {:else if artist === null || albums === null}
   <p class="muted">Loading…</p>
 {:else}
-  <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square>
+  <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square link={['Lidarr', artist.link]}>
     <div class="facts">
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
       <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />

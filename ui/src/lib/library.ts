@@ -25,7 +25,7 @@ export const matches = (text: string, filter: string) => text.toLowerCase().incl
 
 export interface LidarrStats { album_count: number; track_file_count: number; track_count: number; size_on_disk: number }
 export interface Album {
-  id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean;
+  id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean; link?: string | null;
   statistics: LidarrStats | null; images: ArrImage[] | null;
 }
 

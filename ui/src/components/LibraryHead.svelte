@@ -1,14 +1,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import IconButton from './IconButton.svelte';
+  import * as icons from '../lib/icons';
 
   // LIB-07: the top of a library detail page: breadcrumbs, then the cover beside the title and whatever the page adds.
+  // LIB-09: link is [app title, the item's page in the *arr], shown as an open button beside the title.
   let {
     crumbs,
     title,
     src = null,
     square = false,
+    link = null,
     children,
-  }: { crumbs: [string, string][]; title: string; src?: string | null; square?: boolean; children?: Snippet } = $props();
+  }: { crumbs: [string, string][]; title: string; src?: string | null; square?: boolean; link?: [string, string | null | undefined] | null; children?: Snippet } = $props();
 
   let failed = $state(false);
 </script>
@@ -22,7 +26,10 @@
     <img class="art" class:square {src} alt="" onerror={() => (failed = true)} />
   {/if}
   <div class="info">
-    <h1>{title}</h1>
+    <div class="title">
+      <h1>{title}</h1>
+      {#if link?.[1]}<IconButton icon={icons.open} label={`Open in ${link[0]}`} href={link[1]} />{/if}
+    </div>
     {@render children?.()}
   </div>
 </div>
@@ -34,6 +41,7 @@
   .art { width: 180px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); flex: none; }
   .art.square { aspect-ratio: 1; }
   .info { min-width: 0; flex: 1; }
-  .info h1 { margin-top: 0; }
+  .title { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+  .title h1 { margin: 0; }
   @media (max-width: 600px) { .art { width: 110px; } }
 </style>

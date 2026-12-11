@@ -39,7 +39,7 @@
 {:else}
   {@const [label, tone] = albumState(album)}
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`], [artistName, `/lidarr/${id}/${artistId}`]]} title={album.title}
-    src={cover(id, album.images, 'cover')} square>
+    src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]}>
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>

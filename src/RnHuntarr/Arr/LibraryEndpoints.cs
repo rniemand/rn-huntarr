@@ -12,7 +12,8 @@ public sealed record ArrImage(string? CoverType, string? Url);
 public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, int TotalEpisodeCount, long SizeOnDisk);
 public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatistics? Statistics, List<ArrImage>? Images);
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
-    string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images);
+    string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
+    string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored);
 
@@ -20,9 +21,10 @@ public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
 public sealed record RadarrMovieFile(RadarrQuality? Quality);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
-    bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images);
+    bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
+    string? TitleSlug = null);
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
-    bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images)
+    bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null)
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status, m.Studio, m.Monitored, m.HasFile,
         m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images);
@@ -30,9 +32,9 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
 
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
-    LidarrStatistics? Statistics, List<ArrImage>? Images);
+    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
-    LidarrStatistics? Statistics, List<ArrImage>? Images);
+    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile);
 
@@ -57,7 +59,11 @@ public static partial class LibraryEndpoints
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<SonarrSeries>($"series/{seriesId}", ct))));
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var series = await client.Get<SonarrSeries>($"series/{seriesId}", ct);
+                return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug) });
+            }));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
@@ -72,8 +78,11 @@ public static partial class LibraryEndpoints
 
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok(RadarrMovie.From(await client.Get<RadarrMovieIn>($"movie/{movieId}", ct)))));
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
+                return Results.Ok(RadarrMovie.From(movie) with { Link = Link(instance, "movie", movie.TitleSlug) });
+            }));
 
         app.MapGet("/api/instances/{id:guid}/artists", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
@@ -82,12 +91,17 @@ public static partial class LibraryEndpoints
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<LidarrArtist>($"artist/{artistId}", ct))));
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var artist = await client.Get<LidarrArtist>($"artist/{artistId}", ct);
+                return Results.Ok(artist with { Link = Link(instance, "artist", artist.ForeignArtistId) });
+            }));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
                 Results.Ok((await client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", ct))
+                    .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId) })
                     .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/tracks", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
@@ -149,6 +163,10 @@ public static partial class LibraryEndpoints
             }, cache: true);
         });
     }
+
+    /// <summary>LIB-09: the item's page in the *arr's own UI (the same paths History links to, HIST-07).</summary>
+    private static string? Link(Instance instance, string page, string? key) =>
+        key is { Length: > 0 } ? $"{instance.ApiUrl.TrimEnd('/')}/{page}/{Uri.EscapeDataString(key)}" : null;
 
     private static Task<IResult> SetMonitored(ArrApp kind, Guid id, string path, MonitoredBody body, HuntarrDb db, ArrClientFactory arr,
         CancellationToken ct, Func<JsonObject, JsonObject?>? part = null)

@@ -10,14 +10,14 @@ public sealed class LibraryTests : IAsyncDisposable
     private const string Key = "0123456789abcdef0123456789abcdef";
     // Lidarr 2.x shapes, trimmed.
     private const string Artists = """
-        [{"id": 2, "artistName": "Portishead", "status": "ended", "monitored": true,
+        [{"id": 2, "artistName": "Portishead", "status": "ended", "monitored": true, "foreignArtistId": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
           "statistics": {"albumCount": 2, "trackFileCount": 11, "trackCount": 22, "totalTrackCount": 22, "sizeOnDisk": 500000000}},
          {"id": 1, "artistName": "massive Attack", "status": "continuing", "monitored": false}]
         """;
     private const string Albums = """
         [{"id": 21, "title": "Third", "albumType": "Album", "releaseDate": "2008-04-28T00:00:00Z", "monitored": true,
           "statistics": {"trackFileCount": 0, "trackCount": 11, "totalTrackCount": 11, "sizeOnDisk": 0}},
-         {"id": 20, "title": "Dummy", "albumType": "Album", "releaseDate": "1994-08-22T00:00:00Z", "monitored": true,
+         {"id": 20, "title": "Dummy", "albumType": "Album", "releaseDate": "1994-08-22T00:00:00Z", "monitored": true, "foreignAlbumId": "76df3287-6cda-33eb-8e9a-044b5e15ffdd",
           "statistics": {"trackFileCount": 11, "trackCount": 11, "totalTrackCount": 11, "sizeOnDisk": 500000000}}]
         """;
 
@@ -130,14 +130,20 @@ public sealed class LibraryTests : IAsyncDisposable
     public async Task Detail_endpoints_return_one_item()
     {
         var sonarr = await Create("sonarr");
-        Assert.Equal("Firefly", (await Get($"/api/instances/{sonarr}/series/1")).Item2!["title"]!.GetValue<string>());
+        var series = (await Get($"/api/instances/{sonarr}/series/1")).Item2!;
+        Assert.Equal(("Firefly", "http://sonarr:8989/series/firefly"), (series["title"]!.GetValue<string>(), series["link"]!.GetValue<string>())); // LIB-09
 
         var radarr = await Create("radarr");
         var movie = (await Get($"/api/instances/{radarr}/movies/1")).Item2!;
         Assert.Equal(("The Matrix", "HDTV-720p"), (movie["title"]!.GetValue<string>(), movie["quality"]!.GetValue<string>()));
+        Assert.Equal("http://radarr:8989/movie/603", movie["link"]!.GetValue<string>());
 
         var lidarr = await Create("lidarr");
         var tracks = (await Get($"/api/instances/{lidarr}/albums/20/tracks")).Item2!.AsArray();
+        Assert.Equal("http://lidarr:8989/artist/8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+            (await Get($"/api/instances/{lidarr}/artists/2")).Item2!["link"]!.GetValue<string>());
+        var albums = (await Get($"/api/instances/{lidarr}/artists/2/albums")).Item2!.AsArray();
+        Assert.Equal(["http://lidarr:8989/album/76df3287-6cda-33eb-8e9a-044b5e15ffdd", null], albums.Select(a => a!["link"]?.GetValue<string>()));
         Assert.Equal(["Mysterons", "Sour Times"], tracks.Select(t => t!["title"]!.GetValue<string>()));
     }
 
