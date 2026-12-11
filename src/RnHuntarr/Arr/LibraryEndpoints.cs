@@ -10,28 +10,44 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored);
 
-/// <summary>LIB-01/02: a Sonarr instance's shows, seasons and episodes, for the read-only library page.</summary>
-public static class SonarrLibraryEndpoints
+public sealed record RadarrQualityName(string? Name);
+public sealed record RadarrQuality(RadarrQualityName? Quality);
+public sealed record RadarrMovieFile(RadarrQuality? Quality);
+public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
+    bool IsAvailable, long SizeOnDisk, RadarrMovieFile? MovieFile);
+public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
+    bool IsAvailable, long SizeOnDisk, string? Quality);
+
+/// <summary>LIB-01..04: read-only library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies.</summary>
+public static class LibraryEndpoints
 {
-    public static void MapSonarrLibraryEndpoints(this IEndpointRouteBuilder app)
+    public static void MapLibraryEndpoints(this IEndpointRouteBuilder app)
     {
         // shortcut: the whole series list in one response, filtered in the browser; page it here if huge libraries make it slow.
         app.MapGet("/api/instances/{id:guid}/series", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            WithSonarr(id, db, arr, ct, async client =>
+            WithApp(ArrApp.Sonarr, id, db, arr, ct, async client =>
                 Results.Ok((await client.Get<List<SonarrSeries>>("series", ct))
                     .OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            WithSonarr(id, db, arr, ct, async client =>
+            WithApp(ArrApp.Sonarr, id, db, arr, ct, async client =>
                 Results.Ok((await client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct))
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList())));
+
+        // shortcut: the whole movie list in one response, filtered in the browser; page it here if huge libraries make it slow.
+        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            WithApp(ArrApp.Radarr, id, db, arr, ct, async client =>
+                Results.Ok((await client.Get<List<RadarrMovieIn>>("movie", ct))
+                    .Select(m => new RadarrMovie(m.Id, m.Title, m.Year, m.Status, m.Studio, m.Monitored, m.HasFile, m.IsAvailable,
+                        m.SizeOnDisk, m.MovieFile?.Quality?.Quality?.Name))
+                    .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList())));
     }
 
-    private static async Task<IResult> WithSonarr(Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
+    private static async Task<IResult> WithApp(ArrApp kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
         Func<ArrClient, Task<IResult>> action)
     {
-        if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Sonarr, ct)
+        if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.DeletedAt == null && i.App == kind, ct)
             is not { } i)
             return Results.NotFound();
         if (i.ApiUrl.Length == 0 || !i.HasApiKey)

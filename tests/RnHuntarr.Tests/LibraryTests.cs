@@ -4,19 +4,20 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>LIB-01: a Sonarr instance's series and episodes, read through RnHuntarr (fixtures from Sonarr 4.0.20).</summary>
-public sealed class SonarrLibraryTests : IAsyncDisposable
+/// <summary>LIB-01/03: a Sonarr instance's series and episodes and a Radarr instance's movies, read through RnHuntarr (fixtures from Sonarr 4.0.20).</summary>
+public sealed class LibraryTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly TestApp _app = new();
     private readonly HttpClient _http;
 
-    public SonarrLibraryTests()
+    public LibraryTests()
     {
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(
             path == "series" ? Json(Fixture("sonarr/series.json"))
             : path == "episode?seriesId=1" ? Json(Fixture("sonarr/episode-series1.json"))
+            : path == "movie" ? Json(Fixture("radarr/movie.json"))
             : Status(HttpStatusCode.NotFound));
     }
 
@@ -53,6 +54,22 @@ public sealed class SonarrLibraryTests : IAsyncDisposable
         Assert.NotEmpty(keys);
         Assert.Equal(keys.Order(), keys);
         Assert.Contains(episodes.AsArray(), e => e!["has_file"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Lists_radarr_movies_by_title_with_file_quality()
+    {
+        var id = await Create("radarr");
+
+        var (status, movies) = await Get($"/api/instances/{id}/movies");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var list = movies!.AsArray();
+        Assert.Equal(list.Select(m => m!["title"]!.GetValue<string>()).Order(StringComparer.OrdinalIgnoreCase),
+            list.Select(m => m!["title"]!.GetValue<string>()));
+        var matrix = list.Single(m => m!["title"]!.GetValue<string>() == "The Matrix")!;
+        Assert.Equal(("HDTV-720p", true), (matrix["quality"]!.GetValue<string>(), matrix["has_file"]!.GetValue<bool>()));
+        Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/instances/{await Create("sonarr")}/movies")).Item1);
     }
 
     [Fact]
