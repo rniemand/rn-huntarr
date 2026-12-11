@@ -140,7 +140,7 @@
 </Modal>
 
 <style>
-  .releases { max-height: 60vh; overflow: auto; }
+  .releases { max-height: 60dvh; overflow: auto; }
   .releases .title { word-break: break-all; }
   .releases .badge { margin-left: 0.35rem; }
   .releases thead th { position: sticky; top: 0; background: var(--panel); }

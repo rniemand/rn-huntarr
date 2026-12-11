@@ -61,7 +61,7 @@ a { color: var(--accent); }
 
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; }
 .narrow { width: min(100%, 26rem); }
-.center { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
+.center { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
 
 form, .narrow { display: flex; flex-direction: column; gap: 0.75rem; }
 
@@ -152,14 +152,14 @@ tbody tr:last-child td { border-bottom: none; }
 .steps li.current { border-color: var(--accent); color: var(--text); font-weight: 600; }
 
 /* Shell: sidebar on wide screens, top bar + slide-in menu on narrow ones. */
-.shell { display: grid; grid-template-columns: 14rem 1fr; min-height: 100vh; }
-.sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 1rem 0.75rem; gap: 0.15rem; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.shell { display: grid; grid-template-columns: 14rem 1fr; min-height: 100dvh; } /* dvh: the height you can see with iOS toolbars showing (MOB-18) */
+.sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 1rem 0.75rem; gap: 0.15rem; position: sticky; top: 0; height: 100dvh; overflow-y: auto; }
 .sidebar a { color: var(--text); text-decoration: none; padding: 0.4rem 0.6rem; border-radius: var(--radius-sm); transition: background-color var(--ease), color var(--ease); }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar a:hover { background: var(--panel-2); } }
 .sidebar a.active { background: var(--panel-2); color: var(--accent); }
 .sidebar a.sub { padding-left: 1.4rem; display: flex; align-items: center; gap: 0.5rem; }
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */
-.sidebar .nav-search { display: flex; align-items: center; gap: 0.5rem; min-height: 0; padding: 0.4rem 0.6rem; background: none; border: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; }
+.sidebar .nav-search { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; min-height: 0; padding: 0.4rem 0.6rem; background: none; border: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .nav-search:hover { background: var(--panel-2); } }
 .sidebar .nav-search kbd { margin-left: auto; font-family: inherit; }
 /* Bootstrap Icons via lib/icons.ts; the URL is set as mask-image inline. */

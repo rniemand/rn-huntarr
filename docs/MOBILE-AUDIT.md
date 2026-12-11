@@ -155,10 +155,12 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ### Shell (Layout)
 
-- [ ] **MOB-18 `100vh` on iOS hides the sidebar footer and miscomputes heights.** `app.css:64,149,150`, `pages/Logs.svelte:150`
+- [x] **MOB-18 `100vh` on iOS hides the sidebar footer and miscomputes heights.** `app.css:64,149,150`, `pages/Logs.svelte:150`
   - With iOS Safari's toolbars showing, `100vh` is taller than what you can see, so the slide-in menu's footer (theme,
     user, Sign out) can sit under the toolbar.
   - Fix: use `100dvh`, with `100vh` kept as the fallback before it.
+    Done with `dvh` alone: Vite 8's default build target (Safari 16.4+, Chrome 111+) supports it, and the minifier
+    dropped the `vh` fallbacks anyway.
 - [ ] **MOB-19 Slide-in menu: no Escape, no focus handling, the page scrolls behind it, and it's tabbable while closed.** `Layout.svelte:46,50,81-83`, `app.css:178-180`
   - Fix: close on Escape; move focus into the menu on open and back to ☰ on close. Use `inert` on the sidebar while it
     is closed (it is only translated off-screen, so keyboard and screen-reader users land in it), and on `main` while

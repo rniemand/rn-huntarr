@@ -123,7 +123,7 @@
   input { flex: 1; min-width: 0; border: none; border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
   input:focus { outline: none; box-shadow: none; }
   .status { margin: 0; padding: 0.75rem 1rem; }
-  ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60vh; overflow-y: auto; }
+  ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60dvh; overflow-y: auto; }
   ul:empty { display: none; }
   li { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.5rem; }
   li.selected { background: var(--hover); }

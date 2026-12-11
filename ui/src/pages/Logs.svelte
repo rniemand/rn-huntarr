@@ -147,7 +147,7 @@
   .search { display: flex; gap: 0.5rem; }
   .search input { flex: 1; }
   .log-view {
-    margin: 0; padding: 0.75rem; height: calc(100vh - 14rem); min-height: 20rem; overflow: auto;
+    margin: 0; padding: 0.75rem; height: calc(100dvh - 14rem); min-height: 20rem; overflow: auto;
     font: 0.8rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
   }
   /* MOB-16: on a phone the controls take two columns, and the log box is no taller than the screen, so the page
