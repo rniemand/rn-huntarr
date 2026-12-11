@@ -75,6 +75,13 @@ public sealed class LibraryTests : IAsyncDisposable
                  {"id": 1, "title": "Arrival", "year": 2026, "inCinemas": "2026-12-04T00:00:00Z", "physicalRelease": "2027-01-08T00:00:00Z",
                   "hasFile": false, "monitored": true, "isAvailable": false}]
                 """)
+            : path == "calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true&includeArtist=true" ? Json("""
+                [{"id": 31, "artistId": 2, "title": "Third", "albumType": "Album", "releaseDate": "2026-12-18T00:00:00Z", "monitored": true,
+                  "artist": {"artistName": "Portishead"}},
+                 {"id": 30, "artistId": 1, "title": "Heligoland", "albumType": "EP", "releaseDate": "2026-12-04T00:00:00Z", "monitored": false,
+                  "statistics": {"albumCount": 0, "trackFileCount": 2, "trackCount": 10, "totalTrackCount": 10, "sizeOnDisk": 0},
+                  "artist": {"artistName": "Massive Attack"}}]
+                """)
             : path == "release?episodeId=102" ? Json("""
                 [{"guid": "abc", "indexerId": 4, "indexer": "NZBgeek", "title": "Firefly.S01E02.1080p.WEB-DL", "size": 2147483648,
                   "ageHours": 30.5, "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}, "protocol": "usenet", "approved": true,
@@ -339,10 +346,19 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(DateTimeOffset.Parse("2026-12-04T00:00:00Z"), (DateTimeOffset)movies[0]!["in_cinemas"]!);
         Assert.Null(movies[0]!["digital_release"]);
         Assert.False((bool)movies[0]!["is_available"]!);
+    }
 
-        var lidarr = await Create("lidarr");
-        using var res = await _http.GetAsync($"/api/instances/{lidarr}/calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z");
-        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    [Fact] // LIB-24
+    public async Task Calendar_lists_lidarr_albums_with_their_artist_by_release_date()
+    {
+        var id = await Create("lidarr");
+        var albums = (await _http.GetFromJsonAsync<JsonArray>($"/api/instances/{id}/calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z"))!;
+        Assert.Equal([30, 31], albums.Select(a => (int)a!["id"]!));
+        Assert.Equal("Massive Attack", (string?)albums[0]!["artist_name"]);
+        Assert.Equal(1, (int)albums[0]!["artist_id"]!);
+        Assert.Equal(2, (int)albums[0]!["statistics"]!["track_file_count"]!);
+        Assert.EndsWith("/api/v1/calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true&includeArtist=true",
+            _app.Arr.Requests.Last().Url);
     }
 
     [Fact] // LIB-17

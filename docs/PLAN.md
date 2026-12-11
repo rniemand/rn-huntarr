@@ -93,6 +93,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S81 | Lidarr interactive search | M5 Download clients | done |
 | S82 | Sonarr release calendar | M5 Download clients | done |
 | S83 | Radarr release calendar | M5 Download clients | done |
+| S84 | Lidarr release calendar | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -611,7 +612,12 @@ Also in S28:
 ### S83 Radarr release calendar
 - **Spec:** LIB-23
 - **Build:** the calendar endpoint serves Radarr; the grid moves to `components/ReleaseCalendar.svelte` (entries built by each page), used by `SonarrCalendar.svelte` and the new `RadarrCalendar.svelte`, linked from the movies gallery.
-- **Done when:** `LibraryTests` cover the Radarr calendar and a 404 for Lidarr; UI build passes; both calendars checked in the browser.
+- **Done when:** `LibraryTests` cover the Radarr calendar; UI build passes; both calendars checked in the browser.
+
+### S84 Lidarr release calendar
+- **Spec:** LIB-24
+- **Build:** the calendar endpoint serves Lidarr (v1, `includeArtist`); `LidarrCalendar.svelte` on `ReleaseCalendar`, linked from the artists gallery; `dateOf` moved to `lib/library.ts`; an amber edge for partial albums.
+- **Done when:** `LibraryTests` cover the Lidarr calendar on `/api/v1`; UI build passes; the calendar, its colours and album links checked in the browser.
 
 ---
 

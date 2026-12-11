@@ -29,6 +29,16 @@ public sealed record SonarrCalendarEpisode(int Id, int SeriesId, string? SeriesT
 /// <summary>LIB-23: a movie in Radarr's calendar, with the release dates that put it there.</summary>
 public sealed record RadarrCalendarMovie(int Id, string Title, int Year, DateTimeOffset? InCinemas, DateTimeOffset? DigitalRelease,
     DateTimeOffset? PhysicalRelease, bool HasFile, bool Monitored, bool IsAvailable);
+/// <summary>LIB-24: an album in Lidarr's calendar, with its artist's name (Lidarr's <c>includeArtist</c>).</summary>
+public sealed record LidarrCalendarIn(int Id, int ArtistId, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
+    LidarrStatistics? Statistics, LidarrArtistName? Artist);
+public sealed record LidarrArtistName(string? ArtistName);
+public sealed record LidarrCalendarAlbum(int Id, int ArtistId, string? ArtistName, string Title, string? AlbumType, DateTimeOffset? ReleaseDate,
+    bool Monitored, LidarrStatistics? Statistics)
+{
+    public static LidarrCalendarAlbum From(LidarrCalendarIn a) =>
+        new(a.Id, a.ArtistId, a.Artist?.ArtistName, a.Title, a.AlbumType, a.ReleaseDate, a.Monitored, a.Statistics);
+}
 public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality); // same quality shape as Radarr's
 
 public sealed record RadarrQualityName(string? Name);
@@ -71,7 +81,7 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..23: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..24: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -107,7 +117,7 @@ public static partial class LibraryEndpoints
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
             }));
 
-        // LIB-22/23: the episodes airing (Sonarr) or movies released (Radarr) between two instants (the browser sends its local
+        // LIB-22/23/24: the episodes airing (Sonarr), movies (Radarr) or albums (Lidarr) released between two instants (the browser sends its local
         // month grid), unmonitored included.
         app.MapGet("/api/instances/{id:guid}/calendar", (Guid id, DateTimeOffset? start, DateTimeOffset? end, HuntarrDb db,
                 ArrClientFactory arr, CancellationToken ct) =>
@@ -123,7 +133,10 @@ public static partial class LibraryEndpoints
                     .OrderBy(e => e.AirDateUtc).ThenBy(e => e.SeriesTitle, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.EpisodeNumber).ToList()),
                 ArrApp.Radarr => Results.Ok((await client.Get<List<RadarrCalendarMovie>>(range, ct))
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList()),
-                _ => Results.NotFound(),
+                ArrApp.Lidarr => Results.Ok((await client.Get<List<LidarrCalendarIn>>($"{range}&includeArtist=true", ct))
+                    .Select(LidarrCalendarAlbum.From)
+                    .OrderBy(a => a.ReleaseDate).ThenBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList()),
+                _ => Results.NotFound(), // Readarr (dropped)
             });
         });
 

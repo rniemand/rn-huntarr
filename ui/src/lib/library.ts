@@ -27,6 +27,9 @@ export function episodeState(e: { has_file: boolean; monitored: boolean; air_dat
   return ['Missing', 'bad'];
 }
 
+/** The local day of an *arr date-only value (Radarr/Lidarr release dates, midnight UTC), whatever the browser's time zone. */
+export const dateOf = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+
 export const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : '—');
 /** Sonarr seasons in order, specials (season 0) last. */

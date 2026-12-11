@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get } from '../../lib/api';
-  import type { Tone } from '../../lib/library';
+  import { dateOf, type Tone } from '../../lib/library';
   import ReleaseCalendar, { type CalendarEntry } from '../../components/ReleaseCalendar.svelte';
 
   // LIB-23: a Radarr instance's movies on each of their release dates (cinema, digital, physical); each links to its movie.
@@ -10,8 +10,6 @@
   }
 
   let { id }: { id: string } = $props();
-  // Radarr's release dates are calendar dates (midnight UTC), so they go on that date whatever the browser's time zone.
-  const dateOf = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
 
   function movieState(m: Movie, day: Date): [string, Tone] {
     if (m.has_file) return ['Downloaded', 'good'];

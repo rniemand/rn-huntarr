@@ -3,7 +3,7 @@
 
   const months: Record<string, Date> = {}; // per instance, kept while the app is open, so coming back from an item keeps the month
 
-  /** One thing on the calendar: an episode airing or a movie release. `day` is the local day it falls on. */
+  /** One thing on the calendar: an episode airing, or a movie or album release. `day` is the local day it falls on. */
   export interface CalendarEntry { key: string; day: Date; title: string; meta: string; tone: Tone; href: string; tip: string; monitored: boolean }
 </script>
 
@@ -17,9 +17,9 @@
   import IconButton from './IconButton.svelte';
   import UnmonitoredToggle from './UnmonitoredToggle.svelte';
 
-  // LIB-22/23: a month of an instance's releases, Monday-first weeks in the browser's time zone; each entry links to its item.
+  // LIB-22/23/24: a month of an instance's releases, Monday-first weeks in the browser's time zone; each entry links to its item.
   // load gets the query (start=&end=) for the grid's range, a day wider each side so date-only releases near the edges are not lost.
-  let { id, app, load }: { id: string; app: 'Sonarr' | 'Radarr'; load: (query: string) => Promise<CalendarEntry[]> } = $props();
+  let { id, app, load }: { id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; load: (query: string) => Promise<CalendarEntry[]> } = $props();
   const firstOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
   let month = $state(untrack(() => months[id]) ?? firstOf(new Date()));
   $effect(() => {
@@ -134,6 +134,7 @@
   .ep:hover { background: var(--hover); }
   .ep.good { border-left-color: var(--good); }
   .ep.bad { border-left-color: var(--error); }
+  .ep.warn { border-left-color: var(--warning); }
   .ep.muted .show { color: var(--muted); }
   .show, .meta { overflow: hidden; text-overflow: ellipsis; }
   .meta { font-size: 0.72rem; }
