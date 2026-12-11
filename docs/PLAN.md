@@ -85,6 +85,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S73 | Sonarr episode file quality and size | M5 Download clients | done |
 | S74 | Season quick links | M5 Download clients | done |
 | S75 | Log the cause of *arr connection errors | M5 Download clients | done |
+| S76 | Radarr movie file quality and size | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -564,6 +565,11 @@ Also in S28:
 - **Spec:** LOG-06
 - **Build:** `ArrClient.Send` logs transport failures (no status code) with their exception chain before rethrowing.
 - **Done when:** `ArrClientTests` check the Warning line (URL, error kind, inner message, no key); full suite passes.
+
+### S76 Radarr movie file quality and size
+- **Spec:** LIB-16
+- **Build:** the Radarr gallery tile's sub-line adds quality and size for downloaded movies.
+- **Done when:** UI build passes; the tiles checked in the browser.
 
 ---
 
