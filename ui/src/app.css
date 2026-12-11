@@ -332,6 +332,7 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
    over the size rules above; labelled buttons (MOB-05) keep their auto width. */
 @media (pointer: coarse) {
   :root { --control-h: 44px; }
+  input:not([type='checkbox'], [type='radio']), select, textarea { font-size: 16px; } /* MOB-15: under 16 px iOS Safari zooms in on focus */
   .icon-btn:not(:has(.icon-text)) { width: 44px; }
   .icon-btn { height: 44px; }
   .icon-btn.plain, .cap .icon-btn, .sab td .icon-btn, .sidebar .user .icon-btn { height: 40px; }

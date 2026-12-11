@@ -134,7 +134,7 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ### Forms and inputs
 
-- [ ] **MOB-15 Inputs are 14.25 px, so iOS Safari zooms in on focus.** `app.css:77` (`font-size: 0.95rem` on a 15 px root)
+- [x] **MOB-15 Inputs are 14.25 px, so iOS Safari zooms in on focus.** `app.css:77` (`font-size: 0.95rem` on a 15 px root)
   - This affects every text, password, number and search input, every select and every textarea. Seen on Login,
     Setup, Settings, the instance forms, History, Logs and Scheduling. Global search is fine at 16.5 px.
   - Fix: `@media (pointer: coarse) { input, select, textarea { font-size: 16px } }`. The `.small` on the Upgrades
