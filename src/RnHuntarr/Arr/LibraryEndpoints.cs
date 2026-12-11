@@ -16,6 +16,16 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null);
+/// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
+public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
+    bool HasFile, bool Monitored, SonarrSeriesTitle? Series);
+public sealed record SonarrSeriesTitle(string? Title);
+public sealed record SonarrCalendarEpisode(int Id, int SeriesId, string? SeriesTitle, int SeasonNumber, int EpisodeNumber, string? Title,
+    DateTimeOffset? AirDateUtc, bool HasFile, bool Monitored)
+{
+    public static SonarrCalendarEpisode From(SonarrCalendarIn e) =>
+        new(e.Id, e.SeriesId, e.Series?.Title, e.SeasonNumber, e.EpisodeNumber, e.Title, e.AirDateUtc, e.HasFile, e.Monitored);
+}
 public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality); // same quality shape as Radarr's
 
 public sealed record RadarrQualityName(string? Name);
@@ -58,7 +68,7 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..21: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..22: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -93,6 +103,20 @@ public static partial class LibraryEndpoints
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with { Quality = f.Quality?.Quality?.Name, Size = f.Size } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
             }));
+
+        // LIB-22: the episodes airing between two instants (the browser sends its local month grid), unmonitored included.
+        app.MapGet("/api/instances/{id:guid}/calendar", (Guid id, DateTimeOffset? start, DateTimeOffset? end, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) =>
+        {
+            if (start is not { } from || end is not { } to || to <= from || to - from > TimeSpan.FromDays(62))
+                return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]>
+                    { ["end"] = ["start and end are required; end must be after start and at most 62 days later."] }));
+            return With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<SonarrCalendarIn>>(
+                        $"calendar?start={from.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}&end={to.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}&unmonitored=true&includeSeries=true", ct))
+                    .Select(SonarrCalendarEpisode.From)
+                    .OrderBy(e => e.AirDateUtc).ThenBy(e => e.SeriesTitle, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.EpisodeNumber).ToList()));
+        });
 
         app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>

@@ -19,6 +19,14 @@ export async function instanceName(id: string, appTitle: string): Promise<string
   return name === appTitle ? '' : name;
 }
 
+/** A Sonarr episode's status (LIB-02), on the season page and the calendar (LIB-22). */
+export function episodeState(e: { has_file: boolean; monitored: boolean; air_date_utc: string | null }): [string, Tone] {
+  if (e.has_file) return ['Downloaded', 'good'];
+  if (!e.monitored) return ['Unmonitored', 'muted'];
+  if (!e.air_date_utc || new Date(e.air_date_utc) > new Date()) return ['Unaired', 'muted'];
+  return ['Missing', 'bad'];
+}
+
 export const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : '—');
 /** Sonarr seasons in order, specials (season 0) last. */

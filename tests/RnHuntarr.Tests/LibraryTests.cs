@@ -63,6 +63,12 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "trackfile?albumId=20" ? Json("""[{"id": 301}, {"id": 302}]""")
             : path == "trackfile?albumId=21" ? Json("[]")
             : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
+            : path == "calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true&includeSeries=true" ? Json("""
+                [{"id": 9, "seriesId": 7, "seasonNumber": 2, "episodeNumber": 1, "title": "Later", "airDateUtc": "2026-12-20T01:00:00Z",
+                  "hasFile": false, "monitored": false, "series": {"title": "Firefly"}},
+                 {"id": 8, "seriesId": 3, "seasonNumber": 1, "episodeNumber": 4, "title": "Sooner", "airDateUtc": "2026-12-03T20:00:00Z",
+                  "hasFile": true, "monitored": true, "series": {"title": "Andor"}}]
+                """)
             : path == "release?episodeId=102" ? Json("""
                 [{"guid": "abc", "indexerId": 4, "indexer": "NZBgeek", "title": "Firefly.S01E02.1080p.WEB-DL", "size": 2147483648,
                   "ageHours": 30.5, "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}, "protocol": "usenet", "approved": true,
@@ -299,6 +305,23 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
         var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "EpisodeSearch", "episodeIds": [101]}"""), JsonNode.Parse(post.Body!)), post.Body);
+    }
+
+    [Fact] // LIB-22
+    public async Task Calendar_lists_episodes_in_the_range_with_their_show_in_air_order()
+    {
+        var id = await Create("sonarr");
+        var episodes = (await _http.GetFromJsonAsync<JsonArray>(
+            $"/api/instances/{id}/calendar?start=2026-11-30T02:00:00%2B02:00&end=2027-01-11T00:00:00Z"))!;
+        Assert.Equal([8, 9], episodes.Select(e => (int)e!["id"]!));
+        Assert.Equal("Andor", (string?)episodes[0]!["series_title"]);
+        Assert.Equal(3, (int)episodes[0]!["series_id"]!);
+        Assert.False((bool)episodes[1]!["monitored"]!);
+
+        using var tooLong = await _http.GetAsync($"/api/instances/{id}/calendar?start=2026-01-01T00:00:00Z&end=2026-06-01T00:00:00Z");
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        using var missing = await _http.GetAsync($"/api/instances/{id}/calendar?start=2026-01-01T00:00:00Z");
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
     }
 
     [Fact] // LIB-17

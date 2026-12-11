@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, get, post, message } from '../../lib/api';
-  import { bySeason, cover, date, gb, type ArrImage, type Tone } from '../../lib/library';
+  import { bySeason, cover, date, episodeState, gb, type ArrImage } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
@@ -26,12 +26,6 @@
     Promise.all([get<Series>(`/api/instances/${id}/series/${seriesId}`).then((s) => (series = s)), loadEpisodes()]).catch((e) => (error = message(e)));
   });
 
-  function episodeState(e: Episode): [string, Tone] {
-    if (e.has_file) return ['Downloaded', 'good'];
-    if (!e.monitored) return ['Unmonitored', 'muted'];
-    if (!e.air_date_utc || new Date(e.air_date_utc) > new Date()) return ['Unaired', 'muted'];
-    return ['Missing', 'bad'];
-  }
   const title = $derived(season === '0' ? 'Specials' : `Season ${season}`);
   const code = (e: Episode) => `S${String(e.season_number).padStart(2, '0')}E${String(e.episode_number).padStart(2, '0')}`;
 

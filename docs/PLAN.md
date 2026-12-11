@@ -91,6 +91,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S79 | Radarr interactive search | M5 Download clients | done |
 | S80 | Sortable release list | M5 Download clients | done |
 | S81 | Lidarr interactive search | M5 Download clients | done |
+| S82 | Sonarr release calendar | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -600,6 +601,11 @@ Also in S28:
 - **Spec:** LIB-21
 - **Build:** an album releases endpoint; the grab accepts Lidarr; `ReleasePicker` on `LidarrAlbum.svelte`.
 - **Done when:** `LibraryTests` cover the album list and grab on `/api/v1`; UI build passes; the album modal checked in the browser.
+
+### S82 Sonarr release calendar
+- **Spec:** LIB-22
+- **Build:** a calendar endpoint over Sonarr's `calendar`; `SonarrCalendar.svelte` (month grid, agenda on narrow screens) at `/sonarr/<id>/calendar`, linked from the shows gallery; `episodeState` moved to `lib/library.ts` for the season page and calendar.
+- **Done when:** `LibraryTests` cover the range, show titles, order and the 400s; UI build passes; month grid, paging, links, the unmonitored toggle and the mobile agenda checked in the browser.
 
 ---
 
