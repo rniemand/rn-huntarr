@@ -43,7 +43,8 @@
   .art { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: var(--radius-sm); overflow: hidden;
     background: var(--panel-2); border: 1px solid var(--border); transition: transform 0.15s ease, border-color 0.15s ease; }
   .art.square { aspect-ratio: 1; }
-  .tile:hover .art, .tile:focus-visible .art { transform: translateY(-2px); border-color: var(--accent); }
+  .tile:focus-visible .art { transform: translateY(-2px); border-color: var(--accent); }
+  @media not ((hover: none) and (pointer: coarse)) { .tile:hover .art { transform: translateY(-2px); border-color: var(--accent); } } /* MOB-12 */
   img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .blank { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.75rem; text-align: center; color: var(--muted); }
   .on-art { position: absolute; top: 0.4rem; right: 0.4rem; background: var(--panel); }

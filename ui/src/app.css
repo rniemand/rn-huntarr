@@ -88,7 +88,7 @@ select {
 select option, select optgroup { background: var(--panel-2); color: var(--text); }
 input[type='number'] { appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { appearance: none; margin: 0; }
-:is(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--border-strong); }
+@media not ((hover: none) and (pointer: coarse)) { :is(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--border-strong); } } /* MOB-12: a tap must not leave hover styles stuck on touch screens */
 :is(input, select, textarea):focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 :is(input, select, textarea):disabled { opacity: 0.5; cursor: not-allowed; }
 ::placeholder { color: color-mix(in srgb, var(--muted) 65%, transparent); }
@@ -104,17 +104,17 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
   border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
   transition: background-color var(--ease), border-color var(--ease), color var(--ease), opacity var(--ease), transform 0.08s ease;
 }
-:where(button:hover:not(:disabled)) { background: var(--hover); border-color: var(--border-strong); }
+@media not ((hover: none) and (pointer: coarse)) { :where(button:hover:not(:disabled)) { background: var(--hover); border-color: var(--border-strong); } }
 :where(button:active:not(:disabled)) { transform: translateY(1px); }
 /* Icon-only buttons (IconButton.svelte); the tooltip says what they do. */
 .icon-btn { display: inline-grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--panel-2); color: var(--text); transition: border-color var(--ease), color var(--ease), background-color var(--ease); }
-.icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.icon-btn.primary:hover:not(:disabled) { color: var(--accent-text); }
-.icon-btn.danger:hover:not(:disabled) { border-color: var(--error); color: var(--error); }
+@media not ((hover: none) and (pointer: coarse)) { .icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); } }
+@media not ((hover: none) and (pointer: coarse)) { .icon-btn.primary:hover:not(:disabled) { color: var(--accent-text); } }
+@media not ((hover: none) and (pointer: coarse)) { .icon-btn.danger:hover:not(:disabled) { border-color: var(--error); color: var(--error); } }
 .icon-row { display: flex; align-items: center; gap: 0.35rem; }
 /* Per-item actions in table rows and item pages: the icon alone, coloured on hover, so rows stay compact. */
 .icon-btn.plain { width: 1.6rem; height: 1.6rem; border-color: transparent; background: transparent; color: var(--muted); }
-.icon-btn.plain:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
+@media not ((hover: none) and (pointer: coarse)) { .icon-btn.plain:hover:not(:disabled) { border-color: transparent; background: var(--hover); } }
 .icon-btn.plain[aria-pressed='true'] { color: var(--accent); }
 /* MOB-05: key actions get a short visible label on narrow screens, where there is no hover tooltip. */
 .icon-btn .icon-text { display: none; }
@@ -130,12 +130,12 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
 .tooltip.show { opacity: 1; }
 .tooltip-inner { max-width: 16rem; padding: 0.3rem 0.55rem; border-radius: 6px; background: var(--tooltip-bg); border: 1px solid var(--border); color: var(--text); }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); border-color: color-mix(in srgb, var(--accent) 85%, white); }
+@media not ((hover: none) and (pointer: coarse)) { button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); border-color: color-mix(in srgb, var(--accent) 85%, white); } }
 button.danger { background: transparent; color: var(--error); border-color: color-mix(in srgb, var(--error) 40%, var(--border)); }
-button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 12%, transparent); border-color: var(--error); }
+@media not ((hover: none) and (pointer: coarse)) { button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 12%, transparent); border-color: var(--error); } }
 button:disabled { opacity: 0.45; cursor: default; }
 button.link { display: inline; min-height: 0; background: none; border: none; padding: 0; color: var(--accent); font-weight: 400; text-align: left; }
-button.link:hover:not(:disabled) { text-decoration: underline; }
+@media not ((hover: none) and (pointer: coarse)) { button.link:hover:not(:disabled) { text-decoration: underline; } }
 button.link.danger { color: var(--error); }
 
 /* Tables: compact rows, a quiet uppercase header and a row hover. */
@@ -143,7 +143,7 @@ table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 th, td { text-align: left; padding: 0.3rem 0.6rem; border-bottom: 1px solid var(--border); }
 th { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 tbody tr { transition: background-color var(--ease); }
-tbody tr:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+@media not ((hover: none) and (pointer: coarse)) { tbody tr:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); } }
 tbody tr:last-child td { border-bottom: none; }
 
 .steps { display: flex; gap: 0.5rem; list-style: none; padding: 0; margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
@@ -155,12 +155,12 @@ tbody tr:last-child td { border-bottom: none; }
 .shell { display: grid; grid-template-columns: 14rem 1fr; min-height: 100vh; }
 .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 1rem 0.75rem; gap: 0.15rem; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .sidebar a { color: var(--text); text-decoration: none; padding: 0.4rem 0.6rem; border-radius: var(--radius-sm); transition: background-color var(--ease), color var(--ease); }
-.sidebar a:hover { background: var(--panel-2); }
+@media not ((hover: none) and (pointer: coarse)) { .sidebar a:hover { background: var(--panel-2); } }
 .sidebar a.active { background: var(--panel-2); color: var(--accent); }
 .sidebar a.sub { padding-left: 1.4rem; display: flex; align-items: center; gap: 0.5rem; }
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */
 .sidebar .nav-search { display: flex; align-items: center; gap: 0.5rem; min-height: 0; padding: 0.4rem 0.6rem; background: none; border: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; }
-.sidebar .nav-search:hover { background: var(--panel-2); }
+@media not ((hover: none) and (pointer: coarse)) { .sidebar .nav-search:hover { background: var(--panel-2); } }
 .sidebar .nav-search kbd { margin-left: auto; font-family: inherit; }
 /* Bootstrap Icons via lib/icons.ts; the URL is set as mask-image inline. */
 .icon { display: inline-block; flex: none; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; }
@@ -171,9 +171,9 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar .project-links .version { grid-column: 2; grid-row: 1; align-self: center; padding-right: 0.6rem; }
 .sidebar .project-links a { grid-column: 1; }
 .sidebar .project-links a { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0.6rem; }
-.sidebar .project-links a:hover { color: var(--text); }
+@media not ((hover: none) and (pointer: coarse)) { .sidebar .project-links a:hover { color: var(--text); } }
 .sidebar .theme { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; font-weight: 400; min-height: 0; margin: 0 -0.6rem 0.4rem; padding: 0.3rem 0.6rem; background: none; border: none; color: var(--muted); font-size: 0.85rem; text-align: left; }
-.sidebar .theme:hover { color: var(--text); background: var(--panel-2); }
+@media not ((hover: none) and (pointer: coarse)) { .sidebar .theme:hover { color: var(--text); background: var(--panel-2); } }
 .sidebar .user { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .sidebar .user .icon-btn { width: 1.6rem; height: 1.6rem; }
 .sidebar .footer { margin-top: auto; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem; border-top: 1px solid var(--border); }
@@ -219,7 +219,8 @@ fieldset.card + fieldset.card { margin-top: 0; }
   border: 1px solid var(--border); color: var(--muted); font-size: 0.7rem; cursor: help; vertical-align: middle;
   padding: 0; min-height: 0; background: none; line-height: 1; transition: color var(--ease), border-color var(--ease);
 }
-.help:hover, .help:focus-visible, .help[aria-expanded='true'] { color: var(--text); border-color: var(--border-strong); }
+.help:focus-visible, .help[aria-expanded='true'] { color: var(--text); border-color: var(--border-strong); }
+@media not ((hover: none) and (pointer: coarse)) { .help:hover { color: var(--text); border-color: var(--border-strong); } }
 .help::before { content: ''; position: absolute; inset: -13px; } /* MOB-06: a 44 px tap area around the 18 px marker */
 /* MOB-06: Help.svelte shifts it sideways (margin-left) to keep it 8 px inside the screen. */
 .help-pop {
@@ -239,7 +240,7 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
 .tabs [role='tab'] { flex: none; min-height: 0; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 0.5rem 0.9rem; color: var(--muted); margin-bottom: -1px; transition: color var(--ease), border-color var(--ease); }
 .tabs [role='tab'][aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
-.tabs [role='tab']:hover { color: var(--text); }
+@media not ((hover: none) and (pointer: coarse)) { .tabs [role='tab']:hover { color: var(--text); } }
 dialog.modal { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; width: min(40rem, calc(100vw - 2rem)); box-shadow: 0 20px 50px rgb(0 0 0 / 0.5); }
 dialog.modal.wide { width: min(72rem, calc(100vw - 2rem)); }
 dialog.modal::backdrop { background: rgb(0 0 0 / 0.6); backdrop-filter: blur(2px); }
@@ -250,7 +251,7 @@ dialog.modal[open]::backdrop { animation: fade-in 0.16s ease-out; }
 dialog.modal .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
 dialog.modal form .actions:last-child { justify-content: flex-end; }
 dialog.modal .close { min-height: 0; background: none; border: none; font-size: 1.4rem; line-height: 1; padding: 0.1rem 0.4rem; color: var(--muted); }
-dialog.modal .close:hover { color: var(--text); }
+@media not ((hover: none) and (pointer: coarse)) { dialog.modal .close:hover { color: var(--text); } }
 .apps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; } /* minmax: let wide tables scroll inside a card instead of widening the page (MOB-01) */
 .card-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin: 0.6rem 0 0; padding-top: 0.6rem; border-top: 1px solid var(--border); }
 .card-stats div { text-align: center; }
@@ -260,8 +261,8 @@ dialog.modal .close:hover { color: var(--text); }
 .sab + .apps { margin-top: 0.75rem; } /* the Home SABnzbd card sits above the app grid */
 .app-card { padding: 0.85rem 1rem; transition: border-color var(--ease), box-shadow var(--ease), background-color var(--ease); }
 /* The whole card lights up on hover; table rows inside it get a stronger hover of their own, so they still stand out. */
-.app-card:hover { background: color-mix(in srgb, var(--hover) 35%, var(--panel)); border-color: var(--border-strong); box-shadow: 0 4px 16px rgb(0 0 0 / 0.3); }
-.app-card tbody tr:hover { background: var(--hover); }
+@media not ((hover: none) and (pointer: coarse)) { .app-card:hover { background: color-mix(in srgb, var(--hover) 35%, var(--panel)); border-color: var(--border-strong); box-shadow: 0 4px 16px rgb(0 0 0 / 0.3); } }
+@media not ((hover: none) and (pointer: coarse)) { .app-card tbody tr:hover { background: var(--hover); } }
 .app-card .cap { display: flex; flex-direction: column; gap: 0.2rem; }
 .app-card .last { margin: 0.35rem 0 0; }
 /* The card's footer stats: full width, a shade darker than the card, flush with its bottom edge. */
@@ -274,7 +275,7 @@ dialog.modal .close:hover { color: var(--text); }
 /* Card tabs are a compact segmented control, so they read as tabs inside the card rather than another rule. */
 .app-card .tabs { display: inline-flex; width: fit-content; max-width: 100%; gap: 2px; margin: 0.35rem 0 0.6rem; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); }
 .app-card .tabs [role='tab'] { border: none; border-radius: calc(var(--radius-sm) - 2px); margin: 0; padding: 0.3rem 0.85rem; font-size: 0.85rem; transition: color var(--ease), background var(--ease); }
-.app-card .tabs [role='tab']:hover { background: var(--hover); }
+@media not ((hover: none) and (pointer: coarse)) { .app-card .tabs [role='tab']:hover { background: var(--hover); } }
 .app-card .tabs [role='tab'][aria-selected='true'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .app-card.unconfigured { opacity: 0.55; }
 .sab .daily-limit { margin: 0.4rem 0 0.2rem; }

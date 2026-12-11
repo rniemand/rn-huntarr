@@ -131,7 +131,7 @@
     display: flex; flex-direction: column; padding: 0.15rem 0.35rem; border-radius: 4px; font-size: 0.78rem; line-height: 1.3;
     color: var(--text); text-decoration: none; background: var(--panel-2); border-left: 3px solid var(--muted); white-space: nowrap; overflow: hidden;
   }
-  .ep:hover { background: var(--hover); }
+  @media not ((hover: none) and (pointer: coarse)) { .ep:hover { background: var(--hover); } } /* MOB-12 */
   .ep.good { border-left-color: var(--good); }
   .ep.bad { border-left-color: var(--error); }
   .ep.warn { border-left-color: var(--warning); }

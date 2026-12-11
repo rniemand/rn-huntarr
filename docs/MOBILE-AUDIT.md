@@ -109,7 +109,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     Failed.
   - `components/ArrUpgrades.svelte:115`, `components/HistoryTable.svelte:32`: the "Open in …" `title` on links. Fine,
     because the link text says what it is.
-- [ ] **MOB-12 `:hover` styles stick after a tap.** `app.css:107,111,117,250`, `components/PosterTile.svelte:46`
+- [x] **MOB-12 `:hover` styles stick after a tap.** `app.css:107,111,117,250`, `components/PosterTile.svelte:46`
   - On touch, the tapped card or button stays in its hover state (the app card lights up and lifts a shadow; posters
     lift by 2 px).
   - Fix: wrap the decorative hover rules in `@media (hover: hover)`.
