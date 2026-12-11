@@ -5,6 +5,7 @@
   import { same } from '../lib/settings';
   import type { SabInstance } from '../lib/sabnzbd';
   import Help from './Help.svelte';
+  import Modal from './Modal.svelte';
 
   let {
     instance,
@@ -80,8 +81,11 @@
     });
   }
 
-  function remove() {
-    if (!confirm(`Remove ${base.name}? Only its connection settings here are deleted; SABnzbd itself is not changed.`)) return; // UI-06
+  let removing = $state(false); // MOB-27: asked in the app's Modal (UI-06)
+
+  function remove(e: SubmitEvent) {
+    e.preventDefault();
+    removing = false;
     run(async () => {
       await api('DELETE', `/api/sabnzbd/instances/${base.id}`);
       setDirty(cardId, false);
@@ -146,8 +150,18 @@
     <div class="actions">
       <button class="primary" disabled={!dirty || busy}>{isNew ? 'Add SABnzbd' : 'Save'}</button>
       <button type="button" disabled={!dirty || busy} onclick={reset}>{isNew ? 'Discard' : 'Reset'}</button>
-      {#if !isNew}<button type="button" class="danger" disabled={busy} onclick={remove}>Remove</button>{/if}
+      {#if !isNew}<button type="button" class="danger" disabled={busy} onclick={() => (removing = true)}>Remove</button>{/if}
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </div>
   </form>
 </section>
+
+<Modal bind:open={removing} title="Remove instance">
+  <form onsubmit={remove}>
+    <p>Remove {base.name}? Only its connection settings here are deleted; SABnzbd itself is not changed.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (removing = false)}>Cancel</button>
+      <button class="danger">Remove</button>
+    </div>
+  </form>
+</Modal>

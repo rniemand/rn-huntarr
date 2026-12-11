@@ -8,6 +8,7 @@
   } from '../lib/settings';
   import SearchFields from './SearchFields.svelte';
   import Help from './Help.svelte';
+  import Modal from './Modal.svelte';
 
   let {
     app,
@@ -118,9 +119,11 @@
     });
   }
 
-  function remove() {
-    // UI-06: destructive actions ask first.
-    if (!confirm(`Remove ${base.name}? Its search state and stats are deleted; its history stays.`)) return;
+  let removing = $state(false); // MOB-27: asked in the app's Modal (UI-06)
+
+  function remove(e: SubmitEvent) {
+    e.preventDefault();
+    removing = false;
     run(async () => {
       await api('DELETE', `/api/instances/${base.id}`);
       setDirty(cardId, false);
@@ -218,8 +221,18 @@
         title={dirty ? 'Save first' : 'Start a cycle now'}>Run now</button>
       <button type="button" disabled={busy} onclick={resetState}
         title="Forget which items were searched recently, so all become eligible again">Reset state</button>
-      <button type="button" class="danger" disabled={busy} onclick={remove}>Remove</button>
+      <button type="button" class="danger" disabled={busy} onclick={() => (removing = true)}>Remove</button>
     {/if}
     {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
   </div>
 </form>
+
+<Modal bind:open={removing} title="Remove instance">
+  <form onsubmit={remove}>
+    <p>Remove {base.name}? Its search state and stats are deleted; its history stays.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (removing = false)}>Cancel</button>
+      <button class="danger">Remove</button>
+    </div>
+  </form>
+</Modal>

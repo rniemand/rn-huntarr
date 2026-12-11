@@ -7,6 +7,7 @@
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import Modal from '../components/Modal.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
@@ -145,8 +146,11 @@
     status = '';
   }
 
-  async function resetAllState() {
-    if (!confirm('Reset the search state of every instance? Every item becomes eligible to be searched again.')) return;
+  let resettingState = $state(false); // MOB-27: asked in the app's Modal (UI-06)
+
+  async function resetAllState(e: SubmitEvent) {
+    e.preventDefault();
+    resettingState = false;
     try {
       const r = await post<{ deleted: number }>('/api/state/reset');
       stateNote = `Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).`;
@@ -231,7 +235,7 @@
         {/if}
       {/if}
       <div class="actions">
-        <button type="button" class="danger" onclick={resetAllState}>Reset all state</button>
+        <button type="button" class="danger" onclick={() => (resettingState = true)}>Reset all state</button>
         {#if stateNote}<span class="small" role="status">{stateNote}</span>{/if}
       </div>
     </fieldset>
@@ -269,6 +273,16 @@
     </div>
   </form>
 {/if}
+
+<Modal bind:open={resettingState} title="Reset all state">
+  <form onsubmit={resetAllState}>
+    <p>Reset the search state of every instance? Every item becomes eligible to be searched again.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (resettingState = false)}>Cancel</button>
+      <button class="danger">Reset</button>
+    </div>
+  </form>
+</Modal>
 
 <style>
   .settings { gap: 1rem; max-width: 60rem; }

@@ -6,6 +6,7 @@
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import Modal from '../components/Modal.svelte';
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrUpgrades from '../components/ArrUpgrades.svelte';
@@ -100,9 +101,14 @@
     act(() => post(`/api/instances/${i.instance_id}/import`), `${i.name} is importing from ${i.import_path}.`);
   const resume = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/resume`), `Resumed ${i.name}.`);
 
-  function resetStats(i?: InstanceStatus) {
-    const what = i ? `${i.name} counters` : 'all counters';
-    if (!confirm(`Reset ${what} to zero? This cannot be undone.`)) return;
+  // MOB-27: asked in the app's Modal (UI-06); { i } is one instance, {} is all.
+  let resetting = $state<{ i?: InstanceStatus } | null>(null);
+  const resetWhat = $derived(resetting?.i ? `${resetting.i.name} counters` : 'all counters');
+
+  function resetStats(e: SubmitEvent) {
+    e.preventDefault();
+    const i = resetting?.i, what = resetWhat;
+    resetting = null;
     act(() => post('/api/stats/reset', i ? { instance_id: i.instance_id } : {}), `Reset ${what}.`);
   }
 
@@ -153,7 +159,7 @@
 
 <div class="page-head">
   <h1>Home</h1>
-  <button class="link small" onclick={() => resetStats()}>Reset all counters</button>
+  <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
@@ -196,7 +202,7 @@
               {:else}
                 <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
               {/if}
-              <IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => resetStats(i)} />
+              <IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => (resetting = { i })} />
             </div>
           {:else}
             <h2>{appTitles[app]}</h2>
@@ -255,3 +261,13 @@
     {/each}
   </div>
 {/if}
+
+<Modal bind:open={() => resetting !== null, (v) => { if (!v) resetting = null; }} title="Reset counters">
+  <form onsubmit={resetStats}>
+    <p>Reset {resetWhat} to zero? This cannot be undone.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (resetting = null)}>Cancel</button>
+      <button class="danger">Reset</button>
+    </div>
+  </form>
+</Modal>

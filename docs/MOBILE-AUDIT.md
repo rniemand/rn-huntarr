@@ -195,8 +195,11 @@ Several items share a root cause, so the first few fixes clear a lot:
 - [x] **MOB-26 The library page head stacks the filter and the calendar button awkwardly.** `pages/library/SonarrShows.svelte:45-51` (and the Radarr and Lidarr equivalents)
   - At 375 px the "Show unmonitored" toggle takes a line of its own, then the filter (193 px) and the calendar icon.
   - Fix: make the filter `flex: 1` so it fills the row, and keep the toggle on its own line.
-- [ ] **MOB-27 `confirm()` dialogs** (Home reset counters, Remove instance, Reset state): native and fine on mobile. If the
+- [x] **MOB-27 `confirm()` dialogs** (Home reset counters, Remove instance, Reset state): native and fine on mobile. If the
   modals are redone (MOB-14), consider moving these to `Modal` for consistency (UI-06). Optional.
+  - Done: Home reset counters, Remove instance (arr and SABnzbd cards) and Settings Reset all state use `Modal` with
+    Cancel and a danger confirm button, same wording. History Clear, Scheduling Delete, the card Reset state and the
+    unsaved-changes guard still use `confirm()`.
 
 ## Checked and fine
 
