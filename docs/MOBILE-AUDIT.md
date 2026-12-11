@@ -168,10 +168,12 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ## Polish
 
-- [ ] **MOB-20 Safe-area insets (notch, home indicator).** `index.html:5`, `app.css:175,150,277`
+- [x] **MOB-20 Safe-area insets (notch, home indicator).** `index.html:5`, `app.css:175,150,277`
   - Nothing uses `env(safe-area-inset-*)`. With today's viewport meta (no `viewport-fit=cover`) iOS letterboxes, so
     nothing is hidden. If MOB-21 (standalone) is done, add `viewport-fit=cover` and pad the topbar (`padding-top`), the
     sidebar, and the Settings sticky save bar (`pages/Settings.svelte:277`, `padding-bottom`).
+  - Done ahead of MOB-21: `viewport-fit=cover`, with the insets added to the topbar, sidebar, page content (both
+    layouts, so landscape is covered), sign-in screens, phone bottom-sheet modals, global search and the save bar.
 - [ ] **MOB-21 Add to Home Screen.** `index.html`: there is no `theme-color` and no apple-touch-icon or manifest. That's
   optional, but cheap: `<meta name="theme-color" content="#1a1f25">` for the browser bar alone helps.
 - [ ] **MOB-22 Scrolling tab strips give no sign that they scroll.** `app.css:226` (`scrollbar-width: none`)

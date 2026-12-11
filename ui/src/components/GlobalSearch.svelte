@@ -133,7 +133,7 @@
   .hint { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--border); }
   /* MOB-13: on a phone the dialog sits at the top, so it doesn't jump as results arrive and the keyboard covers less */
   @media (max-width: 600px) {
-    .global-search { margin: 0.5rem auto auto; width: calc(100vw - 1rem); }
+    .global-search { margin: calc(0.5rem + env(safe-area-inset-top)) auto auto; width: calc(100vw - 1rem); }
     ul { max-height: 70dvh; }
   }
   @media (hover: none) and (pointer: coarse) { .hint { display: none; } } /* keyboard hints mean nothing on touch */
