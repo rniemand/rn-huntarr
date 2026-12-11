@@ -96,6 +96,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S84 | Lidarr release calendar | M5 Download clients | done |
 | S85 | Calendar link on every library page | M5 Download clients | done |
 | S86 | Global search | M5 Download clients | done |
+| S87 | Automatic and manual search on Upgrades rows | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -630,6 +631,11 @@ Also in S28:
 - **Spec:** LIB-26
 - **Build:** `Arr/SearchEndpoints.cs`: a singleton `SearchIndex` (per-instance library snapshot, 10 min; failures 1 min) and `GET /api/search`; `components/GlobalSearch.svelte` in `Layout`, opened with Ctrl+Space.
 - **Done when:** `SearchTests` cover matching, ranking, the cap of 10, links and paths, and a failing instance; UI build passes; the dialog, keyboard use and navigation checked in the browser.
+
+### S87 Automatic and manual search on Upgrades rows
+- **Spec:** UPG-03
+- **Build:** `ArrUpgrades.svelte` reuses the library search endpoints and `ReleasePicker`; no API change.
+- **Done when:** UI build passes; both searches and a grab checked in the browser against a stand-in Radarr.
 
 ---
 

@@ -4,6 +4,7 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
+  import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
 
   // UPG-01/02: the Upgrades tab of a Home app card (the card's primary instance, HOME-01): every item the upgrade hunt
@@ -67,6 +68,21 @@
     }
   }
 
+  // UPG-03: upgrade one item now, as the *arrs offer it: an automatic search (the *arr grabs the best release) or a
+  // manual one (the release list, LIB-17/19/21). Manual searches: not capped, not in History.
+  const kind: Record<AppName, string> = { sonarr: 'episodes', radarr: 'movies', lidarr: 'albums' };
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  let picking = $state<ReleaseSearch | null>(null);
+
+  async function searchNow(item: Item) {
+    try {
+      await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
+      note = { ok: true, text: `Search started for ${item.name}.` };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    }
+  }
+
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 </script>
 
@@ -101,6 +117,9 @@
               </td>
               <td class="muted">{day(item.date)}</td>
               <td class="row-action">
+                <IconButton icon={icons.search} label={`Automatic search: ${appTitles[app]} grabs the best release`} onclick={() => searchNow(item)} />
+                <IconButton icon={icons.releases} label="Manual search: pick the release"
+                  onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
                 <IconButton icon={icons.ignore} tone="danger" label={`Stop upgrading: unmonitor in ${appTitles[app]}`} disabled={busy}
                   onclick={() => { ignoreError = ''; ignoring = item; }} />
               </td>
@@ -114,12 +133,15 @@
     <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
     <span class="muted">Page {current} of {pages}</span>
     <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />
+    {#if note}<span class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     <span class="spacer"></span>
     <span class="muted" role="status">
       {search.trim() ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} pending upgrade
     </span>
   </div>
 {/if}
+
+<ReleasePicker instanceId={id} app={appTitles[app] as 'Sonarr' | 'Radarr' | 'Lidarr'} bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
 
 <Modal bind:open={() => ignoring !== null, (v) => { if (!v) ignoring = null; }} title="Ignore upgrade">
   <form onsubmit={confirmIgnore}>
@@ -142,7 +164,7 @@
   /* Compact rows: the icon button sets the row height, so shrink it here. */
   .upg td { padding-block: 0.15rem; }
   .upg :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
-  .row-action { width: 1%; text-align: right; }
+  .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .item-name { word-break: break-word; }
   .table-wrap { overflow-x: auto; }
   .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
