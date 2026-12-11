@@ -86,6 +86,8 @@ and this plan disagree, the spec wins; fix the plan.
 | S74 | Season quick links | M5 Download clients | done |
 | S75 | Log the cause of *arr connection errors | M5 Download clients | done |
 | S76 | Radarr movie file quality and size | M5 Download clients | done |
+| S77 | Sonarr interactive search | M5 Download clients | done |
+| S78 | Season count on show posters | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -571,12 +573,23 @@ Also in S28:
 - **Build:** the Radarr gallery tile's sub-line adds quality and size for downloaded movies.
 - **Done when:** UI build passes; the tiles checked in the browser.
 
+### S77 Sonarr interactive search
+- **Spec:** LIB-17
+- **Build:** release list and grab endpoints in `LibraryEndpoints`, `ArrClient.Post`; a release modal on `SonarrSeason.svelte`; `Modal` gets a `wide` option.
+- **Done when:** `LibraryTests` cover listing, grabbing, the missing guid and the expired release; UI build passes; the modal checked in the browser.
+
+### S78 Season count on show posters
+- **Spec:** LIB-18
+- **Build:** a `corner` label on `PosterTile`, set by the Sonarr gallery.
+- **Done when:** UI build passes; the posters checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S77:** The grab sends only guid and indexer id: Sonarr finds the release in its search cache by those, as its own UI does. A release Sonarr can't map to the episode (its UI's "override" flow) is out of scope; Sonarr's error comes back as a 502 with its summary. Only Sonarr for now. Found on the way: tooltips inside a modal were drawn under it (Bootstrap put them on `<body>`, below the dialog's top layer); `tip` now puts them in the dialog.
 - **S75:** Added after a "Could not connect." seen twice against the stand-ins and never reproduced: that summary hid which of several transport failures it was. Logged once, in `ArrClient.Send`, so every caller (pages, engine, stats) gets it. An *arr that's down logs a Warning per failed request; the engine and stats already log a line per failure, so it roughly doubles those lines rather than adding new noise. SABnzbd's client is left alone: its API key is in the URL.
 - **S73:** The files come from `episodefile?seriesId=` (one more request, both fetched together) rather than `episode?includeEpisodeFile=true`, which older Sonarr v3 builds don't support. Quality and size sit in one column to keep the table compact.
 - **S72:** An album has a file per track, so delete removes them one `DELETE trackfile/{id}` at a time rather than with Lidarr's bulk endpoint, which needs a request body our client's `Delete` doesn't send; albums are tens of files, so the extra requests don't matter. If one fails part-way, the error shows and the rest stay; the reload shows what's left.

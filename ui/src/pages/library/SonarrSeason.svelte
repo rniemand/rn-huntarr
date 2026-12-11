@@ -6,8 +6,9 @@
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
+  import { tip } from '../../lib/tooltip';
 
-  // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size.
+  // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size. LIB-17: an interactive search, picking the release to grab.
   interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
   interface Series { id: number; title: string; seasons: Season[] | null; images: ArrImage[] | null; link: string | null }
   interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean; quality: string | null; size: number | null }
@@ -42,6 +43,45 @@
       note = { ok: false, text: message(err) };
     }
   }
+
+  interface Release {
+    guid: string; indexer_id: number; indexer: string | null; title: string | null; size: number; age_hours: number;
+    quality: string | null; protocol: string | null; seeders: number | null; leechers: number | null; approved: boolean;
+    rejections: string[]; custom_format_score: number;
+  }
+  let picking = $state<Episode | null>(null);
+  let releases = $state<Release[] | null>(null);
+  let releaseError = $state('');
+  let grabbing = $state<string | null>(null);
+
+  async function interactive(e: Episode) {
+    picking = e;
+    releases = null;
+    releaseError = '';
+    try {
+      const found = await get<Release[]>(`/api/instances/${id}/episodes/${e.id}/releases`);
+      if (picking === e) releases = found; // ignore a search the user has since closed or replaced
+    } catch (err) {
+      if (picking === e) releaseError = message(err);
+    }
+  }
+
+  async function grab(r: Release) {
+    if (!picking) return;
+    grabbing = r.guid;
+    releaseError = '';
+    try {
+      await post(`/api/instances/${id}/releases`, { guid: r.guid, indexer_id: r.indexer_id });
+      note = { ok: true, text: `Sent ${r.title ?? 'the release'} to the download client for ${code(picking)}.` };
+      picking = null;
+    } catch (err) {
+      releaseError = message(err);
+    } finally {
+      grabbing = null;
+    }
+  }
+
+  const age = (hours: number) => (hours < 24 ? `${Math.max(1, Math.round(hours))} h` : `${Math.round(hours / 24)} d`);
 
   let deleting = $state<Episode | null>(null);
   let deleteError = $state('');
@@ -104,6 +144,7 @@
               <div class="icon-row tight">
                 <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
                 <IconButton plain icon={icons.search} label={`Search for ${code(e)}`} onclick={() => search(e)} />
+                <IconButton plain icon={icons.releases} label={`Interactive search for ${code(e)}: pick the release`} onclick={() => interactive(e)} />
                 <IconButton plain icon={icons.trash} label={`Delete the file for ${code(e)}`} tone="danger" disabled={!e.has_file}
                   onclick={() => { deleteError = ''; deleting = e; }} />
               </div>
@@ -116,6 +157,44 @@
     </table>
   </div>
 {/if}
+
+<Modal wide bind:open={() => picking !== null, (v) => { if (!v) picking = null; }}
+  title={`Releases for ${series?.title ?? ''} ${picking ? code(picking) : ''}`}>
+  {#if releaseError}<p class="error small" role="alert">{releaseError}</p>{/if}
+  {#if releases === null}
+    {#if !releaseError}<p class="muted" role="status">Searching Sonarr's indexers… this can take a minute.</p>{/if}
+  {:else if releases.length === 0}
+    <p class="muted">No releases found.</p>
+  {:else}
+    <div class="releases">
+      <table class="small">
+        <thead><tr><th>Release</th><th>Indexer</th><th>Quality</th><th>Size</th><th>Age</th><th>Peers</th><th>Score</th><th></th></tr></thead>
+        <tbody>
+          {#each releases as r (r.indexer_id + r.guid)}
+            <tr>
+              <td class="title">
+                {r.title ?? ''}
+                {#if !r.approved}<span class="badge bad" use:tip={r.rejections.join('; ') || 'Rejected by Sonarr'}>Rejected</span>{/if}
+              </td>
+              <td class="muted">{r.indexer ?? ''}</td>
+              <td>{r.quality ?? ''}</td>
+              <td class="muted">{gb(r.size)}</td>
+              <td class="muted">{age(r.age_hours)}</td>
+              <td class="muted">{r.protocol === 'torrent' ? `${r.seeders ?? 0} / ${r.leechers ?? 0}` : ''}</td>
+              <td class="muted">{r.custom_format_score}</td>
+              <td>
+                <IconButton plain icon={icons.download} disabled={grabbing !== null}
+                  label={r.approved ? `Download ${r.title ?? 'this release'}` : `Download anyway (Sonarr rejected it: ${r.rejections.join('; ')})`}
+                  onclick={() => grab(r)} />
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+  <p class="muted small">In Sonarr's order: best first. Rejected releases can still be downloaded.</p>
+</Modal>
 
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete episode file">
   <form onsubmit={confirmDelete}>
@@ -130,6 +209,9 @@
 </Modal>
 
 <style>
+  .releases { max-height: 60vh; overflow: auto; }
+  .releases .title { word-break: break-all; }
+  .releases .badge { margin-left: 0.35rem; }
   .season-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
   .season-nav a { padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text); text-decoration: none; }
   .season-nav a:hover { border-color: var(--accent); color: var(--accent); }

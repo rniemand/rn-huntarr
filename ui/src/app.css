@@ -228,6 +228,7 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .tabs [role='tab'][aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 .tabs [role='tab']:hover { color: var(--text); }
 dialog.modal { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; width: min(40rem, calc(100vw - 2rem)); box-shadow: 0 20px 50px rgb(0 0 0 / 0.5); }
+dialog.modal.wide { width: min(72rem, calc(100vw - 2rem)); }
 dialog.modal::backdrop { background: rgb(0 0 0 / 0.6); backdrop-filter: blur(2px); }
 dialog.modal[open] { animation: modal-in 0.16s ease-out; }
 dialog.modal[open]::backdrop { animation: fade-in 0.16s ease-out; }

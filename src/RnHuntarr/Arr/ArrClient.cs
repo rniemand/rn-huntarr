@@ -128,6 +128,9 @@ public sealed class ArrClient
     /// <summary>A PUT whose response body is ignored.</summary>
     public Task Put(string path, object body, CancellationToken ct) => Send(HttpMethod.Put, path, body, ct, Ignore);
 
+    /// <summary>A POST whose response body is ignored.</summary>
+    public Task Post(string path, object body, CancellationToken ct) => Send(HttpMethod.Post, path, body, ct, Ignore);
+
     private static readonly Func<HttpContent, CancellationToken, Task<object?>> Ignore = (_, _) => Task.FromResult<object?>(null);
 
     private Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct) =>

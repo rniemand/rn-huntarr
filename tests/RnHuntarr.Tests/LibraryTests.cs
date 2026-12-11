@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using static RnHuntarr.Tests.FakeArr;
 
@@ -62,6 +63,16 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "trackfile?albumId=20" ? Json("""[{"id": 301}, {"id": 302}]""")
             : path == "trackfile?albumId=21" ? Json("[]")
             : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
+            : path == "release?episodeId=102" ? Json("""
+                [{"guid": "abc", "indexerId": 4, "indexer": "NZBgeek", "title": "Firefly.S01E02.1080p.WEB-DL", "size": 2147483648,
+                  "ageHours": 30.5, "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}, "protocol": "usenet", "approved": true,
+                  "rejections": [], "customFormatScore": 10},
+                 {"guid": "def", "indexerId": 5, "indexer": "Tracker", "title": "Firefly.S01E02.720p.HDTV", "size": 734003200,
+                  "ageHours": 9000, "quality": {"quality": {"id": 4, "name": "HDTV-720p"}}, "protocol": "torrent", "seeders": 12,
+                  "leechers": 3, "approved": false, "rejections": ["Existing file on disk is of equal or higher preference"],
+                  "customFormatScore": 0}]
+                """)
+            : path == "release" ? Json("{}")
             : path == "command" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "queued"}""")
             : path == "artist/2" ? Json(JsonNode.Parse(Artists)![0]!.ToJsonString())
             : path == "album/20" ? Json(JsonNode.Parse(Albums)![1]!.ToJsonString())
@@ -278,6 +289,38 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
         var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "EpisodeSearch", "episodeIds": [101]}"""), JsonNode.Parse(post.Body!)), post.Body);
+    }
+
+    [Fact] // LIB-17
+    public async Task Episode_releases_are_listed_and_grabbed_by_guid_and_indexer()
+    {
+        var id = await Create("sonarr");
+        var releases = (await _http.GetFromJsonAsync<JsonArray>($"/api/instances/{id}/episodes/102/releases"))!;
+        Assert.Equal(2, releases.Count);
+        Assert.Equal("WEBDL-1080p", (string?)releases[0]!["quality"]);
+        Assert.Equal(4, (int)releases[0]!["indexer_id"]!);
+        Assert.Equal(12, (int)releases[1]!["seeders"]!);
+        Assert.Equal("Existing file on disk is of equal or higher preference", (string?)releases[1]!["rejections"]![0]);
+
+        using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "abc", indexer_id = 4 });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.EndsWith("/api/v3/release", post.Url);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"guid": "abc", "indexerId": 4}"""), JsonNode.Parse(post.Body!)), post.Body);
+
+        using var bad = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "" , indexer_id = 4 });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact] // LIB-17
+    public async Task Grabbing_a_release_sonarr_no_longer_has_says_to_search_again()
+    {
+        var id = await Create("sonarr");
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "release" ? Task.FromResult(Status(HttpStatusCode.NotFound)) : respond(path, ct);
+        using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/releases", new { guid = "gone", indexer_id = 4 });
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Contains("search again", await res.Content.ReadAsStringAsync());
     }
 
     [Fact] // LIB-12

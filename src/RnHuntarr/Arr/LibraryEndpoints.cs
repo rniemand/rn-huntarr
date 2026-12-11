@@ -40,10 +40,24 @@ public sealed record LidarrTrackFile(int Id);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile);
 
+/// <summary>LIB-17: one release from a Sonarr interactive search, as Sonarr ranks it.</summary>
+public sealed record SonarrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
+    RadarrQuality? Quality, string? Protocol, int? Seeders, int? Leechers, bool Approved, List<string>? Rejections,
+    int CustomFormatScore);
+public sealed record SonarrRelease(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
+    string? Quality, string? Protocol, int? Seeders, int? Leechers, bool Approved, List<string> Rejections, int CustomFormatScore)
+{
+    public static SonarrRelease From(SonarrReleaseIn r) => new(r.Guid, r.IndexerId, r.Indexer, r.Title, r.Size, r.AgeHours,
+        r.Quality?.Quality?.Name, r.Protocol, r.Seeders, r.Leechers, r.Approved, r.Rejections ?? [], r.CustomFormatScore);
+}
+
+/// <summary>LIB-17: the release to grab, as the release list gave it.</summary>
+public sealed record GrabBody(string? Guid, int? IndexerId);
+
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..14: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..17: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -167,6 +181,31 @@ public static partial class LibraryEndpoints
                 await client.PostCommand(new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
                 return Results.NoContent();
             }));
+
+        // LIB-17: an interactive search. Sonarr asks its indexers now (it can take a while) and keeps the results for 30 minutes;
+        // a grab names one of them by guid and indexer. Like LIB-11's search, neither touches the hourly cap or History.
+        app.MapGet("/api/instances/{id:guid}/episodes/{episodeId:int}/releases", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<SonarrReleaseIn>>($"release?episodeId={episodeId}", ct)).Select(SonarrRelease.From))));
+
+        app.MapPost("/api/instances/{id:guid}/releases", (Guid id, GrabBody body, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(body.Guid) || body.IndexerId is not > 0)
+                return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["release"] = ["guid and indexer_id are required."] }));
+            return With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                try
+                {
+                    await client.Post("release", new { guid = body.Guid, indexerId = body.IndexerId }, ct);
+                }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return Results.Json(new { error = "Sonarr no longer has this release; search again." }, statusCode: StatusCodes.Status409Conflict);
+                }
+                return Results.NoContent();
+            });
+        });
 
         // LIB-12: the same search and file delete for a Radarr movie (its monitored toggle is LIB-08).
         app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}/file", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,

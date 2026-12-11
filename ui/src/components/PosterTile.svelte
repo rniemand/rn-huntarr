@@ -8,11 +8,12 @@
     title,
     subtitle = '',
     badge = null,
+    corner = '',
     square = false,
     have = null,
     total = null,
   }: {
-    href: string; src: string | null; title: string; subtitle?: string; badge?: [string, Tone] | null;
+    href: string; src: string | null; title: string; subtitle?: string; badge?: [string, Tone] | null; corner?: string;
     square?: boolean; have?: number | null; total?: number | null;
   } = $props();
 
@@ -27,6 +28,7 @@
       <span class="blank">{title}</span>
     {/if}
     {#if badge}<span class="badge {badge[1]} on-art">{badge[0]}</span>{/if}
+    {#if corner}<span class="badge muted corner">{corner}</span>{/if}
   </span>
   {#if total}
     <span class="bar good thin" role="meter" aria-label={`${title}: ${have} of ${total}`} aria-valuemin="0" aria-valuemax={total}
@@ -45,6 +47,7 @@
   img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .blank { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.75rem; text-align: center; color: var(--muted); }
   .on-art { position: absolute; top: 0.4rem; right: 0.4rem; background: var(--panel); }
+  .corner { position: absolute; bottom: 0.4rem; right: 0.4rem; background: var(--panel); }
   .thin { height: 0.35rem; margin: 0.2rem 0 0; }
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

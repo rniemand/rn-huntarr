@@ -10,10 +10,16 @@
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
 
-  // LIB-02: a Sonarr instance's shows as a gallery of posters.
+  // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
   interface Series {
     id: number; title: string; year: number; network: string | null; monitored: boolean; images: ArrImage[] | null;
+    seasons: { season_number: number }[] | null;
     statistics: { episode_file_count: number; episode_count: number } | null;
+  }
+
+  function seasonCount(s: Series) {
+    const n = s.seasons?.filter((x) => x.season_number > 0).length ?? 0;
+    return n ? `${n} season${n === 1 ? '' : 's'}` : '';
   }
 
   let { id }: { id: string } = $props();
@@ -52,7 +58,7 @@
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
         subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
-        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
+        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)} />
     {/each}
   </div>
   {#if !shown.length}<p class="muted">No shows match.</p>{/if}
