@@ -44,9 +44,11 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "series/1" ? Json(JsonNode.Parse(Fixture("sonarr/series.json"))![0]!.ToJsonString())
             : path == "movie/1" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![0]!.ToJsonString())
             : path == "track?albumId=20" ? Json(Tracks)
-            : path == "/MediaCover/1/poster-500.jpg" ? Image("small")
-            : path == "/MediaCover/Albums/20/cover.jpg" ? Image("full")
-            : path == "/MediaCover/2/poster-500.jpg" ? Json("{}")
+            : path == "mediacover/artist/1/poster-500.jpg" ? Image("small")
+            : path == "mediacover/album/20/cover.jpg" ? Image("full")
+            : path == "mediacover/2/poster-500.jpg" ? Json("{}")
+            : path == "mediacover/5/poster-500.jpg" ? Image("sonarr")
+            : path.StartsWith("/MediaCover/") ? Status(HttpStatusCode.Found) // the web path redirects to the login page
             : Status(HttpStatusCode.NotFound));
     }
 
@@ -140,10 +142,15 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.OK, small.StatusCode);
         Assert.Equal(("small", "image/jpeg"), (await small.Content.ReadAsStringAsync(), small.Content.Headers.ContentType!.MediaType));
         Assert.Equal((true, TimeSpan.FromDays(1)), (small.Headers.CacheControl!.Private, small.Headers.CacheControl.MaxAge));
-        Assert.Contains(_app.Arr.Requests, r => r.Url == "http://lidarr:8989/MediaCover/1/poster-500.jpg" && r.ApiKey == Key);
+        Assert.Contains(_app.Arr.Requests, r => r.Url == "http://lidarr:8989/api/v1/mediacover/artist/1/poster-500.jpg" && r.ApiKey == Key);
 
         using var full = await _http.GetAsync($"/api/instances/{id}/cover/Albums/20/cover.jpg");
         Assert.Equal("full", await full.Content.ReadAsStringAsync());
+
+        var sonarr = await Create("sonarr");
+        using var poster = await _http.GetAsync($"/api/instances/{sonarr}/cover/5/poster.jpg");
+        Assert.Equal("sonarr", await poster.Content.ReadAsStringAsync());
+        Assert.Contains(_app.Arr.Requests, r => r.Url == "http://sonarr:8989/api/v3/mediacover/5/poster-500.jpg");
     }
 
     [Theory]
@@ -151,6 +158,7 @@ public sealed class LibraryTests : IAsyncDisposable
     [InlineData("3/poster.jpg")] // missing in the *arr
     [InlineData("1/..%2F..%2Fapi%2Fv1%2Fsystem%2Fstatus")] // not a cover path
     [InlineData("1/poster.svg")]
+    [InlineData("Albums/20/cover.jpg")] // Lidarr only
     public async Task Covers_are_images_only(string path)
     {
         var id = await Create("sonarr");

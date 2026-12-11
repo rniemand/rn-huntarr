@@ -40,75 +40,86 @@ public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackN
 public static partial class LibraryEndpoints
 {
     // What follows "MediaCover/" in an *arr image URL: Sonarr/Radarr/Lidarr "{id}/poster.jpg", Lidarr albums "Albums/{id}/cover.jpg".
-    [GeneratedRegex(@"^(Albums/)?\d+/[a-z]+\.(jpg|jpeg|png)$")]
+    [GeneratedRegex(@"^(?:(Albums|Artists)/)?(\d+)/([a-z]+\.(?:jpg|jpeg|png))$")]
     private static partial Regex CoverPath();
 
     public static void MapLibraryEndpoints(this IEndpointRouteBuilder app)
     {
         // shortcut: whole lists in one response, filtered in the browser; page them here if huge libraries make it slow.
         app.MapGet("/api/instances/{id:guid}/series", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async client =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<SonarrSeries>>("series", ct))
                     .OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async client => Results.Ok(await client.Get<SonarrSeries>($"series/{seriesId}", ct))));
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<SonarrSeries>($"series/{seriesId}", ct))));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async client =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct))
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async client =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<RadarrMovieIn>>("movie", ct)).Select(RadarrMovie.From)
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async client =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok(RadarrMovie.From(await client.Get<RadarrMovieIn>($"movie/{movieId}", ct)))));
 
         app.MapGet("/api/instances/{id:guid}/artists", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async client =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<LidarrArtist>>("artist", ct))
                     .OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async client => Results.Ok(await client.Get<LidarrArtist>($"artist/{artistId}", ct))));
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<LidarrArtist>($"artist/{artistId}", ct))));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async client =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", ct))
                     .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/tracks", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async client =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct))
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
 
-        // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key).
+        // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
+        // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
         // The 500 px copy the *arr keeps first, then the original.
         app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
         {
-            if (!CoverPath().IsMatch(path)) return Task.FromResult(Results.NotFound());
-            return With(null, id, db, arr, ct, async client =>
+            if (CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
+            return With(null, id, db, arr, ct, async (client, instance) =>
             {
-                var dot = path.LastIndexOf('.');
+                // Sonarr/Radarr: mediacover/{id}/{file}; Lidarr: mediacover/artist|album/{id}/{file}.
+                var folder = (instance.App, m.Groups[1].Value) switch
+                {
+                    (ArrApp.Lidarr, "Albums") => "album/",
+                    (ArrApp.Lidarr, _) => "artist/",
+                    (_, "") => "",
+                    _ => null,
+                };
+                if (folder is null) return Results.NotFound();
+                var (number, name) = (m.Groups[2].Value, m.Groups[3].Value);
+                var dot = name.LastIndexOf('.');
                 (byte[] Bytes, string? ContentType) file;
                 try
                 {
-                    file = await client.GetFile($"../../MediaCover/{path[..dot]}-500{path[dot..]}", ct);
+                    file = await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-500{name[dot..]}", ct);
                 }
                 catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
                 {
-                    file = await client.GetFile($"../../MediaCover/{path}", ct);
+                    file = await client.GetFile($"mediacover/{folder}{number}/{name}", ct);
                 }
                 if (file.ContentType?.StartsWith("image/") != true) return Results.NotFound(); // SEC-09: serve images only
                 return Results.File(file.Bytes, file.ContentType, lastModified: null, entityTag: null);
@@ -117,7 +128,7 @@ public static partial class LibraryEndpoints
     }
 
     private static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
-        Func<ArrClient, Task<IResult>> action, bool cache = false)
+        Func<ArrClient, Instance, Task<IResult>> action, bool cache = false)
     {
         if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.DeletedAt == null && (kind == null || i.App == kind), ct)
             is not { } i)
@@ -126,7 +137,7 @@ public static partial class LibraryEndpoints
             return Results.Json(new { error = "This instance has no URL or API key set." }, statusCode: StatusCodes.Status409Conflict);
         try
         {
-            var result = await action(arr.Create(i, await db.GeneralSettings.SingleAsync(ct)));
+            var result = await action(arr.Create(i, await db.GeneralSettings.SingleAsync(ct)), i);
             return cache ? new Cached(result) : result;
         }
         catch (HttpRequestException e) when (cache && e.StatusCode == HttpStatusCode.NotFound)
