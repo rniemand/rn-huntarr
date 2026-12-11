@@ -239,6 +239,9 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .section-head { justify-content: space-between; }
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
+.tabs.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+.tabs.fade-start { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
+.tabs.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 .tabs [role='tab'] { flex: none; min-height: 0; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 0.5rem 0.9rem; color: var(--muted); margin-bottom: -1px; transition: color var(--ease), border-color var(--ease); }
 .tabs [role='tab'][aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 @media not ((hover: none) and (pointer: coarse)) { .tabs [role='tab']:hover { color: var(--text); } }

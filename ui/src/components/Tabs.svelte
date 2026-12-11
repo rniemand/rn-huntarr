@@ -5,6 +5,23 @@
   let { tabs, active = $bindable(), label, flagged = [], prefix = '', counts = {} }:
     { tabs: readonly (readonly [T, string])[]; active: T; label: string; flagged?: T[]; prefix?: string; counts?: Partial<Record<T, number>> } = $props();
 
+  // MOB-22: a strip wider than its box scrolls with no scrollbar, so the clipped edge fades out to show there's more
+  let strip: HTMLDivElement;
+  let fadeStart = $state(false);
+  let fadeEnd = $state(false);
+  function edges() {
+    fadeStart = strip.scrollLeft > 1;
+    fadeEnd = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+  }
+  $effect(() => {
+    const ro = new ResizeObserver(edges);
+    tabs; // re-observe when the tabs change
+    edges();
+    ro.observe(strip);
+    for (const tab of strip.children) ro.observe(tab); // a tab can grow (fonts, counts) while the strip keeps its size
+    return () => ro.disconnect();
+  });
+
   function key(e: KeyboardEvent) {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
@@ -14,7 +31,7 @@
   }
 </script>
 
-<div class="tabs" role="tablist" aria-label={label}>
+<div class="tabs" class:fade-start={fadeStart} class:fade-end={fadeEnd} bind:this={strip} onscroll={edges} role="tablist" aria-label={label}>
   {#each tabs as [id, text] (id)}
     <button type="button" role="tab" id={`${prefix}tab-${id}`} aria-controls={`${prefix}panel-${id}`} aria-selected={active === id}
       tabindex={active === id ? 0 : -1} onclick={() => (active = id)} onkeydown={key}>

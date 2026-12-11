@@ -176,7 +176,7 @@ Several items share a root cause, so the first few fixes clear a lot:
     layouts, so landscape is covered), sign-in screens, phone bottom-sheet modals, global search and the save bar.
 - [x] **MOB-21 Add to Home Screen.** `index.html`: there is no `theme-color` and no apple-touch-icon or manifest. That's
   optional, but cheap: `<meta name="theme-color" content="#1a1f25">` for the browser bar alone helps.
-- [ ] **MOB-22 Scrolling tab strips give no sign that they scroll.** `app.css:226` (`scrollbar-width: none`)
+- [x] **MOB-22 Scrolling tab strips give no sign that they scroll.** `app.css:226` (`scrollbar-width: none`)
   - At 375 px the Settings tabs are 350 px in a 345 px strip, so "Advanced" is clipped with nothing to show there is
     more. The same will happen with long instance names on `/apps/*`.
   - Fix: add a fade mask at the edges when the strip overflows, or let it wrap below 400 px.
