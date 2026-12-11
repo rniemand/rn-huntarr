@@ -3,6 +3,7 @@
   import { cover, type ArrImage } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import MonitorToggle from '../../components/MonitorToggle.svelte';
 
   // LIB-02: one show: its poster and details, then its seasons as a gallery.
   interface Stats { episode_file_count: number; episode_count: number; total_episode_count: number }
@@ -33,7 +34,7 @@
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>
       {#if series.status}<span class="badge muted">{series.status}</span>{/if}
-      {#if !series.monitored}<span class="badge warn">Unmonitored</span>{/if}
+      <MonitorToggle bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
       {#if series.statistics}<span class="muted small">{series.statistics.episode_file_count} / {series.statistics.episode_count} episodes downloaded</span>{/if}
     </div>
     {#if series.overview}<p class="overview">{series.overview}</p>{/if}

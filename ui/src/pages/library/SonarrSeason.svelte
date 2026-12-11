@@ -2,9 +2,10 @@
   import { get, message } from '../../lib/api';
   import { cover, date, type ArrImage, type Tone } from '../../lib/library';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import MonitorToggle from '../../components/MonitorToggle.svelte';
 
   // LIB-02: one season: its episodes with aired date and status.
-  interface Season { season_number: number; images: ArrImage[] | null }
+  interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
   interface Series { id: number; title: string; seasons: Season[] | null; images: ArrImage[] | null }
   interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean }
 
@@ -33,9 +34,13 @@
 {:else if series === null || episodes === null}
   <p class="muted">Loading…</p>
 {:else}
-  {@const art = cover(id, series.seasons?.find((s) => s.season_number === Number(season))?.images, 'poster') ?? cover(id, series.images, 'poster')}
+  {@const current = series.seasons?.find((s) => s.season_number === Number(season))}
+  {@const art = cover(id, current?.images, 'poster') ?? cover(id, series.images, 'poster')}
   <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art}>
-    <p class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</p>
+    <div class="facts">
+      <span class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</span>
+      {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}
+    </div>
   </LibraryHead>
   <div class="card">
     <table>

@@ -182,6 +182,7 @@ details.card summary { cursor: pointer; }
 details.card[open] summary { margin-bottom: 1rem; }
 .card.instance { margin-bottom: 1rem; }
 .instance header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; }
+.instance header .browse { margin-left: auto; }
 .status { color: var(--muted); }
 /* Fieldsets are flat sections: an uppercase caption, evenly spaced children and a divider between them. The floated legend
    becomes an ordinary grid item instead of sitting on the border. */

@@ -76,6 +76,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S64 | Radarr library page | M5 Download clients | done |
 | S65 | Lidarr library page | M5 Download clients | done |
 | S66 | Library cover-art galleries | M5 Download clients | done |
+| S67 | Library monitored toggles | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -511,12 +512,18 @@ Also in S28:
 - **Build:** `ArrClient.GetFile` (raw bytes; `Send` now takes a body reader); detail, tracks and cover endpoints in `LibraryEndpoints`; `PosterTile` and `LibraryHead` components and `lib/library.ts`; eight pages under `pages/library/` replacing the three list pages; App routes up to two numeric segments after the instance id.
 - **Done when:** `LibraryTests` pass (details, tracks, cover proxy incl. fallback and rejects); every level clicked through in the browser for all three apps; the filter survives going back.
 
+### S67 Library monitored toggles
+- **Spec:** LIB-08
+- **Build:** five `PUT …/monitored` endpoints in `LibraryEndpoints` (read the item as JSON, flip the flag, put it back); `MonitorToggle` on the five detail pages; a Browse library link on `InstanceCard`.
+- **Done when:** `LibraryTests` pass (each toggle puts back the item with only the flag changed; missing value and unknown season rejected); toggles and the link checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S67:** The toggles send the item back as the *arr returned it (as JSON, not our trimmed records) so no field is lost; that is how the *arrs' own UIs save it too. Toggling a show or artist doesn't cascade to seasons or albums, matching the *arrs. Movies and albums keep their status badge beside the checkbox; on shows and artists the checkbox replaces the Unmonitored badge.
 - **S66 fix:** Reported against a real Sonarr: covers came back 502 "Redirected (302)", because the `/MediaCover` web path is behind the *arr's login page and only accepts a session, not the API key. The proxy now reads the API's `mediacover` route instead (Sonarr/Radarr `mediacover/{id}/{file}`, Lidarr `mediacover/artist|album/{id}/{file}`), which takes the key. Tests now answer the web path with a 302 so a regression fails.
 - **S66:** Covers go through RnHuntarr because the CSP is `img-src 'self'` and `MediaCover` needs the API key; the path is pinned to the shape the *arrs use so the proxy can't be pointed at the API. The 500 px copies are what the *arrs make for their own UI; the original is the fallback (and a tile with no image shows its title instead). Seasons without their own poster use the show's. Checked in the browser against stand-ins serving generated PNGs (one album with no 500 px copy, to exercise the fallback). Not checked against real *arrs.
 - **S65:** Same shape as S63 one level shallower: artists expand to albums (no track list). Album status: downloaded (every track on disk), partial (some), unmonitored, unreleased, else missing. No Lidarr artist/album fixtures were recorded, so the test uses inline JSON in Lidarr 2.x's shape. Checked in the browser against the stand-ins.

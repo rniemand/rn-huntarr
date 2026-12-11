@@ -3,6 +3,7 @@
   import { cover, albumState, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import MonitorToggle from '../../components/MonitorToggle.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
   interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null }
@@ -29,7 +30,7 @@
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square>
     <div class="facts">
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
-      {#if !artist.monitored}<span class="badge warn">Unmonitored</span>{/if}
+      <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
       {#if artist.statistics}<span class="muted small">{artist.statistics.track_file_count} / {artist.statistics.track_count} tracks downloaded</span>{/if}
     </div>
     {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}

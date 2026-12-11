@@ -26,6 +26,11 @@ public sealed class LibraryTests : IAsyncDisposable
          {"id": 1, "trackNumber": "1", "absoluteTrackNumber": 1, "mediumNumber": 1, "title": "Mysterons", "duration": 302000, "hasFile": true}]
         """;
 
+    private const string Show = """
+        {"id": 7, "title": "Firefly", "monitored": true, "qualityProfileId": 4,
+         "seasons": [{"seasonNumber": 0, "monitored": false}, {"seasonNumber": 1, "monitored": true}]}
+        """;
+
     private static HttpResponseMessage Image(string text) =>
         new(HttpStatusCode.OK) { Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(text)) { Headers = { ContentType = new("image/jpeg") } } };
 
@@ -44,6 +49,9 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "series/1" ? Json(JsonNode.Parse(Fixture("sonarr/series.json"))![0]!.ToJsonString())
             : path == "movie/1" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![0]!.ToJsonString())
             : path == "track?albumId=20" ? Json(Tracks)
+            : path == "series/7" ? Json(Show)
+            : path == "artist/2" ? Json(JsonNode.Parse(Artists)![0]!.ToJsonString())
+            : path == "album/20" ? Json(JsonNode.Parse(Albums)![1]!.ToJsonString())
             : path == "mediacover/artist/1/poster-500.jpg" ? Image("small")
             : path == "mediacover/album/20/cover.jpg" ? Image("full")
             : path == "mediacover/2/poster-500.jpg" ? Json("{}")
@@ -168,6 +176,41 @@ public sealed class LibraryTests : IAsyncDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
         if (!path.StartsWith('2') && !path.StartsWith('3')) Assert.Equal(before, _app.Arr.Requests.Count);
+    }
+
+    [Theory] // LIB-08
+    [InlineData("sonarr", "series/7/monitored", "series/7", "", false)]
+    [InlineData("sonarr", "series/7/seasons/0/monitored", "series/7", "seasons.0", true)]
+    [InlineData("sonarr", "series/7/seasons/1/monitored", "series/7", "seasons.1", false)]
+    [InlineData("radarr", "movies/1/monitored", "movie/1", "", false)]
+    [InlineData("lidarr", "artists/2/monitored", "artist/2", "", false)]
+    [InlineData("lidarr", "albums/20/monitored", "album/20", "", false)]
+    public async Task Monitored_toggles_put_the_item_back_with_the_flag_changed(string app, string url, string arrPath, string part, bool value)
+    {
+        var id = await Create(app);
+        var original = JsonNode.Parse((await (await _app.Arr.Respond(arrPath, default)).Content.ReadAsStringAsync()))!;
+
+        using var res = await _http.PutAsync($"/api/instances/{id}/{url}", System.Net.Http.Json.JsonContent.Create(new { monitored = value }));
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        var put = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
+        Assert.EndsWith($"/{arrPath}", put.Url);
+        var sent = JsonNode.Parse(put.Body!)!;
+        var target = part == "" ? original : original["seasons"]![int.Parse(part[8..])]!;
+        target["monitored"] = value;
+        Assert.True(JsonNode.DeepEquals(original, sent), sent.ToJsonString()); // only the flag changes
+    }
+
+    [Fact]
+    public async Task Monitored_toggle_needs_a_value_and_a_known_season()
+    {
+        var id = await Create("sonarr");
+        using var missing = await _http.PutAsync($"/api/instances/{id}/series/7/monitored", System.Net.Http.Json.JsonContent.Create(new { }));
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        using var season = await _http.PutAsync($"/api/instances/{id}/series/7/seasons/9/monitored",
+            System.Net.Http.Json.JsonContent.Create(new { monitored = true }));
+        Assert.Equal(HttpStatusCode.NotFound, season.StatusCode);
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
     }
 
     [Fact]

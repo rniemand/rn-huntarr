@@ -2,6 +2,7 @@
   import { get, message } from '../../lib/api';
   import { cover, gb, type ArrImage, type Tone } from '../../lib/library';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import MonitorToggle from '../../components/MonitorToggle.svelte';
 
   // LIB-04: one movie: its poster and details.
   interface Movie {
@@ -34,6 +35,7 @@
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
+      <MonitorToggle bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
     </div>
     {#if movie.has_file}<p class="muted small">{movie.quality ?? 'Unknown quality'} · {gb(movie.size_on_disk)}</p>{/if}
     {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}

@@ -154,6 +154,9 @@
       <button type="button" class="link small" disabled={busy} onclick={makePrimary}>Make primary</button>
     {/if}
     <span class="status small" class:error={status?.online === false}>{statusLine}</span>
+    {#if !isNew && base.api_url && base.has_api_key}
+      <a class="browse small" href={`/${app}/${base.id}`}>Browse library</a><!-- LIB-08 -->
+    {/if}
   </header>
 
   <fieldset>

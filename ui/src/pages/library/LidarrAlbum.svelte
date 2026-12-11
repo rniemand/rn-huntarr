@@ -2,6 +2,7 @@
   import { get, message } from '../../lib/api';
   import { cover, date, albumState, type Album } from '../../lib/library';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import MonitorToggle from '../../components/MonitorToggle.svelte';
 
   // LIB-06: one album: its cover, then the tracks.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean }
@@ -42,6 +43,7 @@
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
+      <MonitorToggle bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
   </LibraryHead>

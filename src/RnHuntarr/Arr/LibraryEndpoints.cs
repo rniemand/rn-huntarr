@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
@@ -35,7 +36,10 @@ public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTi
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile);
 
-/// <summary>LIB-01..07: read-only library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-08: the body of a monitored toggle.</summary>
+public sealed record MonitoredBody(bool? Monitored);
+
+/// <summary>LIB-01..08: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -92,6 +96,25 @@ public static partial class LibraryEndpoints
                 Results.Ok((await client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct))
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
 
+        // LIB-08: monitored toggles. Each reads the item from the *arr and puts it back with the flag changed, so every other
+        // field is sent back as the *arr gave it.
+        app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/monitored", (Guid id, int seriesId, MonitoredBody body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct));
+
+        app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/monitored", (Guid id, int seriesId, int season,
+                MonitoredBody body, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
+                series => series["seasons"]?.AsArray().FirstOrDefault(s => (int?)s?["seasonNumber"] == season) as JsonObject));
+
+        app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/monitored", (Guid id, int movieId, MonitoredBody body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct));
+
+        app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/monitored", (Guid id, int artistId, MonitoredBody body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct));
+
+        app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct));
+
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
         // The 500 px copy the *arr keeps first, then the original.
@@ -124,6 +147,21 @@ public static partial class LibraryEndpoints
                 if (file.ContentType?.StartsWith("image/") != true) return Results.NotFound(); // SEC-09: serve images only
                 return Results.File(file.Bytes, file.ContentType, lastModified: null, entityTag: null);
             }, cache: true);
+        });
+    }
+
+    private static Task<IResult> SetMonitored(ArrApp kind, Guid id, string path, MonitoredBody body, HuntarrDb db, ArrClientFactory arr,
+        CancellationToken ct, Func<JsonObject, JsonObject?>? part = null)
+    {
+        if (body.Monitored is not { } monitored)
+            return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["monitored"] = ["Required."] }));
+        return With(kind, id, db, arr, ct, async (client, _) =>
+        {
+            var item = await client.Get<JsonObject>(path, ct);
+            if ((part is null ? item : part(item)) is not { } target) return Results.NotFound();
+            target["monitored"] = monitored;
+            await client.Put(path, item, ct);
+            return Results.NoContent();
         });
     }
 
