@@ -154,6 +154,21 @@ public sealed class ArrClient
         {
             throw new TimeoutException($"No response within {_timeout.TotalSeconds:0} s.");
         }
+        catch (HttpRequestException e) when (e.StatusCode is null)
+        {
+            // LOG-06: the user only sees ArrErrors' summary ("Could not connect."); keep the real cause in the log.
+            _log.LogWarning("{Method} {Url} failed ({Kind}): {Cause}", method, request.RequestUri, e.HttpRequestError, Causes(e));
+            _log.LogDebug(e, "{Method} {Url} failed", method, request.RequestUri);
+            throw;
+        }
+    }
+
+    /// <summary>The exception's message and its inner exceptions' messages, outermost first.</summary>
+    private static string Causes(Exception e)
+    {
+        var messages = new List<string>();
+        for (Exception? x = e; x is not null; x = x.InnerException) messages.Add(x.Message);
+        return string.Join(" -> ", messages);
     }
 
     private static bool IsTransient(Exception e) =>

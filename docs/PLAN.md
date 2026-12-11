@@ -84,6 +84,7 @@ and this plan disagree, the spec wins; fix the plan.
 | S72 | Lidarr album actions | M5 Download clients | done |
 | S73 | Sonarr episode file quality and size | M5 Download clients | done |
 | S74 | Season quick links | M5 Download clients | done |
+| S75 | Log the cause of *arr connection errors | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -559,12 +560,18 @@ Also in S28:
 - **Build:** a season link row on `SonarrSeason.svelte` from the series' seasons it already loads; the specials-last sort moved to `bySeason` in `lib/library.ts`, shared with the show page.
 - **Done when:** UI build passes; switching seasons checked in the browser.
 
+### S75 Log the cause of *arr connection errors
+- **Spec:** LOG-06
+- **Build:** `ArrClient.Send` logs transport failures (no status code) with their exception chain before rethrowing.
+- **Done when:** `ArrClientTests` check the Warning line (URL, error kind, inner message, no key); full suite passes.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S75:** Added after a "Could not connect." seen twice against the stand-ins and never reproduced: that summary hid which of several transport failures it was. Logged once, in `ArrClient.Send`, so every caller (pages, engine, stats) gets it. An *arr that's down logs a Warning per failed request; the engine and stats already log a line per failure, so it roughly doubles those lines rather than adding new noise. SABnzbd's client is left alone: its API key is in the URL.
 - **S73:** The files come from `episodefile?seriesId=` (one more request, both fetched together) rather than `episode?includeEpisodeFile=true`, which older Sonarr v3 builds don't support. Quality and size sit in one column to keep the table compact.
 - **S72:** An album has a file per track, so delete removes them one `DELETE trackfile/{id}` at a time rather than with Lidarr's bulk endpoint, which needs a request body our client's `Delete` doesn't send; albums are tens of files, so the extra requests don't matter. If one fails part-way, the error shows and the rest stay; the reload shows what's left.
 - **S71:** Mirrors S70; the monitored toggle was already on the movie page (S67), so only search and delete were added.

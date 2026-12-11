@@ -242,6 +242,22 @@ public sealed class ArrClientTests
         Assert.Contains("not from a Sonarr API", ArrErrors.Describe(e, ArrApp.Sonarr));
     }
 
+    [Fact] // LOG-06
+    public async Task Transport_errors_log_their_real_cause()
+    {
+        var log = new ListLogger();
+        _arr.Respond = (_, _) => throw new HttpRequestException(HttpRequestError.ResponseEnded, "An error occurred while sending the request.",
+            new IOException("The response ended prematurely."));
+        var client = new ArrClient(new HttpClient(_arr), ArrApp.Sonarr, "http://sonarr:8989", Key, TimeSpan.FromSeconds(30), _clock, log);
+
+        var e = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetSystemStatus(default));
+        Assert.Equal("Could not connect.", ArrErrors.Describe(e, ArrApp.Sonarr)); // the user still sees the summary
+        var line = Assert.Single(log.Lines, l => l.StartsWith("Warning:"));
+        Assert.Contains("GET http://sonarr:8989/api/v3/system/status failed (ResponseEnded)", line);
+        Assert.Contains("An error occurred while sending the request. -> The response ended prematurely.", line);
+        Assert.DoesNotContain(Key, string.Join("\n", log.Lines)); // LOG-05: the key is a header, never logged
+    }
+
     [Fact]
     public async Task Real_refused_connection_is_reported_as_refused()
     {
