@@ -15,7 +15,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
-    bool HasFile, bool Monitored, int EpisodeFileId = 0);
+    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null);
+public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality); // same quality shape as Radarr's
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
@@ -35,13 +36,14 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
+public sealed record LidarrTrackFile(int Id);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile);
 
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
 
-/// <summary>LIB-01..12: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
+/// <summary>LIB-01..14: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
@@ -68,8 +70,14 @@ public static partial class LibraryEndpoints
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct))
-                    .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList())));
+            {
+                // LIB-14: each episode's file quality and size, from the series' episode files.
+                var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct);
+                var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).ToDictionary(f => f.Id);
+                return Results.Ok((await episodes)
+                    .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with { Quality = f.Quality?.Quality?.Name, Size = f.Size } : e)
+                    .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
+            }));
 
         app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
@@ -176,6 +184,25 @@ public static partial class LibraryEndpoints
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 await client.PostCommand(new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
+                return Results.NoContent();
+            }));
+
+        // LIB-13: the same for a Lidarr album: delete all its track files (the album stays), and search for it.
+        app.MapDelete("/api/instances/{id:guid}/albums/{albumId:int}/files", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct);
+                if (files.Count == 0) return Results.NotFound();
+                foreach (var file in files) await client.Delete($"trackfile/{file.Id}", ct);
+                return Results.NoContent();
+            }));
+
+        app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/search", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                await client.PostCommand(new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
                 return Results.NoContent();
             }));
 

@@ -21,6 +21,9 @@ export async function instanceName(id: string, appTitle: string): Promise<string
 
 export const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : '—');
+/** Sonarr seasons in order, specials (season 0) last. */
+export const bySeason = <T extends { season_number: number }>(seasons: T[] | null | undefined) =>
+  [...(seasons ?? [])].sort((a, b) => (a.season_number === 0 ? 1 : b.season_number === 0 ? -1 : a.season_number - b.season_number));
 export const matches = (text: string, filter: string) => text.toLowerCase().includes(filter.trim().toLowerCase());
 
 export interface LidarrStats { album_count: number; track_file_count: number; track_count: number; size_on_disk: number }

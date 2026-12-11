@@ -1,16 +1,16 @@
 <script lang="ts">
   import { api, get, post, message } from '../../lib/api';
-  import { cover, date, type ArrImage, type Tone } from '../../lib/library';
+  import { bySeason, cover, date, gb, type ArrImage, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
 
-  // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file.
+  // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size.
   interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
   interface Series { id: number; title: string; seasons: Season[] | null; images: ArrImage[] | null; link: string | null }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean; quality: string | null; size: number | null }
 
   let { id, seriesId, season }: { id: string; seriesId: string; season: string } = $props();
   let series = $state<Series | null>(null);
@@ -77,10 +77,20 @@
       {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}
     </div>
   </LibraryHead>
+  {@const others = bySeason(series.seasons)}
+  {#if others.length > 1}
+    <!-- LIB-15: jump straight to another season of the show -->
+    <nav class="season-nav small" aria-label="Seasons">
+      {#each others as s (s.season_number)}
+        <a href={`/sonarr/${id}/${series.id}/${s.season_number}`} class:current={s.season_number === Number(season)}
+          aria-current={s.season_number === Number(season) ? 'page' : undefined}>{s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`}</a>
+      {/each}
+    </nav>
+  {/if}
   {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="card">
     <table>
-      <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>File</th><th></th></tr></thead>
       <tbody>
         {#each episodes as e (e.id)}
           {@const [label, tone] = episodeState(e)}
@@ -89,6 +99,7 @@
             <td>{e.title ?? ''}</td>
             <td class="muted">{date(e.air_date_utc)}</td>
             <td><span class="badge {tone}">{label}</span></td>
+            <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}</td>
             <td>
               <div class="icon-row tight">
                 <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
@@ -99,7 +110,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="muted">No episodes.</td></tr>
+          <tr><td colspan="6" class="muted">No episodes.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -117,3 +128,10 @@
     </div>
   </form>
 </Modal>
+
+<style>
+  .season-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
+  .season-nav a { padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text); text-decoration: none; }
+  .season-nav a:hover { border-color: var(--accent); color: var(--accent); }
+  .season-nav a.current { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+</style>

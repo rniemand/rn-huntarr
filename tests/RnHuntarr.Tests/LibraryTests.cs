@@ -43,6 +43,12 @@ public sealed class LibraryTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(
             path == "series" ? Json(Fixture("sonarr/series.json"))
             : path == "episode?seriesId=1" ? Json(Fixture("sonarr/episode-series1.json"))
+            : path == "episodefile?seriesId=1" ? Json("[]")
+            : path == "episode?seriesId=7" ? Json("""
+                [{"id": 102, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false, "monitored": true, "episodeFileId": 0},
+                 {"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 55}]
+                """)
+            : path == "episodefile?seriesId=7" ? Json("""[{"id": 55, "size": 1503238553, "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}}]""")
             : path == "movie" ? Json(Fixture("radarr/movie.json"))
             : path == "artist" ? Json(Artists)
             : path == "album?artistId=2" ? Json(Albums)
@@ -52,7 +58,9 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "series/7" ? Json(Show)
             : path == "episode/101" ? Json("""{"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 55}""")
             : path == "episode/102" ? Json("""{"id": 102, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false, "monitored": true, "episodeFileId": 0}""")
-            : path is "episode/monitor" or "episodefile/55" or "moviefile/1" ? Json("[]")
+            : path is "episode/monitor" or "episodefile/55" or "moviefile/1" or "trackfile/301" or "trackfile/302" ? Json("[]")
+            : path == "trackfile?albumId=20" ? Json("""[{"id": 301}, {"id": 302}]""")
+            : path == "trackfile?albumId=21" ? Json("[]")
             : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
             : path == "command" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "queued"}""")
             : path == "artist/2" ? Json(JsonNode.Parse(Artists)![0]!.ToJsonString())
@@ -224,6 +232,16 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
     }
 
+    [Fact] // LIB-14
+    public async Task Episodes_carry_their_file_quality_and_size()
+    {
+        var id = await Create("sonarr");
+        var episodes = (await Get($"/api/instances/{id}/series/7/episodes")).Item2!.AsArray();
+        Assert.Equal(("WEBDL-1080p", 1503238553L), (episodes[0]!["quality"]!.GetValue<string>(), episodes[0]!["size"]!.GetValue<long>()));
+        Assert.Null(episodes[1]!["quality"]); // no file
+        Assert.Null(episodes[1]!["size"]);
+    }
+
     [Fact] // LIB-11
     public async Task Episode_monitor_sends_the_episode_id_and_flag()
     {
@@ -278,6 +296,24 @@ public sealed class LibraryTests : IAsyncDisposable
         var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "MoviesSearch", "movieIds": [1]}"""), JsonNode.Parse(post.Body!)), post.Body);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("sonarr")}/movies/1/search", null)).StatusCode);
+    }
+
+    [Fact] // LIB-13
+    public async Task Album_delete_removes_its_track_files_and_search_posts_an_album_search()
+    {
+        var id = await Create("lidarr");
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/albums/20/files");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal(["/api/v1/trackfile/301", "/api/v1/trackfile/302"],
+            _app.Arr.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => new Uri(r.Url).AbsolutePath));
+        using var none = await _http.DeleteAsync($"/api/instances/{id}/albums/21/files"); // no files: nothing to delete
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+
+        using var search = await _http.PostAsync($"/api/instances/{id}/albums/20/search", null);
+        Assert.Equal(HttpStatusCode.NoContent, search.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "AlbumSearch", "albumIds": [20]}"""), JsonNode.Parse(post.Body!)), post.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/albums/20/search", null)).StatusCode);
     }
 
     [Fact]

@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { get, message } from '../../lib/api';
+  import { api, get, post, message } from '../../lib/api';
   import { cover, date, albumState, type Album } from '../../lib/library';
+  import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import Modal from '../../components/Modal.svelte';
 
-  // LIB-06: one album: its cover, then the tracks.
+  // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean }
 
   let { id, artistId, albumId }: { id: string; artistId: string; albumId: string } = $props();
@@ -12,8 +15,9 @@
   let album = $state<Album | null>(null);
   let tracks = $state<Track[] | null>(null);
   let error = $state('');
+  let note = $state<{ ok: boolean; text: string } | null>(null);
 
-  $effect(() => {
+  const load = () =>
     Promise.all([
       get<{ artist_name: string }>(`/api/instances/${id}/artists/${artistId}`),
       get<Album[]>(`/api/instances/${id}/artists/${artistId}/albums`),
@@ -24,9 +28,38 @@
         album = list.find((x) => x.id === Number(albumId)) ?? null;
         tracks = t;
         if (!album) error = 'This album is not in Lidarr.';
-      })
-      .catch((e) => (error = message(e)));
+      });
+  $effect(() => {
+    load().catch((e) => (error = message(e)));
   });
+
+  async function search() {
+    try {
+      await post(`/api/instances/${id}/albums/${albumId}/search`);
+      note = { ok: true, text: 'Search started.' };
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    }
+  }
+
+  let deleting = $state(false);
+  let deleteError = $state('');
+  let busy = $state(false);
+
+  async function confirmDelete(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    try {
+      await api('DELETE', `/api/instances/${id}/albums/${albumId}/files`);
+      note = { ok: true, text: 'Deleted the album\'s files.' };
+      deleting = false;
+      await load(); // Lidarr may also unmonitor it, depending on its settings
+    } catch (err) {
+      deleteError = message(err);
+    } finally {
+      busy = false;
+    }
+  }
 
   const length = (ms: number) => (ms > 0 ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}` : '—');
   const discs = $derived(new Set(tracks?.map((t) => t.medium_number)).size);
@@ -46,6 +79,12 @@
       <MonitorToggle bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
+    <div class="icon-row tight">
+      <IconButton plain icon={icons.search} label={`Search for ${album.title}`} onclick={search} />
+      <IconButton plain icon={icons.trash} label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
+        onclick={() => { deleteError = ''; deleting = true; }} />
+      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
+    </div>
   </LibraryHead>
   <div class="card">
     <table>
@@ -65,3 +104,15 @@
     </table>
   </div>
 {/if}
+
+<Modal bind:open={deleting} title="Delete album files">
+  <form onsubmit={confirmDelete}>
+    <p>Delete the files for <strong>{artistName} – {album?.title}</strong> ({tracks?.filter((t) => t.has_file).length ?? 0} tracks)?</p>
+    <p class="muted small">Lidarr deletes the files from disk (or moves them to its recycle bin, if one is set). The album stays in Lidarr. This cannot be undone here.</p>
+    {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (deleting = false)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete</button>
+    </div>
+  </form>
+</Modal>

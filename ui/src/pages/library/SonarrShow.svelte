@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get, message } from '../../lib/api';
-  import { cover, type ArrImage } from '../../lib/library';
+  import { bySeason, cover, type ArrImage } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -22,8 +22,7 @@
   $effect(() => {
     get<Series>(`/api/instances/${id}/series/${seriesId}`).then((s) => (series = s)).catch((e) => (error = message(e)));
   });
-  // Specials last.
-  const seasons = $derived([...(series?.seasons ?? [])].sort((a, b) => (a.season_number === 0 ? 1 : b.season_number === 0 ? -1 : a.season_number - b.season_number)));
+  const seasons = $derived(bySeason(series?.seasons));
 </script>
 
 {#if error}

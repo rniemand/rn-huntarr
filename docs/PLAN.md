@@ -81,6 +81,9 @@ and this plan disagree, the spec wins; fix the plan.
 | S69 | Hide unmonitored library items | M5 Download clients | done |
 | S70 | Sonarr episode actions | M5 Download clients | done |
 | S71 | Radarr movie actions | M5 Download clients | done |
+| S72 | Lidarr album actions | M5 Download clients | done |
+| S73 | Sonarr episode file quality and size | M5 Download clients | done |
+| S74 | Season quick links | M5 Download clients | done |
 
 The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 
@@ -541,12 +544,29 @@ Also in S28:
 - **Build:** movie file delete and search endpoints in `LibraryEndpoints` (`RadarrMovieFile` gains `Id`); search and delete buttons and a delete modal on `RadarrMovie.svelte`.
 - **Done when:** `LibraryTests` pass (delete reads the file id and refuses movies without a file, search command); both actions checked in the browser.
 
+### S72 Lidarr album actions
+- **Spec:** LIB-13
+- **Build:** album files delete and search endpoints in `LibraryEndpoints`; search and delete icons and a delete modal on `LidarrAlbum.svelte`.
+- **Done when:** `LibraryTests` pass (every track file of the album deleted, none → 404, search command); both actions checked in the browser.
+
+### S73 Sonarr episode file quality and size
+- **Spec:** LIB-14
+- **Build:** the episodes endpoint joins `episodefile?seriesId=` (`SonarrEpisodeFile`); a File column on `SonarrSeason.svelte`.
+- **Done when:** `LibraryTests` pass (quality and size on an episode with a file, none without); the column checked in the browser.
+
+### S74 Season quick links
+- **Spec:** LIB-15
+- **Build:** a season link row on `SonarrSeason.svelte` from the series' seasons it already loads; the specials-last sort moved to `bySeason` in `lib/library.ts`, shared with the show page.
+- **Done when:** UI build passes; switching seasons checked in the browser.
+
 ---
 
 ## Notes
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **S73:** The files come from `episodefile?seriesId=` (one more request, both fetched together) rather than `episode?includeEpisodeFile=true`, which older Sonarr v3 builds don't support. Quality and size sit in one column to keep the table compact.
+- **S72:** An album has a file per track, so delete removes them one `DELETE trackfile/{id}` at a time rather than with Lidarr's bulk endpoint, which needs a request body our client's `Delete` doesn't send; albums are tens of files, so the extra requests don't matter. If one fails part-way, the error shows and the rest stay; the reload shows what's left.
 - **S71:** Mirrors S70; the monitored toggle was already on the movie page (S67), so only search and delete were added.
 - **S70:** "Delete episode" deletes the episode's file: Sonarr has no way to delete an episode itself (it comes from the metadata). The file id is looked up server-side so the browser can't name another file. Manual searches are left out of the cap and History because the user asked for them, like a search started in Sonarr's own UI.
 - **S69:** Browser-only, no API change: the lists already carry `monitored`. One shared setting rather than one per page, since someone who hides unmonitored items wants them hidden everywhere; kept in localStorage like the theme (UI-13).
