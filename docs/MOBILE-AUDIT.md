@@ -97,7 +97,7 @@ Several items share a root cause, so the first few fixes clear a lot:
 
 ### Hover-only information
 
-- [ ] **MOB-11 Information that is only in `title` or `use:tip`, with no touch equivalent.**
+- [x] **MOB-11 Information that is only in `title` or `use:tip`, with no touch equivalent.**
   - `pages/Home.svelte:221`: the split searches bar's per-segment tooltips (missing vs upgrade counts). The meter's
     `aria-valuetext` has the numbers; show them as a small caption under the bar.
   - `pages/Home.svelte:240-243`: the footer stats' `title`s explain what each number means. Acceptable, but the labels

@@ -19,7 +19,7 @@
       const [state, tone] = episodeState(e);
       const show = e.series_title ?? 'Unknown show';
       return [{
-        key: String(e.id), day: new Date(e.air_date_utc), title: show, meta: `${code(e)} · ${time(e.air_date_utc)}`, tone,
+        key: String(e.id), day: new Date(e.air_date_utc), title: show, sub: e.title ?? undefined, meta: `${code(e)} · ${time(e.air_date_utc)}`, tone,
         href: `/sonarr/${id}/${e.series_id}/${e.season_number}`, tip: `${show} ${code(e)}${e.title ? ` · ${e.title}` : ''} · ${state}`,
         monitored: e.monitored,
       }];

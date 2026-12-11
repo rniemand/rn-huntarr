@@ -71,7 +71,7 @@
       <tbody>
         {#each data.entries as item (item.id)}
           <tr>
-            <td class="name primary">{item.name}</td>
+            <td class="name primary">{item.name}{#if item.fail_message}<span class="fail small">{item.fail_message}</span>{/if}</td>
             <td><span class="badge {tone(item.status)}" title={item.fail_message ?? undefined}>{item.status}</span></td>
             <td>{item.size}</td>
             <td data-label="Category">{item.category ?? '—'}</td>
@@ -107,6 +107,7 @@
 <style>
   .row-action { width: 1%; text-align: right; }
   .item-name { word-break: break-word; }
+  .fail { display: block; font-weight: normal; color: var(--error); } /* was only in the badge's tooltip (MOB-11) */
   .table-wrap.busy { opacity: 0.6; }
   .pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
 </style>

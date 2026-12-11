@@ -4,7 +4,7 @@
   const months: Record<string, Date> = {}; // per instance, kept while the app is open, so coming back from an item keeps the month
 
   /** One thing on the calendar: an episode airing, or a movie or album release. `day` is the local day it falls on. */
-  export interface CalendarEntry { key: string; day: Date; title: string; meta: string; tone: Tone; href: string; tip: string; monitored: boolean }
+  export interface CalendarEntry { key: string; day: Date; title: string; sub?: string; meta: string; tone: Tone; href: string; tip: string; monitored: boolean }
 </script>
 
 <script lang="ts">
@@ -105,7 +105,7 @@
       </div>
       {#each list as e (e.key)}
         <a class="ep {e.tone}" href={e.href} use:tip={e.tip}>
-          <span class="show">{e.title}</span>
+          <span class="show">{e.title}{#if e.sub}<span class="sub muted">{e.sub}</span>{/if}</span>
           <span class="meta muted">{e.meta}</span>
         </a>
       {/each}
@@ -138,6 +138,7 @@
   .ep.muted .show { color: var(--muted); }
   .show, .meta { overflow: hidden; text-overflow: ellipsis; }
   .meta { font-size: 0.72rem; }
+  .sub { display: none; } /* in the tooltip on the month grid; written out in the agenda (MOB-11) */
   @media (max-width: 760px) {
     /* an agenda: only the days that have something, each with its weekday */
     .grid { display: block; background: none; border: none; }
@@ -146,5 +147,7 @@
     .wd { display: inline; }
     .ep { flex-direction: row; justify-content: space-between; gap: 0.75rem; font-size: 0.85rem; padding: 0.3rem 0.5rem; }
     .meta { font-size: inherit; flex: none; }
+    .show { min-width: 0; }
+    .sub { display: block; font-size: 0.78rem; }
   }
 </style>

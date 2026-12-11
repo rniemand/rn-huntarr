@@ -143,6 +143,11 @@
     ].filter((s) => s.count > 0 && s.width > 0);
   }
 
+  function splitCaption(cap: Cap) {
+    const upgrades = cap.upgrade_commands_this_hour;
+    return `${cap.commands_this_hour - upgrades} missing · ${upgrades} ${upgrades === 1 ? 'upgrade' : 'upgrades'} · ${Math.max(0, cap.limit - cap.commands_this_hour)} left`;
+  }
+
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
 </script>
 
@@ -221,6 +226,8 @@
                       <span class={seg.kind} style:width={`${seg.width}%`} use:tip={seg.tip}></span>
                     {/each}
                   </div>
+                  <!-- the segments' tooltips, readable without hover (MOB-11); the meter's valuetext reads them out -->
+                  <span class="split-caption muted" aria-hidden="true">{splitCaption(cap)}</span>
                 </div>
               {/if}
               {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}

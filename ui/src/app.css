@@ -293,6 +293,7 @@ dialog.modal .close:hover { color: var(--text); }
 .bar.bad span { background: var(--error); }
 /* CAP-06: the hourly searches bar, split by operation; the empty rest is a segment too, for its tooltip */
 .bar.split { display: flex; }
+.split-caption { display: block; margin-top: 0.2rem; font-size: 0.75rem; }
 .bar.split span { min-width: 0; border-radius: 0; flex: none; }
 .bar.split .missing { background: var(--accent); }
 .bar.split .upgrade { background: var(--upgrade); }
