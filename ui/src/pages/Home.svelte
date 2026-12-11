@@ -180,8 +180,8 @@
             {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
             <span class="badge {tone}">{label}</span>
             {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
-            <span class="muted small" aria-hidden="true">·</span>
-            <span class="muted small">{counts.hunted} hunted · {counts.upgraded} upgraded</span>
+            <span class="muted small sep" aria-hidden="true">·</span>
+            <span class="muted small counts">{counts.hunted} hunted · {counts.upgraded} upgraded</span>
             <span class="spacer"></span>
             <div class="icon-row">
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}

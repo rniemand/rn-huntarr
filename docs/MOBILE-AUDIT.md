@@ -184,7 +184,7 @@ Several items share a root cause, so the first few fixes clear a lot:
   - With a long album or artist name, the Calendar and "Open in Lidarr" buttons shrink to 17–24 px wide: flex items
     need `flex: none`. Checked on a Lidarr album at 375 px.
   - Fix: `.icon-btn { flex: none }` in `app.css:110`.
-- [ ] **MOB-24 The Home card header wraps untidily.** `pages/Home.svelte:170-195`
+- [x] **MOB-24 The Home card header wraps untidily.** `pages/Home.svelte:170-195`
   - At 375 px it wraps to name · badge · "·" on one line, then "0 hunted · 0 upgraded", then the icon row; the lone
     "·" separator ends a line.
   - Fix: under 480 px, drop the separator (line 178), put the counts on their own line, and give the icon row the full

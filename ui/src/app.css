@@ -281,6 +281,10 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .card-stats.card-foot div + div { border-left: 1px solid var(--border); }
 @media (max-width: 480px) { .card-stats.card-foot div:nth-child(odd) { border-left: none; } }
 .app-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-bottom: 0.25rem; }
+@media (max-width: 480px) { /* MOB-24: name and status, then the counts, then the buttons, each on a line of its own */
+  .app-card header .sep, .app-card header .spacer { display: none; }
+  .app-card header .counts, .app-card header .icon-row { flex-basis: 100%; }
+}
 .app-card .spacer { flex: 1; }
 .app-card:not(.sab) h2 a { color: inherit; text-decoration: none; }
 /* Card tabs are a compact segmented control, so they read as tabs inside the card rather than another rule. */
