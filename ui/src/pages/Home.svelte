@@ -258,7 +258,7 @@
         {:else}
           {@const cap = caps[i.instance_id]}
           <Tabs tabs={cardTabs} bind:active={cardTab[app]} label={`${appTitles[app]} card`} prefix={`${app}-`}
-            counts={{ missing: library[i.instance_id]?.missing ?? 0, upgrades: library[i.instance_id]?.cutoff_unmet ?? 0 }} /> <!-- the footer's counts (STAT-05) -->
+            counts={{ overview: library[i.instance_id]?.queue ?? 0, missing: library[i.instance_id]?.missing ?? 0, upgrades: library[i.instance_id]?.cutoff_unmet ?? 0 }} /> <!-- the footer's counts (STAT-05) -->
           {#if cardTab[app] === 'overview'}
             <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
               {#if cap}
