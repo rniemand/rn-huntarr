@@ -16,10 +16,68 @@ public sealed class ProwlarrTests : IAsyncDisposable
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json("""{"appName": "Prowlarr", "version": "1.30.2.4939"}""")
             : path == "indexer" ? Json("""[{"id": 1, "name": "NZBgeek", "enable": true}, {"id": 2, "name": "1337x", "enable": false}, {"id": 3, "name": "DrunkenSlug", "enable": true}]""")
+            : path.StartsWith("search?") ? Json(SearchResults)
+            : path.Contains("mode=get_cats") ? Json("""{"categories": ["*", "movies", "tv"]}""")
+            : path.Contains("mode=addurl") ? Json("""{"status": true, "nzo_ids": ["SABnzbd_nzo_1"]}""")
             : Status(HttpStatusCode.NotFound));
     }
 
+    private const string DownloadUrl = "http://prowlarr:9696/1/download?apikey=" + Key + "&link=abc";
+    private const string SearchResults = """
+        [{"guid": "a", "indexerId": 1, "indexer": "NZBgeek", "title": "Old.Release", "size": 1000, "publishDate": "2020-01-01T00:00:00Z",
+          "grabs": 3, "protocol": "usenet", "downloadUrl": "http://prowlarr:9696/1/download?apikey=0123456789abcdef0123456789abcdef&link=old"},
+         {"guid": "b", "indexerId": 2, "indexer": "1337x", "title": "Torrent.Release", "size": 2000, "publishDate": "2021-01-01T00:00:00Z",
+          "protocol": "torrent", "downloadUrl": "http://prowlarr:9696/2/download?apikey=0123456789abcdef0123456789abcdef&link=t"},
+         {"guid": "c", "indexerId": 1, "indexer": "NZBgeek", "title": "New.Release", "size": 3000, "publishDate": "2022-01-01T00:00:00Z",
+          "protocol": "usenet", "downloadUrl": "http://prowlarr:9696/1/download?apikey=0123456789abcdef0123456789abcdef&link=abc"}]
+        """;
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<JsonArray> Search(string query)
+    {
+        var res = await _http.GetAsync($"/api/prowlarr/search?query={Uri.EscapeDataString(query)}");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var text = await res.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(Key, text); // download links carry Prowlarr's key, so they never reach the browser
+        return JsonNode.Parse(text)!.AsArray();
+    }
+
+    [Fact]
+    public async Task Search_returns_usenet_results_newest_first_and_sends_one_to_the_primary_sabnzbd()
+    {
+        await Put(new { api_url = "http://prowlarr:9696", api_key = Key });
+        var sab = await _http.PostAsJsonAsync("/api/sabnzbd/instances", new { api_url = "http://sab:8080", api_key = Key });
+        var sabId = (await sab.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>();
+
+        var results = await Search("some film");
+        Assert.Equal(["New.Release", "Old.Release"], results.Select(r => r!["title"]!.GetValue<string>()));
+        Assert.Equal(("NZBgeek", 3000L), (results[0]!["indexer"]!.GetValue<string>(), results[0]!["size"]!.GetValue<long>()));
+        Assert.Contains("query=some film&type=search", Uri.UnescapeDataString(_app.Arr.Requests.Single(r => r.Url.Contains("/search?")).Url));
+
+        var cats = await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{sabId}/categories");
+        Assert.Equal(["*", "movies", "tv"], cats!["categories"]!.AsArray().Select(c => c!.GetValue<string>()));
+
+        var sent = await _http.PostAsJsonAsync("/api/prowlarr/send", new { id = results[0]!["id"]!.GetValue<string>(), category = "movies" });
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        var add = _app.Arr.Requests.Single(r => r.Url.Contains("mode=addurl"));
+        Assert.StartsWith("http://sab:8080/api?", add.Url);
+        Assert.Contains($"name={Uri.EscapeDataString(DownloadUrl)}", add.Url);
+        Assert.Contains("nzbname=New.Release", add.Url);
+        Assert.Contains("cat=movies", add.Url);
+    }
+
+    [Fact]
+    public async Task Send_needs_a_known_result_a_category_and_a_sabnzbd()
+    {
+        await Put(new { api_url = "http://prowlarr:9696", api_key = Key });
+        var id = (await Search("x"))[0]!["id"]!.GetValue<string>();
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.PostAsJsonAsync("/api/prowlarr/send", new { id, category = "tv" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/prowlarr/send", new { id, category = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await _http.PostAsJsonAsync("/api/prowlarr/send", new { id = "unknown", category = "tv" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/prowlarr/search?query=")).StatusCode);
+    }
 
     private async Task<JsonObject> Put(object body)
     {

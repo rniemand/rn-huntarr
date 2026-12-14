@@ -10,6 +10,7 @@
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrWanted from '../components/ArrWanted.svelte';
+  import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
 
@@ -356,6 +357,10 @@
           {#if prowlarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} /></div>{/if}
         </header>
         {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
+        <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
+        {#if sabPrimary}
+          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
+        {/if}
         {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
           <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
             <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Caching.Memory;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Sabnzbd;
 using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
 
 namespace RnHuntarr.Prowlarr;
@@ -15,9 +17,76 @@ public static class ProwlarrEndpoints
     public sealed record StatusResult(bool Configured, bool Online, string? Error, string? Version, string? ApiUrl = null,
         int? Indexers = null, int? EnabledIndexers = null);
 
+    /// <summary>PSRCH-01: one usenet release. <paramref name="Id"/> stands for its download link, which holds Prowlarr's API key.</summary>
+    public sealed record SearchResult(string Id, string Title, string Indexer, long Size, DateTimeOffset? PublishDate, int? Grabs);
+
+    public sealed record SendRequest(string? Id, string? Category);
+
+    private sealed record Release(string DownloadUrl, string Title);
+
+    /// <summary>How long a search's results can be sent to SABnzbd.</summary>
+    public static readonly TimeSpan ResultLifetime = TimeSpan.FromHours(2);
+
     public static void MapProwlarrEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/prowlarr");
+
+        // PSRCH-01: usenet results only, since they go to SABnzbd; newest first.
+        g.MapGet("/search", async (string? query, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache, CancellationToken ct) =>
+        {
+            query = query?.Trim() ?? "";
+            if (query.Length is 0 or > 200)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["query"] = ["Enter 1 to 200 characters."] });
+            var s = Settings(db);
+            if (!s.Enabled || s.ApiUrl.Length == 0 || !s.HasApiKey)
+                return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
+            try
+            {
+                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/search?query={Uri.EscapeDataString(query)}&type=search&limit=100",
+                    s.ApiKey, db.GeneralSettings.Single(), clock, ct, JsonValueKind.Array);
+                var results = new List<SearchResult>();
+                foreach (var r in json.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
+                {
+                    if (!string.Equals(Str(r, "protocol"), "usenet", StringComparison.OrdinalIgnoreCase) || Str(r, "downloadUrl") is not { Length: > 0 } url)
+                        continue;
+                    var id = Guid.NewGuid().ToString("N");
+                    var title = Str(r, "title") ?? "";
+                    cache.Set($"prowlarr-release:{id}", new Release(url, title), ResultLifetime);
+                    results.Add(new(id, title, Str(r, "indexer") ?? "",
+                        r.TryGetProperty("size", out var size) && size.TryGetInt64(out var bytes) ? bytes : 0,
+                        r.TryGetProperty("publishDate", out var p) && p.ValueKind == JsonValueKind.String && p.TryGetDateTimeOffset(out var d) ? d : null,
+                        r.TryGetProperty("grabs", out var gr) && gr.ValueKind == JsonValueKind.Number && gr.TryGetInt32(out var n) ? n : null));
+                }
+                return Results.Ok(results.OrderByDescending(r => r.PublishDate).ToList());
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Json(new { error = Describe(e) }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        // PSRCH-04: SABnzbd (the primary instance, SAB-06) fetches the release from Prowlarr itself.
+        g.MapPost("/send", async (SendRequest req, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache,
+            ILoggerFactory logs, CancellationToken ct) =>
+        {
+            if (req.Category is not { Length: > 0 and <= 100 } category)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["Choose a category."] });
+            if (req.Id is null || !cache.TryGetValue<Release>($"prowlarr-release:{req.Id}", out var release) || release is null)
+                return Results.Json(new { error = "This result has expired; search again." }, statusCode: StatusCodes.Status410Gone);
+            if (db.SabnzbdInstances.SingleOrDefault(i => i.Primary) is not { Enabled: true } sab || sab.ApiUrl.Length == 0 || !sab.HasApiKey)
+                return Results.Json(new { error = "Add and enable a SABnzbd instance first." }, statusCode: StatusCodes.Status409Conflict);
+            try
+            {
+                await SabnzbdClient.Create(http, sab, db.GeneralSettings.Single(), clock).AddUrl(release.DownloadUrl, release.Title, category, ct);
+                logs.CreateLogger("RnHuntarr.Prowlarr").LogInformation("Sent {Title} from Prowlarr to SABnzbd {Name} in category {Category}",
+                    release.Title, sab.Name, category);
+                return Results.Ok(new { message = $"Sent to {sab.Name} ({(category == "*" ? "default category" : category)})." });
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Json(new { error = SabnzbdClient.Describe(e) }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
 
         g.MapGet("/settings", (HuntarrDb db) => Settings(db));
 
@@ -81,11 +150,12 @@ public static class ProwlarrEndpoints
     private static async Task<string?> GetVersion(IHttpClientFactory http, string apiUrl, string apiKey, GeneralSettings general, TimeProvider clock, CancellationToken ct)
     {
         var json = await KeyedApi.GetJson(http, $"{apiUrl}/api/v1/system/status", apiKey, general, clock, ct);
-        string? Str(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        if (Str("appName") is { } name && !string.Equals(name, "Prowlarr", StringComparison.OrdinalIgnoreCase))
+        if (Str(json, "appName") is { } name && !string.Equals(name, "Prowlarr", StringComparison.OrdinalIgnoreCase))
             throw new WrongAppException($"This server is {name}, not Prowlarr.");
-        return Str("version");
+        return Str(json, "version");
     }
+
+    private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private sealed class WrongAppException(string message) : Exception(message);
 

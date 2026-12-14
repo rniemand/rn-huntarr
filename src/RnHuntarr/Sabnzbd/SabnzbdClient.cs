@@ -94,6 +94,23 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
             throw new SabnzbdException($"SABnzbd did not {verb} {(itemId is null ? "the queue" : "the item")}.");
     }
 
+    /// <summary>PSRCH-03: SABnzbd's categories; "*" is its default category.</summary>
+    public async Task<List<string>> GetCategories(CancellationToken ct)
+    {
+        var json = await Call("mode=get_cats", ct);
+        return json.TryGetProperty("categories", out var cats) && cats.ValueKind == JsonValueKind.Array
+            ? cats.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!).ToList()
+            : [];
+    }
+
+    /// <summary>PSRCH-04: SABnzbd fetches the NZB at <paramref name="url"/> itself and queues it in <paramref name="category"/>.</summary>
+    public async Task AddUrl(string url, string name, string category, CancellationToken ct)
+    {
+        var result = await Call($"mode=addurl&name={Uri.EscapeDataString(url)}&nzbname={Uri.EscapeDataString(name)}&cat={Uri.EscapeDataString(category)}", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException("SABnzbd did not accept the download.");
+    }
+
     /// <summary>SAB-09: removes one entry from SABnzbd's history (its files are left alone).</summary>
     public async Task DeleteHistory(string itemId, CancellationToken ct)
     {

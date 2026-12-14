@@ -19,6 +19,8 @@ public static class SabnzbdEndpoints
 
     public sealed record HistoryResult(bool Online, string? Error, SabnzbdHistoryPage? History);
 
+    public sealed record CategoriesResult(bool Online, string? Error, List<string>? Categories);
+
     public static void MapSabnzbdEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/sabnzbd");
@@ -105,6 +107,13 @@ public static class SabnzbdEndpoints
         {
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetStats(ct), ct);
             return found ? Results.Ok(new StatsResult(online, error, value)) : Results.NotFound();
+        });
+
+        // PSRCH-03: the categories a Prowlarr search result can be sent to.
+        g.MapGet("/instances/{id:guid}/categories", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetCategories(ct), ct);
+            return found ? Results.Ok(new CategoriesResult(online, error, value)) : Results.NotFound();
         });
 
         // LIMIT-03: today's downloads against the daily limit, for the Settings page.
