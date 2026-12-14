@@ -42,16 +42,17 @@
     .then((r) => (searchCats = r))
     .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
 
-  // Click a heading to sort (as LIB-20): size biggest first, age newest first, text A–Z; a third click returns to newest first.
-  type Column = 'title' | 'indexer' | 'size' | 'age';
-  const columns: [Column, string][] = [['title', 'Title'], ['indexer', 'Indexer'], ['size', 'Size'], ['age', 'Age']];
+  // Click a heading to sort (as LIB-20): size and grabs biggest first, age newest first, text A–Z; a third click returns to newest first.
+  type Column = 'title' | 'indexer' | 'size' | 'grabs' | 'age';
+  const columns: [Column, string][] = [['title', 'Title'], ['indexer', 'Indexer'], ['size', 'Size'], ['grabs', 'Grabs'], ['age', 'Age']];
   const key: Record<Column, (r: Result) => string | number> = {
     title: (r) => r.title.toLowerCase(),
     indexer: (r) => r.indexer.toLowerCase(),
     size: (r) => r.size,
+    grabs: (r) => r.grabs ?? -1,
     age: (r) => -(r.publish_date ? Date.parse(r.publish_date) : 0),
   };
-  const text = (c: Column) => c !== 'size';
+  const text = (c: Column) => c !== 'size' && c !== 'grabs';
   let sort = $state<Column | null>(null);
   let desc = $state(false);
   function sortBy(c: Column) {
@@ -145,6 +146,7 @@
               <td class="title">{r.title}</td>
               <td class="muted">{r.indexer}</td>
               <td class="muted nowrap">{bytes(r.size)}</td>
+              <td class="muted">{r.grabs ?? '—'}</td>
               <td class="muted nowrap" title={r.publish_date ? new Date(r.publish_date).toLocaleString() : ''}>{age(r.publish_date)}</td>
               <td class="row-action">
                 {#if sent[r.id]}
