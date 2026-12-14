@@ -37,7 +37,8 @@ public sealed class SystemEndpointsTests : IAsyncDisposable
         using var doc = JsonDocument.Parse(await client.GetStringAsync("/api/system/info"));
         var root = doc.RootElement;
 
-        Assert.StartsWith("0.1.0", root.GetProperty("version").GetString());
+        // The <Version> in Directory.Build.props, which this test project is built with too, so a version bump needs no edit here.
+        Assert.StartsWith(typeof(SystemEndpointsTests).Assembly.GetName().Version!.ToString(3), root.GetProperty("version").GetString());
         Assert.Equal(90, root.GetProperty("uptime_seconds").GetInt64());
         Assert.Equal(_clock.GetUtcNow(), root.GetProperty("server_time").GetDateTimeOffset());
         Assert.Equal(_clock.LocalTimeZone.Id, root.GetProperty("timezone").GetString());
