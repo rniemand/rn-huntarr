@@ -15,13 +15,28 @@
   const queryKey = 'rn-huntarr.prowlarr.query';
   let query = $state(localStorage.getItem(queryKey) ?? '');
   $effect(() => localStorage.setItem(queryKey, query));
-  let results = $state<Result[] | null>(null);
-  let searched = $state('');
+  // The last results, kept in this browser while the server can still send them (ResultLifetime: 2 h).
+  const resultsKey = 'rn-huntarr.prowlarr.results';
+  const resultLifetime = 2 * 3_600_000;
+  type Saved = { at: number; searched: string; results: Result[]; sent: Record<string, true> };
+  const saved = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(resultsKey) ?? 'null') as Saved | null;
+      return v && Array.isArray(v.results) && Date.now() - v.at < resultLifetime ? v : null;
+    } catch { return null; }
+  })();
+  let results = $state<Result[] | null>(saved?.results ?? null);
+  let searched = $state(saved?.searched ?? '');
+  let searchedAt = saved?.at ?? 0;
   let searching = $state(false);
   let error = $state('');
   let note = $state<{ ok: boolean; text: string } | null>(null);
   let sending = $state<string | null>(null);
-  let sent = $state<Record<string, true>>({});
+  let sent = $state<Record<string, true>>(saved?.sent ?? {});
+  $effect(() => {
+    if (results) localStorage.setItem(resultsKey, JSON.stringify({ at: searchedAt, searched, results, sent } satisfies Saved));
+    else localStorage.removeItem(resultsKey);
+  });
   let categories = $state<string[]>([]);
   let category = $state(localStorage.getItem(categoryKey) ?? '*');
   // Prowlarr's own (Newznab) categories narrow the search; none chosen searches them all.
@@ -94,6 +109,7 @@
     try {
       results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}${searchCatId !== undefined ? `&category=${searchCatId}` : ''}${indexer ? `&indexer=${indexer}` : ''}`);
       searched = query.trim();
+      searchedAt = Date.now();
       sent = {};
     } catch (err) {
       error = message(err);
