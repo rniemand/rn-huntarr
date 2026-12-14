@@ -1,0 +1,62 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+public sealed class ProfilarrTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+
+    public ProfilarrTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(path == "status" ? Json("""{"version": "2.0.0", "uptime": 5}""") : Status(HttpStatusCode.NotFound));
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<JsonObject> Put(object body)
+    {
+        var res = await _http.PutAsJsonAsync("/api/profilarr/settings", body);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        return (await res.Content.ReadFromJsonAsync<JsonObject>())!;
+    }
+
+    [Fact]
+    public async Task Settings_save_without_returning_the_key_and_status_reads_the_version()
+    {
+        var unset = await _http.GetFromJsonAsync<JsonObject>("/api/profilarr/status");
+        Assert.False(unset!["configured"]!.GetValue<bool>());
+
+        var saved = await Put(new { api_url = "http://profilarr:6868/", api_key = Key });
+        Assert.Equal("http://profilarr:6868", saved["api_url"]!.GetValue<string>());
+        Assert.True(saved["has_api_key"]!.GetValue<bool>());
+        Assert.DoesNotContain(Key, saved.ToJsonString());
+        Assert.True((await Put(new { enabled = true }))["has_api_key"]!.GetValue<bool>()); // a partial save keeps the key
+
+        var status = await _http.GetFromJsonAsync<JsonObject>("/api/profilarr/status");
+        Assert.Equal((true, true, "2.0.0"), (status!["configured"]!.GetValue<bool>(), status["online"]!.GetValue<bool>(), status["version"]!.GetValue<string>()));
+        var request = _app.Arr.Requests.Last();
+        Assert.Equal(("http://profilarr:6868/api/v1/status", Key), (request.Url, request.ApiKey));
+    }
+
+    [Fact]
+    public async Task Test_connection_reuses_the_saved_key_only_for_the_saved_url_and_explains_a_bad_key()
+    {
+        await Put(new { api_url = "http://profilarr:6868", api_key = Key });
+        var ok = await (await _http.PostAsJsonAsync("/api/profilarr/test-connection", new { api_url = "http://profilarr:6868" })).Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("Connected to Profilarr 2.0.0.", ok!["message"]!.GetValue<string>());
+
+        var other = await _http.PostAsJsonAsync("/api/profilarr/test-connection", new { api_url = "http://evil:6868" });
+        Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Status(HttpStatusCode.Unauthorized));
+        var bad = await (await _http.PostAsJsonAsync("/api/profilarr/test-connection", new { api_url = "http://profilarr:6868" })).Content.ReadFromJsonAsync<JsonObject>();
+        Assert.False(bad!["success"]!.GetValue<bool>());
+        Assert.Contains("401", bad["message"]!.GetValue<string>());
+    }
+}

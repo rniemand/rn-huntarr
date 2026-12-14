@@ -5,6 +5,7 @@ using RnHuntarr;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using RnHuntarr.Engine;
+using RnHuntarr.Profilarr;
 using RnHuntarr.Sabnzbd;
 using Serilog;
 using Serilog.Core;
@@ -88,6 +89,7 @@ app.MapHistoryEndpoints();
 app.MapStateEndpoints();
 app.MapScheduleEndpoints();
 app.MapSabnzbdEndpoints();
+app.MapProfilarrEndpoints();
 app.MapPages();
 
 app.Run();

@@ -17,6 +17,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<ScheduleRun> ScheduleRuns => Set<ScheduleRun>();
     public DbSet<SabnzbdInstance> SabnzbdInstances => Set<SabnzbdInstance>();
+    public DbSet<ProfilarrSettings> ProfilarrSettings => Set<ProfilarrSettings>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -32,6 +33,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<Schedule>().ToTable("schedules");
         b.Entity<ScheduleRun>().ToTable("schedule_runs");
         b.Entity<SabnzbdInstance>().ToTable("sabnzbd_instances");
+        b.Entity<ProfilarrSettings>().ToTable("profilarr_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())
@@ -54,6 +56,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     {
         Database.Migrate();
         if (!GeneralSettings.Any()) GeneralSettings.Add(new());
+        if (!ProfilarrSettings.Any()) ProfilarrSettings.Add(new());
         var existing = AppDefaults.Select(d => d.App).ToHashSet();
         AppDefaults.AddRange(Enum.GetValues<ArrApp>().Where(a => !existing.Contains(a)).Select(Data.AppDefaults.BuiltIn));
         SaveChanges();

@@ -33,6 +33,8 @@
   let error = $state('');
   let note = $state('');
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
+  interface ProfilarrStatus { configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null }
+  let profilarr = $state<ProfilarrStatus | null>(null);
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
   const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, UPG-01
@@ -51,6 +53,10 @@
       .catch(() => {}); // the queue card shows its own errors; a failed list just leaves it as it was
   }
 
+  function loadProfilarr() {
+    get<ProfilarrStatus>('/api/profilarr/status').then((s) => (profilarr = s)).catch(() => {});
+  }
+
   async function load() {
     try {
       const [s, st, c] = await Promise.all([
@@ -67,11 +73,13 @@
 
   load();
   loadSab();
+  loadProfilarr();
   loadLibrary();
   const libraryTimer = setInterval(loadLibrary, 60_000);
   const timer = setInterval(() => {
     load();
     loadSab();
+    loadProfilarr();
   }, 30_000);
   onDestroy(() => {
     clearInterval(timer);
@@ -259,6 +267,22 @@
         {/if}
       </section>
     {/each}
+    {#if profilarr?.configured}
+      <section class="card app-card">
+        <header>
+          <h2><a href="/apps/profilarr">Profilarr</a></h2>
+          {#if profilarr.online}
+            <span class="badge good">Online</span>
+            {#if profilarr.version}<span class="muted small">v{profilarr.version}</span>{/if}
+          {:else}
+            <span class="badge bad" title={profilarr.error ?? ''}>Offline</span>
+          {/if}
+          <span class="spacer"></span>
+          {#if profilarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Profilarr in a new tab" href={profilarr.api_url} /></div>{/if}
+        </header>
+        {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
+      </section>
+    {/if}
   </div>
 {/if}
 
