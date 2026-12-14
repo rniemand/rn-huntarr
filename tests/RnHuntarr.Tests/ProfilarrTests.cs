@@ -45,6 +45,10 @@ public sealed class ProfilarrTests : IAsyncDisposable
         var arr = Assert.Single(status["arrs"]!.AsArray())!;
         Assert.Equal(("Radarr", "radarr", 2, "idle"), (arr["name"]!.GetValue<string>(), arr["type"]!.GetValue<string>(),
             arr["quality_profiles"]!.GetValue<int>(), arr["sync_status"]!.GetValue<string>()));
+        Assert.Equal(DateTimeOffset.Parse("2026-04-09T12:00:00Z"), arr["quality_profiles_synced_at"]!.GetValue<DateTimeOffset>());
+        Assert.Equal((true, "idle"), (arr["delay_profiles"]!["configured"]!.GetValue<bool>(), arr["delay_profiles"]!["status"]!.GetValue<string>()));
+        Assert.Null(arr["delay_profiles"]!["last_synced_at"]);
+        Assert.False(arr["media_management"]!["configured"]!.GetValue<bool>());
         var request = _app.Arr.Requests.Last();
         Assert.Equal(("http://profilarr:6868/api/v1/status", Key), (request.Url, request.ApiKey));
     }

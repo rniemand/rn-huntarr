@@ -21,7 +21,11 @@ public static class ProfilarrEndpoints
     public sealed record ProfilarrDatabase(string Name, bool Enabled, int QualityProfiles);
 
     /// <summary>An *arr Profilarr syncs to: how many quality profiles it syncs and the sync state (idle, pending, in_progress, failed).</summary>
-    public sealed record ProfilarrArr(string Name, string Type, bool Enabled, int QualityProfiles, string SyncStatus);
+    public sealed record ProfilarrArr(string Name, string Type, bool Enabled, int QualityProfiles, string SyncStatus,
+        DateTimeOffset? QualityProfilesSyncedAt, ProfilarrSync DelayProfiles, ProfilarrSync MediaManagement);
+
+    /// <summary>One synced section of an *arr: whether Profilarr manages it, its sync state and when it last synced.</summary>
+    public sealed record ProfilarrSync(bool Configured, string Status, DateTimeOffset? LastSyncedAt);
 
     internal sealed record ProfilarrStatus(string? Version, List<ProfilarrDatabase> Databases, List<ProfilarrArr> Arrs);
 
@@ -103,9 +107,12 @@ public static class ProfilarrEndpoints
                     Int(d.TryGetProperty("counts", out var c) ? c : default, "qualityProfiles"))).ToList(),
                 Items(json, "arrs").Select(a =>
                 {
-                    var qp = a.TryGetProperty("sync", out var sync) && sync.ValueKind == JsonValueKind.Object
-                        && sync.TryGetProperty("qualityProfiles", out var q) ? q : default;
-                    return new ProfilarrArr(Str(a, "name"), Str(a, "type"), Bool(a, "enabled"), Int(qp, "count"), Str(qp, "status"));
+                    var sync = a.TryGetProperty("sync", out var x) && x.ValueKind == JsonValueKind.Object ? x : default;
+                    JsonElement Section(string name) => sync.ValueKind == JsonValueKind.Object && sync.TryGetProperty(name, out var e) ? e : default;
+                    ProfilarrSync Sync(JsonElement e) => new(Bool(e, "configured"), Str(e, "status"), Date(e, "lastSyncedAt"));
+                    var qp = Section("qualityProfiles");
+                    return new ProfilarrArr(Str(a, "name"), Str(a, "type"), Bool(a, "enabled"), Int(qp, "count"), Str(qp, "status"),
+                        Date(qp, "lastSyncedAt"), Sync(Section("delayProfiles")), Sync(Section("mediaManagement")));
                 }).ToList());
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -120,6 +127,9 @@ public static class ProfilarrEndpoints
 
     private static string Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+
+    private static DateTimeOffset? Date(JsonElement e, string name) =>
+        DateTimeOffset.TryParse(Str(e, name), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
 
     private static bool Bool(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

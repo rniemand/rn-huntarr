@@ -17,6 +17,21 @@
   let test = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
 
+  // The *arrs Profilarr syncs to, from its status (Profilarr's /api/v1/status).
+  interface Sync { configured: boolean; status: string; last_synced_at: string | null }
+  interface SyncedArr {
+    name: string; type: string; enabled: boolean;
+    quality_profiles: number; sync_status: string; quality_profiles_synced_at: string | null;
+    delay_profiles: Sync; media_management: Sync;
+  }
+  interface Status { configured: boolean; online: boolean; error: string | null; arrs: SyncedArr[] | null }
+  let status = $state<Status | null>(null);
+  const loadStatus = () => get<Status>('/api/profilarr/status').then((s) => (status = s)).catch(() => {});
+  loadStatus();
+
+  const tones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'never');
+
   get<ProfilarrSettings>('/api/profilarr/settings')
     .then((s) => ([base, draft] = [structuredClone(s), structuredClone(s)]))
     .catch((e) => (error = message(e)));
@@ -46,6 +61,7 @@
       const saved = await api<ProfilarrSettings>('PUT', '/api/profilarr/settings', { ...connection(draft!), ...(apiKey ? { api_key: apiKey } : {}) });
       [base, draft, apiKey] = [structuredClone(saved), structuredClone(saved), ''];
       note = { ok: true, text: 'Saved.' };
+      loadStatus();
     });
   }
 
@@ -109,4 +125,43 @@
       </div>
     </form>
   </section>
+
+  {#if status?.configured}
+    <section class="card instance">
+      <header><h2>Synced apps</h2></header>
+      {#if !status.online}
+        <p class="error small">{status.error}</p>
+      {:else if !status.arrs?.length}
+        <p class="muted small">Profilarr isn't syncing to any app yet.</p>
+      {:else}
+        <div class="table-wrap">
+          <table class="stack">
+            <thead><tr><th>App</th><th>Quality profiles</th><th>Delay profiles</th><th>Media management</th></tr></thead>
+            <tbody>
+              {#each status.arrs as a (a.name)}
+                <tr>
+                  <td class="primary">{a.name} <span class="muted small">{a.type}</span>{#if !a.enabled} <span class="badge muted">Disabled</span>{/if}</td>
+                  <td data-label="Quality profiles">
+                    {@render state(a.quality_profiles > 0, a.sync_status, a.quality_profiles_synced_at, `${a.quality_profiles} synced`)}
+                  </td>
+                  <td data-label="Delay profiles">{@render state(a.delay_profiles.configured, a.delay_profiles.status, a.delay_profiles.last_synced_at)}</td>
+                  <td data-label="Media management">{@render state(a.media_management.configured, a.media_management.status, a.media_management.last_synced_at)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
+  {/if}
 {/if}
+
+{#snippet state(managed: boolean, sync: string, at: string | null, detail = '')}
+  {#if managed}
+    <span class="badge {tones[sync] ?? 'muted'}">{sync.replace('_', ' ') || 'unknown'}</span>
+    {#if detail}<span class="small">{detail}</span>{/if}
+    <span class="muted small" title={at ? new Date(at).toLocaleString() : ''}>last {when(at)}</span>
+  {:else}
+    <span class="muted small">Not managed</span>
+  {/if}
+{/snippet}
