@@ -25,9 +25,15 @@
   const id = untrack(() => instance.instance_id);
   let items = $state<Item[] | null>(null);
   let error = $state('');
-  let search = $state('');
-  let sort = $state<'name' | 'date'>('name');
-  let desc = $state(false);
+  // Search and sort, kept in this browser per instance and list like the page below.
+  const viewKey = `rn-huntarr.home.${untrack(() => list)}-view.${id}`;
+  const savedView = (() => {
+    try { return JSON.parse(localStorage.getItem(viewKey) ?? 'null') as { search?: unknown; sort?: unknown; desc?: unknown } | null; } catch { return null; }
+  })();
+  let search = $state(typeof savedView?.search === 'string' ? savedView.search : '');
+  let sort = $state<'name' | 'date'>(savedView?.sort === 'date' ? 'date' : 'name');
+  let desc = $state(savedView?.desc === true);
+  $effect(() => localStorage.setItem(viewKey, JSON.stringify({ search, sort, desc })));
   // The page, kept in this browser per instance and list; a search or sort change starts again at 1.
   const pageKey = `rn-huntarr.home.${untrack(() => list)}-page.${id}`;
   let page = $state(Math.max(1, Number(localStorage.getItem(pageKey)) || 1));
