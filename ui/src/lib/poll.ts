@@ -1,0 +1,34 @@
+/**
+ * Runs `fn` every `ms` while started. Each run waits for the previous one, so slow answers can't pile up or land out
+ * of order. `start()` returns a stop function; a start after a pause runs at once if a run is overdue, otherwise it
+ * waits out the rest of the interval. `run()` is an extra run now (e.g. the first load), which also resets the clock.
+ */
+export function poller(fn: () => unknown, ms: number) {
+  let last = 0;
+  const run = async () => {
+    last = Date.now();
+    try { await fn(); } catch { /* loaders show their own errors */ }
+  };
+  const start = () => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      await run();
+      if (!stopped) timer = setTimeout(tick, ms);
+    };
+    timer = setTimeout(tick, Math.max(0, last + ms - Date.now()));
+    return () => { stopped = true; clearTimeout(timer); };
+  };
+  return { run, start };
+}
+
+/** `use:onscreen={(on) => ...}`: told whenever the element scrolls into or out of view, and false when it is removed. */
+export function onscreen(node: HTMLElement, cb: (on: boolean) => void) {
+  let current = cb;
+  const io = new IntersectionObserver(([e]) => current(e.isIntersecting));
+  io.observe(node);
+  return {
+    update: (next: (on: boolean) => void) => (current = next),
+    destroy: () => { io.disconnect(); current(false); },
+  };
+}

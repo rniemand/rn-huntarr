@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import type { SabInstance } from '../lib/sabnzbd';
@@ -13,6 +13,7 @@
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
+  import { poller, onscreen } from '../lib/poll';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
@@ -146,10 +147,8 @@
       .catch(() => {}); // the queue card shows its own errors; a failed list just leaves it as it was
   }
 
-  function loadServices() {
-    get<ProfilarrStatus>('/api/profilarr/status').then((s) => (profilarr = s)).catch(() => {});
-    get<typeof prowlarr>('/api/prowlarr/status').then((s) => (prowlarr = s)).catch(() => {});
-  }
+  const loadProfilarr = () => get<ProfilarrStatus>('/api/profilarr/status').then((s) => (profilarr = s)).catch(() => {});
+  const loadProwlarr = () => get<typeof prowlarr>('/api/prowlarr/status').then((s) => (prowlarr = s)).catch(() => {});
 
   async function load() {
     try {
@@ -165,20 +164,33 @@
     }
   }
 
-  load();
-  loadSab();
-  loadServices();
-  loadLibrary();
-  const libraryTimer = setInterval(loadLibrary, 60_000);
-  const timer = setInterval(() => {
-    load();
-    loadSab();
-    loadServices();
-  }, 30_000);
-  onDestroy(() => {
-    clearInterval(timer);
-    clearInterval(libraryTimer);
-  });
+  // Polled only while the browser tab is visible and the cards that use the data are on screen (or always, for the
+  // SABnzbd list, which only says which instance the SABnzbd card shows; that card polls its own data).
+  const polls = {
+    arr: poller(load, 30_000),
+    library: poller(loadLibrary, 60_000),
+    sab: poller(loadSab, 30_000),
+    profilarr: poller(loadProfilarr, 30_000),
+    prowlarr: poller(loadProwlarr, 30_000),
+  };
+  for (const p of Object.values(polls)) p.run(); // the first load, which also tells which cards there are
+  let pageVisible = $state(!document.hidden);
+  const onVisibility = () => (pageVisible = !document.hidden);
+  document.addEventListener('visibilitychange', onVisibility);
+  onDestroy(() => document.removeEventListener('visibilitychange', onVisibility));
+  let seen = $state<Partial<Record<Card, boolean>>>({}); // cards on screen
+  const arrSeen = $derived(appOrder.some((a) => seen[a]));
+  function pollWhile(on: () => boolean, ...which: (keyof typeof polls)[]) {
+    $effect(() => {
+      if (!pageVisible || !on()) return;
+      const stops = untrack(() => which.map((w) => polls[w].start()));
+      return () => stops.forEach((stop) => stop());
+    });
+  }
+  pollWhile(() => arrSeen || statuses === null || error !== '', 'arr', 'library'); // and until the cards show, so a failed first load retries
+  pollWhile(() => true, 'sab');
+  pollWhile(() => !!seen.profilarr, 'profilarr');
+  pollWhile(() => !!seen.prowlarr, 'prowlarr');
 
   const count = (n: number | null) => (n === null ? '—' : n.toLocaleString());
 
@@ -282,7 +294,7 @@
     {#each order as card (card)}
     {#if card === 'profilarr'}
     {#if profilarr?.configured}
-      <section class="card app-card">
+      <section class="card app-card" use:onscreen={(on) => (seen.profilarr = on)}>
         <header>
           <h2><a href="/apps/profilarr">Profilarr</a></h2>
           {#if profilarr.online}
@@ -322,7 +334,7 @@
     {/if}
     {:else if card === 'prowlarr'}
     {#if prowlarr?.configured}
-      <section class="card app-card">
+      <section class="card app-card" use:onscreen={(on) => (seen.prowlarr = on)}>
         <header>
           <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
           {#if prowlarr.online}
@@ -358,7 +370,7 @@
       {@const rows = byApp[app]}
       <!-- HOME-01: each card shows only the app's primary instance (the first one if none is marked yet). -->
       {@const i = rows.find((r) => r.primary) ?? rows[0]}
-      <section class="card app-card" class:unconfigured={!i}>
+      <section class="card app-card" class:unconfigured={!i} use:onscreen={(on) => (seen[app] = on)}>
         <header>
           {#if i}
             {@const [label, tone] = connection(i)}
