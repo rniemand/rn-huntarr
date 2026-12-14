@@ -32,17 +32,22 @@ public sealed class Wakeup
 
     public void SettingsChanged() { lock (_lock) { _settings = true; _signal.TrySetResult(); } }
 
-    /// <summary>Waits for a signal or the timeout (null = no timeout). Returns which signals arrived; throws on cancellation.</summary>
-    public async Task<(bool RunNow, bool Settings)> Wait(TimeSpan? timeout, TimeProvider clock, CancellationToken ct)
+    /// <summary>
+    /// Waits for a signal or the timeout (null = no timeout). Returns which signals arrived; throws on cancellation.
+    /// <paramref name="waiting"/> runs once the timer exists, so a status it publishes means time can now pass.
+    /// </summary>
+    public async Task<(bool RunNow, bool Settings)> Wait(TimeSpan? timeout, TimeProvider clock, CancellationToken ct, Action? waiting = null)
     {
         Task signal;
         lock (_lock) signal = _signal.Task;
-        if (!signal.IsCompleted)
+        if (signal.IsCompleted) waiting?.Invoke();
+        else
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var delay = timeout is { } t
                 ? Task.Delay(t > TimeSpan.Zero ? t : TimeSpan.Zero, clock, cts.Token)
                 : Task.Delay(Timeout.Infinite, cts.Token);
+            waiting?.Invoke();
             await Task.WhenAny(signal, delay);
             cts.Cancel();
             ct.ThrowIfCancellationRequested();
@@ -95,8 +100,8 @@ public sealed class InstanceLoop(
                 var now = clock.GetUtcNow();
                 if (!runNow && now < due)
                 {
-                    Status = Status with { State = lastEnd is null ? LoopState.Idle : LoopState.Sleeping, NextCycleAt = due };
-                    runNow = (await Wake.Wait(due - now, clock, ct)).RunNow;
+                    runNow = (await Wake.Wait(due - now, clock, ct,
+                        () => Status = Status with { State = lastEnd is null ? LoopState.Idle : LoopState.Sleeping, NextCycleAt = due })).RunNow;
                     continue;
                 }
                 runNow = false;
@@ -145,7 +150,8 @@ public sealed class InstanceLoop(
         }
 
         var next = clock.GetUtcNow() + TimeSpan.FromSeconds(instance.SleepDuration);
-        Status = new InstanceStatus(LoopState.Sleeping, online, version, result, started, next); // HUNT-10
+        // HUNT-10; NextCycleAt is published by the sleep, once its timer exists
+        Status = new InstanceStatus(LoopState.Sleeping, online, version, result, started, null);
         log.LogInformation("Next cycle for {Instance} at {Next:yyyy-MM-dd HH:mm:ss}",
             instance.Name, TimeZoneInfo.ConvertTime(next, clock.LocalTimeZone));
     }

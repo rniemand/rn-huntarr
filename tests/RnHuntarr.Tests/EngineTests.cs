@@ -63,7 +63,7 @@ public sealed class EngineTests : IAsyncDisposable
         var id = await CreateRunnable(sleep);
         await Until(() => StatusOf(id) is { NextCycleAt: not null }, "loop started");
         _clock.Advance(TimeSpan.FromMilliseconds(Jitter));
-        await Until(() => StatusOf(id) is { State: LoopState.Sleeping }, "first cycle done");
+        await Until(() => StatusOf(id) is { State: LoopState.Sleeping, NextCycleAt: not null }, "first cycle done"); // the sleep's timer exists
         return id;
     }
 
@@ -82,7 +82,7 @@ public sealed class EngineTests : IAsyncDisposable
         Assert.Equal(0, Probes); // HUNT-14
 
         _clock.Advance(TimeSpan.FromMilliseconds(1));
-        await Until(() => StatusOf(id) is { State: LoopState.Sleeping }, "cycle done");
+        await Until(() => StatusOf(id) is { State: LoopState.Sleeping, NextCycleAt: not null }, "cycle done");
         Assert.Equal(1, Probes);
         Assert.Equal(1, _hunt.Calls);
 
