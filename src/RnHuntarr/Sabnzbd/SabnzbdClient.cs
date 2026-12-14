@@ -65,10 +65,14 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         return new((long)Num(s, "day"), (long)Num(s, "week"), (long)Num(s, "month"), (long)Num(s, "total"));
     }
 
-    public async Task<SabnzbdHistoryPage> GetHistory(int page, int pageSize, CancellationToken ct)
+    /// <summary><paramref name="search"/> matches names (SABnzbd's own search); <paramref name="category"/> is one category; <paramref name="failedOnly"/> hides the rest.</summary>
+    public async Task<SabnzbdHistoryPage> GetHistory(int page, int pageSize, CancellationToken ct, string? search = null, string? category = null, bool failedOnly = false)
     {
         page = Math.Max(1, page);
-        var h = (await Call($"mode=history&start={(page - 1) * pageSize}&limit={pageSize}", ct)).GetProperty("history");
+        var filters = (search is { Length: > 0 } ? $"&search={Uri.EscapeDataString(search)}" : "")
+            + (category is { Length: > 0 } ? $"&category={Uri.EscapeDataString(category)}" : "")
+            + (failedOnly ? "&failed_only=1" : "");
+        var h = (await Call($"mode=history&start={(page - 1) * pageSize}&limit={pageSize}{filters}", ct)).GetProperty("history");
         var now = clock.GetUtcNow();
         var items = h.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
             ? slots.EnumerateArray().Select(s =>

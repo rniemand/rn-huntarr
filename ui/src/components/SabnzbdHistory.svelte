@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import type { SabHistoryItem, SabHistoryResult, SabInstance } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
@@ -12,15 +13,51 @@
   let result = $state<SabHistoryResult | null>(null);
   let loading = $state(false);
 
+  // Filters (SABnzbd's own search, one category, failed only), kept in this browser.
+  const filtersKey = 'rn-huntarr.home.sab-history-filters';
+  type Filters = { search: string; category: string; failed: boolean };
+  const savedFilters = (() => {
+    try { return JSON.parse(localStorage.getItem(filtersKey) ?? 'null') as Partial<Filters> | null; } catch { return null; }
+  })();
+  let filters = $state<Filters>({
+    search: typeof savedFilters?.search === 'string' ? savedFilters.search : '',
+    category: typeof savedFilters?.category === 'string' ? savedFilters.category : '',
+    failed: savedFilters?.failed === true,
+  });
+  $effect(() => localStorage.setItem(filtersKey, JSON.stringify(filters)));
+  const filtered = $derived(filters.search.trim() !== '' || filters.category !== '' || filters.failed);
+  let categories = $state<string[]>([]);
+  get<{ categories: string[] | null }>(untrack(() => `/api/sabnzbd/instances/${instance.id}/categories`))
+    .then((r) => (categories = (r.categories ?? []).filter((c) => c !== '*')))
+    .catch(() => {}); // the filter just offers no categories
+
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  function searchChanged() {
+    clearTimeout(typing);
+    typing = setTimeout(() => load(1), 300);
+  }
+  function clearFilters() {
+    filters = { search: '', category: '', failed: false };
+    load(1);
+  }
+
+  let latest = 0; // a slow answer to an older filter must not replace a newer one
   async function load(page: number) {
+    const mine = ++latest;
     loading = true;
     try {
-      result = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=${page}&page_size=10`);
+      const q = new URLSearchParams({ page: String(page), page_size: '10' });
+      if (filters.search.trim()) q.set('search', filters.search.trim());
+      if (filters.category) q.set('category', filters.category);
+      if (filters.failed) q.set('failed_only', 'true');
+      const r = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?${q}`);
+      if (mine !== latest) return;
+      result = r;
       if (result.history) ontotal?.(result.history.total_entries);
     } catch (e) {
-      result = { online: false, error: message(e), history: null };
+      if (mine === latest) result = { online: false, error: message(e), history: null };
     } finally {
-      loading = false;
+      if (mine === latest) loading = false;
     }
   }
   load(1);
@@ -56,12 +93,26 @@
   const data = $derived(result?.history ?? null);
 </script>
 
+{#if data && (data.total_entries > 0 || filtered)}
+  <div class="filters small">
+    <input type="search" class="small" placeholder="Search names" aria-label="Search SABnzbd history" maxlength="200"
+      bind:value={filters.search} oninput={searchChanged} />
+    <select class="small" bind:value={filters.category} onchange={() => load(1)} aria-label="SABnzbd history category">
+      <option value="">All categories</option>
+      {#each categories as c (c)}<option value={c}>{c}</option>{/each}
+      {#if filters.category && !categories.includes(filters.category)}<option value={filters.category}>{filters.category}</option>{/if}
+    </select>
+    <label class="check"><input type="checkbox" bind:checked={filters.failed} onchange={() => load(1)} /> Failed only</label>
+    {#if filtered}<button type="button" class="link small" onclick={clearFilters}>Clear filters</button>{/if}
+  </div>
+{/if}
+
 {#if !result}
   <p class="muted small">Loading…</p>
 {:else if !data}
   <p class="error small">{result.error ?? 'SABnzbd could not be read.'}</p>
 {:else if data.total_entries === 0}
-  <p class="muted small">SABnzbd has no history yet.</p>
+  <p class="muted small">{filtered ? 'No history entries match the filters.' : 'SABnzbd has no history yet.'}</p>
 {:else}
   <div class="table-wrap" class:busy={loading}>
     <table class="small stack">
@@ -109,5 +160,7 @@
   .item-name { word-break: break-word; }
   .fail { display: block; font-weight: normal; color: var(--error); } /* was only in the badge's tooltip (MOB-11) */
   .table-wrap.busy { opacity: 0.6; }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
+  .filters input[type='search'] { flex: 1 1 12rem; min-width: 0; }
   .pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
 </style>

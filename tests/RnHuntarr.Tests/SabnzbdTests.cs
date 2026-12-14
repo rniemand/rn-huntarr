@@ -171,6 +171,15 @@ public sealed class SabnzbdTests : IAsyncDisposable
         Assert.Equal($"http://sab:8080/api?mode=history&start=10&limit=10&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
     }
 
+    [Fact]
+    public async Task History_passes_its_filters_to_sabnzbd()
+    {
+        var id = await Create();
+        await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/history?page=1&page_size=10&search=%20some%20film%20&category=tv%20shows&failed_only=true");
+        Assert.Contains("mode=history&start=0&limit=10&search=some film&category=tv shows&failed_only=1&", Uri.UnescapeDataString(Assert.Single(_app.Arr.Requests).Url));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/sabnzbd/instances/{id}/history?search={new string('x', 201)}")).StatusCode);
+    }
+
     [Theory]
     [InlineData("", "start=0&limit=20")]
     [InlineData("?page=0&page_size=5", "start=0&limit=10")]

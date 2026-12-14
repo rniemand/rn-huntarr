@@ -121,11 +121,15 @@ public static class SabnzbdEndpoints
             limit.Read(db.GeneralSettings.Single(), ct));
 
         // SAB-08: page sizes as for rn-huntarr's own history (HIST-02).
-        g.MapGet("/instances/{id:guid}/history", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db,
-            IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        g.MapGet("/instances/{id:guid}/history", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, string? search, string? category,
+            [FromQuery(Name = "failed_only")] bool? failedOnly, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             var size = HistoryEndpoints.ClampPageSize(pageSize);
-            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetHistory(page ?? 1, size, ct), ct);
+            search = search?.Trim();
+            if (search?.Length > 200 || category?.Length > 100)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["search"] = ["Too long."] });
+            var (found, online, error, value) = await Read(id, db, http, clock,
+                c => c.GetHistory(page ?? 1, size, ct, search, category, failedOnly == true), ct);
             return found ? Results.Ok(new HistoryResult(online, error, value)) : Results.NotFound();
         });
 
