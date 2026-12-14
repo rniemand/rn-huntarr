@@ -4,12 +4,12 @@
   import { bytes, type SabInstance } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Tabs from './Tabs.svelte';
+  import ProwlarrSent from './ProwlarrSent.svelte';
   import * as icons from '../lib/icons';
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
-  // onsent: after a release is sent, e.g. to refresh a list of sends (PSRCH-06).
-  let { sab, onsent }: { sab: SabInstance; onsent?: () => void } = $props();
+  let { sab }: { sab: SabInstance } = $props();
 
   // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
   interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null }
@@ -106,9 +106,9 @@
   // No term: allowed with a category, which lists that category's latest releases.
   const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
 
-  const searchTabs = [['search', 'Search'], ['history', 'History']] as const;
+  const searchTabs = [['search', 'Search'], ['history', 'History'], ['sent', 'Sent']] as const; // Sent: PSRCH-06
   const searchTabKey = 'rn-huntarr.prowlarr.tab';
-  let searchTab = $state<(typeof searchTabs)[number][0]>(localStorage.getItem(searchTabKey) === 'history' ? 'history' : 'search');
+  let searchTab = $state<(typeof searchTabs)[number][0]>(searchTabs.find(([t]) => t === localStorage.getItem(searchTabKey))?.[0] ?? 'search');
   $effect(() => localStorage.setItem(searchTabKey, searchTab));
 
   // Search history, newest first, kept in this browser; a repeat search moves to the top.
@@ -167,7 +167,6 @@
       sent[r.id] = true;
       const now = new Date().toISOString();
       for (const other of results ?? []) if (other.title === r.title) other.sent_at = now; // the same release from other indexers
-      onsent?.();
       note = { ok: true, text: `${r.title}: ${res.message}` };
     } catch (err) {
       note = { ok: false, text: message(err) };
@@ -262,6 +261,10 @@
   {/if}
 {/if}
 </div>
+{:else if searchTab === 'sent'}
+<div role="tabpanel" id="prowlarr-panel-sent" aria-labelledby="prowlarr-tab-sent" class="psent">
+  <ProwlarrSent refreshSeconds={30} />
+</div>
 {:else}
 <div role="tabpanel" id="prowlarr-panel-history" aria-labelledby="prowlarr-tab-history" class="phistory">
   {#if history.length}
@@ -298,7 +301,7 @@
   .psearch { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .psearch input { flex: 1 1 12rem; min-width: 0; }
   .psearch .pcat { flex: 0 1 11rem; }
-  .phistory { margin-top: 0.5rem; }
+  .phistory, .psent { margin-top: 0.5rem; }
   .phistory .table-wrap { max-height: 16rem; overflow: auto; margin-top: 0.4rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
