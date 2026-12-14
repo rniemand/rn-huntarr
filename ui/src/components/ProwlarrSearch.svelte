@@ -53,8 +53,13 @@
     age: (r) => -(r.publish_date ? Date.parse(r.publish_date) : 0),
   };
   const text = (c: Column) => c !== 'size' && c !== 'grabs';
-  let sort = $state<Column | null>(null);
-  let desc = $state(false);
+  const sortKey = 'rn-huntarr.prowlarr.sort';
+  const savedSort = (() => {
+    try { return JSON.parse(localStorage.getItem(sortKey) ?? 'null') as { sort?: unknown; desc?: unknown } | null; } catch { return null; }
+  })();
+  let sort = $state<Column | null>(columns.some(([c]) => c === savedSort?.sort) ? (savedSort!.sort as Column) : null);
+  let desc = $state(savedSort?.desc === true);
+  $effect(() => localStorage.setItem(sortKey, JSON.stringify({ sort, desc })));
   function sortBy(c: Column) {
     if (sort !== c) [sort, desc] = [c, !text(c)];
     else if (desc === text(c)) sort = null; // both directions seen: back to the server's order
