@@ -34,6 +34,6 @@
 {#if configured}
   <section class="card instance">
     <header><h2>Sent to SABnzbd</h2></header>
-    {#key sentVersion}<ProwlarrSent />{/key}
+    {#key sentVersion}<ProwlarrSent refreshSeconds={30} />{/key}
   </section>
 {/if}
