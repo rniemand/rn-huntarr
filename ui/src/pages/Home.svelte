@@ -52,7 +52,7 @@
     [order[a], order[b]] = [order[b], order[a]];
     localStorage.setItem(orderKey, JSON.stringify(order));
   }
-  // Collapsed cards keep only their header, open-in-new-tab and pause; kept in this browser.
+  // Collapsed cards keep only their header, open-in-new-tab, the release calendar and pause; kept in this browser.
   const collapsedKey = 'rn-huntarr.home.collapsed';
   let collapsed = $state<Partial<Record<Card, true>>>((() => {
     try { return JSON.parse(localStorage.getItem(collapsedKey) ?? '{}') ?? {}; } catch { return {}; }
@@ -392,9 +392,9 @@
             <span class="spacer"></span>
             <div class="icon-row">
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
+              <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
               {#if !collapsed[app]}
               <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
-              <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                 disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}
