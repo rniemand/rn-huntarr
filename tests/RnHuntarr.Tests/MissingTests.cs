@@ -47,13 +47,14 @@ public sealed class MissingTests : IAsyncDisposable
     private async Task<JsonArray> List(string id) => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/missing"))!.AsArray();
 
     [Fact]
-    public async Task Sonarr_lists_aired_monitored_missing_episodes_with_links()
+    public async Task Sonarr_lists_monitored_missing_episodes_with_links_flagging_unaired_ones()
     {
         var items = await List(await Create("sonarr", "http://sonarr:8989"));
 
-        var item = Assert.Single(items)!;
+        // All monitored missing episodes, as Sonarr counts them; the unaired one is flagged (the hunt skips it, skip_future).
+        Assert.Equal([(21, false), (22, true)], items.Select(i => (i!["id"]!.GetValue<int>(), i["not_released"]!.GetValue<bool>())));
         Assert.Equal((21, "Firefly - S01E04 - Shindig", "http://sonarr:8989/series/firefly"),
-            (item["id"]!.GetValue<int>(), item["name"]!.GetValue<string>(), item["link"]!.GetValue<string>()));
+            (items[0]!["id"]!.GetValue<int>(), items[0]!["name"]!.GetValue<string>(), items[0]!["link"]!.GetValue<string>()));
     }
 
     [Theory]

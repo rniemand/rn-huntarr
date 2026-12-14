@@ -51,11 +51,12 @@ public sealed class LidarrStrategy : IHuntStrategy
         (await Wanted(client, instance, "wanted/cutoff", ct)).Where(a => !instance.MonitoredOnly || Monitored(a))
             .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist))).ToList();
 
-    /// <summary>MISS-01: the albums <see cref="HuntMissing"/> chooses from: monitored when monitored_only, released when skip_future.</summary>
+    /// <summary>MISS-01: every missing album (monitored when monitored_only); those <see cref="HuntMissing"/> skips until
+    /// released (skip_future) are flagged rather than left out.</summary>
     public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await Wanted(client, instance, "wanted/missing", ct))
-            .Where(a => (!instance.MonitoredOnly || Monitored(a)) && (!instance.SkipFuture || a.ReleaseDate is { } date && date <= now))
-            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist))).ToList();
+            .Where(a => !instance.MonitoredOnly || Monitored(a))
+            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now))).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>

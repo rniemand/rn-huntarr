@@ -18,7 +18,8 @@
     : { what: 'missing item', empty: 'Nothing missing: every monitored item has been downloaded.', pending: 'missing',
         ignore: 'Stop searching', title: 'Ignore missing item' });
 
-  interface Item { id: number; name: string; date: string | null; link: string | null }
+  // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
+  interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean }
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -138,6 +139,7 @@
                 {#if item.link}
                   <a href={item.link} target="_blank" rel="noopener noreferrer" title={`Open in ${instance.name}`}>{item.name}</a>
                 {:else}{item.name}{/if}
+                {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
               <td class="row-action">
@@ -202,6 +204,7 @@
     .upg :global(.icon-btn:has(.icon-text)) { width: auto; } /* room for the label */
   }
   .item-name { word-break: break-word; }
+  .nr { margin-left: 0.4rem; }
   .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
   .spacer { flex: 1; }
 </style>

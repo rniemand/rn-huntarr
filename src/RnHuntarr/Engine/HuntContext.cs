@@ -35,7 +35,14 @@ public interface IHuntStrategy
 }
 
 /// <summary>UPG-01 / MISS-01: one upgrade or missing candidate. <c>Link</c> is a page path on the *arr, like history links (HIST-07).</summary>
-public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link);
+/// <summary><paramref name="NotReleased"/> (MISS-01): not out yet (or no date), so the missing hunt skips it while skip_future is on.</summary>
+public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false);
+
+public static class MissingList
+{
+    /// <summary>MISS-01: whether the missing hunt skips an item for not being released yet.</summary>
+    public static bool NotReleased(Instance instance, DateTimeOffset? date, DateTimeOffset now) => instance.SkipFuture && !(date <= now);
+}
 
 /// <summary>HUNT-20/28: filter first, then sample at random.</summary>
 public static class CandidateSelector
