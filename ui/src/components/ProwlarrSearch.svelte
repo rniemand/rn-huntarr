@@ -119,7 +119,8 @@
 {/if}
 
 <style>
-  .psearch { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+  /* row: the global form style (app.css) is a column, which stretched the search box into a tall block */
+  .psearch { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .psearch input { flex: 1 1 12rem; min-width: 0; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }

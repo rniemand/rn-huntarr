@@ -335,7 +335,7 @@
                 <dt>{a.name}</dt>
                 <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
                 {#if sync}
-                  <dd class="muted small" title={synced ? new Date(synced).toLocaleString() : ''}>{synced ? `synced ${syncedAt(synced)}` : 'never synced'}</dd>
+                  <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{synced ? `synced ${syncedAt(synced)}` : 'never synced'}</dd>
                 {/if}
               </div>
             {/each}

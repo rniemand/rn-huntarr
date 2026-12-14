@@ -273,6 +273,8 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .card-stats div { text-align: center; }
 .card-stats dt { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .card-stats dd { margin: 0.1rem 0 0; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.card-stats dd .badge { margin-left: 0.4rem; vertical-align: middle; } /* Svelte trims the space before a badge inside {#if} */
+.card-stats dd.sub { font-size: 0.75rem; margin-top: 0.15rem; }
 @media (max-width: 480px) { .card-stats { grid-template-columns: repeat(2, 1fr); } }
 .sab + .apps { margin-top: 0.75rem; } /* the Home SABnzbd card sits above the app grid */
 .app-card { padding: 0.85rem 1rem; transition: border-color var(--ease), box-shadow var(--ease), background-color var(--ease); }
