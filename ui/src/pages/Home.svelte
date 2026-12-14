@@ -11,6 +11,7 @@
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrWanted from '../components/ArrWanted.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
+  import ProwlarrSent from '../components/ProwlarrSent.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
 
@@ -28,6 +29,7 @@
   }
 
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
+  let prowlarrSent = $state(0); // bumped after a send, to reload the card's sent list
 
   // The cards' order, kept in this browser; cards added later go at the end.
   type Card = AppName | 'profilarr' | 'prowlarr';
@@ -341,8 +343,9 @@
         {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
         <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
         {#if sabPrimary}
-          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
+          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} onsent={() => prowlarrSent++} />{/key}
         {/if}
+        {#key prowlarrSent}<ProwlarrSent limit={5} compact />{/key}
         {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
           <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
             <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>
