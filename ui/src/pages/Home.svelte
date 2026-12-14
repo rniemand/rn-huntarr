@@ -117,7 +117,16 @@
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
   const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01
-  let cardTab = $state<Record<AppName, (typeof cardTabs)[number][0]>>({ sonarr: 'overview', radarr: 'overview', lidarr: 'overview' });
+  type CardTab = (typeof cardTabs)[number][0];
+  // Each card's open tab, kept in this browser; an unknown saved tab falls back to Overview.
+  const cardTabKey = 'rn-huntarr.home.card-tabs';
+  let cardTab = $state<Record<AppName, CardTab>>((() => {
+    let saved: Record<string, unknown> = {};
+    try { saved = JSON.parse(localStorage.getItem(cardTabKey) ?? '{}') ?? {}; } catch { /* corrupt: use the defaults */ }
+    const pick = (a: AppName): CardTab => cardTabs.find(([t]) => t === saved[a])?.[0] ?? 'overview';
+    return { sonarr: pick('sonarr'), radarr: pick('radarr'), lidarr: pick('lidarr') };
+  })());
+  $effect(() => localStorage.setItem(cardTabKey, JSON.stringify(cardTab)));
 
   // Separate from load(): every instance is asked four questions, so this runs half as often.
   function loadLibrary() {
