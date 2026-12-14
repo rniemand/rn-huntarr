@@ -26,6 +26,7 @@
   // SAB-07: totals change slowly, so once a minute is enough.
   let stats = $state<SabStats | null>(null);
   let historyCount = $state(0);
+  let historyFailed = $state(false); // turns the History count red
   async function refreshStats() {
     try {
       stats = (await get<SabStatsResult>(`/api/sabnzbd/instances/${instance.id}/stats`)).stats;
@@ -36,8 +37,11 @@
       // SAB-10: the History tab's count; page 1 is enough, it carries the total.
       const h = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10`);
       historyCount = h.history?.total_entries ?? 0;
+      const f = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10&failed_only=true`);
+      historyFailed = (f.history?.total_entries ?? 0) > 0;
     } catch {
       historyCount = 0;
+      historyFailed = false;
     }
     try {
       limit = await get<DailyLimit>('/api/sabnzbd/daily-limit');
@@ -128,7 +132,8 @@
     </div>
   {/if}
 
-  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ history: historyCount }} />
+  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ history: historyCount }}
+    alerts={historyFailed ? ['history'] : []} />
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
     {#if queue.items.length === 0}
