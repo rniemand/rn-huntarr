@@ -16,6 +16,7 @@
   import Scheduling from './pages/Scheduling.svelte';
   import Sabnzbd from './pages/Sabnzbd.svelte';
   import Profilarr from './pages/Profilarr.svelte';
+  import Prowlarr from './pages/Prowlarr.svelte';
   import SonarrShows from './pages/library/SonarrShows.svelte';
   import SonarrShow from './pages/library/SonarrShow.svelte';
   import SonarrSeason from './pages/library/SonarrSeason.svelte';
@@ -84,6 +85,8 @@
       <Sabnzbd />
     {:else if route.path === '/apps/profilarr'}
       <Profilarr />
+    {:else if route.path === '/apps/prowlarr'}
+      <Prowlarr />
     {:else if appMatch && apps[appMatch[1]]}
       {#key appMatch[1]}
         <AppPage app={appMatch[1] as AppName} />

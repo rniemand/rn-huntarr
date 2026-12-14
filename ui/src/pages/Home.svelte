@@ -44,6 +44,7 @@
     }[] | null;
   }
   let profilarr = $state<ProfilarrStatus | null>(null);
+  let prowlarr = $state<{ configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null } | null>(null);
   type SyncedArr = NonNullable<ProfilarrStatus['arrs']>[number];
   const syncTones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
   const syncRank = ['idle', 'pending', 'in_progress', 'failed'];
@@ -84,8 +85,9 @@
       .catch(() => {}); // the queue card shows its own errors; a failed list just leaves it as it was
   }
 
-  function loadProfilarr() {
+  function loadServices() {
     get<ProfilarrStatus>('/api/profilarr/status').then((s) => (profilarr = s)).catch(() => {});
+    get<typeof prowlarr>('/api/prowlarr/status').then((s) => (prowlarr = s)).catch(() => {});
   }
 
   async function load() {
@@ -104,13 +106,13 @@
 
   load();
   loadSab();
-  loadProfilarr();
+  loadServices();
   loadLibrary();
   const libraryTimer = setInterval(loadLibrary, 60_000);
   const timer = setInterval(() => {
     load();
     loadSab();
-    loadProfilarr();
+    loadServices();
   }, 30_000);
   onDestroy(() => {
     clearInterval(timer);
@@ -330,6 +332,22 @@
             {/each}
           </dl>
         {/if}
+      </section>
+    {/if}
+    {#if prowlarr?.configured}
+      <section class="card app-card">
+        <header>
+          <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
+          {#if prowlarr.online}
+            <span class="badge good">Online</span>
+            {#if prowlarr.version}<span class="muted small">v{prowlarr.version}</span>{/if}
+          {:else}
+            <span class="badge bad" title={prowlarr.error ?? ''}>Offline</span>
+          {/if}
+          <span class="spacer"></span>
+          {#if prowlarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} /></div>{/if}
+        </header>
+        {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
       </section>
     {/if}
   </div>

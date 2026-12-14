@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RnHuntarr.Arr;
@@ -89,36 +88,20 @@ public static class ProfilarrEndpoints
     /// <summary>One call checks reachability and the key: <c>/api/v1/status</c> needs a key with System read access.</summary>
     internal static async Task<ProfilarrStatus> GetStatus(IHttpClientFactory factory, string apiUrl, string apiKey, GeneralSettings general, TimeProvider clock, CancellationToken ct)
     {
-        var http = factory.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified);
-        var timeout = TimeSpan.FromSeconds(general.ApiTimeout);
-        using var timeoutCts = new CancellationTokenSource(timeout, clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"{apiUrl}/api/v1/status");
-        req.Headers.Add("X-Api-Key", apiKey);
-        try
-        {
-            using var response = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-            if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
-            var json = await response.Content.ReadFromJsonAsync<JsonElement>(linked.Token);
-            if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("version", out var v)) throw new JsonException("No version.");
-            return new(v.ValueKind == JsonValueKind.String ? v.GetString() : null,
-                Items(json, "databases").Select(d => new ProfilarrDatabase(Str(d, "name"), Bool(d, "enabled"),
-                    Int(d.TryGetProperty("counts", out var c) ? c : default, "qualityProfiles"))).ToList(),
-                Items(json, "arrs").Select(a =>
-                {
-                    var sync = a.TryGetProperty("sync", out var x) && x.ValueKind == JsonValueKind.Object ? x : default;
-                    JsonElement Section(string name) => sync.ValueKind == JsonValueKind.Object && sync.TryGetProperty(name, out var e) ? e : default;
-                    ProfilarrSync Sync(JsonElement e) => new(Bool(e, "configured"), Str(e, "status"), Date(e, "lastSyncedAt"));
-                    var qp = Section("qualityProfiles");
-                    return new ProfilarrArr(Str(a, "name"), Str(a, "type"), Bool(a, "enabled"), Int(qp, "count"), Str(qp, "status"),
-                        Date(qp, "lastSyncedAt"), Sync(Section("delayProfiles")), Sync(Section("mediaManagement")));
-                }).ToList());
-        }
-        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
-        {
-            throw new TimeoutException($"No response within {timeout.TotalSeconds:0} s.");
-        }
+        var json = await KeyedApi.GetJson(factory, $"{apiUrl}/api/v1/status", apiKey, general, clock, ct);
+        if (!json.TryGetProperty("version", out var v)) throw new JsonException("No version.");
+        return new(v.ValueKind == JsonValueKind.String ? v.GetString() : null,
+            Items(json, "databases").Select(d => new ProfilarrDatabase(Str(d, "name"), Bool(d, "enabled"),
+                Int(d.TryGetProperty("counts", out var c) ? c : default, "qualityProfiles"))).ToList(),
+            Items(json, "arrs").Select(a =>
+            {
+                var sync = a.TryGetProperty("sync", out var x) && x.ValueKind == JsonValueKind.Object ? x : default;
+                JsonElement Section(string name) => sync.ValueKind == JsonValueKind.Object && sync.TryGetProperty(name, out var e) ? e : default;
+                ProfilarrSync Sync(JsonElement e) => new(Bool(e, "configured"), Str(e, "status"), Date(e, "lastSyncedAt"));
+                var qp = Section("qualityProfiles");
+                return new ProfilarrArr(Str(a, "name"), Str(a, "type"), Bool(a, "enabled"), Int(qp, "count"), Str(qp, "status"),
+                    Date(qp, "lastSyncedAt"), Sync(Section("delayProfiles")), Sync(Section("mediaManagement")));
+            }).ToList());
     }
 
     // Tolerant reads: a missing or odd field becomes empty/0 rather than failing the whole status.

@@ -353,6 +353,32 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("profilarr_settings", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ProwlarrSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApiKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("ApiUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_url");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("enabled");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("prowlarr_settings", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.SabnzbdInstance", b =>
                 {
                     b.Property<Guid>("Id")

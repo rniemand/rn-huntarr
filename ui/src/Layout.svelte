@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, github, docker, sun, moon, signOut, search } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
@@ -28,6 +28,7 @@
     ['/apps/lidarr', 'Lidarr', music],
     ['/apps/sabnzbd', 'SABnzbd', download],
     ['/apps/profilarr', 'Profilarr', sliders],
+    ['/apps/prowlarr', 'Prowlarr', binoculars],
   ];
   const projectLinks = [
     ['https://github.com/rniemand/rn-huntarr', 'GitHub', github],
