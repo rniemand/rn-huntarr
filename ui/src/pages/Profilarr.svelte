@@ -28,6 +28,8 @@
   let status = $state<Status | null>(null);
   const loadStatus = () => get<Status>('/api/profilarr/status').then((s) => (status = s)).catch(() => {});
   loadStatus();
+  const statusTimer = setInterval(loadStatus, 30_000); // as Home's cards refresh
+  onDestroy(() => clearInterval(statusTimer));
 
   const tones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'never');
