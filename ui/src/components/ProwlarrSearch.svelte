@@ -42,6 +42,30 @@
     .then((r) => (searchCats = r))
     .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
 
+  // Click a heading to sort (as LIB-20): size biggest first, age newest first, text A–Z; a third click returns to newest first.
+  type Column = 'title' | 'indexer' | 'size' | 'age';
+  const columns: [Column, string][] = [['title', 'Title'], ['indexer', 'Indexer'], ['size', 'Size'], ['age', 'Age']];
+  const key: Record<Column, (r: Result) => string | number> = {
+    title: (r) => r.title.toLowerCase(),
+    indexer: (r) => r.indexer.toLowerCase(),
+    size: (r) => r.size,
+    age: (r) => -(r.publish_date ? Date.parse(r.publish_date) : 0),
+  };
+  const text = (c: Column) => c !== 'size';
+  let sort = $state<Column | null>(null);
+  let desc = $state(false);
+  function sortBy(c: Column) {
+    if (sort !== c) [sort, desc] = [c, !text(c)];
+    else if (desc === text(c)) sort = null; // both directions seen: back to the server's order
+    else desc = !desc;
+  }
+  const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
+  const shown = $derived.by(() => {
+    if (!results || !sort) return results ?? [];
+    const k = key[sort];
+    return [...results].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * (desc ? -1 : 1));
+  });
+
   async function search(e: SubmitEvent) {
     e.preventDefault();
     if (!query.trim() || badCat) return;
@@ -107,9 +131,16 @@
   {:else}
     <div class="table-wrap presults">
       <table class="small">
-        <thead><tr><th>Title</th><th>Indexer</th><th>Size</th><th>Age</th><th></th></tr></thead>
+        <thead>
+          <tr>
+            {#each columns as [c, label] (c)}
+              <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
+            {/each}
+            <th></th>
+          </tr>
+        </thead>
         <tbody>
-          {#each results as r (r.id)}
+          {#each shown as r (r.id)}
             <tr>
               <td class="title">{r.title}</td>
               <td class="muted">{r.indexer}</td>
@@ -142,4 +173,8 @@
   .nowrap { white-space: nowrap; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .presults :global(.icon-btn:has(.icon-text)) { width: auto; }
+  .presults thead th { position: sticky; top: 0; background: var(--panel); }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
 </style>
