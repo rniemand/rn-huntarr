@@ -257,6 +257,10 @@ dialog.modal[open] { animation: modal-in 0.16s ease-out; }
 dialog.modal[open]::backdrop { animation: fade-in 0.16s ease-out; }
 @keyframes modal-in { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
 @keyframes fade-in { from { opacity: 0; } }
+/* A small busy indicator, e.g. beside a row's actions while one is in flight. */
+.spinner { display: inline-block; width: 0.95rem; height: 0.95rem; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 dialog.modal .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
 dialog.modal form .actions:last-child { justify-content: flex-end; }
 dialog.modal .close { min-height: 0; background: none; border: none; font-size: 1.4rem; line-height: 1; padding: 0.1rem 0.4rem; color: var(--muted); }

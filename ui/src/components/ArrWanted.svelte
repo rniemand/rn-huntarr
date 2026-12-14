@@ -67,11 +67,15 @@
   let ignoring = $state<Item | null>(null);
   let ignoreError = $state('');
   let busy = $state(false);
+  // Rows with an action in flight: a spinner and that row's actions disabled until it finishes. id → what is happening.
+  let working = $state<Record<number, string>>({});
 
   async function confirmIgnore(event: SubmitEvent) {
     event.preventDefault();
     if (!ignoring) return;
+    const row = ignoring.id;
     busy = true;
+    working[row] = 'Ignoring…';
     try {
       await post(`${path}/${ignoring.id}/ignore`);
       const gone = ignoring.id;
@@ -81,6 +85,7 @@
       ignoreError = message(e);
     } finally {
       busy = false;
+      delete working[row];
     }
   }
 
@@ -91,11 +96,14 @@
   let picking = $state<ReleaseSearch | null>(null);
 
   async function searchNow(item: Item) {
+    working[item.id] = 'Searching…';
     try {
       await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
       note = { ok: true, text: `Search started for ${item.name}.` };
     } catch (e) {
       note = { ok: false, text: message(e) };
+    } finally {
+      delete working[item.id];
     }
   }
 
@@ -125,7 +133,7 @@
         </thead>
         <tbody>
           {#each pageItems as item (item.id)}
-            <tr>
+            <tr aria-busy={item.id in working}>
               <td class="name">
                 {#if item.link}
                   <a href={item.link} target="_blank" rel="noopener noreferrer" title={`Open in ${instance.name}`}>{item.name}</a>
@@ -133,11 +141,13 @@
               </td>
               <td class="muted">{day(item.date)}</td>
               <td class="row-action">
-                <IconButton icon={icons.search} text="Search" label={`Automatic search: ${appTitles[app]} grabs the best release`} onclick={() => searchNow(item)} />
-                <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release"
+                {#if working[item.id]}<span class="spinner" role="status" aria-label={`${working[item.id]} ${item.name}`} title={working[item.id]}></span>{/if}
+                <IconButton icon={icons.search} text="Search" label={`Automatic search: ${appTitles[app]} grabs the best release`}
+                  disabled={item.id in working} onclick={() => searchNow(item)} />
+                <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release" disabled={item.id in working}
                   onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
-                <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore}: unmonitor in ${appTitles[app]}`} disabled={busy}
-                  onclick={() => { ignoreError = ''; ignoring = item; }} />
+                <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore}: unmonitor in ${appTitles[app]}`}
+                  disabled={busy || item.id in working} onclick={() => { ignoreError = ''; ignoring = item; }} />
               </td>
             </tr>
           {/each}
@@ -182,6 +192,7 @@
   .upg :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
   @media (pointer: coarse) { .upg :global(.icon-btn) { width: 40px; height: 40px; } } /* MOB-07 */
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
+  .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
   /* MOB-05: on narrow screens the labelled actions go on their own line under the name and date. */
   @media (max-width: 600px) {
     .upg tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
