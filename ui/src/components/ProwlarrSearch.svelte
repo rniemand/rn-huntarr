@@ -12,7 +12,9 @@
   interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null }
   const categoryKey = 'rn-huntarr.prowlarr.category';
 
-  let query = $state('');
+  const queryKey = 'rn-huntarr.prowlarr.query';
+  let query = $state(localStorage.getItem(queryKey) ?? '');
+  $effect(() => localStorage.setItem(queryKey, query));
   let results = $state<Result[] | null>(null);
   let searched = $state('');
   let searching = $state(false);
