@@ -23,6 +23,8 @@ export { default as previous } from 'bootstrap-icons/icons/chevron-left.svg?url'
 export { default as next } from 'bootstrap-icons/icons/chevron-right.svg?url';
 export { default as moveUp } from 'bootstrap-icons/icons/chevron-up.svg?url';
 export { default as moveDown } from 'bootstrap-icons/icons/chevron-down.svg?url';
+export { default as collapse } from 'bootstrap-icons/icons/arrows-collapse.svg?url';
+export { default as expand } from 'bootstrap-icons/icons/arrows-expand.svg?url';
 export { default as clear } from 'bootstrap-icons/icons/x-lg.svg?url';
 export { default as sun } from 'bootstrap-icons/icons/sun.svg?url';
 export { default as moon } from 'bootstrap-icons/icons/moon.svg?url';

@@ -50,6 +50,17 @@
     [order[a], order[b]] = [order[b], order[a]];
     localStorage.setItem(orderKey, JSON.stringify(order));
   }
+  // Collapsed cards keep only their header, open-in-new-tab and pause; kept in this browser.
+  const collapsedKey = 'rn-huntarr.home.collapsed';
+  let collapsed = $state<Partial<Record<Card, true>>>((() => {
+    try { return JSON.parse(localStorage.getItem(collapsedKey) ?? '{}') ?? {}; } catch { return {}; }
+  })());
+  function toggleCollapsed(card: Card) {
+    if (collapsed[card]) delete collapsed[card];
+    else collapsed[card] = true;
+    localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
+  }
+
   function resetOrder() {
     order = [...cards];
     localStorage.removeItem(orderKey);
@@ -265,6 +276,7 @@
             {@render mover('profilarr')}
           </div>
         </header>
+        {#if !collapsed.profilarr}
         {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
         {#if profilarr.databases?.length || profilarr.arrs?.length}
           <dl class="card-stats card-foot" aria-label="Profilarr quality profiles">
@@ -283,6 +295,7 @@
               </div>
             {/each}
           </dl>
+        {/if}
         {/if}
       </section>
     {/if}
@@ -303,6 +316,7 @@
             {@render mover('prowlarr')}
           </div>
         </header>
+        {#if !collapsed.prowlarr}
         {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
         <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
         {#if sabPrimary}
@@ -314,6 +328,7 @@
             <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(prowlarr.enabled_indexers)}</dd></div>
             <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(prowlarr.indexers - prowlarr.enabled_indexers)}</dd></div>
           </dl>
+        {/if}
         {/if}
       </section>
     {/if}
@@ -336,18 +351,20 @@
             <span class="spacer"></span>
             <div class="icon-row">
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
+              {#if !collapsed[app]}
               <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                 disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}
                 <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
               {/if}
+              {/if}
               {#if i.paused}
                 <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
               {:else}
                 <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
               {/if}
-              <IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => (resetting = { i })} />
+              {#if !collapsed[app]}<IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => (resetting = { i })} />{/if}
               {@render mover(app)}
             </div>
           {:else}
@@ -357,7 +374,9 @@
           {/if}
         </header>
 
-        {#if !i}
+        {#if collapsed[app]}
+          <!-- collapsed: header only -->
+        {:else if !i}
           <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
         {:else}
           {@const cap = caps[i.instance_id]}
@@ -417,8 +436,12 @@
 {/if}
 
 {#snippet mover(card: Card)}
-  <IconButton icon={icons.moveUp} label={`Move the ${cardTitles[card]} card up`} onclick={() => move(card, -1)} disabled={visible[0] === card} />
-  <IconButton icon={icons.moveDown} label={`Move the ${cardTitles[card]} card down`} onclick={() => move(card, 1)} disabled={visible.at(-1) === card} />
+  {#if !collapsed[card]}
+    <IconButton icon={icons.moveUp} label={`Move the ${cardTitles[card]} card up`} onclick={() => move(card, -1)} disabled={visible[0] === card} />
+    <IconButton icon={icons.moveDown} label={`Move the ${cardTitles[card]} card down`} onclick={() => move(card, 1)} disabled={visible.at(-1) === card} />
+  {/if}
+  <IconButton icon={collapsed[card] ? icons.expand : icons.collapse} label={`${collapsed[card] ? 'Expand' : 'Collapse'} the ${cardTitles[card]} card`}
+    onclick={() => toggleCollapsed(card)} />
 {/snippet}
 
 <Modal bind:open={() => resetting !== null, (v) => { if (!v) resetting = null; }} title="Reset counters">
