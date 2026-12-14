@@ -107,7 +107,9 @@
   const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
 
   const searchTabs = [['search', 'Search'], ['history', 'History']] as const;
-  let searchTab = $state<(typeof searchTabs)[number][0]>('search');
+  const searchTabKey = 'rn-huntarr.prowlarr.tab';
+  let searchTab = $state<(typeof searchTabs)[number][0]>(localStorage.getItem(searchTabKey) === 'history' ? 'history' : 'search');
+  $effect(() => localStorage.setItem(searchTabKey, searchTab));
 
   // Search history, newest first, kept in this browser; a repeat search moves to the top.
   interface Past { query: string; category: string; indexer: string; indexer_name: string; results: number; at: number }
