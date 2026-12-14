@@ -28,6 +28,11 @@
   let searchCat = $state(localStorage.getItem(searchCatKey) ?? '');
   $effect(() => localStorage.setItem(searchCatKey, searchCat));
   const searchCatId = $derived(searchCats.find((c) => c.name.toLowerCase() === searchCat.trim().toLowerCase())?.id);
+  // One indexer to search, or all of them ('').
+  let indexers = $state<{ id: number; name: string }[]>([]);
+  const indexerKey = 'rn-huntarr.prowlarr.search-indexer';
+  let indexer = $state(localStorage.getItem(indexerKey) ?? '');
+  $effect(() => localStorage.setItem(indexerKey, indexer));
   const badCat = $derived(searchCat.trim() !== '' && searchCatId === undefined);
   $effect(() => localStorage.setItem(categoryKey, category));
 
@@ -38,6 +43,12 @@
       else if (categories.length && !categories.includes(category)) category = categories[0]; // the saved one was removed in SABnzbd
     })
     .catch((e) => (error = message(e)));
+  get<{ id: number; name: string }[]>('/api/prowlarr/indexers')
+    .then((r) => {
+      indexers = r;
+      if (!r.some((x) => String(x.id) === indexer)) indexer = ''; // the saved one was removed or disabled in Prowlarr
+    })
+    .catch((e) => (error = `Prowlarr indexers: ${message(e)}`));
   get<{ id: number; name: string }[]>('/api/prowlarr/categories')
     .then((r) => (searchCats = r))
     .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
@@ -79,7 +90,7 @@
     error = '';
     note = null;
     try {
-      results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}${searchCatId !== undefined ? `&category=${searchCatId}` : ''}`);
+      results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}${searchCatId !== undefined ? `&category=${searchCatId}` : ''}${indexer ? `&indexer=${indexer}` : ''}`);
       searched = query.trim();
       sent = {};
     } catch (err) {
@@ -120,6 +131,10 @@
   <!-- a datalist gives the browser's own type-to-filter list -->
   <input type="search" class="small pcat" list="prowlarr-cats" bind:value={searchCat} placeholder="All categories"
     aria-label="Prowlarr category to search" aria-invalid={badCat} title={badCat ? 'Pick a category from the list' : 'Prowlarr category to search'} />
+  <select class="small pidx" bind:value={indexer} aria-label="Prowlarr indexer to search" title="Prowlarr indexer to search">
+    <option value="">All indexers</option>
+    {#each indexers as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
+  </select>
   <datalist id="prowlarr-cats">{#each searchCats as c (c.id)}<option value={c.name}></option>{/each}</datalist>
   <select class="small" bind:value={category} aria-label={`SABnzbd category for ${sab.name}`} title={`SABnzbd category (${sab.name})`}>
     {#each categories.length ? categories : [category] as c (c)}<option value={c}>{label(c)}</option>{/each}

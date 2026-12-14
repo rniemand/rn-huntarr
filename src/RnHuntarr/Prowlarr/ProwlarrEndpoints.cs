@@ -23,6 +23,8 @@ public static class ProwlarrEndpoints
     /// <summary>One of Prowlarr's Newznab categories; sub-categories are named "Parent/Sub".</summary>
     public sealed record Category(int Id, string Name);
 
+    public sealed record Indexer(int Id, string Name);
+
     public sealed record SendRequest(string? Id, string? Category);
 
     private sealed record Release(string DownloadUrl, string Title);
@@ -35,7 +37,7 @@ public static class ProwlarrEndpoints
         var g = app.MapGroup("/api/prowlarr");
 
         // PSRCH-01: usenet results only, since they go to SABnzbd; newest first.
-        g.MapGet("/search", async (string? query, int? category, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache, CancellationToken ct) =>
+        g.MapGet("/search", async (string? query, int? category, int? indexer, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache, CancellationToken ct) =>
         {
             query = query?.Trim() ?? "";
             if (query.Length is 0 or > 200)
@@ -45,7 +47,7 @@ public static class ProwlarrEndpoints
                 return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
             try
             {
-                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/search?query={Uri.EscapeDataString(query)}&type=search&limit=100{(category is { } c ? $"&categories={c}" : "")}",
+                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/search?query={Uri.EscapeDataString(query)}&type=search&limit=100{(category is { } c ? $"&categories={c}" : "")}{(indexer is { } x ? $"&indexerIds={x}" : "")}",
                     s.ApiKey, db.GeneralSettings.Single(), clock, ct, JsonValueKind.Array);
                 var results = new List<SearchResult>();
                 foreach (var r in json.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
@@ -89,6 +91,28 @@ public static class ProwlarrEndpoints
                 }
                 Add(json);
                 return Results.Ok(list);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Json(new { error = Describe(e) }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        // The enabled usenet indexers, by name, to narrow a search to one.
+        g.MapGet("/indexers", async (HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var s = Settings(db);
+            if (!s.Enabled || s.ApiUrl.Length == 0 || !s.HasApiKey)
+                return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
+            try
+            {
+                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/indexer", s.ApiKey, db.GeneralSettings.Single(), clock, ct, JsonValueKind.Array);
+                return Results.Ok(json.EnumerateArray()
+                    .Where(i => i.ValueKind == JsonValueKind.Object && i.TryGetProperty("enable", out var e) && e.ValueKind == JsonValueKind.True
+                        && string.Equals(Str(i, "protocol"), "usenet", StringComparison.OrdinalIgnoreCase)
+                        && i.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out _))
+                    .Select(i => new Indexer(i.GetProperty("id").GetInt32(), Str(i, "name") ?? ""))
+                    .OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList());
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {

@@ -15,7 +15,7 @@ public sealed class ProwlarrTests : IAsyncDisposable
     {
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json("""{"appName": "Prowlarr", "version": "1.30.2.4939"}""")
-            : path == "indexer" ? Json("""[{"id": 1, "name": "NZBgeek", "enable": true}, {"id": 2, "name": "1337x", "enable": false}, {"id": 3, "name": "DrunkenSlug", "enable": true}]""")
+            : path == "indexer" ? Json("""[{"id": 1, "name": "NZBgeek", "enable": true, "protocol": "usenet"}, {"id": 2, "name": "1337x", "enable": false, "protocol": "torrent"}, {"id": 3, "name": "DrunkenSlug", "enable": true, "protocol": "usenet"}, {"id": 4, "name": "Off", "enable": false, "protocol": "usenet"}]""")
             : path.StartsWith("search?") ? Json(SearchResults)
             : path == "indexer/categories" ? Json("""[{"id": 2000, "name": "Movies", "subCategories": [{"id": 2040, "name": "Movies/HD", "subCategories": []}]}, {"id": 5000, "name": "TV", "subCategories": []}, {"name": "broken"}]""")
             : path.Contains("mode=get_cats") ? Json("""{"categories": ["*", "movies", "tv"]}""")
@@ -85,6 +85,19 @@ public sealed class ProwlarrTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Indexers_are_the_enabled_usenet_ones_and_narrow_a_search()
+    {
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.GetAsync("/api/prowlarr/indexers")).StatusCode);
+        await Put(new { api_url = "http://prowlarr:9696", api_key = Key });
+
+        var list = await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/indexers");
+        Assert.Equal([(3, "DrunkenSlug"), (1, "NZBgeek")], list!.Select(i => (i!["id"]!.GetValue<int>(), i["name"]!.GetValue<string>())));
+
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/prowlarr/search?query=x&category=2040&indexer=3")).StatusCode);
+        Assert.EndsWith("&categories=2040&indexerIds=3", _app.Arr.Requests.Single(r => r.Url.Contains("/search?")).Url);
+    }
+
+    [Fact]
     public async Task Send_needs_a_known_result_a_category_and_a_sabnzbd()
     {
         await Put(new { api_url = "http://prowlarr:9696", api_key = Key });
@@ -118,7 +131,7 @@ public sealed class ProwlarrTests : IAsyncDisposable
 
         var status = await _http.GetFromJsonAsync<JsonObject>("/api/prowlarr/status");
         Assert.Equal((true, "1.30.2.4939"), (status!["online"]!.GetValue<bool>(), status["version"]!.GetValue<string>()));
-        Assert.Equal((3, 2), (status["indexers"]!.GetValue<int>(), status["enabled_indexers"]!.GetValue<int>()));
+        Assert.Equal((4, 2), (status["indexers"]!.GetValue<int>(), status["enabled_indexers"]!.GetValue<int>()));
         var request = _app.Arr.Requests.Single(r => r.Url.EndsWith("/indexer"));
         Assert.Equal(("http://prowlarr:9696/api/v1/indexer", Key), (request.Url, request.ApiKey));
     }
