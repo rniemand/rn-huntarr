@@ -112,6 +112,12 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             .Where(e => (!instance.MonitoredOnly || Monitored(e)) && e.AirDateUtc is { } aired && aired <= now)
             .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series))).ToList();
 
+    /// <summary>MISS-01: every missing episode the missing hunt picks from: monitored when monitored_only, aired when skip_future.</summary>
+    public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
+        (await client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct))
+            .Where(e => (!instance.MonitoredOnly || Monitored(e)) && (!instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now))
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series))).ToList();
+
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
         client.Put("episode/monitor", new { episodeIds = new[] { id }, monitored = false }, ct);

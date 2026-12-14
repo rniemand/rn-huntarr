@@ -9,7 +9,7 @@
   import Modal from '../components/Modal.svelte';
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
-  import ArrUpgrades from '../components/ArrUpgrades.svelte';
+  import ArrWanted from '../components/ArrWanted.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
 
@@ -72,7 +72,7 @@
     new Date(iso).toDateString() === new Date().toDateString() ? time(iso) : new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
-  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, UPG-01
+  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01
   let cardTab = $state<Record<AppName, (typeof cardTabs)[number][0]>>({ sonarr: 'overview', radarr: 'overview', lidarr: 'overview' });
 
   // Separate from load(): every instance is asked four questions, so this runs half as often.
@@ -284,9 +284,13 @@
             </div>
           {:else if cardTab[app] === 'history'}
             <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
+          {:else if cardTab[app] === 'missing'}
+            <div role="tabpanel" id={`${app}-panel-missing`} aria-labelledby={`${app}-tab-missing`}>
+              {#key i.instance_id}<ArrWanted {app} instance={i} list="missing" />{/key}
+            </div>
           {:else if cardTab[app] === 'upgrades'}
             <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}>
-              {#key i.instance_id}<ArrUpgrades {app} instance={i} />{/key}
+              {#key i.instance_id}<ArrWanted {app} instance={i} list="upgrades" />{/key}
             </div>
           {:else if cardTab[app] === 'logs'}
             <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>

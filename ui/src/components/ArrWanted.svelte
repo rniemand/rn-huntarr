@@ -7,10 +7,16 @@
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
 
-  // UPG-01/02: the Upgrades tab of a Home app card (the card's primary instance, HOME-01): every item the upgrade hunt
-  // will search at some point, searched, sorted and paged here (the API returns the whole list). Mounted only while
-  // the tab is open, and keyed by instance, so a new primary loads afresh.
-  let { app, instance }: { app: AppName; instance: InstanceStatus } = $props();
+  // UPG-01/02 and MISS-01/02: the Upgrades and Missing tabs of a Home app card (the card's primary instance, HOME-01):
+  // every item that hunt will search at some point, searched, sorted and paged here (the API returns the whole list).
+  // Mounted only while the tab is open, and keyed by instance, so a new primary loads afresh.
+  let { app, instance, list }: { app: AppName; instance: InstanceStatus; list: 'upgrades' | 'missing' } = $props();
+
+  const words = untrack(() => list === 'upgrades'
+    ? { what: 'upgrade', empty: 'Nothing to upgrade: every monitored item meets its quality cutoff.', pending: 'pending upgrade',
+        ignore: 'Stop upgrading', title: 'Ignore upgrade' }
+    : { what: 'missing item', empty: 'Nothing missing: every monitored item has been downloaded.', pending: 'missing',
+        ignore: 'Stop searching', title: 'Ignore missing item' });
 
   interface Item { id: number; name: string; date: string | null; link: string | null }
   const PAGE_SIZE = 10;
@@ -24,7 +30,8 @@
   let desc = $state(false);
   let page = $state(1);
 
-  get<Item[]>(`/api/instances/${id}/upgrades`)
+  const path = untrack(() => `/api/instances/${id}/${list}`);
+  get<Item[]>(path)
     .then((list) => (items = list))
     .catch((e) => (error = message(e)));
 
@@ -47,7 +54,7 @@
   const ariaSort = (column: 'name' | 'date') => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
   const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}`;
 
-  // UPG-02: unmonitor one item, after a confirmation modal.
+  // UPG-02 / MISS-02: unmonitor one item, after a confirmation modal.
   let ignoring = $state<Item | null>(null);
   let ignoreError = $state('');
   let busy = $state(false);
@@ -57,7 +64,7 @@
     if (!ignoring) return;
     busy = true;
     try {
-      await post(`/api/instances/${id}/upgrades/${ignoring.id}/ignore`);
+      await post(`${path}/${ignoring.id}/ignore`);
       const gone = ignoring.id;
       items = items?.filter((i) => i.id !== gone) ?? null;
       ignoring = null;
@@ -68,7 +75,7 @@
     }
   }
 
-  // UPG-03: upgrade one item now, as the *arrs offer it: an automatic search (the *arr grabs the best release) or a
+  // UPG-03: search for one item now, as the *arrs offer it: an automatic search (the *arr grabs the best release) or a
   // manual one (the release list, LIB-17/19/21). Manual searches: not capped, not in History.
   const kind: Record<AppName, string> = { sonarr: 'episodes', radarr: 'movies', lidarr: 'albums' };
   let note = $state<{ ok: boolean; text: string } | null>(null);
@@ -91,12 +98,12 @@
 {:else if !items}
   <p class="muted small">Loading…</p>
 {:else if items.length === 0}
-  <p class="muted small">Nothing to upgrade: every monitored item meets its quality cutoff.</p>
+  <p class="muted small">{words.empty}</p>
 {:else}
   <input type="search" class="upg-search small" bind:value={search} oninput={() => (page = 1)} placeholder="Search"
-    aria-label="Search upgrades" />
+    aria-label={`Search ${words.what}s`} />
   {#if shown.length === 0}
-    <p class="muted small">No upgrade matches this search.</p>
+    <p class="muted small">No {words.what} matches this search.</p>
   {:else}
     <div class="table-wrap">
       <table class="small upg">
@@ -120,7 +127,7 @@
                 <IconButton icon={icons.search} text="Search" label={`Automatic search: ${appTitles[app]} grabs the best release`} onclick={() => searchNow(item)} />
                 <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release"
                   onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
-                <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`Stop upgrading: unmonitor in ${appTitles[app]}`} disabled={busy}
+                <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore}: unmonitor in ${appTitles[app]}`} disabled={busy}
                   onclick={() => { ignoreError = ''; ignoring = item; }} />
               </td>
             </tr>
@@ -136,16 +143,16 @@
     {#if note}<span class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     <span class="spacer"></span>
     <span class="muted" role="status">
-      {search.trim() ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} pending upgrade
+      {search.trim() ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} {words.pending}
     </span>
   </div>
 {/if}
 
 <ReleasePicker instanceId={id} app={appTitles[app] as 'Sonarr' | 'Radarr' | 'Lidarr'} bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
 
-<Modal bind:open={() => ignoring !== null, (v) => { if (!v) ignoring = null; }} title="Ignore upgrade">
+<Modal bind:open={() => ignoring !== null, (v) => { if (!v) ignoring = null; }} title={words.title}>
   <form onsubmit={confirmIgnore}>
-    <p>Stop upgrading <strong class="item-name">{ignoring?.name}</strong>?</p>
+    <p>{words.ignore} <strong class="item-name">{ignoring?.name}</strong>?</p>
     <p class="muted small">This unmonitors it in {instance.name}, so neither RnHuntarr nor {appTitles[app]} will search for it again.
       Monitor it in {appTitles[app]} to undo.</p>
     {#if ignoreError}<p class="error small" role="alert">{ignoreError}</p>{/if}

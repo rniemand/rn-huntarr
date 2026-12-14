@@ -26,11 +26,15 @@ public interface IHuntStrategy
     Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         Task.FromResult(new List<UpgradeItem>());
 
-    /// <summary>UPG-02: unmonitors one item (an id from <see cref="Upgrades"/>), so it is no longer upgraded.</summary>
+    /// <summary>MISS-01: every item the missing hunt can pick now or in a later cycle (recency is ignored).</summary>
+    Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult(new List<UpgradeItem>());
+
+    /// <summary>UPG-02 / MISS-02: unmonitors one item (an id from <see cref="Upgrades"/> or <see cref="Missing"/>), so it is no longer hunted.</summary>
     Task Ignore(ArrClient client, int id, CancellationToken ct) => throw new NotSupportedException();
 }
 
-/// <summary>UPG-01: one upgrade candidate. <c>Link</c> is a page path on the *arr, like history links (HIST-07).</summary>
+/// <summary>UPG-01 / MISS-01: one upgrade or missing candidate. <c>Link</c> is a page path on the *arr, like history links (HIST-07).</summary>
 public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link);
 
 /// <summary>HUNT-20/28: filter first, then sample at random.</summary>

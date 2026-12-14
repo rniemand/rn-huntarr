@@ -4,28 +4,35 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Engine;
 
-/// <summary>UPG-01/02: the Upgrades tab of a Home app card: what the upgrade hunt will search, and opting items out.</summary>
+/// <summary>UPG-01/02, MISS-01/02: the Upgrades and Missing tabs of a Home app card: what each hunt will search, and opting items out.</summary>
 public static class UpgradeEndpoints
 {
     public static void MapUpgradeEndpoints(this IEndpointRouteBuilder app)
     {
         // shortcut: the whole list in one response, paged and sorted in the browser; move paging here if libraries with
         // tens of thousands of cutoff-unmet items make it slow.
-        app.MapGet("/api/instances/{id:guid}/upgrades", (Guid id, HuntarrDb db, ArrClientFactory arr, IEnumerable<IHuntStrategy> strategies,
+        MapList(app, "upgrades", (s, c, i, now, ct) => s.Upgrades(c, i, now, ct), "upgraded (UPG-02)");
+        MapList(app, "missing", (s, c, i, now, ct) => s.Missing(c, i, now, ct), "searched as missing (MISS-02)");
+    }
+
+    private static void MapList(IEndpointRouteBuilder app, string list,
+        Func<IHuntStrategy, ArrClient, Instance, DateTimeOffset, CancellationToken, Task<List<UpgradeItem>>> read, string noLonger)
+    {
+        app.MapGet($"/api/instances/{{id:guid}}/{list}", (Guid id, HuntarrDb db, ArrClientFactory arr, IEnumerable<IHuntStrategy> strategies,
                 TimeProvider clock, CancellationToken ct) =>
             WithStrategy(id, db, arr, strategies, ct, async (i, client, strategy) =>
-                Results.Ok((await strategy.Upgrades(client, i, clock.GetUtcNow(), ct))
+                Results.Ok((await read(strategy, client, i, clock.GetUtcNow(), ct))
                     .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link })
                     .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList())));
 
-        app.MapPost("/api/instances/{id:guid}/upgrades/{itemId:int}/ignore", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr,
+        app.MapPost($"/api/instances/{{id:guid}}/{list}/{{itemId:int}}/ignore", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr,
                 IEnumerable<IHuntStrategy> strategies, ILoggerFactory logs, CancellationToken ct) =>
             WithStrategy(id, db, arr, strategies, ct, async (i, client, strategy) =>
             {
                 await strategy.Ignore(client, itemId, ct);
                 var log = logs.CreateLogger("RnHuntarr.Upgrades");
                 using (log.BeginAppScope(i.App.ToString().ToLowerInvariant(), i.Name))
-                    log.LogInformation("Unmonitored item {Id} so it is no longer upgraded (UPG-02)", itemId);
+                    log.LogInformation("Unmonitored item {Id} so it is no longer {NoLonger}", itemId, noLonger);
                 return Results.NoContent();
             }));
     }
