@@ -50,6 +50,10 @@
     [order[a], order[b]] = [order[b], order[a]];
     localStorage.setItem(orderKey, JSON.stringify(order));
   }
+  function resetOrder() {
+    order = [...cards];
+    localStorage.removeItem(orderKey);
+  }
   let statuses = $state<InstanceStatus[] | null>(null);
   let stats = $state<Stats | null>(null);
   let caps = $state<Record<string, Cap>>({});
@@ -226,7 +230,10 @@
 
 <div class="page-head">
   <h1>Home</h1>
-  <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
+  <div class="tools">
+    {#if order.some((c, n) => c !== cards[n])}<button class="link small" onclick={resetOrder}>Reset card order</button>{/if}
+    <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
+  </div>
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
