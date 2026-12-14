@@ -105,9 +105,37 @@
   // No term: allowed with a category, which lists that category's latest releases.
   const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
 
-  async function search(e: SubmitEvent) {
+  // Search history, newest first, kept in this browser; a repeat search moves to the top.
+  interface Past { query: string; category: string; indexer: string; indexer_name: string; results: number; at: number }
+  const historyKey = 'rn-huntarr.prowlarr.history';
+  const historyMax = 50;
+  let history = $state<Past[]>((() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(historyKey) ?? '[]');
+      return Array.isArray(v) ? v.filter((h) => h && typeof h.query === 'string' && typeof h.at === 'number') : [];
+    } catch { return []; }
+  })());
+  $effect(() => localStorage.setItem(historyKey, JSON.stringify(history)));
+  const same = (a: Past, b: Pick<Past, 'query' | 'category' | 'indexer'>) =>
+    a.query.toLowerCase() === b.query.toLowerCase() && a.category === b.category && a.indexer === b.indexer;
+  function remember(found: number) {
+    const entry: Past = { query: query.trim(), category: searchCat.trim(), indexer,
+      indexer_name: indexers.find((x) => String(x.id) === indexer)?.name ?? '', results: found, at: Date.now() };
+    history = [entry, ...history.filter((h) => !same(h, entry))].slice(0, historyMax);
+  }
+  function rerun(h: Past) {
+    [query, searchCat, indexer] = [h.query, h.category, h.indexer];
+    run();
+  }
+  const forget = (h: Past) => (history = history.filter((x) => x !== h));
+
+  function search(e: SubmitEvent) {
     e.preventDefault();
-    if (!canSearch) return;
+    run();
+  }
+
+  async function run() {
+    if (!canSearch || searching) return;
     searching = true;
     error = '';
     note = null;
@@ -116,6 +144,7 @@
       searched = query.trim() ? `“${query.trim()}”` : `the latest in ${searchCat.trim()}`;
       searchedAt = Date.now();
       sent = {};
+      remember(results.length);
     } catch (err) {
       error = message(err);
     } finally {
@@ -178,6 +207,33 @@
   {#if dirty}<button type="button" class="small" onclick={reset} title="Clear the search term, category, indexer and results">Reset</button>{/if}
 </form>
 
+{#if history.length}
+  <details class="phistory">
+    <summary class="small">Search history ({history.length})</summary>
+    <div class="table-wrap">
+      <table class="small">
+        <thead><tr><th>Search</th><th>Category</th><th>Indexer</th><th>Results</th><th>When</th><th></th></tr></thead>
+        <tbody>
+          {#each history as h (h.at)}
+            <tr>
+              <td class="title">{h.query || '(latest)'}</td>
+              <td class="muted">{h.category || 'All'}</td>
+              <td class="muted">{h.indexer ? h.indexer_name || `#${h.indexer}` : 'All'}</td>
+              <td class="muted">{h.results}</td>
+              <td class="muted nowrap" title={new Date(h.at).toLocaleString()}>{age(new Date(h.at).toISOString())}</td>
+              <td class="row-action">
+                <IconButton icon={icons.search} label={`Search again for ${h.query || `the latest in ${h.category}`}`}
+                  disabled={searching} onclick={() => rerun(h)} />
+                <IconButton icon={icons.trash} tone="danger" label="Delete from the search history" onclick={() => forget(h)} />
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{/if}
+
 {#if error}<p class="error small" role="alert">{error}</p>{/if}
 {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
@@ -228,6 +284,9 @@
   .psearch { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .psearch input { flex: 1 1 12rem; min-width: 0; }
   .psearch .pcat { flex: 0 1 11rem; }
+  .phistory { margin-top: 0.5rem; }
+  .phistory summary { cursor: pointer; }
+  .phistory .table-wrap { max-height: 16rem; overflow: auto; margin-top: 0.4rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
   .title .badge { margin-left: 0.35rem; }
