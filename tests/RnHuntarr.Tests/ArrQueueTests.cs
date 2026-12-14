@@ -1,0 +1,85 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>QUEUE-01: an instance's download queue, read through RnHuntarr, with why an item is stuck.</summary>
+public sealed class ArrQueueTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private const string Blocked = """
+        {"id": 7, "title": "Example.Show.S01E03.1080p.WEB.h264-GROUP", "size": 2000, "sizeleft": 0, "timeleft": "00:00:00",
+         "status": "completed", "trackedDownloadStatus": "warning", "trackedDownloadState": "importBlocked",
+         "statusMessages": [{"title": "Example.Show.S01E03.1080p.WEB.h264-GROUP", "messages": ["No files found are eligible for import"]},
+                            {"title": "sample.mkv", "messages": ["Sample"]}],
+         "protocol": "usenet", "downloadClient": "SABnzbd"}
+        """;
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+    private string _queue = $$"""{"page": 1, "pageSize": 50, "totalRecords": 3, "records": [{{Blocked}}]}""";
+
+    public ArrQueueTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(path.StartsWith("queue?") ? Json(_queue) : Status(HttpStatusCode.NotFound));
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<string> Create(string app, object body)
+    {
+        using var res = await _http.PostAsync($"/api/apps/{app}/instances", System.Net.Http.Json.JsonContent.Create(body));
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+    }
+
+    private async Task<(HttpStatusCode Status, JsonNode? Body)> Queue(string id)
+    {
+        using var res = await _http.GetAsync($"/api/instances/{id}/arr-queue");
+        var raw = await res.Content.ReadAsStringAsync();
+        return (res.StatusCode, raw.Length > 0 ? JsonNode.Parse(raw) : null);
+    }
+
+    [Fact]
+    public async Task Lists_the_queue_with_the_reasons_an_item_is_stuck()
+    {
+        var id = await Create("sonarr", new { api_url = "http://sonarr:8989", api_key = Key });
+
+        var (status, body) = await Queue(id);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(3, body!["total"]!.GetValue<int>());
+        var item = Assert.Single(body["items"]!.AsArray())!;
+        Assert.Equal((7, "importBlocked", "warning", "SABnzbd", 2000L, 0L),
+            (item["id"]!.GetValue<int>(), item["state"]!.GetValue<string>(), item["tracked_status"]!.GetValue<string>(),
+             item["download_client"]!.GetValue<string>(), item["size"]!.GetValue<long>(), item["size_left"]!.GetValue<long>()));
+        // The release's own title isn't repeated before its message; another file's name is.
+        Assert.Equal(["No files found are eligible for import", "sample.mkv: Sample"], item["messages"]!.AsArray().Select(m => m!.GetValue<string>()));
+        Assert.Contains(_app.Arr.Requests, r => r.Url.StartsWith("http://sonarr:8989/api/v3/queue?page=1&pageSize=50") && r.ApiKey == Key);
+    }
+
+    [Fact]
+    public async Task Reads_the_v1_list_shape()
+    {
+        _queue = $"[{Blocked}]";
+        var id = await Create("lidarr", new { api_url = "http://lidarr:8686", api_key = Key });
+
+        var (_, body) = await Queue(id);
+
+        Assert.Equal(1, body!["total"]!.GetValue<int>());
+        Assert.Single(body["items"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Missing_connection_unknown_instance_and_arr_errors_are_reported()
+    {
+        Assert.Equal(HttpStatusCode.Conflict, (await Queue(await Create("sonarr", new { }))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Queue(Guid.NewGuid().ToString())).Status);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Status(HttpStatusCode.Unauthorized));
+        var (status, body) = await Queue(await Create("radarr", new { api_url = "http://radarr:7878", api_key = Key }));
+        Assert.Equal(HttpStatusCode.BadGateway, status);
+        Assert.Contains("401", body!["error"]!.GetValue<string>());
+    }
+}

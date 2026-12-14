@@ -1,0 +1,64 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { get, message } from '../lib/api';
+  import { bytes } from '../lib/sabnzbd';
+  import type { InstanceStatus } from '../lib/settings';
+
+  // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every 30 s while shown, so an
+  // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
+  let { instance }: { instance: InstanceStatus } = $props();
+
+  interface Item {
+    id: number; title: string; status: string | null; state: string | null; tracked_status: string | null; messages: string[];
+    size: number; size_left: number; time_left: string | null; download_client: string | null; protocol: string | null;
+  }
+  let queue = $state<{ total: number; items: Item[] } | null>(null);
+  let error = $state('');
+
+  const url = untrack(() => `/api/instances/${instance.instance_id}/arr-queue`);
+  const load = () => get<{ total: number; items: Item[] }>(url).then((q) => { queue = q; error = ''; }).catch((e) => (error = message(e)));
+  load();
+  $effect(() => {
+    const timer = setInterval(load, 30_000);
+    return () => clearInterval(timer);
+  });
+
+  // "importBlocked" → "Import blocked"
+  const words = (s: string | null) => (s ? s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c) => ` ${c.toLowerCase()}`) : '');
+  const tone = (i: Item) => (i.tracked_status === 'error' ? 'bad' : i.tracked_status === 'warning' ? 'warn' : 'muted');
+  const done = (i: Item) => (i.size > 0 ? Math.round(100 * (1 - i.size_left / i.size)) : 0);
+</script>
+
+{#if error}
+  <p class="error small">Download queue: {error}</p>
+{:else if queue && queue.items.length}
+  <h3 class="small qhead">Download queue</h3>
+  <div class="table-wrap aqueue">
+    <table class="small stack">
+      <thead><tr><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th></tr></thead>
+      <tbody>
+        {#each queue.items as i (i.id)}
+          <tr>
+            <td class="primary qtitle">
+              {i.title}
+              {#each i.messages as m, n (n)}<span class="qmsg" class:error={i.tracked_status === 'error'} class:warn={i.tracked_status === 'warning'}>{m}</span>{/each}
+            </td>
+            <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span></td>
+            <td data-label="Progress" class="muted">{done(i)}% of {bytes(i.size)}</td>
+            <td data-label="Left" class="muted">{i.time_left ?? '—'}</td>
+            <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+  {#if queue.total > queue.items.length}<p class="muted small">Showing the first {queue.items.length} of {queue.total} items.</p>{/if}
+{/if}
+
+<style>
+  .qhead { margin: 0.75rem 0 0.25rem; }
+  .aqueue { max-height: 18rem; overflow: auto; }
+  .qtitle { word-break: break-word; }
+  .qmsg { display: block; font-weight: normal; color: var(--muted); }
+  .qmsg.warn { color: var(--warning); }
+</style>

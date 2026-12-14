@@ -10,6 +10,7 @@
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrWanted from '../components/ArrWanted.svelte';
+  import ArrQueue from '../components/ArrQueue.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
@@ -393,6 +394,7 @@
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
               {#if !collapsed[app]}
               <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
+              <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                 disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}
@@ -445,6 +447,7 @@
                 </div>
               {/if}
               {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
+              {#key i.instance_id}<ArrQueue instance={i} />{/key}
             </div>
           {:else if cardTab[app] === 'history'}
             <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
