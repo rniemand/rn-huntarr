@@ -19,6 +19,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<SabnzbdInstance> SabnzbdInstances => Set<SabnzbdInstance>();
     public DbSet<ProfilarrSettings> ProfilarrSettings => Set<ProfilarrSettings>();
     public DbSet<ProwlarrSettings> ProwlarrSettings => Set<ProwlarrSettings>();
+    public DbSet<ProwlarrGrab> ProwlarrGrabs => Set<ProwlarrGrab>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -36,6 +37,8 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<SabnzbdInstance>().ToTable("sabnzbd_instances");
         b.Entity<ProfilarrSettings>().ToTable("profilarr_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<ProwlarrSettings>().ToTable("prowlarr_settings").Property(s => s.Id).ValueGeneratedNever();
+        b.Entity<ProwlarrGrab>().ToTable("prowlarr_grabs").HasIndex(g => g.Title);
+        b.Entity<ProwlarrGrab>().HasIndex(g => g.SentAt);
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())

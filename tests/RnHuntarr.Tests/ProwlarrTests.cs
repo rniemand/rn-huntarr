@@ -66,6 +66,16 @@ public sealed class ProwlarrTests : IAsyncDisposable
         Assert.Contains($"name={Uri.EscapeDataString(DownloadUrl)}", add.Url);
         Assert.Contains("nzbname=New.Release", add.Url);
         Assert.Contains("cat=movies", add.Url);
+
+        // PSRCH-06: the send is kept, and a later search flags the same title.
+        var again = await Search("some film");
+        Assert.NotNull(again.Single(r => r!["title"]!.GetValue<string>() == "New.Release")!["sent_at"]);
+        Assert.Null(again.Single(r => r!["title"]!.GetValue<string>() == "Old.Release")!["sent_at"]);
+        var sentList = await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/sent");
+        var row = Assert.Single(sentList!)!;
+        Assert.Equal(("New.Release", "NZBgeek", "movies"),
+            (row["title"]!.GetValue<string>(), row["indexer"]!.GetValue<string>(), row["category"]!.GetValue<string>()));
+        Assert.DoesNotContain(Key, sentList!.ToJsonString());
     }
 
     [Fact]

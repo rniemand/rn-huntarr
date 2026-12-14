@@ -353,6 +353,46 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("profilarr_settings", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ProwlarrGrab", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("category");
+
+                    b.Property<string>("Indexer")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("indexer");
+
+                    b.Property<string>("Sabnzbd")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sabnzbd");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sent_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SentAt");
+
+                    b.HasIndex("Title");
+
+                    b.ToTable("prowlarr_grabs", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.ProwlarrSettings", b =>
                 {
                     b.Property<int>("Id")

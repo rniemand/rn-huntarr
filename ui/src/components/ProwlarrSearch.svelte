@@ -7,9 +7,11 @@
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
-  let { sab }: { sab: SabInstance } = $props();
+  // onsent: after a release is sent, e.g. to refresh a list of sends (PSRCH-06).
+  let { sab, onsent }: { sab: SabInstance; onsent?: () => void } = $props();
 
-  interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null }
+  // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
+  interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null }
   const categoryKey = 'rn-huntarr.prowlarr.category';
 
   const queryKey = 'rn-huntarr.prowlarr.query';
@@ -127,6 +129,9 @@
     try {
       const res = await post<{ message: string }>('/api/prowlarr/send', { id: r.id, category });
       sent[r.id] = true;
+      const now = new Date().toISOString();
+      for (const other of results ?? []) if (other.title === r.title) other.sent_at = now; // the same release from other indexers
+      onsent?.();
       note = { ok: true, text: `${r.title}: ${res.message}` };
     } catch (err) {
       note = { ok: false, text: message(err) };
@@ -193,7 +198,10 @@
         <tbody>
           {#each shown as r (r.id)}
             <tr>
-              <td class="title">{r.title}</td>
+              <td class="title">
+                {r.title}
+                {#if r.sent_at}<span class="badge warn" title={`Sent to SABnzbd ${new Date(r.sent_at).toLocaleString()}`}>Sent {age(r.sent_at) === 'today' ? 'today' : `${age(r.sent_at)} ago`}</span>{/if}
+              </td>
               <td class="muted">{r.indexer}</td>
               <td class="muted nowrap">{bytes(r.size)}</td>
               <td class="muted">{r.grabs ?? '—'}</td>
@@ -222,6 +230,7 @@
   .psearch .pcat { flex: 0 1 11rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
+  .title .badge { margin-left: 0.35rem; }
   .nowrap { white-space: nowrap; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .presults :global(.icon-btn:has(.icon-text)) { width: auto; }

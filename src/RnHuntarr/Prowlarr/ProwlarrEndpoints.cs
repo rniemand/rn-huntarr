@@ -17,8 +17,11 @@ public static class ProwlarrEndpoints
     public sealed record StatusResult(bool Configured, bool Online, string? Error, string? Version, string? ApiUrl = null,
         int? Indexers = null, int? EnabledIndexers = null);
 
-    /// <summary>PSRCH-01: one usenet release. <paramref name="Id"/> stands for its download link, which holds Prowlarr's API key.</summary>
-    public sealed record SearchResult(string Id, string Title, string Indexer, long Size, DateTimeOffset? PublishDate, int? Grabs);
+    /// <summary>PSRCH-01: one usenet release. <paramref name="Id"/> stands for its download link, which holds Prowlarr's API key.
+    /// PSRCH-06: <paramref name="SentAt"/> is when a release with this title was last sent to SABnzbd, if ever.</summary>
+    public sealed record SearchResult(string Id, string Title, string Indexer, long Size, DateTimeOffset? PublishDate, int? Grabs, DateTime? SentAt = null);
+
+    public sealed record SentRelease(string Title, string Indexer, string Category, string Sabnzbd, DateTime SentAt);
 
     /// <summary>One of Prowlarr's Newznab categories; sub-categories are named "Parent/Sub".</summary>
     public sealed record Category(int Id, string Name);
@@ -27,7 +30,7 @@ public static class ProwlarrEndpoints
 
     public sealed record SendRequest(string? Id, string? Category);
 
-    private sealed record Release(string DownloadUrl, string Title);
+    private sealed record Release(string DownloadUrl, string Title, string Indexer);
 
     /// <summary>How long a search's results can be sent to SABnzbd.</summary>
     public static readonly TimeSpan ResultLifetime = TimeSpan.FromHours(2);
@@ -57,13 +60,18 @@ public static class ProwlarrEndpoints
                         continue;
                     var id = Guid.NewGuid().ToString("N");
                     var title = Str(r, "title") ?? "";
-                    cache.Set($"prowlarr-release:{id}", new Release(url, title), ResultLifetime);
+                    cache.Set($"prowlarr-release:{id}", new Release(url, title, Str(r, "indexer") ?? ""), ResultLifetime);
                     results.Add(new(id, title, Str(r, "indexer") ?? "",
                         r.TryGetProperty("size", out var size) && size.TryGetInt64(out var bytes) ? bytes : 0,
                         r.TryGetProperty("publishDate", out var p) && p.ValueKind == JsonValueKind.String && p.TryGetDateTimeOffset(out var d) ? d : null,
                         r.TryGetProperty("grabs", out var gr) && gr.ValueKind == JsonValueKind.Number && gr.TryGetInt32(out var n) ? n : null));
                 }
-                return Results.Ok(results.OrderByDescending(r => r.PublishDate).ToList());
+                // PSRCH-06: flag what was sent before, by title.
+                var titles = results.Select(r => r.Title).Distinct().ToList();
+                var sent = db.ProwlarrGrabs.Where(g => titles.Contains(g.Title)).GroupBy(g => g.Title)
+                    .Select(g => new { Title = g.Key, At = g.Max(x => x.SentAt) }).ToDictionary(g => g.Title, g => g.At);
+                return Results.Ok(results.Select(r => sent.TryGetValue(r.Title, out var at) ? r with { SentAt = DateTime.SpecifyKind(at, DateTimeKind.Utc) } : r)
+                    .OrderByDescending(r => r.PublishDate).ToList());
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
@@ -134,6 +142,11 @@ public static class ProwlarrEndpoints
             try
             {
                 await SabnzbdClient.Create(http, sab, db.GeneralSettings.Single(), clock).AddUrl(release.DownloadUrl, release.Title, category, ct);
+                db.ProwlarrGrabs.Add(new ProwlarrGrab
+                {
+                    Title = release.Title, Indexer = release.Indexer, Category = category, Sabnzbd = sab.Name, SentAt = clock.GetUtcNow().UtcDateTime,
+                });
+                db.SaveChanges();
                 logs.CreateLogger("RnHuntarr.Prowlarr").LogInformation("Sent {Title} from Prowlarr to SABnzbd {Name} in category {Category}",
                     release.Title, sab.Name, category);
                 return Results.Ok(new { message = $"Sent to {sab.Name} ({(category == "*" ? "default category" : category)})." });
@@ -143,6 +156,11 @@ public static class ProwlarrEndpoints
                 return Results.Json(new { error = SabnzbdClient.Describe(e) }, statusCode: StatusCodes.Status502BadGateway);
             }
         });
+
+        // PSRCH-06: the latest sends, newest first.
+        g.MapGet("/sent", (int? limit, HuntarrDb db) => db.ProwlarrGrabs.OrderByDescending(x => x.SentAt).ThenByDescending(x => x.Id)
+            .Take(Math.Clamp(limit ?? 50, 1, 500)).AsEnumerable()
+            .Select(x => new SentRelease(x.Title, x.Indexer, x.Category, x.Sabnzbd, DateTime.SpecifyKind(x.SentAt, DateTimeKind.Utc))).ToList());
 
         g.MapGet("/settings", (HuntarrDb db) => Settings(db));
 
