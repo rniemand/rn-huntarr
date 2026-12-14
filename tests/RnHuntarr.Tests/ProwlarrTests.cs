@@ -14,7 +14,9 @@ public sealed class ProwlarrTests : IAsyncDisposable
     public ProwlarrTests()
     {
         _http = _app.Api();
-        _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json("""{"appName": "Prowlarr", "version": "1.30.2.4939"}""") : Status(HttpStatusCode.NotFound));
+        _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json("""{"appName": "Prowlarr", "version": "1.30.2.4939"}""")
+            : path == "indexer" ? Json("""[{"id": 1, "name": "NZBgeek", "enable": true}, {"id": 2, "name": "1337x", "enable": false}, {"id": 3, "name": "DrunkenSlug", "enable": true}]""")
+            : Status(HttpStatusCode.NotFound));
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
@@ -41,8 +43,9 @@ public sealed class ProwlarrTests : IAsyncDisposable
 
         var status = await _http.GetFromJsonAsync<JsonObject>("/api/prowlarr/status");
         Assert.Equal((true, "1.30.2.4939"), (status!["online"]!.GetValue<bool>(), status["version"]!.GetValue<string>()));
-        var request = _app.Arr.Requests.Last();
-        Assert.Equal(("http://prowlarr:9696/api/v1/system/status", Key), (request.Url, request.ApiKey));
+        Assert.Equal((3, 2), (status["indexers"]!.GetValue<int>(), status["enabled_indexers"]!.GetValue<int>()));
+        var request = _app.Arr.Requests.Single(r => r.Url.EndsWith("/indexer"));
+        Assert.Equal(("http://prowlarr:9696/api/v1/indexer", Key), (request.Url, request.ApiKey));
     }
 
     [Fact]

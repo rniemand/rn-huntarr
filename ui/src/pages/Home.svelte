@@ -44,7 +44,10 @@
     }[] | null;
   }
   let profilarr = $state<ProfilarrStatus | null>(null);
-  let prowlarr = $state<{ configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null } | null>(null);
+  let prowlarr = $state<{
+    configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null;
+    indexers: number | null; enabled_indexers: number | null;
+  } | null>(null);
   type SyncedArr = NonNullable<ProfilarrStatus['arrs']>[number];
   const syncTones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
   const syncRank = ['idle', 'pending', 'in_progress', 'failed'];
@@ -348,6 +351,13 @@
           {#if prowlarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} /></div>{/if}
         </header>
         {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
+        {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
+          <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
+            <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>
+            <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(prowlarr.enabled_indexers)}</dd></div>
+            <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(prowlarr.indexers - prowlarr.enabled_indexers)}</dd></div>
+          </dl>
+        {/if}
       </section>
     {/if}
   </div>

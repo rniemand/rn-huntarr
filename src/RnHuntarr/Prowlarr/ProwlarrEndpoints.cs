@@ -12,7 +12,8 @@ public static class ProwlarrEndpoints
     public sealed record TestRequest(string? ApiUrl, string? ApiKey);
 
     /// <summary><paramref name="Version"/> is null when Prowlarr couldn't be read; <paramref name="Error"/> says why.</summary>
-    public sealed record StatusResult(bool Configured, bool Online, string? Error, string? Version, string? ApiUrl = null);
+    public sealed record StatusResult(bool Configured, bool Online, string? Error, string? Version, string? ApiUrl = null,
+        int? Indexers = null, int? EnabledIndexers = null);
 
     public static void MapProwlarrEndpoints(this IEndpointRouteBuilder app)
     {
@@ -59,7 +60,13 @@ public static class ProwlarrEndpoints
             if (!s.Enabled || s.ApiUrl.Length == 0 || !s.HasApiKey) return new StatusResult(false, false, null, null);
             try
             {
-                return new StatusResult(true, true, null, await GetVersion(http, s.ApiUrl, s.ApiKey, db.GeneralSettings.Single(), clock, ct), s.ApiUrl);
+                var general = db.GeneralSettings.Single();
+                var version = GetVersion(http, s.ApiUrl, s.ApiKey, general, clock, ct);
+                var indexers = KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/indexer", s.ApiKey, general, clock, ct, JsonValueKind.Array);
+                await Task.WhenAll(version, indexers);
+                var list = indexers.Result.EnumerateArray().ToList();
+                var enabled = list.Count(i => i.ValueKind == JsonValueKind.Object && i.TryGetProperty("enable", out var e) && e.ValueKind == JsonValueKind.True);
+                return new StatusResult(true, true, null, version.Result, s.ApiUrl, list.Count, enabled);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
