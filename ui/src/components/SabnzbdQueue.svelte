@@ -59,7 +59,9 @@
 
   // SAB-08: Queue and History tabs, as on the *arr cards (STAT-06); history loads when its tab opens.
   const tabs = [['queue', 'Queue'], ['history', 'History']] as const;
-  let tab = $state<(typeof tabs)[number][0]>('queue');
+  const tabKey = 'rn-huntarr.home.sab-tab';
+  let tab = $state<(typeof tabs)[number][0]>(localStorage.getItem(tabKey) === 'history' ? 'history' : 'queue');
+  $effect(() => localStorage.setItem(tabKey, tab));
 
   const periods: [keyof SabStats, string][] = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['total', 'All time']];
 
