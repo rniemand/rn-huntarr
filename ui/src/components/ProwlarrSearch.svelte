@@ -194,7 +194,7 @@
   }
 </script>
 
-<Tabs tabs={searchTabs} bind:active={searchTab} label="Prowlarr search" prefix="prowlarr-" counts={{ history: history.length }} />
+<Tabs tabs={searchTabs} bind:active={searchTab} label="Prowlarr search" prefix="prowlarr-" />
 {#if searchTab === 'search'}
 <div role="tabpanel" id="prowlarr-panel-search" aria-labelledby="prowlarr-tab-search">
 <form class="psearch" onsubmit={search}>
@@ -289,7 +289,7 @@
         </tbody>
       </table>
     </div>
-    <button type="button" class="link small" onclick={() => { if (confirm('Clear the whole search history?')) history = []; }}>Clear history</button>
+    <button type="button" class="small danger clear-history" onclick={() => { if (confirm('Clear the whole search history?')) history = []; }}>Clear history</button>
   {:else}
     <p class="muted small">No searches yet.</p>
   {/if}
@@ -302,6 +302,7 @@
   .psearch input { flex: 1 1 12rem; min-width: 0; }
   .psearch .pcat { flex: 0 1 11rem; }
   .phistory, .psent { margin-top: 0.5rem; }
+  .clear-history { margin-top: 0.6rem; }
   .phistory .table-wrap { max-height: 16rem; overflow: auto; margin-top: 0.4rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
