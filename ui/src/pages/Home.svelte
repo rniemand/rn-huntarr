@@ -37,9 +37,23 @@
     configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null;
     // Profilarr's API gives quality profile counts only, not names.
     databases: { name: string; enabled: boolean; quality_profiles: number }[] | null;
-    arrs: { name: string; type: string; enabled: boolean; quality_profiles: number; sync_status: string }[] | null;
+    arrs: {
+      name: string; type: string; enabled: boolean; quality_profiles: number; sync_status: string;
+      delay_profiles: { configured: boolean; status: string }; media_management: { configured: boolean; status: string };
+    }[] | null;
   }
   let profilarr = $state<ProfilarrStatus | null>(null);
+  type SyncedArr = NonNullable<ProfilarrStatus['arrs']>[number];
+  const syncTones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
+  const syncRank = ['idle', 'pending', 'in_progress', 'failed'];
+  /** The worst sync state among the sections Profilarr manages for this app (as on the Profilarr page); null if none. */
+  function arrSync(a: SyncedArr): string | null {
+    const states = [
+      ...(a.quality_profiles > 0 ? [a.sync_status] : []),
+      ...[a.delay_profiles, a.media_management].filter((x) => x.configured).map((x) => x.status),
+    ];
+    return states.length ? states.reduce((w, x) => (syncRank.indexOf(x) > syncRank.indexOf(w) ? x : w)) : null;
+  }
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
   const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, UPG-01
@@ -292,8 +306,10 @@
               <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd></div>
             {/each}
             {#each profilarr.arrs ?? [] as a (a.name)}
-              <div title={`Quality profiles synced to ${a.name} (sync ${a.sync_status.replace('_', ' ')})${a.enabled ? '' : ', disabled'}`}>
-                <dt>{a.name}</dt><dd class:error={a.sync_status === 'failed'}>{count(a.quality_profiles)}</dd>
+              {@const sync = arrSync(a)}
+              <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`}>
+                <dt>{a.name}</dt>
+                <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
               </div>
             {/each}
           </dl>
