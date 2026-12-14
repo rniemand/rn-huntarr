@@ -38,8 +38,9 @@
     // Profilarr's API gives quality profile counts only, not names.
     databases: { name: string; enabled: boolean; quality_profiles: number }[] | null;
     arrs: {
-      name: string; type: string; enabled: boolean; quality_profiles: number; sync_status: string;
-      delay_profiles: { configured: boolean; status: string }; media_management: { configured: boolean; status: string };
+      name: string; type: string; enabled: boolean; quality_profiles: number; sync_status: string; quality_profiles_synced_at: string | null;
+      delay_profiles: { configured: boolean; status: string; last_synced_at: string | null };
+      media_management: { configured: boolean; status: string; last_synced_at: string | null };
     }[] | null;
   }
   let profilarr = $state<ProfilarrStatus | null>(null);
@@ -54,6 +55,17 @@
     ];
     return states.length ? states.reduce((w, x) => (syncRank.indexOf(x) > syncRank.indexOf(w) ? x : w)) : null;
   }
+  /** The latest sync among the sections Profilarr manages for this app; null if it never synced. */
+  function lastSync(a: SyncedArr): string | null {
+    const times = [
+      ...(a.quality_profiles > 0 ? [a.quality_profiles_synced_at] : []),
+      ...[a.delay_profiles, a.media_management].filter((x) => x.configured).map((x) => x.last_synced_at),
+    ].filter((t): t is string => !!t);
+    return times.length ? times.reduce((l, t) => (Date.parse(t) > Date.parse(l) ? t : l)) : null;
+  }
+  // Today's syncs show the time only, older ones the date too.
+  const syncedAt = (iso: string) =>
+    new Date(iso).toDateString() === new Date().toDateString() ? time(iso) : new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
   const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, UPG-01
@@ -307,9 +319,13 @@
             {/each}
             {#each profilarr.arrs ?? [] as a (a.name)}
               {@const sync = arrSync(a)}
+              {@const synced = lastSync(a)}
               <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`}>
                 <dt>{a.name}</dt>
                 <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
+                {#if sync}
+                  <dd class="muted small" title={synced ? new Date(synced).toLocaleString() : ''}>{synced ? `synced ${syncedAt(synced)}` : 'never synced'}</dd>
+                {/if}
               </div>
             {/each}
           </dl>
