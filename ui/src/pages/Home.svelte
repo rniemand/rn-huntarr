@@ -61,10 +61,15 @@
     localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
   }
 
-  const allCollapsed = $derived(visible.every((c) => collapsed[c]));
+  const sabCollapsedKey = 'rn-huntarr.home.sab-collapsed';
+  let sabCollapsed = $state(localStorage.getItem(sabCollapsedKey) === 'true');
+  $effect(() => localStorage.setItem(sabCollapsedKey, String(sabCollapsed)));
+
+  const allCollapsed = $derived.by(() => visible.every((c) => collapsed[c]) && (!sabPrimary || sabCollapsed)); // .by: sabPrimary is declared further down
   function setAllCollapsed(on: boolean) {
     collapsed = on ? Object.fromEntries(cards.map((c) => [c, true])) : {};
     localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
+    sabCollapsed = on;
   }
 
   function resetOrder() {
@@ -265,7 +270,7 @@
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
 {#if sabPrimary}
-  {#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} />{/key}
+  {#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} bind:collapsed={sabCollapsed} />{/key}
 {/if}
 
 {#if error}
