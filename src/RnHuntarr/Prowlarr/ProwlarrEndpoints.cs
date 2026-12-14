@@ -20,6 +20,9 @@ public static class ProwlarrEndpoints
     /// <summary>PSRCH-01: one usenet release. <paramref name="Id"/> stands for its download link, which holds Prowlarr's API key.</summary>
     public sealed record SearchResult(string Id, string Title, string Indexer, long Size, DateTimeOffset? PublishDate, int? Grabs);
 
+    /// <summary>One of Prowlarr's Newznab categories; sub-categories are named "Parent/Sub".</summary>
+    public sealed record Category(int Id, string Name);
+
     public sealed record SendRequest(string? Id, string? Category);
 
     private sealed record Release(string DownloadUrl, string Title);
@@ -32,7 +35,7 @@ public static class ProwlarrEndpoints
         var g = app.MapGroup("/api/prowlarr");
 
         // PSRCH-01: usenet results only, since they go to SABnzbd; newest first.
-        g.MapGet("/search", async (string? query, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache, CancellationToken ct) =>
+        g.MapGet("/search", async (string? query, int? category, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache, CancellationToken ct) =>
         {
             query = query?.Trim() ?? "";
             if (query.Length is 0 or > 200)
@@ -42,7 +45,7 @@ public static class ProwlarrEndpoints
                 return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
             try
             {
-                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/search?query={Uri.EscapeDataString(query)}&type=search&limit=100",
+                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/search?query={Uri.EscapeDataString(query)}&type=search&limit=100{(category is { } c ? $"&categories={c}" : "")}",
                     s.ApiKey, db.GeneralSettings.Single(), clock, ct, JsonValueKind.Array);
                 var results = new List<SearchResult>();
                 foreach (var r in json.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
@@ -58,6 +61,34 @@ public static class ProwlarrEndpoints
                         r.TryGetProperty("grabs", out var gr) && gr.ValueKind == JsonValueKind.Number && gr.TryGetInt32(out var n) ? n : null));
                 }
                 return Results.Ok(results.OrderByDescending(r => r.PublishDate).ToList());
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Json(new { error = Describe(e) }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        // Every category Prowlarr supports, flattened (parents then their sub-categories), to narrow a search.
+        g.MapGet("/categories", async (HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var s = Settings(db);
+            if (!s.Enabled || s.ApiUrl.Length == 0 || !s.HasApiKey)
+                return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
+            try
+            {
+                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/indexer/categories", s.ApiKey, db.GeneralSettings.Single(), clock, ct, JsonValueKind.Array);
+                var list = new List<Category>();
+                void Add(JsonElement arr)
+                {
+                    foreach (var c in arr.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.Object))
+                    {
+                        if (c.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out var n) && Str(c, "name") is { Length: > 0 } name)
+                            list.Add(new(n, name));
+                        if (c.TryGetProperty("subCategories", out var subs) && subs.ValueKind == JsonValueKind.Array) Add(subs);
+                    }
+                }
+                Add(json);
+                return Results.Ok(list);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {

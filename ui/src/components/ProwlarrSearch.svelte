@@ -22,6 +22,11 @@
   let sent = $state<Record<string, true>>({});
   let categories = $state<string[]>([]);
   let category = $state(localStorage.getItem(categoryKey) ?? '*');
+  // Prowlarr's own (Newznab) categories narrow the search; none chosen searches them all.
+  let searchCats = $state<{ id: number; name: string }[]>([]);
+  let searchCat = $state('');
+  const searchCatId = $derived(searchCats.find((c) => c.name.toLowerCase() === searchCat.trim().toLowerCase())?.id);
+  const badCat = $derived(searchCat.trim() !== '' && searchCatId === undefined);
   $effect(() => localStorage.setItem(categoryKey, category));
 
   get<{ online: boolean; error: string | null; categories: string[] | null }>(untrack(() => `/api/sabnzbd/instances/${sab.id}/categories`))
@@ -31,15 +36,18 @@
       else if (categories.length && !categories.includes(category)) category = categories[0]; // the saved one was removed in SABnzbd
     })
     .catch((e) => (error = message(e)));
+  get<{ id: number; name: string }[]>('/api/prowlarr/categories')
+    .then((r) => (searchCats = r))
+    .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
 
   async function search(e: SubmitEvent) {
     e.preventDefault();
-    if (!query.trim()) return;
+    if (!query.trim() || badCat) return;
     searching = true;
     error = '';
     note = null;
     try {
-      results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}`);
+      results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}${searchCatId !== undefined ? `&category=${searchCatId}` : ''}`);
       searched = query.trim();
       sent = {};
     } catch (err) {
@@ -77,10 +85,14 @@
 
 <form class="psearch" onsubmit={search}>
   <input type="search" class="small" bind:value={query} placeholder="Search Prowlarr" aria-label="Search Prowlarr" maxlength="200" />
+  <!-- a datalist gives the browser's own type-to-filter list -->
+  <input type="search" class="small pcat" list="prowlarr-cats" bind:value={searchCat} placeholder="All categories"
+    aria-label="Prowlarr category to search" aria-invalid={badCat} title={badCat ? 'Pick a category from the list' : 'Prowlarr category to search'} />
+  <datalist id="prowlarr-cats">{#each searchCats as c (c.id)}<option value={c.name}></option>{/each}</datalist>
   <select class="small" bind:value={category} aria-label={`SABnzbd category for ${sab.name}`} title={`SABnzbd category (${sab.name})`}>
     {#each categories.length ? categories : [category] as c (c)}<option value={c}>{label(c)}</option>{/each}
   </select>
-  <button class="primary small" disabled={searching || !query.trim()}>{searching ? 'Searching…' : 'Search'}</button>
+  <button class="primary small" disabled={searching || !query.trim() || badCat}>{searching ? 'Searching…' : 'Search'}</button>
   {#if results}<button type="button" class="small" onclick={clear}>Clear results</button>{/if}
 </form>
 
@@ -122,6 +134,7 @@
   /* row: the global form style (app.css) is a column, which stretched the search box into a tall block */
   .psearch { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .psearch input { flex: 1 1 12rem; min-width: 0; }
+  .psearch .pcat { flex: 0 1 11rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
   .nowrap { white-space: nowrap; }

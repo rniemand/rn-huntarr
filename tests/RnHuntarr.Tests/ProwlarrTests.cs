@@ -17,6 +17,7 @@ public sealed class ProwlarrTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json("""{"appName": "Prowlarr", "version": "1.30.2.4939"}""")
             : path == "indexer" ? Json("""[{"id": 1, "name": "NZBgeek", "enable": true}, {"id": 2, "name": "1337x", "enable": false}, {"id": 3, "name": "DrunkenSlug", "enable": true}]""")
             : path.StartsWith("search?") ? Json(SearchResults)
+            : path == "indexer/categories" ? Json("""[{"id": 2000, "name": "Movies", "subCategories": [{"id": 2040, "name": "Movies/HD", "subCategories": []}]}, {"id": 5000, "name": "TV", "subCategories": []}, {"name": "broken"}]""")
             : path.Contains("mode=get_cats") ? Json("""{"categories": ["*", "movies", "tv"]}""")
             : path.Contains("mode=addurl") ? Json("""{"status": true, "nzo_ids": ["SABnzbd_nzo_1"]}""")
             : Status(HttpStatusCode.NotFound));
@@ -65,6 +66,22 @@ public sealed class ProwlarrTests : IAsyncDisposable
         Assert.Contains($"name={Uri.EscapeDataString(DownloadUrl)}", add.Url);
         Assert.Contains("nzbname=New.Release", add.Url);
         Assert.Contains("cat=movies", add.Url);
+    }
+
+    [Fact]
+    public async Task Categories_are_flattened_and_narrow_a_search()
+    {
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.GetAsync("/api/prowlarr/categories")).StatusCode);
+        await Put(new { api_url = "http://prowlarr:9696", api_key = Key });
+
+        var cats = await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/categories");
+        Assert.Equal([(2000, "Movies"), (2040, "Movies/HD"), (5000, "TV")],
+            cats!.Select(c => (c!["id"]!.GetValue<int>(), c["name"]!.GetValue<string>())));
+
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/prowlarr/search?query=x&category=2040")).StatusCode);
+        Assert.EndsWith("&categories=2040", _app.Arr.Requests.Single(r => r.Url.Contains("/search?")).Url);
+        await Search("y");
+        Assert.DoesNotContain("categories=", _app.Arr.Requests.Last(r => r.Url.Contains("/search?")).Url);
     }
 
     [Fact]
