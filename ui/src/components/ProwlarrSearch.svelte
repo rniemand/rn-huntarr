@@ -3,6 +3,7 @@
   import { get, post, message } from '../lib/api';
   import { bytes, type SabInstance } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
+  import Tabs from './Tabs.svelte';
   import * as icons from '../lib/icons';
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
@@ -105,6 +106,9 @@
   // No term: allowed with a category, which lists that category's latest releases.
   const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
 
+  const searchTabs = [['search', 'Search'], ['history', 'History']] as const;
+  let searchTab = $state<(typeof searchTabs)[number][0]>('search');
+
   // Search history, newest first, kept in this browser; a repeat search moves to the top.
   interface Past { query: string; category: string; indexer: string; indexer_name: string; results: number; at: number }
   const historyKey = 'rn-huntarr.prowlarr.history';
@@ -125,6 +129,7 @@
   }
   function rerun(h: Past) {
     [query, searchCat, indexer] = [h.query, h.category, h.indexer];
+    searchTab = 'search';
     run();
   }
   const forget = (h: Past) => (history = history.filter((x) => x !== h));
@@ -188,6 +193,9 @@
   }
 </script>
 
+<Tabs tabs={searchTabs} bind:active={searchTab} label="Prowlarr search" prefix="prowlarr-" counts={{ history: history.length }} />
+{#if searchTab === 'search'}
+<div role="tabpanel" id="prowlarr-panel-search" aria-labelledby="prowlarr-tab-search">
 <form class="psearch" onsubmit={search}>
   <input type="search" class="small" bind:value={query} placeholder="Search Prowlarr" aria-label="Search Prowlarr" maxlength="200" />
   <!-- a datalist gives the browser's own type-to-filter list -->
@@ -206,34 +214,6 @@
   {#if results}<button type="button" class="small" onclick={clear}>Clear results</button>{/if}
   {#if dirty}<button type="button" class="small" onclick={reset} title="Clear the search term, category, indexer and results">Reset</button>{/if}
 </form>
-
-{#if history.length}
-  <details class="phistory">
-    <summary class="small">Search history ({history.length})</summary>
-    <div class="table-wrap">
-      <table class="small">
-        <thead><tr><th>Search</th><th>Category</th><th>Indexer</th><th>Results</th><th>When</th><th></th></tr></thead>
-        <tbody>
-          {#each history as h (h.at)}
-            <tr>
-              <td class="title">{h.query || '(latest)'}</td>
-              <td class="muted">{h.category || 'All'}</td>
-              <td class="muted">{h.indexer ? h.indexer_name || `#${h.indexer}` : 'All'}</td>
-              <td class="muted">{h.results}</td>
-              <td class="muted nowrap" title={new Date(h.at).toLocaleString()}>{age(new Date(h.at).toISOString())}</td>
-              <td class="row-action">
-                <IconButton icon={icons.search} label={`Search again for ${h.query || `the latest in ${h.category}`}`}
-                  disabled={searching} onclick={() => rerun(h)} />
-                <IconButton icon={icons.trash} tone="danger" label="Delete from the search history" onclick={() => forget(h)} />
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <button type="button" class="link small" onclick={() => { if (confirm('Clear the whole search history?')) history = []; }}>Clear history</button>
-  </details>
-{/if}
 
 {#if error}<p class="error small" role="alert">{error}</p>{/if}
 {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
@@ -279,6 +259,37 @@
     <p class="muted small">{results.length} usenet {results.length === 1 ? 'result' : 'results'} for {searched}</p>
   {/if}
 {/if}
+</div>
+{:else}
+<div role="tabpanel" id="prowlarr-panel-history" aria-labelledby="prowlarr-tab-history" class="phistory">
+  {#if history.length}
+    <div class="table-wrap">
+      <table class="small">
+        <thead><tr><th>Search</th><th>Category</th><th>Indexer</th><th>Results</th><th>When</th><th></th></tr></thead>
+        <tbody>
+          {#each history as h (h.at)}
+            <tr>
+              <td class="title">{h.query || '(latest)'}</td>
+              <td class="muted">{h.category || 'All'}</td>
+              <td class="muted">{h.indexer ? h.indexer_name || `#${h.indexer}` : 'All'}</td>
+              <td class="muted">{h.results}</td>
+              <td class="muted nowrap" title={new Date(h.at).toLocaleString()}>{age(new Date(h.at).toISOString())}</td>
+              <td class="row-action">
+                <IconButton icon={icons.search} label={`Search again for ${h.query || `the latest in ${h.category}`}`}
+                  disabled={searching} onclick={() => rerun(h)} />
+                <IconButton icon={icons.trash} tone="danger" label="Delete from the search history" onclick={() => forget(h)} />
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <button type="button" class="link small" onclick={() => { if (confirm('Clear the whole search history?')) history = []; }}>Clear history</button>
+  {:else}
+    <p class="muted small">No searches yet.</p>
+  {/if}
+</div>
+{/if}
 
 <style>
   /* row: the global form style (app.css) is a column, which stretched the search box into a tall block */
@@ -286,7 +297,6 @@
   .psearch input { flex: 1 1 12rem; min-width: 0; }
   .psearch .pcat { flex: 0 1 11rem; }
   .phistory { margin-top: 0.5rem; }
-  .phistory summary { cursor: pointer; }
   .phistory .table-wrap { max-height: 16rem; overflow: auto; margin-top: 0.4rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
