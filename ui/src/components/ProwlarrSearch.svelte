@@ -24,7 +24,9 @@
   let category = $state(localStorage.getItem(categoryKey) ?? '*');
   // Prowlarr's own (Newznab) categories narrow the search; none chosen searches them all.
   let searchCats = $state<{ id: number; name: string }[]>([]);
-  let searchCat = $state('');
+  const searchCatKey = 'rn-huntarr.prowlarr.search-category';
+  let searchCat = $state(localStorage.getItem(searchCatKey) ?? '');
+  $effect(() => localStorage.setItem(searchCatKey, searchCat));
   const searchCatId = $derived(searchCats.find((c) => c.name.toLowerCase() === searchCat.trim().toLowerCase())?.id);
   const badCat = $derived(searchCat.trim() !== '' && searchCatId === undefined);
   $effect(() => localStorage.setItem(categoryKey, category));
