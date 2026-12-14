@@ -369,6 +369,13 @@
             {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
             <span class="muted small sep" aria-hidden="true">·</span>
             <span class="muted small counts">{counts.hunted} hunted · {counts.upgraded} upgraded</span>
+            {#if collapsed[app] && library[i.instance_id]}
+              <!-- collapsed: the tabs' counts are hidden, so the header shows what's wanted (as the *arrs' Wanted: missing + cutoff unmet) -->
+              {@const lib = library[i.instance_id]!}
+              {@const wanted = lib.missing === null && lib.cutoff_unmet === null ? null : (lib.missing ?? 0) + (lib.cutoff_unmet ?? 0)}
+              <span class="badge {wanted ? 'warn' : 'muted'}"
+                title={`${count(lib.missing)} missing, ${count(lib.cutoff_unmet)} below the quality cutoff`}>{count(wanted)} wanted</span>
+            {/if}
             <span class="spacer"></span>
             <div class="icon-row">
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
