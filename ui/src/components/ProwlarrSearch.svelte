@@ -135,6 +135,13 @@
     }
   }
 
+  // Back to a blank form: term, search category, indexer and results. The SABnzbd category stays, for quick queueing.
+  function reset() {
+    [query, searchCat, indexer] = ['', '', ''];
+    clear();
+  }
+  const dirty = $derived(query !== '' || searchCat !== '' || indexer !== '' || results !== null);
+
   function clear() {
     [results, searched, error, note, sent] = [null, '', '', null, {}];
   }
@@ -163,6 +170,7 @@
   <button class="primary small" disabled={searching || !canSearch}
     title={canSearch ? undefined : 'Enter a search term, or choose a category to list its latest releases'}>{searching ? 'Searching…' : 'Search'}</button>
   {#if results}<button type="button" class="small" onclick={clear}>Clear results</button>{/if}
+  {#if dirty}<button type="button" class="small" onclick={reset} title="Clear the search term, category, indexer and results">Reset</button>{/if}
 </form>
 
 {#if error}<p class="error small" role="alert">{error}</p>{/if}
