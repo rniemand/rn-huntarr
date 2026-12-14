@@ -61,6 +61,12 @@
     localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
   }
 
+  const allCollapsed = $derived(visible.every((c) => collapsed[c]));
+  function setAllCollapsed(on: boolean) {
+    collapsed = on ? Object.fromEntries(cards.map((c) => [c, true])) : {};
+    localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
+  }
+
   function resetOrder() {
     order = [...cards];
     localStorage.removeItem(orderKey);
@@ -242,6 +248,7 @@
 <div class="page-head">
   <h1>Home</h1>
   <div class="tools">
+    <button class="link small" onclick={() => setAllCollapsed(!allCollapsed)}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>
     {#if order.some((c, n) => c !== cards[n])}<button class="link small" onclick={resetOrder}>Reset card order</button>{/if}
     <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
   </div>
