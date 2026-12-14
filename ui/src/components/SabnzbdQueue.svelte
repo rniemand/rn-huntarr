@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { untrack } from 'svelte';
   import { get, post, message } from '../lib/api';
   import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
@@ -7,7 +7,7 @@
   import SabnzbdHistory from './SabnzbdHistory.svelte';
   import * as icons from '../lib/icons';
 
-  // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while shown.
+  // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
   // collapsed: only the header (status, pause/resume, open, expand); Home keeps it in the browser.
   let { instance, collapsed = $bindable(false) }: { instance: SabInstance; collapsed?: boolean } = $props();
 
@@ -23,31 +23,22 @@
     }
   }
 
-  // SAB-07: totals change slowly, so once a minute is enough.
+  // SAB-07: download totals, history count and daily limit, every 15 s while on screen. A failed read keeps the last
+  // values (the status line says SABnzbd is offline), so the footer doesn't vanish on one slow answer.
   let stats = $state<SabStats | null>(null);
   let historyCount = $state(0);
   let historyFailed = $state(false); // turns the History count red
   async function refreshStats() {
-    try {
-      stats = (await get<SabStatsResult>(`/api/sabnzbd/instances/${instance.id}/stats`)).stats;
-    } catch {
-      stats = null; // the queue's status line already says why
-    }
-    try {
+    // In parallel: one slow call doesn't hold up the others.
+    await Promise.all([
+      get<SabStatsResult>(`/api/sabnzbd/instances/${instance.id}/stats`).then((r) => { if (r.stats) stats = r.stats; }).catch(() => {}),
       // SAB-10: the History tab's count; page 1 is enough, it carries the total.
-      const h = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10`);
-      historyCount = h.history?.total_entries ?? 0;
-      const f = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10&failed_only=true`);
-      historyFailed = (f.history?.total_entries ?? 0) > 0;
-    } catch {
-      historyCount = 0;
-      historyFailed = false;
-    }
-    try {
-      limit = await get<DailyLimit>('/api/sabnzbd/daily-limit');
-    } catch {
-      limit = null;
-    }
+      get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10`)
+        .then((h) => { if (h.history) historyCount = h.history.total_entries; }).catch(() => {}),
+      get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10&failed_only=true`)
+        .then((f) => { if (f.history) historyFailed = f.history.total_entries > 0; }).catch(() => {}),
+      get<DailyLimit>('/api/sabnzbd/daily-limit').then((l) => (limit = l)).catch(() => {}),
+    ]);
   }
 
   // LIMIT-03: today's downloads against the daily limit, shown only while a limit is set.
@@ -55,11 +46,33 @@
   const limitBytes = $derived(limit ? limit.limit_gb * 1024 ** 3 : 0);
   const limitPct = $derived(limit && limitBytes ? Math.min(100, (100 * (limit.downloaded ?? 0)) / limitBytes) : 0);
 
-  refresh();
-  refreshStats();
-  const timer = setInterval(refresh, 3000);
-  const statsTimer = setInterval(refreshStats, 60_000);
-  onDestroy(() => { clearInterval(timer); clearInterval(statsTimer); });
+  // Poll only while the card is on screen and the browser tab is visible; coming back refreshes at once. Each poll waits
+  // for the previous answer, so slow answers can't pile up or land out of order.
+  let card: HTMLElement;
+  let onScreen = $state(true);
+  let pageVisible = $state(!document.hidden);
+  $effect(() => {
+    const io = new IntersectionObserver(([e]) => (onScreen = e.isIntersecting));
+    io.observe(card);
+    const vis = () => (pageVisible = !document.hidden);
+    document.addEventListener('visibilitychange', vis);
+    return () => { io.disconnect(); document.removeEventListener('visibilitychange', vis); };
+  });
+  function poll(fn: () => Promise<void>, ms: number) {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      await fn();
+      if (!stopped) timer = setTimeout(tick, ms);
+    };
+    tick();
+    return () => { stopped = true; clearTimeout(timer); };
+  }
+  $effect(() => {
+    if (!onScreen || !pageVisible) return;
+    const stops = untrack(() => [poll(refresh, 3000), poll(refreshStats, 15_000)]);
+    return () => stops.forEach((stop) => stop());
+  });
 
   // SAB-08: Queue and History tabs, as on the *arr cards (STAT-06); history loads when its tab opens.
   const tabs = [['queue', 'Queue'], ['history', 'History']] as const;
@@ -99,7 +112,7 @@
   });
 </script>
 
-<section class="card app-card sab">
+<section class="card app-card sab" bind:this={card}>
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
     <span class="status small" class:error={result?.online === false && instance.enabled}>{statusLine}</span>
