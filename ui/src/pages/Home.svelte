@@ -28,6 +28,28 @@
   }
 
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
+
+  // The cards' order, kept in this browser; cards added later go at the end.
+  type Card = AppName | 'profilarr' | 'prowlarr';
+  const cards: Card[] = [...appOrder, 'profilarr', 'prowlarr'];
+  const cardTitles: Record<Card, string> = { ...appTitles, profilarr: 'Profilarr', prowlarr: 'Prowlarr' };
+  const orderKey = 'rn-huntarr.home.card-order';
+  function savedOrder(): Card[] {
+    let saved: unknown = [];
+    try { saved = JSON.parse(localStorage.getItem(orderKey) ?? '[]'); } catch { /* corrupt: use the default */ }
+    const known = (Array.isArray(saved) ? saved : []).filter((c): c is Card => cards.includes(c));
+    return [...new Set([...known, ...cards])];
+  }
+  let order = $state(savedOrder());
+  // Profilarr and Prowlarr show only once configured, so moves skip over their hidden cards.
+  const visible = $derived(order.filter((c) => (c === 'profilarr' ? profilarr?.configured : c === 'prowlarr' ? prowlarr?.configured : true)));
+  function move(card: Card, by: -1 | 1) {
+    const other = visible[visible.indexOf(card) + by];
+    if (!other) return;
+    const [a, b] = [order.indexOf(card), order.indexOf(other)];
+    [order[a], order[b]] = [order[b], order[a]];
+    localStorage.setItem(orderKey, JSON.stringify(order));
+  }
   let statuses = $state<InstanceStatus[] | null>(null);
   let stats = $state<Stats | null>(null);
   let caps = $state<Record<string, Cap>>({});
@@ -218,7 +240,78 @@
   <p class="muted">Loading…</p>
 {:else}
   <div class="apps">
-    {#each appOrder as app (app)}
+    {#each order as card (card)}
+    {#if card === 'profilarr'}
+    {#if profilarr?.configured}
+      <section class="card app-card">
+        <header>
+          <h2><a href="/apps/profilarr">Profilarr</a></h2>
+          {#if profilarr.online}
+            <span class="badge good">Online</span>
+            {#if profilarr.version}<span class="muted small">v{profilarr.version}</span>{/if}
+          {:else}
+            <span class="badge bad" title={profilarr.error ?? ''}>Offline</span>
+          {/if}
+          <span class="spacer"></span>
+          <div class="icon-row">
+            {#if profilarr.api_url}<IconButton icon={icons.open} label="Open Profilarr in a new tab" href={profilarr.api_url} />{/if}
+            {@render mover('profilarr')}
+          </div>
+        </header>
+        {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
+        {#if profilarr.databases?.length || profilarr.arrs?.length}
+          <dl class="card-stats card-foot" aria-label="Profilarr quality profiles">
+            {#each profilarr.databases ?? [] as d (d.name)}
+              <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd></div>
+            {/each}
+            {#each profilarr.arrs ?? [] as a (a.name)}
+              {@const sync = arrSync(a)}
+              {@const synced = lastSync(a)}
+              <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`}>
+                <dt>{a.name}</dt>
+                <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
+                {#if sync}
+                  <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{synced ? `synced ${syncedAt(synced)}` : 'never synced'}</dd>
+                {/if}
+              </div>
+            {/each}
+          </dl>
+        {/if}
+      </section>
+    {/if}
+    {:else if card === 'prowlarr'}
+    {#if prowlarr?.configured}
+      <section class="card app-card">
+        <header>
+          <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
+          {#if prowlarr.online}
+            <span class="badge good">Online</span>
+            {#if prowlarr.version}<span class="muted small">v{prowlarr.version}</span>{/if}
+          {:else}
+            <span class="badge bad" title={prowlarr.error ?? ''}>Offline</span>
+          {/if}
+          <span class="spacer"></span>
+          <div class="icon-row">
+            {#if prowlarr.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} />{/if}
+            {@render mover('prowlarr')}
+          </div>
+        </header>
+        {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
+        <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
+        {#if sabPrimary}
+          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
+        {/if}
+        {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
+          <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
+            <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>
+            <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(prowlarr.enabled_indexers)}</dd></div>
+            <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(prowlarr.indexers - prowlarr.enabled_indexers)}</dd></div>
+          </dl>
+        {/if}
+      </section>
+    {/if}
+    {:else}
+      {@const app = card}
       {@const rows = byApp[app]}
       <!-- HOME-01: each card shows only the app's primary instance (the first one if none is marked yet). -->
       {@const i = rows.find((r) => r.primary) ?? rows[0]}
@@ -248,9 +341,12 @@
                 <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
               {/if}
               <IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => (resetting = { i })} />
+              {@render mover(app)}
             </div>
           {:else}
             <h2>{appTitles[app]}</h2>
+            <span class="spacer"></span>
+            <div class="icon-row">{@render mover(app)}</div>
           {/if}
         </header>
 
@@ -308,70 +404,15 @@
           {/if}
         {/if}
       </section>
+    {/if}
     {/each}
-    {#if profilarr?.configured}
-      <section class="card app-card">
-        <header>
-          <h2><a href="/apps/profilarr">Profilarr</a></h2>
-          {#if profilarr.online}
-            <span class="badge good">Online</span>
-            {#if profilarr.version}<span class="muted small">v{profilarr.version}</span>{/if}
-          {:else}
-            <span class="badge bad" title={profilarr.error ?? ''}>Offline</span>
-          {/if}
-          <span class="spacer"></span>
-          {#if profilarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Profilarr in a new tab" href={profilarr.api_url} /></div>{/if}
-        </header>
-        {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
-        {#if profilarr.databases?.length || profilarr.arrs?.length}
-          <dl class="card-stats card-foot" aria-label="Profilarr quality profiles">
-            {#each profilarr.databases ?? [] as d (d.name)}
-              <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd></div>
-            {/each}
-            {#each profilarr.arrs ?? [] as a (a.name)}
-              {@const sync = arrSync(a)}
-              {@const synced = lastSync(a)}
-              <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`}>
-                <dt>{a.name}</dt>
-                <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
-                {#if sync}
-                  <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{synced ? `synced ${syncedAt(synced)}` : 'never synced'}</dd>
-                {/if}
-              </div>
-            {/each}
-          </dl>
-        {/if}
-      </section>
-    {/if}
-    {#if prowlarr?.configured}
-      <section class="card app-card">
-        <header>
-          <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
-          {#if prowlarr.online}
-            <span class="badge good">Online</span>
-            {#if prowlarr.version}<span class="muted small">v{prowlarr.version}</span>{/if}
-          {:else}
-            <span class="badge bad" title={prowlarr.error ?? ''}>Offline</span>
-          {/if}
-          <span class="spacer"></span>
-          {#if prowlarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} /></div>{/if}
-        </header>
-        {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
-        <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
-        {#if sabPrimary}
-          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
-        {/if}
-        {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
-          <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
-            <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>
-            <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(prowlarr.enabled_indexers)}</dd></div>
-            <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(prowlarr.indexers - prowlarr.enabled_indexers)}</dd></div>
-          </dl>
-        {/if}
-      </section>
-    {/if}
   </div>
 {/if}
+
+{#snippet mover(card: Card)}
+  <IconButton icon={icons.moveUp} label={`Move the ${cardTitles[card]} card up`} onclick={() => move(card, -1)} disabled={visible[0] === card} />
+  <IconButton icon={icons.moveDown} label={`Move the ${cardTitles[card]} card down`} onclick={() => move(card, 1)} disabled={visible.at(-1) === card} />
+{/snippet}
 
 <Modal bind:open={() => resetting !== null, (v) => { if (!v) resetting = null; }} title="Reset counters">
   <form onsubmit={resetStats}>
