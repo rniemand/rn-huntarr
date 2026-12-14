@@ -345,7 +345,7 @@
         {#if sabPrimary}
           {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} onsent={() => prowlarrSent++} />{/key}
         {/if}
-        {#key prowlarrSent}<ProwlarrSent limit={5} compact />{/key}
+        {#key prowlarrSent}<ProwlarrSent limit={5} compact refreshSeconds={30} />{/key}
         {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
           <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
             <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>

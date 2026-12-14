@@ -3,11 +3,18 @@
   import { get } from '../lib/api';
 
   // PSRCH-06: what was sent to SABnzbd from a Prowlarr search, newest first. Compact (the Home card): only once there is something to show.
-  let { limit = 50, compact = false }: { limit?: number; compact?: boolean } = $props();
+  // refreshSeconds: reload on a timer (the Home card), as well as when remounted after a send.
+  let { limit = 50, compact = false, refreshSeconds = 0 }: { limit?: number; compact?: boolean; refreshSeconds?: number } = $props();
 
   interface Sent { title: string; indexer: string; category: string; sabnzbd: string; sent_at: string }
   let sent = $state<Sent[] | null>(null);
-  get<Sent[]>(untrack(() => `/api/prowlarr/sent?limit=${limit}`)).then((s) => (sent = s)).catch(() => {});
+  const load = () => get<Sent[]>(untrack(() => `/api/prowlarr/sent?limit=${limit}`)).then((s) => (sent = s)).catch(() => {});
+  load();
+  $effect(() => {
+    if (refreshSeconds <= 0) return;
+    const timer = setInterval(load, refreshSeconds * 1000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 {#if sent?.length}
