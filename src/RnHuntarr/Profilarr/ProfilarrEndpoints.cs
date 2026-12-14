@@ -14,7 +14,16 @@ public static class ProfilarrEndpoints
     public sealed record TestRequest(string? ApiUrl, string? ApiKey);
 
     /// <summary><paramref name="Version"/> is null when Profilarr couldn't be read; <paramref name="Error"/> says why.</summary>
-    public sealed record StatusResult(bool Configured, bool Online, string? Error, string? Version, string? ApiUrl = null);
+    public sealed record StatusResult(bool Configured, bool Online, string? Error, string? Version, string? ApiUrl = null,
+        List<ProfilarrDatabase>? Databases = null, List<ProfilarrArr>? Arrs = null);
+
+    /// <summary>A Profilarr database and how many quality profiles it holds (v1 API has counts only, no profile list).</summary>
+    public sealed record ProfilarrDatabase(string Name, bool Enabled, int QualityProfiles);
+
+    /// <summary>An *arr Profilarr syncs to: how many quality profiles it syncs and the sync state (idle, pending, in_progress, failed).</summary>
+    public sealed record ProfilarrArr(string Name, string Type, bool Enabled, int QualityProfiles, string SyncStatus);
+
+    internal sealed record ProfilarrStatus(string? Version, List<ProfilarrDatabase> Databases, List<ProfilarrArr> Arrs);
 
     public static void MapProfilarrEndpoints(this IEndpointRouteBuilder app)
     {
@@ -46,7 +55,7 @@ public static class ProfilarrEndpoints
 
             try
             {
-                var version = await GetVersion(http, url, key, db.GeneralSettings.Single(), clock, ct);
+                var version = (await GetStatus(http, url, key, db.GeneralSettings.Single(), clock, ct)).Version;
                 return Results.Ok(new SettingsEndpoints.TestConnectionResult(true, $"Connected to Profilarr {version}".TrimEnd() + ".", version));
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
@@ -61,7 +70,8 @@ public static class ProfilarrEndpoints
             if (!s.Enabled || s.ApiUrl.Length == 0 || !s.HasApiKey) return new StatusResult(false, false, null, null);
             try
             {
-                return new StatusResult(true, true, null, await GetVersion(http, s.ApiUrl, s.ApiKey, db.GeneralSettings.Single(), clock, ct), s.ApiUrl);
+                var status = await GetStatus(http, s.ApiUrl, s.ApiKey, db.GeneralSettings.Single(), clock, ct);
+                return new StatusResult(true, true, null, status.Version, s.ApiUrl, status.Databases, status.Arrs);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
@@ -73,7 +83,7 @@ public static class ProfilarrEndpoints
     private static ProfilarrSettings Settings(HuntarrDb db) => db.ProfilarrSettings.Single(); // seeded by Initialize
 
     /// <summary>One call checks reachability and the key: <c>/api/v1/status</c> needs a key with System read access.</summary>
-    internal static async Task<string?> GetVersion(IHttpClientFactory factory, string apiUrl, string apiKey, GeneralSettings general, TimeProvider clock, CancellationToken ct)
+    internal static async Task<ProfilarrStatus> GetStatus(IHttpClientFactory factory, string apiUrl, string apiKey, GeneralSettings general, TimeProvider clock, CancellationToken ct)
     {
         var http = factory.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified);
         var timeout = TimeSpan.FromSeconds(general.ApiTimeout);
@@ -88,13 +98,34 @@ public static class ProfilarrEndpoints
                 throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(linked.Token);
             if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("version", out var v)) throw new JsonException("No version.");
-            return v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            return new(v.ValueKind == JsonValueKind.String ? v.GetString() : null,
+                Items(json, "databases").Select(d => new ProfilarrDatabase(Str(d, "name"), Bool(d, "enabled"),
+                    Int(d.TryGetProperty("counts", out var c) ? c : default, "qualityProfiles"))).ToList(),
+                Items(json, "arrs").Select(a =>
+                {
+                    var qp = a.TryGetProperty("sync", out var sync) && sync.ValueKind == JsonValueKind.Object
+                        && sync.TryGetProperty("qualityProfiles", out var q) ? q : default;
+                    return new ProfilarrArr(Str(a, "name"), Str(a, "type"), Bool(a, "enabled"), Int(qp, "count"), Str(qp, "status"));
+                }).ToList());
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             throw new TimeoutException($"No response within {timeout.TotalSeconds:0} s.");
         }
     }
+
+    // Tolerant reads: a missing or odd field becomes empty/0 rather than failing the whole status.
+    private static IEnumerable<JsonElement> Items(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object) : [];
+
+    private static string Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+
+    private static bool Bool(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    private static int Int(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
 
     /// <summary>A friendly, key-free message for the UI (SEC-09).</summary>
     private static string Describe(Exception e) => e is HttpRequestException { StatusCode: HttpStatusCode.Forbidden }

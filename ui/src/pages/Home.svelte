@@ -33,7 +33,12 @@
   let error = $state('');
   let note = $state('');
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
-  interface ProfilarrStatus { configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null }
+  interface ProfilarrStatus {
+    configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null;
+    // Profilarr's API gives quality profile counts only, not names.
+    databases: { name: string; enabled: boolean; quality_profiles: number }[] | null;
+    arrs: { name: string; type: string; enabled: boolean; quality_profiles: number; sync_status: string }[] | null;
+  }
   let profilarr = $state<ProfilarrStatus | null>(null);
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
@@ -281,6 +286,18 @@
           {#if profilarr.api_url}<div class="icon-row"><IconButton icon={icons.open} label="Open Profilarr in a new tab" href={profilarr.api_url} /></div>{/if}
         </header>
         {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
+        {#if profilarr.databases?.length || profilarr.arrs?.length}
+          <dl class="card-stats card-foot" aria-label="Profilarr quality profiles">
+            {#each profilarr.databases ?? [] as d (d.name)}
+              <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd></div>
+            {/each}
+            {#each profilarr.arrs ?? [] as a (a.name)}
+              <div title={`Quality profiles synced to ${a.name} (sync ${a.sync_status.replace('_', ' ')})${a.enabled ? '' : ', disabled'}`}>
+                <dt>{a.name}</dt><dd class:error={a.sync_status === 'failed'}>{count(a.quality_profiles)}</dd>
+              </div>
+            {/each}
+          </dl>
+        {/if}
       </section>
     {/if}
   </div>

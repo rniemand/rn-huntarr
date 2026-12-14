@@ -14,7 +14,7 @@ public sealed class ProfilarrTests : IAsyncDisposable
     public ProfilarrTests()
     {
         _http = _app.Api();
-        _app.Arr.Respond = (path, _) => Task.FromResult(path == "status" ? Json("""{"version": "2.0.0", "uptime": 5}""") : Status(HttpStatusCode.NotFound));
+        _app.Arr.Respond = (path, _) => Task.FromResult(path == "status" ? Json(Fixture("profilarr/status.json")) : Status(HttpStatusCode.NotFound));
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
@@ -40,6 +40,11 @@ public sealed class ProfilarrTests : IAsyncDisposable
 
         var status = await _http.GetFromJsonAsync<JsonObject>("/api/profilarr/status");
         Assert.Equal((true, true, "2.0.0"), (status!["configured"]!.GetValue<bool>(), status["online"]!.GetValue<bool>(), status["version"]!.GetValue<string>()));
+        var db = Assert.Single(status["databases"]!.AsArray())!;
+        Assert.Equal(("Dictionarry", 3), (db["name"]!.GetValue<string>(), db["quality_profiles"]!.GetValue<int>()));
+        var arr = Assert.Single(status["arrs"]!.AsArray())!;
+        Assert.Equal(("Radarr", "radarr", 2, "idle"), (arr["name"]!.GetValue<string>(), arr["type"]!.GetValue<string>(),
+            arr["quality_profiles"]!.GetValue<int>(), arr["sync_status"]!.GetValue<string>()));
         var request = _app.Arr.Requests.Last();
         Assert.Equal(("http://profilarr:6868/api/v1/status", Key), (request.Url, request.ApiKey));
     }

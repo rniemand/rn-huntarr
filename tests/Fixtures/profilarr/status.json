@@ -1,0 +1,20 @@
+{
+  "version": "2.0.0",
+  "uptime": 86400,
+  "timezone": "America/New_York",
+  "databases": [
+    { "id": 1, "name": "Dictionarry", "enabled": true, "lastSyncedAt": "2026-04-09T12:00:00Z", "syncStrategy": "auto",
+      "counts": { "customFormats": 52, "qualityProfiles": 3, "regularExpressions": 120, "delayProfiles": 1 } }
+  ],
+  "arrs": [
+    { "id": 1, "name": "Radarr", "type": "radarr", "enabled": true,
+      "sync": {
+        "qualityProfiles": { "count": 2, "status": "idle", "lastSyncedAt": "2026-04-09T12:00:00Z" },
+        "delayProfiles": { "configured": true, "status": "idle", "lastSyncedAt": null },
+        "mediaManagement": { "configured": false, "status": "idle", "lastSyncedAt": null } },
+      "drift": null }
+  ],
+  "jobs": { "active": 0, "queued": 2, "nextRunAt": "2026-04-09T13:00:00Z" },
+  "backups": { "enabled": true, "lastBackupAt": "2026-04-09T03:00:00Z" },
+  "announcements": { "unread": 2 }
+}
