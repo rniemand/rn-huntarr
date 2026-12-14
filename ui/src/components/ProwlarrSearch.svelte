@@ -231,6 +231,7 @@
         </tbody>
       </table>
     </div>
+    <button type="button" class="link small" onclick={() => { if (confirm('Clear the whole search history?')) history = []; }}>Clear history</button>
   </details>
 {/if}
 
