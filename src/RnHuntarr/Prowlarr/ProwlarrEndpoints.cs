@@ -40,8 +40,9 @@ public static class ProwlarrEndpoints
         g.MapGet("/search", async (string? query, int? category, int? indexer, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, IMemoryCache cache, CancellationToken ct) =>
         {
             query = query?.Trim() ?? "";
-            if (query.Length is 0 or > 200)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["query"] = ["Enter 1 to 200 characters."] });
+            // A blank query with a category lists that category's latest releases (Prowlarr's empty search).
+            if (query.Length > 200 || (query.Length == 0 && category is null))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["query"] = ["Enter 1 to 200 characters, or choose a category."] });
             var s = Settings(db);
             if (!s.Enabled || s.ApiUrl.Length == 0 || !s.HasApiKey)
                 return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);

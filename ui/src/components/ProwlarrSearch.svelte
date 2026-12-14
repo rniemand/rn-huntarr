@@ -100,15 +100,18 @@
     return [...results].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * (desc ? -1 : 1));
   });
 
+  // No term: allowed with a category, which lists that category's latest releases.
+  const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
+
   async function search(e: SubmitEvent) {
     e.preventDefault();
-    if (!query.trim() || badCat) return;
+    if (!canSearch) return;
     searching = true;
     error = '';
     note = null;
     try {
       results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}${searchCatId !== undefined ? `&category=${searchCatId}` : ''}${indexer ? `&indexer=${indexer}` : ''}`);
-      searched = query.trim();
+      searched = query.trim() ? `“${query.trim()}”` : `the latest in ${searchCat.trim()}`;
       searchedAt = Date.now();
       sent = {};
     } catch (err) {
@@ -157,7 +160,8 @@
   <select class="small" bind:value={category} aria-label={`SABnzbd category for ${sab.name}`} title={`SABnzbd category (${sab.name})`}>
     {#each categories.length ? categories : [category] as c (c)}<option value={c}>{label(c)}</option>{/each}
   </select>
-  <button class="primary small" disabled={searching || !query.trim() || badCat}>{searching ? 'Searching…' : 'Search'}</button>
+  <button class="primary small" disabled={searching || !canSearch}
+    title={canSearch ? undefined : 'Enter a search term, or choose a category to list its latest releases'}>{searching ? 'Searching…' : 'Search'}</button>
   {#if results}<button type="button" class="small" onclick={clear}>Clear results</button>{/if}
 </form>
 
@@ -166,7 +170,7 @@
 
 {#if results}
   {#if results.length === 0}
-    <p class="muted small">No usenet results for “{searched}”.</p>
+    <p class="muted small">No usenet results for {searched}.</p>
   {:else}
     <div class="table-wrap presults">
       <table class="small">
@@ -199,7 +203,7 @@
         </tbody>
       </table>
     </div>
-    <p class="muted small">{results.length} usenet {results.length === 1 ? 'result' : 'results'} for “{searched}”</p>
+    <p class="muted small">{results.length} usenet {results.length === 1 ? 'result' : 'results'} for {searched}</p>
   {/if}
 {/if}
 

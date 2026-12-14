@@ -80,6 +80,9 @@ public sealed class ProwlarrTests : IAsyncDisposable
 
         Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/prowlarr/search?query=x&category=2040")).StatusCode);
         Assert.EndsWith("&categories=2040", _app.Arr.Requests.Single(r => r.Url.Contains("/search?")).Url);
+        // A blank search needs a category: it lists the category's latest releases.
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/prowlarr/search?query=&category=2040")).StatusCode);
+        Assert.Contains("/search?query=&type=search&limit=100&categories=2040", _app.Arr.Requests.Last(r => r.Url.Contains("/search?")).Url);
         await Search("y");
         Assert.DoesNotContain("categories=", _app.Arr.Requests.Last(r => r.Url.Contains("/search?")).Url);
     }
