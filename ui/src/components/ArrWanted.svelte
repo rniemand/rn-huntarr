@@ -28,7 +28,10 @@
   let search = $state('');
   let sort = $state<'name' | 'date'>('name');
   let desc = $state(false);
-  let page = $state(1);
+  // The page, kept in this browser per instance and list; a search or sort change starts again at 1.
+  const pageKey = `rn-huntarr.home.${untrack(() => list)}-page.${id}`;
+  let page = $state(Math.max(1, Number(localStorage.getItem(pageKey)) || 1));
+  $effect(() => localStorage.setItem(pageKey, String(page)));
 
   const path = untrack(() => `/api/instances/${id}/${list}`);
   get<Item[]>(path)
