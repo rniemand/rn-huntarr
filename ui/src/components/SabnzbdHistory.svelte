@@ -52,7 +52,10 @@
       if (filters.failed) q.set('failed_only', 'true');
       const r = await get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?${q}`);
       if (mine !== latest) return;
+      // The history shrank past the saved page: show its last page instead.
+      if (r.history && r.history.entries.length === 0 && page > 1 && r.history.total_entries > 0) return load(r.history.total_pages);
       result = r;
+      if (r.history) localStorage.setItem(pageKey, String(r.history.current_page));
       if (result.history) ontotal?.(result.history.total_entries);
     } catch (e) {
       if (mine === latest) result = { online: false, error: message(e), history: null };
@@ -60,7 +63,8 @@
       if (mine === latest) loading = false;
     }
   }
-  load(1);
+  const pageKey = 'rn-huntarr.home.sab-history-page'; // kept in this browser; a filter change starts again at 1
+  load(Math.max(1, Number(localStorage.getItem(pageKey)) || 1));
 
   // SAB-09: delete one entry, after a confirmation modal.
   let deleting = $state<SabHistoryItem | null>(null);
