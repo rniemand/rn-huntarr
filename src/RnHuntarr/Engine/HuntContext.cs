@@ -39,7 +39,7 @@ public interface IHuntStrategy
 /// <summary>UPG-01 / MISS-01: one upgrade or missing candidate. <c>Link</c> is a page path on the *arr, like history links (HIST-07).</summary>
 /// <summary><paramref name="NotReleased"/> (MISS-01): not out yet (or no date), so the missing hunt skips it while skip_future is on.</summary>
 /// <summary><paramref name="Library"/> (LIB-23): the item's page in the library browser, after /{app}/{instance}.
-/// <paramref name="Quality"/> (UPG-04): the quality of the file on disk, where the app reports it (Sonarr upgrades).</summary>
+/// <paramref name="Quality"/> (UPG-04): the quality of the file on disk, where the app reports it (Sonarr and Radarr upgrades).</summary>
 public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false, string? Library = null,
     string? Quality = null);
 

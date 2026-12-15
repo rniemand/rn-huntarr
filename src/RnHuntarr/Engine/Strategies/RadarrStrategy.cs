@@ -36,7 +36,8 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
     /// <summary>UPG-01: the movies <see cref="HuntUpgrade"/> chooses from.</summary>
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await CutoffUnmet(client, instance, ct)).Where(m => !instance.MonitoredOnly || m.Monitored)
-            .Select(m => new UpgradeItem(m.Id, Name(m), ReleaseDate(m, instance.ReleaseType), Link(m), Library: $"/{m.Id}")).ToList();
+            .Select(m => new UpgradeItem(m.Id, Name(m), ReleaseDate(m, instance.ReleaseType), Link(m), Library: $"/{m.Id}",
+                Quality: m.MovieFile?.Quality?.Quality?.Name)).ToList();
 
     /// <summary>MISS-01: every missing movie (monitored when monitored_only), as Radarr counts them; those
     /// <see cref="HuntMissing"/> skips until released (skip_future) are flagged rather than left out.</summary>

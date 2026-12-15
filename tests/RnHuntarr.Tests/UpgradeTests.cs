@@ -76,6 +76,24 @@ public sealed class UpgradeTests : IAsyncDisposable
         Assert.Equal(body, put.Body);
     }
 
+    [Fact] // UPG-04
+    public async Task Radarr_upgrades_carry_the_quality_of_the_file_on_disk()
+    {
+        var id = await Create("radarr", "http://radarr:7878");
+        _app.Arr.Respond = (path, _) => Task.FromResult(path.StartsWith("wanted/cutoff") ? Json("""
+            {"page": 1, "pageSize": 1000, "totalRecords": 2, "records": [
+              {"id": 5, "title": "Alien", "year": 1979, "monitored": true, "hasFile": true, "qualityProfileId": 1,
+               "movieFile": {"quality": {"quality": {"id": 7, "name": "Bluray-1080p"}}}},
+              {"id": 6, "title": "Heat", "year": 1995, "monitored": true, "hasFile": true, "qualityProfileId": 1}
+            ]}
+            """) : Status(HttpStatusCode.NotFound));
+
+        var items = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/upgrades"))!.AsArray();
+
+        Assert.Equal("Bluray-1080p", items.Single(i => i!["id"]!.GetValue<int>() == 5)!["quality"]!.GetValue<string>());
+        Assert.Null(items.Single(i => i!["id"]!.GetValue<int>() == 6)!["quality"]);
+    }
+
     [Fact]
     public async Task Arr_errors_and_unknown_instances_are_reported()
     {

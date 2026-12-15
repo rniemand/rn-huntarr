@@ -21,7 +21,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null } // quality (UPG-04): the file on disk, where the app reports it (Sonarr upgrades)
+    quality?: string | null } // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades)
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
