@@ -662,6 +662,11 @@ Also in S28:
 - **Build:** `Labels` on `SabnzbdItem`, `SabnzbdClient.DeleteQueueItem` and `DELETE /api/sabnzbd/instances/{id}/queue/{itemId}`; label badges, a Delete button and confirmation `Modal` in `SabnzbdQueue.svelte`.
 - **Done when:** `SabnzbdTests` cover the labels, the delete call and a refusal; UI build passes; badges, cancel and confirm checked in the browser against a stand-in SABnzbd.
 
+### S93 Indexer categories in the Prowlarr search
+- **Spec:** PSRCH-07
+- **Build:** `/api/prowlarr/categories` also reads `indexer` and appends the enabled usenet indexers' custom categories (ids 100000+), one per id.
+- **Done when:** `ProwlarrTests` cover the merged list (shared id, disabled and torrent indexers left out); full suite passes.
+
 ---
 
 ## Notes

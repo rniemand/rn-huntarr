@@ -15,7 +15,13 @@ public sealed class ProwlarrTests : IAsyncDisposable
     {
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(path == "system/status" ? Json("""{"appName": "Prowlarr", "version": "1.30.2.4939"}""")
-            : path == "indexer" ? Json("""[{"id": 1, "name": "NZBgeek", "enable": true, "protocol": "usenet"}, {"id": 2, "name": "1337x", "enable": false, "protocol": "torrent"}, {"id": 3, "name": "DrunkenSlug", "enable": true, "protocol": "usenet"}, {"id": 4, "name": "Off", "enable": false, "protocol": "usenet"}]""")
+            : path == "indexer" ? Json("""
+                [{"id": 1, "name": "NZBgeek", "enable": true, "protocol": "usenet", "capabilities": {"categories": [{"id": 1000, "name": "Console",
+                   "subCategories": [{"id": 100050, "name": "Emulation"}]}, {"id": 100010, "name": "Retro"}]}},
+                 {"id": 2, "name": "1337x", "enable": false, "protocol": "torrent", "capabilities": {"categories": [{"id": 100099, "name": "Torrent only"}]}},
+                 {"id": 3, "name": "DrunkenSlug", "enable": true, "protocol": "usenet", "capabilities": {"categories": [{"id": 100050, "name": "Emulation"}]}},
+                 {"id": 4, "name": "Off", "enable": false, "protocol": "usenet", "capabilities": {"categories": [{"id": 100077, "name": "Disabled"}]}}]
+                """)
             : path.StartsWith("search?") ? Json(SearchResults)
             : path == "indexer/categories" ? Json("""[{"id": 2000, "name": "Movies", "subCategories": [{"id": 2040, "name": "Movies/HD", "subCategories": []}]}, {"id": 5000, "name": "TV", "subCategories": []}, {"name": "broken"}]""")
             : path.Contains("mode=get_cats") ? Json("""{"categories": ["*", "movies", "tv"]}""")
@@ -85,7 +91,7 @@ public sealed class ProwlarrTests : IAsyncDisposable
         await Put(new { api_url = "http://prowlarr:9696", api_key = Key });
 
         var cats = await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/categories");
-        Assert.Equal([(2000, "Movies"), (2040, "Movies/HD"), (5000, "TV")],
+        Assert.Equal([(2000, "Movies"), (2040, "Movies/HD"), (5000, "TV"), (100050, "Emulation (NZBgeek, DrunkenSlug)"), (100010, "Retro (NZBgeek)")],
             cats!.Select(c => (c!["id"]!.GetValue<int>(), c["name"]!.GetValue<string>())));
 
         Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/prowlarr/search?query=x&category=2040")).StatusCode);

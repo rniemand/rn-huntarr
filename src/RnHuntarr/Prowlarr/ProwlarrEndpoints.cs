@@ -79,7 +79,8 @@ public static class ProwlarrEndpoints
             }
         });
 
-        // Every category Prowlarr supports, flattened (parents then their sub-categories), to narrow a search.
+        // Every category Prowlarr supports, flattened (parents then their sub-categories), to narrow a search. PSRCH-07: then
+        // the enabled usenet indexers' own categories (Prowlarr ids 100000+, e.g. an indexer's Emulation), named after the indexer.
         g.MapGet("/categories", async (HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             var s = Settings(db);
@@ -87,18 +88,37 @@ public static class ProwlarrEndpoints
                 return Results.Json(new { error = "Prowlarr is disabled or not configured." }, statusCode: StatusCodes.Status409Conflict);
             try
             {
-                var json = await KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/indexer/categories", s.ApiKey, db.GeneralSettings.Single(), clock, ct, JsonValueKind.Array);
+                var general = db.GeneralSettings.Single();
+                var standard = KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/indexer/categories", s.ApiKey, general, clock, ct, JsonValueKind.Array);
+                var indexers = KeyedApi.GetJson(http, $"{s.ApiUrl}/api/v1/indexer", s.ApiKey, general, clock, ct, JsonValueKind.Array);
                 var list = new List<Category>();
-                void Add(JsonElement arr)
+                void Add(JsonElement arr, List<Category> into)
                 {
                     foreach (var c in arr.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.Object))
                     {
                         if (c.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out var n) && Str(c, "name") is { Length: > 0 } name)
-                            list.Add(new(n, name));
-                        if (c.TryGetProperty("subCategories", out var subs) && subs.ValueKind == JsonValueKind.Array) Add(subs);
+                            into.Add(new(n, name));
+                        if (c.TryGetProperty("subCategories", out var subs) && subs.ValueKind == JsonValueKind.Array) Add(subs, into);
                     }
                 }
-                Add(json);
+                Add(await standard, list);
+                // Custom ids can repeat across indexers, so one entry per id, naming every indexer that has it.
+                var custom = (await indexers).EnumerateArray()
+                    .Where(i => i.ValueKind == JsonValueKind.Object && i.TryGetProperty("enable", out var e) && e.ValueKind == JsonValueKind.True
+                        && string.Equals(Str(i, "protocol"), "usenet", StringComparison.OrdinalIgnoreCase)
+                        && i.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Object
+                        && caps.TryGetProperty("categories", out var cs) && cs.ValueKind == JsonValueKind.Array)
+                    .SelectMany(i =>
+                    {
+                        var own = new List<Category>();
+                        Add(i.GetProperty("capabilities").GetProperty("categories"), own);
+                        return own.Where(c => c.Id >= 100000).Select(c => (c.Id, c.Name, Indexer: Str(i, "name") ?? ""));
+                    })
+                    .GroupBy(c => c.Id)
+                    .Select(g => new Category(g.Key,
+                        $"{string.Join(" / ", g.Select(c => c.Name).Distinct())} ({string.Join(", ", g.Select(c => c.Indexer).Distinct())})"))
+                    .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase);
+                list.AddRange(custom);
                 return Results.Ok(list);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
