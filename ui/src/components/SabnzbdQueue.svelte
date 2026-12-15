@@ -147,7 +147,7 @@
     </div>
   {/if}
 
-  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ history: historyCount }}
+  <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ queue: queue?.total_items, history: historyCount }}
     alerts={historyFailed ? ['history'] : []} />
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
