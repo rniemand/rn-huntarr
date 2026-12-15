@@ -87,6 +87,13 @@ public sealed class ProwlarrTests : IAsyncDisposable
         Assert.Equal(("New.Release", "NZBgeek", "movies"),
             (row["title"]!.GetValue<string>(), row["indexer"]!.GetValue<string>(), row["category"]!.GetValue<string>()));
         Assert.DoesNotContain(Key, sentList!.ToJsonString());
+
+        // PSRCH-10: a send can be deleted, and the title is no longer flagged
+        var sentId = row["id"]!.GetValue<long>();
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/prowlarr/sent/{sentId}")).StatusCode);
+        Assert.Empty((await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/sent"))!);
+        Assert.Null((await Search("some film")).Single(r => r!["title"]!.GetValue<string>() == "New.Release")!["sent_at"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync($"/api/prowlarr/sent/{sentId}")).StatusCode);
     }
 
     [Fact]

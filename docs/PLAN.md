@@ -677,6 +677,11 @@ Also in S28:
 - **Build:** `CategoryId` on `SearchResult`; the Category cell in `ProwlarrSearch.svelte` becomes a link that sets the filter and calls `run()`.
 - **Done when:** `ProwlarrTests` cover `category_id`; UI build passes; the click checked in the browser against a stand-in Prowlarr (filter set, search re-run with the category).
 
+### S96 Delete a sent entry; compact search history buttons
+- **Spec:** PSRCH-10
+- **Build:** `Id` on `SentRelease` and `DELETE /api/prowlarr/sent/{id}`; a delete button per row in `ProwlarrSent.svelte`; smaller row buttons in the History tab of `ProwlarrSearch.svelte`.
+- **Done when:** `ProwlarrTests` cover the delete (record gone, title no longer flagged, 404 after); UI build passes; both checked in the browser.
+
 ---
 
 ## Notes

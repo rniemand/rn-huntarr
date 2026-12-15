@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
@@ -23,7 +24,7 @@ public static class ProwlarrEndpoints
     public sealed record SearchResult(string Id, string Title, string Indexer, long Size, DateTimeOffset? PublishDate, int? Grabs,
         DateTime? SentAt = null, string? Category = null, int? CategoryId = null);
 
-    public sealed record SentRelease(string Title, string Indexer, string Category, string Sabnzbd, DateTime SentAt);
+    public sealed record SentRelease(string Title, string Indexer, string Category, string Sabnzbd, DateTime SentAt, long Id);
 
     /// <summary>One of Prowlarr's Newznab categories; sub-categories are named "Parent/Sub".</summary>
     public sealed record Category(int Id, string Name);
@@ -193,7 +194,11 @@ public static class ProwlarrEndpoints
         // PSRCH-06: the latest sends, newest first.
         g.MapGet("/sent", (int? limit, HuntarrDb db) => db.ProwlarrGrabs.OrderByDescending(x => x.SentAt).ThenByDescending(x => x.Id)
             .Take(Math.Clamp(limit ?? 50, 1, 500)).AsEnumerable()
-            .Select(x => new SentRelease(x.Title, x.Indexer, x.Category, x.Sabnzbd, DateTime.SpecifyKind(x.SentAt, DateTimeKind.Utc))).ToList());
+            .Select(x => new SentRelease(x.Title, x.Indexer, x.Category, x.Sabnzbd, DateTime.SpecifyKind(x.SentAt, DateTimeKind.Utc), x.Id)).ToList());
+
+        // PSRCH-10: forget one send; later searches stop flagging its title unless it was sent again.
+        g.MapDelete("/sent/{sentId:long}", (long sentId, HuntarrDb db) =>
+            db.ProwlarrGrabs.Where(x => x.Id == sentId).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
 
         g.MapGet("/settings", (HuntarrDb db) => Settings(db));
 
