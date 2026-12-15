@@ -3,6 +3,7 @@
   import type { SabInstance } from '../lib/sabnzbd';
   import SabnzbdCard from '../components/SabnzbdCard.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import RefreshForm from '../components/RefreshForm.svelte';
 
   const MAX_INSTANCES = 9;
   let instances = $state<SabInstance[] | null>(null);
@@ -79,3 +80,9 @@
     </div>
   {/if}
 {/if}
+
+<RefreshForm id="sabnzbd" fields={[
+  ['sabnzbd_queue_refresh', 'Queue', 'The download queue on the Home card.'],
+  ['sabnzbd_stats_refresh', 'Download totals', 'Today, this week, this month and all time, on the Home card.'],
+  ['sabnzbd_history_refresh', 'History', 'The History tab of the Home card, while it is open.'],
+]} />

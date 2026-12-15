@@ -15,6 +15,7 @@
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
   import { poller, onscreen } from '../lib/poll';
+  import { every } from '../lib/refresh.svelte';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
@@ -135,7 +136,7 @@
   })());
   $effect(() => localStorage.setItem(cardTabKey, JSON.stringify(cardTab)));
 
-  // Separate from load(): every instance is asked four questions, so this runs half as often.
+  // Separate from load(): every instance is asked four questions, so it has its own (longer) interval.
   function loadLibrary() {
     get<LibStats[]>('/api/library-stats')
       .then((list) => (library = Object.fromEntries(list.map((x) => [x.instance_id, x.counts]))))
@@ -168,11 +169,12 @@
   // Polled only while the browser tab is visible and the cards that use the data are on screen (or always, for the
   // SABnzbd list, which only says which instance the SABnzbd card shows; that card polls its own data).
   const polls = {
-    arr: poller(load, 30_000),
-    library: poller(loadLibrary, 60_000),
+    // REFRESH-01: one call covers every *arr, so the shortest of their intervals.
+    arr: poller(load, every('sonarr_status_refresh', 'radarr_status_refresh', 'lidarr_status_refresh')),
+    library: poller(loadLibrary, every('sonarr_stats_refresh', 'radarr_stats_refresh', 'lidarr_stats_refresh')),
     sab: poller(loadSab, 30_000),
-    profilarr: poller(loadProfilarr, 30_000),
-    prowlarr: poller(loadProwlarr, 30_000),
+    profilarr: poller(loadProfilarr, every('profilarr_status_refresh')),
+    prowlarr: poller(loadProwlarr, every('prowlarr_status_refresh')),
   };
   for (const p of Object.values(polls)) p.run(); // the first load, which also tells which cards there are
   let pageVisible = $state(!document.hidden);

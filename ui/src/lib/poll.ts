@@ -2,8 +2,10 @@
  * Runs `fn` every `ms` while started. Each run waits for the previous one, so slow answers can't pile up or land out
  * of order. `start()` returns a stop function; a start after a pause runs at once if a run is overdue, otherwise it
  * waits out the rest of the interval. `run()` is an extra run now (e.g. the first load), which also resets the clock.
+ * `ms` may be a function, read before each wait, so a changed interval applies from the next run.
  */
-export function poller(fn: () => unknown, ms: number) {
+export function poller(fn: () => unknown, ms: number | (() => number)) {
+  const interval = typeof ms === 'number' ? () => ms : ms;
   let last = 0;
   const run = async () => {
     last = Date.now();
@@ -14,9 +16,9 @@ export function poller(fn: () => unknown, ms: number) {
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       await run();
-      if (!stopped) timer = setTimeout(tick, ms);
+      if (!stopped) timer = setTimeout(tick, interval());
     };
-    timer = setTimeout(tick, Math.max(0, last + ms - Date.now()));
+    timer = setTimeout(tick, Math.max(0, last + interval() - Date.now()));
     return () => { stopped = true; clearTimeout(timer); };
   };
   return { run, start };
@@ -32,3 +34,4 @@ export function onscreen(node: HTMLElement, cb: (on: boolean) => void) {
     destroy: () => { io.disconnect(); current(false); },
   };
 }
+

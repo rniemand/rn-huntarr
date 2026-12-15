@@ -5,6 +5,7 @@
   import IconButton from './IconButton.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
+  import { every } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
@@ -58,19 +59,19 @@
     document.addEventListener('visibilitychange', vis);
     return () => { io.disconnect(); document.removeEventListener('visibilitychange', vis); };
   });
-  function poll(fn: () => Promise<void>, ms: number) {
+  function poll(fn: () => Promise<void>, ms: () => number) {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       await fn();
-      if (!stopped) timer = setTimeout(tick, ms);
+      if (!stopped) timer = setTimeout(tick, ms());
     };
     tick();
     return () => { stopped = true; clearTimeout(timer); };
   }
   $effect(() => {
     if (!onScreen || !pageVisible) return;
-    const stops = untrack(() => [poll(refresh, 3000), poll(refreshStats, 15_000)]);
+    const stops = untrack(() => [poll(refresh, every('sabnzbd_queue_refresh')), poll(refreshStats, every('sabnzbd_stats_refresh'))]);
     return () => stops.forEach((stop) => stop());
   });
 
@@ -191,7 +192,7 @@
   {/if}
   </div>
   {#if tab === 'history'}
-    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} ontotal={(n) => (historyCount = n)} /></div>
+    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} polling={onScreen && pageVisible} ontotal={(n) => (historyCount = n)} /></div>
   {/if}
 
   {#if stats}

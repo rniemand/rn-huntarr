@@ -5,10 +5,13 @@
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
+  import { poller } from '../lib/poll';
+  import { every } from '../lib/refresh.svelte';
 
   // SAB-08: the History tab of the Home SABnzbd card. Mounted only while the tab is open, like AppHistory.
-  // ontotal: the entry count after each load, for the tab's count (SAB-10).
-  let { instance, ontotal }: { instance: SabInstance; ontotal?: (total: number) => void } = $props();
+  // ontotal: the entry count after each load, for the tab's count (SAB-10). polling: reload the page shown every
+  // sabnzbd_history_refresh seconds (REFRESH-01) while true (the card on screen in a visible browser tab).
+  let { instance, polling = false, ontotal }: { instance: SabInstance; polling?: boolean; ontotal?: (total: number) => void } = $props();
 
   let result = $state<SabHistoryResult | null>(null);
   let loading = $state(false);
@@ -65,6 +68,11 @@
   }
   const pageKey = 'rn-huntarr.home.sab-history-page'; // kept in this browser; a filter change starts again at 1
   load(Math.max(1, Number(localStorage.getItem(pageKey)) || 1));
+  // Not while a load is under way (paging, a filter change) or an entry is being deleted.
+  const poll = poller(() => !loading && !deleting && load(data?.current_page ?? 1), every('sabnzbd_history_refresh'));
+  $effect(() => {
+    if (polling) return untrack(() => poll.start());
+  });
 
   // SAB-09: delete one entry, after a confirmation modal.
   let deleting = $state<SabHistoryItem | null>(null);

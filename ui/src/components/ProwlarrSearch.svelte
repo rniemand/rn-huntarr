@@ -263,7 +263,7 @@
 </div>
 {:else if searchTab === 'sent'}
 <div role="tabpanel" id="prowlarr-panel-sent" aria-labelledby="prowlarr-tab-sent" class="psent">
-  <ProwlarrSent refreshSeconds={30} />
+  <ProwlarrSent />
 </div>
 {:else}
 <div role="tabpanel" id="prowlarr-panel-history" aria-labelledby="prowlarr-tab-history" class="phistory">

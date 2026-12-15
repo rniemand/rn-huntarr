@@ -103,13 +103,73 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("history_retention_days");
 
+                    b.Property<int>("LidarrQueueRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("lidarr_queue_refresh");
+
+                    b.Property<int>("LidarrStatsRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("lidarr_stats_refresh");
+
+                    b.Property<int>("LidarrStatusRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("lidarr_status_refresh");
+
                     b.Property<int>("MaxDownloadQueueSize")
                         .HasColumnType("INTEGER")
                         .HasColumnName("max_download_queue_size");
 
+                    b.Property<int>("ProfilarrStatusRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("profilarr_status_refresh");
+
+                    b.Property<int>("ProwlarrSentRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("prowlarr_sent_refresh");
+
+                    b.Property<int>("ProwlarrStatusRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("prowlarr_status_refresh");
+
+                    b.Property<int>("RadarrQueueRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("radarr_queue_refresh");
+
+                    b.Property<int>("RadarrStatsRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("radarr_stats_refresh");
+
+                    b.Property<int>("RadarrStatusRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("radarr_status_refresh");
+
                     b.Property<int>("ResearchAfterHours")
                         .HasColumnType("INTEGER")
                         .HasColumnName("research_after_hours");
+
+                    b.Property<int>("SabnzbdHistoryRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sabnzbd_history_refresh");
+
+                    b.Property<int>("SabnzbdQueueRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sabnzbd_queue_refresh");
+
+                    b.Property<int>("SabnzbdStatsRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sabnzbd_stats_refresh");
+
+                    b.Property<int>("SonarrQueueRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sonarr_queue_refresh");
+
+                    b.Property<int>("SonarrStatsRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sonarr_stats_refresh");
+
+                    b.Property<int>("SonarrStatusRefresh")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sonarr_status_refresh");
 
                     b.Property<bool>("SslVerify")
                         .HasColumnType("INTEGER")

@@ -72,6 +72,8 @@ public sealed class SettingsApiTests : IAsyncDisposable
         Assert.Equal(168, get["research_after_hours"]!.GetValue<int>());
         Assert.Equal("login", get["auth_mode"]!.GetValue<string>());
         Assert.False(get.ContainsKey("id"));
+        Assert.Equal((3, 15, 30, 60), (get["sabnzbd_queue_refresh"]!.GetValue<int>(), get["sabnzbd_stats_refresh"]!.GetValue<int>(),
+            get["sonarr_queue_refresh"]!.GetValue<int>(), get["radarr_stats_refresh"]!.GetValue<int>())); // REFRESH-01
 
         var (status, put, _) = await Send(HttpMethod.Put, "/api/settings/general", new { research_after_hours = 24, trusted_proxies = new[] { "10.0.0.0/8" } });
         Assert.Equal(HttpStatusCode.OK, status);
@@ -96,6 +98,8 @@ public sealed class SettingsApiTests : IAsyncDisposable
     [InlineData("""{"auth_mode":null}""", "auth_mode")]
     [InlineData("""{"auth_mode":"sso"}""", "auth_mode")]
     [InlineData("""{"trusted_proxies":["nope"]}""", "trusted_proxies")]
+    [InlineData("""{"sabnzbd_queue_refresh":0}""", "sabnzbd_queue_refresh")]
+    [InlineData("""{"lidarr_status_refresh":4}""", "lidarr_status_refresh")]
     public async Task General_put_rejects_invalid_input_with_field_errors(string body, string field)
     {
         var (status, problem, _) = await Send(HttpMethod.Put, "/api/settings/general", JsonNode.Parse(body));

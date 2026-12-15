@@ -1,10 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get, message } from '../lib/api';
+  import { poller } from '../lib/poll';
+  import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
   import type { InstanceStatus } from '../lib/settings';
 
-  // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every 30 s while shown, so an
+  // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every {app}_queue_refresh seconds (REFRESH-01) while shown, so an
   // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
   let { instance }: { instance: InstanceStatus } = $props();
 
@@ -17,11 +19,9 @@
 
   const url = untrack(() => `/api/instances/${instance.instance_id}/arr-queue`);
   const load = () => get<{ total: number; items: Item[] }>(url).then((q) => { queue = q; error = ''; }).catch((e) => (error = message(e)));
-  load();
-  $effect(() => {
-    const timer = setInterval(load, 30_000);
-    return () => clearInterval(timer);
-  });
+  const poll = poller(load, every(untrack(() => `${instance.app}_queue_refresh` as const)));
+  poll.run();
+  $effect(() => poll.start());
 
   // "importBlocked" → "Import blocked"
   const words = (s: string | null) => (s ? s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c) => ` ${c.toLowerCase()}`) : '');

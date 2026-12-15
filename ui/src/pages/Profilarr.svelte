@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { get } from '../lib/api';
+  import { poller } from '../lib/poll';
+  import { every } from '../lib/refresh.svelte';
   import ConnectionForm from '../components/ConnectionForm.svelte';
+  import RefreshForm from '../components/RefreshForm.svelte';
 
   // The *arrs Profilarr syncs to, from its status (Profilarr's /api/v1/status).
   interface Sync { configured: boolean; status: string; last_synced_at: string | null }
@@ -13,9 +16,9 @@
   interface Status { configured: boolean; online: boolean; error: string | null; arrs: SyncedArr[] | null }
   let status = $state<Status | null>(null);
   const loadStatus = () => get<Status>('/api/profilarr/status').then((s) => (status = s)).catch(() => {});
-  loadStatus();
-  const statusTimer = setInterval(loadStatus, 30_000); // as Home's cards refresh
-  onDestroy(() => clearInterval(statusTimer));
+  const statusPoll = poller(loadStatus, every('profilarr_status_refresh')); // as Home's card refreshes
+  statusPoll.run();
+  onDestroy(statusPoll.start());
 
   const tones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'never');
@@ -54,6 +57,8 @@
     {/if}
   </section>
 {/if}
+
+<RefreshForm id="profilarr" fields={[['profilarr_status_refresh', 'Status', 'The Profilarr card on Home and the synced apps here.']]} />
 
 {#snippet state(managed: boolean, sync: string, at: string | null, detail = '')}
   {#if managed}

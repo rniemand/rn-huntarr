@@ -1,20 +1,19 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get } from '../lib/api';
+  import { poller } from '../lib/poll';
+  import { every } from '../lib/refresh.svelte';
 
   // PSRCH-06: what was sent to SABnzbd from a Prowlarr search, newest first (the search's Sent tab).
-  // refreshSeconds: reload on a timer (the Home card), as well as when remounted after a send.
-  let { limit = 50, refreshSeconds = 0 }: { limit?: number; refreshSeconds?: number } = $props();
+  // Reloaded every prowlarr_sent_refresh seconds (REFRESH-01), as well as when remounted after a send.
+  let { limit = 50 }: { limit?: number } = $props();
 
   interface Sent { title: string; indexer: string; category: string; sabnzbd: string; sent_at: string }
   let sent = $state<Sent[] | null>(null);
   const load = () => get<Sent[]>(untrack(() => `/api/prowlarr/sent?limit=${limit}`)).then((s) => (sent = s)).catch(() => {});
-  load();
-  $effect(() => {
-    if (refreshSeconds <= 0) return;
-    const timer = setInterval(load, refreshSeconds * 1000);
-    return () => clearInterval(timer);
-  });
+  const poll = poller(load, every('prowlarr_sent_refresh'));
+  poll.run();
+  $effect(() => poll.start());
 </script>
 
 {#if sent?.length}

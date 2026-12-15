@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { get, message } from '../lib/api';
+  import { poller } from '../lib/poll';
+  import { every } from '../lib/refresh.svelte';
   import {
     appTitles, pickSearch, type AppName, type Instance, type InstanceDraft, type InstanceStatus, type SearchSettings,
   } from '../lib/settings';
   import DefaultsForm from '../components/DefaultsForm.svelte';
+  import RefreshForm from '../components/RefreshForm.svelte';
   import InstanceCard from '../components/InstanceCard.svelte';
   import Tabs from '../components/Tabs.svelte';
 
@@ -24,6 +27,7 @@
     ...instances.map((i): [string, string] => [i.id!, i.primary ? `${i.name} ★` : i.name]),
     ...(newDraft ? [['new', 'New instance'] as [string, string]] : []),
     ['defaults', 'App defaults'] as [string, string],
+    ['refresh', 'Refresh'] as [string, string],
   ]);
   // Fall back to the first tab when the open one goes away (first load, a removed instance).
   $effect(() => {
@@ -49,8 +53,9 @@
   }
 
   load();
-  const timer = setInterval(() => refreshStatus().catch(() => {}), 5000);
-  onDestroy(() => clearInterval(timer));
+  const statusPoll = poller(refreshStatus, every(untrack(() => `${app}_status_refresh` as const)));
+  statusPoll.run();
+  onDestroy(statusPoll.start());
 
   function add() {
     const source = copyFrom === 'defaults' ? defaults! : instances.find((i) => i.id === copyFrom)!;
@@ -135,5 +140,13 @@
 
   <div role="tabpanel" id="panel-defaults" aria-labelledby="tab-defaults" hidden={tab !== 'defaults'}>
     <DefaultsForm {app} bind:defaults />
+  </div>
+
+  <div role="tabpanel" id="panel-refresh" aria-labelledby="tab-refresh" hidden={tab !== 'refresh'}>
+    <RefreshForm id={app} fields={[
+      [`${app}_status_refresh`, 'Status', `The ${appTitles[app]} card on Home and the instance status here. Home loads every app's status in one call, so it uses the shortest app's interval.`],
+      [`${app}_stats_refresh`, 'Library counts', `Missing, upgrades and upcoming on the Home card. Loaded in one call for every app, like the status.`],
+      [`${app}_queue_refresh`, 'Download queue', `The download queue on the Home card's Overview tab.`],
+    ]} />
   </div>
 {/if}

@@ -34,6 +34,24 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }
 
+    // REFRESH-01: how often the UI reloads each app's data, in seconds; edited in each app's Refresh section.
+    // The *arr status and library counts come from one call for all apps, so Home uses the shortest of them.
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int SonarrStatusRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int SonarrStatsRefresh { get; set; } = 60;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int SonarrQueueRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int RadarrStatusRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int RadarrStatsRefresh { get; set; } = 60;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int RadarrQueueRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int LidarrStatusRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int LidarrStatsRefresh { get; set; } = 60;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int LidarrQueueRefresh { get; set; } = 30;
+    [Range(1, 3600, ErrorMessage = RangeMsg)] public int SabnzbdQueueRefresh { get; set; } = 3;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int SabnzbdStatsRefresh { get; set; } = 15;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int SabnzbdHistoryRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int ProwlarrStatusRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int ProwlarrSentRefresh { get; set; } = 30;
+    [Range(5, 3600, ErrorMessage = RangeMsg)] public int ProfilarrStatusRefresh { get; set; } = 30;
+
     internal const string RangeMsg = "Must be between {1} and {2}.";
     internal const string MinMsg = "Must be at least {1}.";
 

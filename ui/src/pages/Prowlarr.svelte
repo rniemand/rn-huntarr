@@ -3,6 +3,7 @@
   import type { SabInstance } from '../lib/sabnzbd';
   import ConnectionForm from '../components/ConnectionForm.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
+  import RefreshForm from '../components/RefreshForm.svelte';
 
   // PSRCH-01: the same search as the Home card, once Prowlarr is set up and there's a SABnzbd to send to.
   let configured = $state(false);
@@ -28,3 +29,8 @@
     {/if}
   </section>
 {/if}
+
+<RefreshForm id="prowlarr" fields={[
+  ['prowlarr_status_refresh', 'Status', 'Whether Prowlarr is online, on the Home card.'],
+  ['prowlarr_sent_refresh', 'Sent list', 'The Sent tab of the Prowlarr search.'],
+]} />
