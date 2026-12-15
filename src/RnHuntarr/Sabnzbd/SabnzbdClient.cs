@@ -29,6 +29,8 @@ public sealed record SabnzbdItem(
 /// </summary>
 public sealed record SabnzbdCategory(string Name, string Dir, string Pp, int Priority, int Order);
 
+public sealed record SabnzbdCategoryFolder(string Name, string Path);
+
 /// <summary>SAB-08: one page of SABnzbd's history, newest first. <paramref name="CurrentPage"/> is 1-based.</summary>
 public sealed record SabnzbdHistoryPage(List<SabnzbdHistoryItem> Entries, int TotalEntries, int TotalPages, int CurrentPage);
 
@@ -106,6 +108,20 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         var result = await Call(query, ct);
         if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
             throw new SabnzbdException($"SABnzbd did not {verb} {(itemId is null ? "the queue" : "the item")}.");
+    }
+
+    /// <summary>IMPORT-04: each category with the folder its finished downloads land in, as SABnzbd sees it
+    /// (a relative category folder sits under the completed-download folder; an empty one is that folder).</summary>
+    public async Task<List<SabnzbdCategoryFolder>> GetCategoryFolders(CancellationToken ct)
+    {
+        var config = (await Call("mode=get_config&section=misc", ct)).GetProperty("config");
+        if (config.TryGetProperty("misc", out var misc)) config = misc; // {"config": {"misc": {...}}}
+        var complete = Str(config, "complete_dir").TrimEnd('/', '\\');
+        var sep = complete.Contains('\\') && !complete.Contains('/') ? '\\' : '/';
+        return (await GetCategoryConfig(ct)).Select(c => new SabnzbdCategoryFolder(c.Name,
+            c.Dir.Length == 0 ? complete
+            : c.Dir.StartsWith('/') || c.Dir.StartsWith('\\') || (c.Dir.Length > 1 && c.Dir[1] == ':') ? c.Dir
+            : $"{complete}{sep}{c.Dir.TrimStart('/', '\\')}")).ToList();
     }
 
     /// <summary>PSRCH-03: SABnzbd's categories; "*" is its default category.</summary>

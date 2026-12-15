@@ -23,6 +23,8 @@ public static class SabnzbdEndpoints
 
     public sealed record CategoryConfigResult(bool Online, string? Error, List<SabnzbdCategory>? Categories);
 
+    public sealed record CategoryFoldersResult(bool Online, string? Error, List<SabnzbdCategoryFolder>? Categories);
+
     /// <summary>SAB-11: the settings a category can be saved with; the name is in the path.</summary>
     public sealed record CategoryRequest(string? Dir, string? Pp, int? Priority);
 
@@ -129,6 +131,13 @@ public static class SabnzbdEndpoints
         {
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetCategoryConfig(ct), ct);
             return found ? Results.Ok(new CategoryConfigResult(online, error, value)) : Results.NotFound();
+        });
+
+        // IMPORT-04: the folders an *arr's import folder can be picked from.
+        g.MapGet("/instances/{id:guid}/category-folders", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetCategoryFolders(ct), ct);
+            return found ? Results.Ok(new CategoryFoldersResult(online, error, value)) : Results.NotFound();
         });
 
         g.MapPut("/instances/{id:guid}/category-settings/{name}", async (Guid id, string name, CategoryRequest req, HuntarrDb db, IHttpClientFactory http,

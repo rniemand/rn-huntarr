@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { api, post, message, ApiError } from '../lib/api';
+  import { api, get, post, message, ApiError } from '../lib/api';
+  import type { SabInstance } from '../lib/sabnzbd';
   import { setDirty } from '../lib/dirty.svelte';
   import {
     searchFields, checkFields, normalise, same, connectionAndSearch, appTitles,
@@ -39,6 +40,18 @@
   let note = $state<{ ok: boolean; text: string } | null>(null);
   let test = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
+
+  // IMPORT-04: with a primary SABnzbd, the import folder can be picked from its categories' folders.
+  let sabFolders = $state<{ name: string; path: string }[]>([]);
+  let fromSab = $state(false);
+  get<SabInstance[]>('/api/sabnzbd/instances')
+    .then((list) => list.find((i) => i.primary && i.enabled))
+    .then((sab) => sab && get<{ categories: { name: string; path: string }[] | null }>(`/api/sabnzbd/instances/${sab.id}/category-folders`))
+    .then((r) => {
+      sabFolders = r?.categories?.filter((c) => c.path) ?? [];
+      fromSab = sabFolders.some((c) => c.path === draft.import_path);
+    })
+    .catch(() => {});
 
   const isNew = $derived(base.id === null);
   const local = $derived(checkFields(fields, draft));
@@ -198,8 +211,23 @@
       <div class="field">
         <label for={`${cardId}-import`}>
           <span>Import folder <Help text={`Optional. A folder for ${appTitles[app]}'s automatic import, as ${appTitles[app]} sees it (for example ${importExample[app]}). When set, the Home card gets a button that asks ${appTitles[app]} to scan it and import what it finds.`} /></span>
-          <input id={`${cardId}-import`} bind:value={draft.import_path} maxlength="500" placeholder={importExample[app]} autocomplete="off" />
+          {#if fromSab}
+            <select id={`${cardId}-import`} bind:value={draft.import_path}>
+              <option value={null}>None</option>
+              {#each sabFolders as c (c.name)}
+                <option value={c.path}>{c.name === '*' ? 'Default' : c.name} ({c.path})</option>
+              {/each}
+            </select>
+          {:else}
+            <input id={`${cardId}-import`} bind:value={draft.import_path} maxlength="500" placeholder={importExample[app]} autocomplete="off" />
+          {/if}
         </label>
+        {#if sabFolders.length}
+          <label class="check small" for={`${cardId}-import-sab`}>
+            <input id={`${cardId}-import-sab`} type="checkbox" bind:checked={fromSab} />
+            <span>Pick from SABnzbd categories</span>
+          </label>
+        {/if}
         {#if errors.import_path}<p class="error small">{errors.import_path[0]}</p>{/if}
       </div>
       <div class="field wide">

@@ -326,6 +326,7 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **IMPORT-01** An instance may have an `import_path` (§5.1), the folder as the *arr sees it, e.g. `/data/tv/`. Readarr (dropped, D-20) rejects it with a field error. `GET /api/status` returns it.
 - **IMPORT-02** `POST /api/instances/{id}/import` sends the *arr's folder-scan command with `path` = `import_path`: Sonarr `DownloadedEpisodesScan`, Radarr `DownloadedMoviesScan`, Lidarr `DownloadedAlbumsScan` (each app's automatic import of a folder) and returns `{command_id}` without waiting for it; logged at INFO. 409 when the instance has no import folder, URL or key; 502 with an ArrErrors message when the *arr fails. It does not count against the hourly cap and ignores paused/enabled, as it is not a search.
 - **IMPORT-03** The Home card shows a "Trigger automatic import of <folder>" button on each instance row that has an import folder; the result shows in the page's status line.
+- **IMPORT-04** (at the user's request) When the primary SABnzbd is enabled and reachable, the Import folder field has a "Pick from SABnzbd categories" option: a list of its categories, each filling in its folder as SABnzbd sees it (a relative category folder under `complete_dir`, an empty one is `complete_dir`). `GET /api/sabnzbd/instances/{id}/category-folders` returns them. Typing a folder stays the default.
 
 ---
 

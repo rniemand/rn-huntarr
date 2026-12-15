@@ -312,6 +312,18 @@ public sealed class SabnzbdTests : IAsyncDisposable
         Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not delete the download."), (status, err["error"]!.GetValue<string>()));
     }
 
+    [Fact] // IMPORT-04
+    public async Task Category_folders_resolve_under_the_completed_folder()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("section=misc") ? """{"config": {"misc": {"complete_dir": "/downloads/complete/"}}}""" : """
+            {"config": [{"name": "*", "dir": ""}, {"name": "tv", "dir": "tv"}, {"name": "movies", "dir": "/media/films"}]}
+            """));
+        var list = await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{id}/category-folders");
+        Assert.Equal(["*=/downloads/complete", "tv=/downloads/complete/tv", "movies=/media/films"],
+            list!["categories"]!.AsArray().Select(c => $"{c!["name"]}={c["path"]}"));
+    }
+
     [Fact] // SAB-11
     public async Task Categories_are_listed_saved_and_removed()
     {
