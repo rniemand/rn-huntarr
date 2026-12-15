@@ -637,6 +637,11 @@ Also in S28:
 - **Build:** `ArrUpgrades.svelte` reuses the library search endpoints and `ReleasePicker`; no API change.
 - **Done when:** UI build passes; both searches and a grab checked in the browser against a stand-in Radarr.
 
+### S88 SABnzbd categories tab
+- **Spec:** SAB-11
+- **Build:** `SabnzbdClient` reads, saves and deletes categories through `get_config`/`set_config`/`del_config`; three `category-settings` endpoints; `SabnzbdCategories.svelte` as a third tab of the Home SABnzbd card.
+- **Done when:** `SabnzbdTests` cover listing, the calls sent, validation and a locked config; UI build passes; add, edit, remove and the Default category checked in the browser against a stand-in SABnzbd.
+
 ---
 
 ## Notes

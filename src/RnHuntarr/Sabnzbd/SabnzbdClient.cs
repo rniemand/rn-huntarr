@@ -21,6 +21,13 @@ public sealed record SabnzbdItem(
     string Id, string Name, string Status, int Percentage, string Size, string SizeLeft, string TimeLeft,
     string? Category, string? Priority);
 
+/// <summary>
+/// SAB-11: one of SABnzbd's categories as configured. <paramref name="Pp"/>: "" (use the default category's), "0" none,
+/// "1" +Repair, "2" +Unpack, "3" +Delete. <paramref name="Priority"/>: -100 (default), -2 paused, -1 low, 0 normal, 1 high, 2 force.
+/// "*" is the default category.
+/// </summary>
+public sealed record SabnzbdCategory(string Name, string Dir, string Pp, int Priority, int Order);
+
 /// <summary>SAB-08: one page of SABnzbd's history, newest first. <paramref name="CurrentPage"/> is 1-based.</summary>
 public sealed record SabnzbdHistoryPage(List<SabnzbdHistoryItem> Entries, int TotalEntries, int TotalPages, int CurrentPage);
 
@@ -105,6 +112,33 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         return json.TryGetProperty("categories", out var cats) && cats.ValueKind == JsonValueKind.Array
             ? cats.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!).ToList()
             : [];
+    }
+
+    /// <summary>SAB-11: SABnzbd's categories with their settings, in SABnzbd's order ("*" first).</summary>
+    public async Task<List<SabnzbdCategory>> GetCategoryConfig(CancellationToken ct)
+    {
+        var config = (await Call("mode=get_config&section=categories", ct)).GetProperty("config");
+        // SABnzbd 4+ answers {"config": [...]}; older versions {"config": {"categories": [...]}}.
+        if (config.ValueKind == JsonValueKind.Object && config.TryGetProperty("categories", out var nested)) config = nested;
+        if (config.ValueKind != JsonValueKind.Array) throw new JsonException("No categories in SABnzbd's answer.");
+        return config.EnumerateArray().Select(c => new SabnzbdCategory(Str(c, "name"), Str(c, "dir"), Str(c, "pp"),
+            int.TryParse(Str(c, "priority"), out var p) ? p : -100, int.TryParse(Str(c, "order"), out var o) ? o : 0)).ToList();
+    }
+
+    /// <summary>SAB-11: creates the category, or updates it when it exists (SABnzbd lowercases the name).</summary>
+    public async Task SaveCategory(string name, string dir, string pp, int priority, CancellationToken ct)
+    {
+        var result = await Call($"mode=set_config&section=categories&keyword={Uri.EscapeDataString(name)}&dir={Uri.EscapeDataString(dir)}" +
+            $"&pp={Uri.EscapeDataString(pp)}&priority={priority}", ct);
+        if (!result.TryGetProperty("config", out _)) throw new SabnzbdException("SABnzbd did not save the category.");
+    }
+
+    /// <summary>SAB-11: removes a category; jobs already in it keep their settings.</summary>
+    public async Task DeleteCategory(string name, CancellationToken ct)
+    {
+        var result = await Call($"mode=del_config&section=categories&keyword={Uri.EscapeDataString(name)}", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException("SABnzbd did not remove the category.");
     }
 
     /// <summary>PSRCH-04: SABnzbd fetches the NZB at <paramref name="url"/> itself and queues it in <paramref name="category"/>.</summary>

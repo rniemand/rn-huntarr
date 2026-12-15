@@ -21,6 +21,14 @@ public static class SabnzbdEndpoints
 
     public sealed record CategoriesResult(bool Online, string? Error, List<string>? Categories);
 
+    public sealed record CategoryConfigResult(bool Online, string? Error, List<SabnzbdCategory>? Categories);
+
+    /// <summary>SAB-11: the settings a category can be saved with; the name is in the path.</summary>
+    public sealed record CategoryRequest(string? Dir, string? Pp, int? Priority);
+
+    private static readonly string[] Pps = ["", "0", "1", "2", "3"];
+    private static readonly int[] Priorities = [-100, -2, -1, 0, 1, 2];
+
     public static void MapSabnzbdEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/sabnzbd");
@@ -115,6 +123,34 @@ public static class SabnzbdEndpoints
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetCategories(ct), ct);
             return found ? Results.Ok(new CategoriesResult(online, error, value)) : Results.NotFound();
         });
+
+        // SAB-11: manage SABnzbd's categories from its Home card.
+        g.MapGet("/instances/{id:guid}/category-settings", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetCategoryConfig(ct), ct);
+            return found ? Results.Ok(new CategoryConfigResult(online, error, value)) : Results.NotFound();
+        });
+
+        g.MapPut("/instances/{id:guid}/category-settings/{name}", async (Guid id, string name, CategoryRequest req, HuntarrDb db, IHttpClientFactory http,
+            TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+        {
+            name = name.Trim().ToLowerInvariant();
+            var dir = req.Dir?.Trim() ?? "";
+            var errors = new Dictionary<string, string[]>();
+            if (name.Length is 0 or > 100 || name.Contains(',')) errors["name"] = ["Use 1 to 100 characters, without commas."];
+            if (dir.Length > 255) errors["dir"] = ["Use at most 255 characters."];
+            if (!Pps.Contains(req.Pp ?? "")) errors["pp"] = ["Unknown processing option."];
+            if (!Priorities.Contains(req.Priority ?? -100)) errors["priority"] = ["Unknown priority."];
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+            return await Act(id, db, http, clock, logs, (c, ct) => c.SaveCategory(name, dir, req.Pp ?? "", req.Priority ?? -100, ct),
+                $"saved category {name}", ct);
+        });
+
+        g.MapDelete("/instances/{id:guid}/category-settings/{name}", async (Guid id, string name, HuntarrDb db, IHttpClientFactory http,
+            TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            name == "*"
+                ? Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["The default category can't be removed."] })
+                : await Act(id, db, http, clock, logs, (c, ct) => c.DeleteCategory(name, ct), $"removed category {name}", ct));
 
         // LIMIT-03: today's downloads against the daily limit, for the Settings page.
         g.MapGet("/daily-limit", (HuntarrDb db, RnHuntarr.Engine.DailyDownloadLimit limit, CancellationToken ct) =>

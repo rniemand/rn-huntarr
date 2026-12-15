@@ -291,6 +291,40 @@ public sealed class SabnzbdTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{Guid.NewGuid()}/history/x")).Status);
     }
 
+    [Fact] // SAB-11
+    public async Task Categories_are_listed_saved_and_removed()
+    {
+        var id = await Create();
+        var path = $"/api/sabnzbd/instances/{id}/category-settings";
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("mode=del_config") ? """{"status": true}""" : """
+            {"config": [{"name": "*", "order": 0, "pp": "3", "script": "None", "dir": "", "newzbin": "", "priority": 0},
+                        {"name": "tv", "order": 1, "pp": "", "script": "Default", "dir": "tv", "newzbin": "", "priority": -100}]}
+            """));
+        var list = await _http.GetFromJsonAsync<JsonObject>(path);
+        Assert.True(list!["online"]!.GetValue<bool>());
+        var tv = list["categories"]!.AsArray()[1]!;
+        Assert.Equal(("tv", "tv", "", -100), (tv["name"]!.GetValue<string>(), tv["dir"]!.GetValue<string>(), tv["pp"]!.GetValue<string>(), tv["priority"]!.GetValue<int>()));
+        Assert.Equal($"http://sab:8080/api?mode=get_config&section=categories&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Put, $"{path}/Movies", new { dir = "films/hd", pp = "3", priority = 1 })).Status);
+        Assert.Equal($"http://sab:8080/api?mode=set_config&section=categories&keyword=movies&dir=films%2Fhd&pp=3&priority=1&output=json&apikey={Key}",
+            _app.Arr.Requests[^1].Url);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Delete, $"{path}/tv")).Status);
+        Assert.Equal($"http://sab:8080/api?mode=del_config&section=categories&keyword=tv&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        var before = _app.Arr.Requests.Count;
+        var (status, problem) = await Send(HttpMethod.Put, $"{path}/x", new { pp = "9", priority = 5 });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(["pp", "priority"], Fields(problem));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Delete, $"{path}/*")).Status);
+        Assert.Equal(before, _app.Arr.Requests.Count); // nothing sent to SABnzbd
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": false, "error": "Configuration locked"}"""));
+        var (locked, body) = await Send(HttpMethod.Put, $"{path}/tv", new { dir = "tv" });
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd: Configuration locked"), (locked, body["error"]!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task Test_connection_reports_the_version_and_reuses_the_stored_key_only_for_the_saved_url()
     {

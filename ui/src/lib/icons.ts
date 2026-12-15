@@ -38,3 +38,5 @@ export { default as moon } from 'bootstrap-icons/icons/moon.svg?url';
 export { default as signOut } from 'bootstrap-icons/icons/box-arrow-right.svg?url';
 export { default as github } from 'bootstrap-icons/icons/github.svg?url';
 export { default as docker } from 'bootstrap-icons/icons/box-seam.svg?url'; // Bootstrap Icons has no Docker logo
+export { default as edit } from 'bootstrap-icons/icons/pencil.svg?url';
+export { default as add } from 'bootstrap-icons/icons/plus-lg.svg?url';
