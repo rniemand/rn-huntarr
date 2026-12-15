@@ -19,9 +19,9 @@ public static class ProwlarrEndpoints
 
     /// <summary>PSRCH-01: one usenet release. <paramref name="Id"/> stands for its download link, which holds Prowlarr's API key.
     /// PSRCH-06: <paramref name="SentAt"/> is when a release with this title was last sent to SABnzbd, if ever.
-    /// PSRCH-08: <paramref name="Category"/> is the release's most specific category.</summary>
+    /// PSRCH-08: <paramref name="Category"/> is the release's most specific category; PSRCH-09: <paramref name="CategoryId"/> its id.</summary>
     public sealed record SearchResult(string Id, string Title, string Indexer, long Size, DateTimeOffset? PublishDate, int? Grabs,
-        DateTime? SentAt = null, string? Category = null);
+        DateTime? SentAt = null, string? Category = null, int? CategoryId = null);
 
     public sealed record SentRelease(string Title, string Indexer, string Category, string Sabnzbd, DateTime SentAt);
 
@@ -38,13 +38,13 @@ public static class ProwlarrEndpoints
     public static readonly TimeSpan ResultLifetime = TimeSpan.FromHours(2);
 
     /// <summary>PSRCH-08: a standard sub-category (Movies/HD) before a standard parent (Movies) before the indexer's own (100000+).</summary>
-    private static string? ReleaseCategory(JsonElement release) =>
+    private static (int Id, string Name)? ReleaseCategory(JsonElement release) =>
         release.TryGetProperty("categories", out var cats) && cats.ValueKind == JsonValueKind.Array
             ? cats.EnumerateArray()
                 .Where(c => c.ValueKind == JsonValueKind.Object && c.TryGetProperty("id", out var id) && id.TryGetInt32(out _) && Str(c, "name") is { Length: > 0 })
                 .Select(c => (Id: c.GetProperty("id").GetInt32(), Name: Str(c, "name")!))
                 .OrderBy(c => c.Id >= 100000 ? 2 : c.Id % 1000 == 0 ? 1 : 0)
-                .Select(c => c.Name).FirstOrDefault()
+                .Select(c => ((int, string)?)c).FirstOrDefault()
             : null;
 
     public static void MapProwlarrEndpoints(this IEndpointRouteBuilder app)
@@ -77,7 +77,7 @@ public static class ProwlarrEndpoints
                         r.TryGetProperty("size", out var size) && size.TryGetInt64(out var bytes) ? bytes : 0,
                         r.TryGetProperty("publishDate", out var p) && p.ValueKind == JsonValueKind.String && p.TryGetDateTimeOffset(out var d) ? d : null,
                         r.TryGetProperty("grabs", out var gr) && gr.ValueKind == JsonValueKind.Number && gr.TryGetInt32(out var n) ? n : null,
-                        Category: ReleaseCategory(r)));
+                        Category: ReleaseCategory(r)?.Name, CategoryId: ReleaseCategory(r)?.Id));
                 }
                 // PSRCH-06: flag what was sent before, by title.
                 var titles = results.Select(r => r.Title).Distinct().ToList();

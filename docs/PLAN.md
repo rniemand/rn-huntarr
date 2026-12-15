@@ -672,6 +672,11 @@ Also in S28:
 - **Build:** `Category` on `SearchResult` (`ReleaseCategory` picks from the release's `categories`); a sortable Category column in `ProwlarrSearch.svelte`.
 - **Done when:** `ProwlarrTests` cover the pick order; UI build passes; the column checked in the browser against a stand-in Prowlarr.
 
+### S95 Search again in a result's category
+- **Spec:** PSRCH-09
+- **Build:** `CategoryId` on `SearchResult`; the Category cell in `ProwlarrSearch.svelte` becomes a link that sets the filter and calls `run()`.
+- **Done when:** `ProwlarrTests` cover `category_id`; UI build passes; the click checked in the browser against a stand-in Prowlarr (filter set, search re-run with the category).
+
 ---
 
 ## Notes

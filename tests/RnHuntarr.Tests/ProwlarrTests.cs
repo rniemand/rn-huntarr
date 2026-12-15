@@ -64,6 +64,7 @@ public sealed class ProwlarrTests : IAsyncDisposable
         Assert.Equal(("NZBgeek", 3000L), (results[0]!["indexer"]!.GetValue<string>(), results[0]!["size"]!.GetValue<long>()));
         // PSRCH-08: the most specific standard category, else the indexer's own
         Assert.Equal(["Emulation", "Movies/HD"], results.Select(r => r!["category"]!.GetValue<string>()));
+        Assert.Equal([100050, 2040], results.Select(r => r!["category_id"]!.GetValue<int>()));
         Assert.Contains("query=some film&type=search", Uri.UnescapeDataString(_app.Arr.Requests.Single(r => r.Url.Contains("/search?")).Url));
 
         var cats = await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{sabId}/categories");

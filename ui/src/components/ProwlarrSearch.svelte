@@ -13,7 +13,7 @@
 
   // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
   interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null;
-    category?: string | null } // category: PSRCH-08
+    category?: string | null; category_id?: number | null } // category: PSRCH-08, category_id: PSRCH-09
   const categoryKey = 'rn-huntarr.prowlarr.category';
 
   const queryKey = 'rn-huntarr.prowlarr.query';
@@ -161,6 +161,14 @@
     }
   }
 
+  // PSRCH-09: a result's category, as one of the filter's entries (by id; results kept from before ids, by name).
+  const filterFor = (r: Result) =>
+    searchCats.find((c) => c.id === r.category_id) ?? searchCats.find((c) => c.name.toLowerCase() === r.category?.toLowerCase());
+  function narrowTo(name: string) {
+    searchCat = name;
+    run();
+  }
+
   async function send(r: Result) {
     sending = r.id;
     note = null;
@@ -242,7 +250,12 @@
                 {r.title}
                 {#if r.sent_at}<span class="badge warn" title={`Sent to SABnzbd ${new Date(r.sent_at).toLocaleString()}`}>Sent {age(r.sent_at) === 'today' ? 'today' : `${age(r.sent_at)} ago`}</span>{/if}
               </td>
-              <td class="muted">{r.category ?? '—'}</td>
+              <td class="muted">
+                {#if filterFor(r) && filterFor(r)!.name !== searchCat.trim()}
+                  <button type="button" class="link cat" disabled={searching} title={`Search again in ${filterFor(r)!.name}`}
+                    onclick={() => narrowTo(filterFor(r)!.name)}>{r.category}</button>
+                {:else}{r.category ?? '—'}{/if}
+              </td>
               <td class="muted">{r.indexer}</td>
               <td class="muted nowrap">{bytes(r.size)}</td>
               <td class="muted">{r.grabs ?? '—'}</td>
@@ -300,6 +313,7 @@
 {/if}
 
 <style>
+  button.cat { font: inherit; padding: 0; min-height: 0; text-align: left; }
   /* row: the global form style (app.css) is a column, which stretched the search box into a tall block */
   .psearch { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .psearch input { flex: 1 1 12rem; min-width: 0; }
