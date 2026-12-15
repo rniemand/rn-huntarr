@@ -117,7 +117,7 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 - **Daily download limit:** on a capped connection, hunting stops for the day once SABnzbd has downloaded a set
   number of GB.
 - **Automatic import:** give an instance an import folder and its card gets a button that asks the app to scan and
-  import it.
+  import it. The folder can be typed or picked from SABnzbd's categories.
 
 **Prowlarr search**
 
@@ -169,7 +169,7 @@ Each instance has these settings. **App defaults** holds the values new instance
 | Monitored only | on | Only search monitored items. |
 | Skip future releases | on | Skip items that aren't released yet. |
 | Missing / upgrade mode | per app | Sonarr: episodes, season packs or shows. Lidarr: album or artist. Radarr: which release date counts. |
-| Import folder | empty | Folder the import button asks the app to scan, as the app sees it. |
+| Import folder | empty | Folder the import button asks the app to scan, as the app sees it. Type it, or with a SABnzbd set up, pick a SABnzbd category to fill in its folder. |
 
 ### General (Settings page)
 
