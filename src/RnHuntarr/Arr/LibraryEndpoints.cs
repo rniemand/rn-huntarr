@@ -287,6 +287,15 @@ public static partial class LibraryEndpoints
                 return Results.NoContent();
             }));
 
+        // LIB-28: removes the movie from Radarr and deletes its folder and files from disk, like LIB-27 for a Sonarr show.
+        app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct);
+                return Results.NoContent();
+            }));
+
         app.MapPost("/api/instances/{id:guid}/movies/{movieId:int}/search", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>

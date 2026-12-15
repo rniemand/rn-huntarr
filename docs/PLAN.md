@@ -647,6 +647,11 @@ Also in S28:
 - **Build:** `DELETE /api/instances/{id}/series/{seriesId}` in `LibraryEndpoints`; a Delete button and confirmation `Modal` on `SonarrShow.svelte`.
 - **Done when:** `LibraryTests` cover the call sent and the Sonarr-only check; UI build passes; cancel and confirm checked in the browser against a stand-in Sonarr.
 
+### S90 Delete a Radarr movie with its files
+- **Spec:** LIB-28
+- **Build:** `DELETE /api/instances/{id}/movies/{movieId}` in `LibraryEndpoints`; a Delete button and confirmation `Modal` on `RadarrMovie.svelte`.
+- **Done when:** `LibraryTests` cover the call sent and the Radarr-only check; UI build passes; cancel and confirm checked in the browser against a stand-in Radarr.
+
 ---
 
 ## Notes

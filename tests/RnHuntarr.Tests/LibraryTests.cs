@@ -59,7 +59,8 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "series/7" ? Json(Show)
             : path == "episode/101" ? Json("""{"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 55}""")
             : path == "episode/102" ? Json("""{"id": 102, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false, "monitored": true, "episodeFileId": 0}""")
-            : path is "episode/monitor" or "episodefile/55" or "series/7?deleteFiles=true&addImportListExclusion=false" or "moviefile/1" or "trackfile/301" or "trackfile/302" ? Json("[]")
+            : path is "episode/monitor" or "episodefile/55" or "series/7?deleteFiles=true&addImportListExclusion=false"
+                or "movie/2?deleteFiles=true&addImportExclusion=false" or "moviefile/1" or "trackfile/301" or "trackfile/302" ? Json("[]")
             : path == "trackfile?albumId=20" ? Json("""[{"id": 301}, {"id": 302}]""")
             : path == "trackfile?albumId=21" ? Json("[]")
             : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
@@ -319,6 +320,17 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.EndsWith("/api/v3/series/7?deleteFiles=true&addImportListExclusion=false",
             Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync($"/api/instances/{await Create("radarr")}/series/7")).StatusCode);
+    }
+
+    [Fact] // LIB-28
+    public async Task Movie_delete_removes_the_movie_and_its_files()
+    {
+        var id = await Create("radarr");
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/movies/2");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/api/v3/movie/2?deleteFiles=true&addImportExclusion=false",
+            Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync($"/api/instances/{await Create("sonarr")}/movies/2")).StatusCode);
     }
 
     [Fact] // LIB-11
