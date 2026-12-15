@@ -291,6 +291,27 @@ public sealed class SabnzbdTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{Guid.NewGuid()}/history/x")).Status);
     }
 
+    [Fact] // SAB-12
+    public async Task Queue_items_carry_their_labels_and_can_be_deleted_with_their_files()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("name=delete") ? """{"status": true, "nzo_ids": ["x"]}""" : """
+            {"queue": {"status": "Paused", "paused": false, "noofslots": 2,
+              "slots": [{"nzo_id": "x", "filename": "A", "status": "Paused", "percentage": "3", "labels": ["ENCRYPTED"]},
+                        {"nzo_id": "y", "filename": "B", "status": "Downloading", "percentage": "50"}]}}
+            """));
+        var (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
+        Assert.Equal(["ENCRYPTED"], body["queue"]!["items"]![0]!["labels"]!.AsArray().Select(l => l!.GetValue<string>()));
+        Assert.Empty(body["queue"]!["items"]![1]!["labels"]!.AsArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{id}/queue/x")).Status);
+        Assert.Equal($"http://sab:8080/api?mode=queue&name=delete&value=x&del_files=1&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": false}"""));
+        var (status, err) = await Send(HttpMethod.Delete, $"/api/sabnzbd/instances/{id}/queue/x");
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not delete the download."), (status, err["error"]!.GetValue<string>()));
+    }
+
     [Fact] // SAB-11
     public async Task Categories_are_listed_saved_and_removed()
     {

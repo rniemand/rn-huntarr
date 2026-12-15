@@ -657,6 +657,11 @@ Also in S28:
 - **Build:** `GET /api/instances/{id}/discover` and `POST …/discover/{tmdbId}/add|ignore` in `LibraryEndpoints`; `RadarrDiscover.svelte` as a Radarr-only Discover tab on the Home card.
 - **Done when:** `DiscoverTests` cover the list filter, the add body (profile, folder, fallback, refusals) and the exclusion body; UI build passes; add and ignore checked in the browser against a stand-in Radarr.
 
+### S92 SABnzbd queue: labels and delete
+- **Spec:** SAB-12
+- **Build:** `Labels` on `SabnzbdItem`, `SabnzbdClient.DeleteQueueItem` and `DELETE /api/sabnzbd/instances/{id}/queue/{itemId}`; label badges, a Delete button and confirmation `Modal` in `SabnzbdQueue.svelte`.
+- **Done when:** `SabnzbdTests` cover the labels, the delete call and a refusal; UI build passes; badges, cancel and confirm checked in the browser against a stand-in SABnzbd.
+
 ---
 
 ## Notes

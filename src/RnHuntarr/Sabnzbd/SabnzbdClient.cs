@@ -17,9 +17,10 @@ public sealed record SabnzbdQueue(
 /// <summary>SAB-07: bytes downloaded today, this week, this month and ever (SABnzbd's <c>server_stats</c>).</summary>
 public sealed record SabnzbdStats(long Day, long Week, long Month, long Total);
 
+/// <summary><paramref name="Labels"/> (SAB-12): why SABnzbd flagged or paused the job, e.g. ENCRYPTED, DUPLICATE, TOO LARGE.</summary>
 public sealed record SabnzbdItem(
     string Id, string Name, string Status, int Percentage, string Size, string SizeLeft, string TimeLeft,
-    string? Category, string? Priority);
+    string? Category, string? Priority, List<string> Labels);
 
 /// <summary>
 /// SAB-11: one of SABnzbd's categories as configured. <paramref name="Pp"/>: "" (use the default category's), "0" none,
@@ -57,7 +58,9 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         var items = q.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
             ? slots.EnumerateArray().Select(s => new SabnzbdItem(
                 Str(s, "nzo_id"), Str(s, "filename"), Str(s, "status"), (int)Math.Round(Num(s, "percentage")),
-                Str(s, "size"), Str(s, "sizeleft"), Str(s, "timeleft"), NullIfEmpty(Str(s, "cat")), NullIfEmpty(Str(s, "priority")))).ToList()
+                Str(s, "size"), Str(s, "sizeleft"), Str(s, "timeleft"), NullIfEmpty(Str(s, "cat")), NullIfEmpty(Str(s, "priority")),
+                s.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Array
+                    ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : [])).ToList()
             : [];
         return new(Str(q, "status"), q.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True,
             Num(q, "kbpersec"), Str(q, "sizeleft"), Str(q, "timeleft"),
@@ -150,6 +153,14 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
     }
 
     /// <summary>SAB-09: removes one entry from SABnzbd's history (its files are left alone).</summary>
+    /// <summary>SAB-12: removes a job from the queue and deletes what it downloaded so far.</summary>
+    public async Task DeleteQueueItem(string itemId, CancellationToken ct)
+    {
+        var result = await Call($"mode=queue&name=delete&value={Uri.EscapeDataString(itemId)}&del_files=1", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException("SABnzbd did not delete the download.");
+    }
+
     public async Task DeleteHistory(string itemId, CancellationToken ct)
     {
         var result = await Call($"mode=history&name=delete&value={Uri.EscapeDataString(itemId)}", ct);

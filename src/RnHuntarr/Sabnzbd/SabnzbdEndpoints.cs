@@ -173,6 +173,10 @@ public static class SabnzbdEndpoints
         g.MapDelete("/instances/{id:guid}/history/{itemId}", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             Act(id, db, http, clock, logs, (c, ct) => c.DeleteHistory(itemId, ct), $"deleted history entry {itemId}", ct));
 
+        // SAB-12
+        g.MapDelete("/instances/{id:guid}/queue/{itemId}", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Act(id, db, http, clock, logs, (c, ct) => c.DeleteQueueItem(itemId, ct), $"deleted queue item {itemId}", ct));
+
         // SAB-04: the whole queue, or one item.
         g.MapPost("/instances/{id:guid}/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             SetPaused(id, true, null, db, http, clock, logs, ct));

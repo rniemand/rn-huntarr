@@ -19,6 +19,7 @@ export interface SabItem {
   time_left: string;
   category: string | null;
   priority: string | null;
+  labels: string[]; // SAB-12: why SABnzbd flagged or paused it (ENCRYPTED, DUPLICATE, TOO LARGE, …)
 }
 
 export interface SabQueue {

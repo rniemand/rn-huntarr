@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, post, message } from '../lib/api';
-  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit } from '../lib/sabnzbd';
+  import { api, get, post, message } from '../lib/api';
+  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
+  import Modal from './Modal.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
   import SabnzbdCategories from './SabnzbdCategories.svelte';
@@ -100,6 +101,33 @@
     }
   }
 
+  // SAB-12: delete one download, with what it has downloaded so far, after a confirmation modal.
+  let deleting = $state<SabItem | null>(null);
+  let deleteError = $state('');
+  async function confirmDelete(event: SubmitEvent) {
+    event.preventDefault();
+    if (!deleting) return;
+    busy = true;
+    try {
+      await api('DELETE', `/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(deleting.id)}`);
+      deleting = null;
+      await refresh();
+    } catch (e) {
+      deleteError = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+  // SAB-12: the labels SABnzbd puts on a job; the ones that stop it (or will fail it) in red.
+  const badLabels = ['ENCRYPTED', 'TOO LARGE', 'INCOMPLETE', 'UNWANTED', 'FILTERED'];
+  const labelTone = (l: string) => (badLabels.some((b) => l.toUpperCase().startsWith(b)) ? 'bad' : 'warn');
+  const labelTip: Record<string, string> = {
+    ENCRYPTED: 'The download is encrypted (password-protected RAR), so SABnzbd paused it. Delete it, or resume it if you have the password.',
+    DUPLICATE: 'SABnzbd has downloaded this before.',
+    'TOO LARGE': 'Bigger than SABnzbd\'s size limit.',
+    INCOMPLETE: 'Too many articles are missing to complete it.',
+  };
+
   const queue = $derived(result?.queue ?? null);
   const statusLine = $derived.by(() => {
     if (!instance.enabled) return 'Disabled.';
@@ -164,7 +192,12 @@
             {#each queue.items as item (item.id)}
               <tr>
                 <td class="name primary">{item.name}</td>
-                <td>{item.status}</td>
+                <td>
+                  {item.status}
+                  {#each item.labels as label (label)}
+                    <span class="badge {labelTone(label)} label" title={labelTip[label.toUpperCase()] ?? `SABnzbd: ${label}`}>{label}</span>
+                  {/each}
+                </td>
                 <td class="progress full">
                   <div class="bar good" role="progressbar" aria-label="Downloaded" aria-valuemin="0" aria-valuemax="100"
                     aria-valuenow={item.percentage}>
@@ -175,12 +208,14 @@
                 <td data-label="Left">{item.size_left}</td>
                 <td data-label="ETA">{item.time_left}</td>
                 <td data-label="Category">{item.category ?? '—'}</td>
-                <td>
+                <td class="row-action">
                   {#if item.status === 'Paused'}
                     <IconButton icon={icons.play} label="Resume this download" disabled={busy} onclick={() => setPaused(false, item.id)} />
                   {:else}
                     <IconButton icon={icons.pause} label="Pause this download" disabled={busy} onclick={() => setPaused(true, item.id)} />
                   {/if}
+                  <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
+                    onclick={() => { deleteError = ''; deleting = item; }} />
                 </td>
               </tr>
             {/each}
@@ -209,3 +244,21 @@
   {/if}
   {/if}
 </section>
+
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete download">
+  <form onsubmit={confirmDelete}>
+    <p>Delete <strong class="item-name">{deleting?.name}</strong> from {instance.name}'s queue?</p>
+    <p class="muted small">What it has downloaded so far ({deleting ? `${deleting.percentage}% of ${deleting.size}` : ''}) is deleted too. This can't be undone.</p>
+    {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (deleting = null)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete</button>
+    </div>
+  </form>
+</Modal>
+
+<style>
+  .label { margin-left: 0.35rem; }
+  .row-action { white-space: nowrap; }
+  .item-name { word-break: break-word; }
+</style>
