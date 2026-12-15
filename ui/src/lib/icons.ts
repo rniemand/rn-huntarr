@@ -1,4 +1,10 @@
 // Bootstrap Icons (MIT) as asset URLs; drawn with a CSS mask (.icon) so they take the text colour.
+export { default as home } from 'bootstrap-icons/icons/house.svg?url';
+export { default as history } from 'bootstrap-icons/icons/clock-history.svg?url';
+export { default as logs } from 'bootstrap-icons/icons/journal-text.svg?url';
+export { default as scheduling } from 'bootstrap-icons/icons/calendar-check.svg?url';
+export { default as settings } from 'bootstrap-icons/icons/gear.svg?url';
+export { default as user } from 'bootstrap-icons/icons/person-circle.svg?url';
 export { default as tv } from 'bootstrap-icons/icons/tv.svg?url';
 export { default as library } from 'bootstrap-icons/icons/collection-play.svg?url';
 export { default as film } from 'bootstrap-icons/icons/film.svg?url';

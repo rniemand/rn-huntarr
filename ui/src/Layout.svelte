@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
@@ -35,12 +35,12 @@
     ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
   ];
   const links = $derived([
-    ['/history', 'History'],
-    ['/logs', 'Logs'],
-    ['/scheduling', 'Scheduling'],
-    ['/settings', 'Settings'],
+    ['/history', 'History', history],
+    ['/logs', 'Logs', logs],
+    ['/scheduling', 'Scheduling', scheduling],
+    ['/settings', 'Settings', settings],
     // AUTH-05 / UI-01: no user menu in the bypass modes
-    ...(session.mode === 'login' ? [['/user', 'User']] : []),
+    ...(session.mode === 'login' ? [['/user', 'User', user]] : []),
   ]);
 
   $effect(() => {
@@ -76,7 +76,7 @@
 
   <nav class="sidebar" class:open={menuOpen} bind:this={sidebar} aria-label="Main" inert={narrow.current && !menuOpen}>
     <a class="brand" href="/">RnHuntarr</a>
-    <a href="/" class:active={route.path === '/'}>Home</a>
+    <a class="item" href="/" class:active={route.path === '/'}><span class="icon" aria-hidden="true" style:mask-image={`url("${home}")`}></span>Home</a>
     <button type="button" class="nav-search" onclick={() => { menuOpen = false; globalSearch.show(); }}>
       <span class="icon" aria-hidden="true" style:mask-image={`url("${search}")`}></span>Search<kbd class="muted small">Ctrl Space</kbd>
     </button>
@@ -84,8 +84,8 @@
     {#each apps as [href, label, icon] (href)}
       <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
     {/each}
-    {#each links as [href, label] (href)}
-      <a {href} class:active={route.path === href}>{label}</a>
+    {#each links as [href, label, icon] (href)}
+      <a class="item" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
     {/each}
     <div class="footer">
       <!-- UI-10: project links, opened in a new tab. -->
