@@ -37,6 +37,8 @@ public sealed class HistoryEntry
     public string EntityKey { get; set; } = "";
     /// <summary>HIST-07: the item's page in the *arr UI, relative to the instance URL; null in older rows.</summary>
     public string? LinkPath { get; set; }
+    /// <summary>LIB-23: the item's page in the library browser, after /{app}/{instance}; null where the key gives it, and in older rows.</summary>
+    public string? LibraryPath { get; set; }
     public Guid InstanceId { get; set; }
     /// <summary>sonarr, radarr or lidarr (readarr or swaparr in older rows).</summary>
     public string App { get; set; } = "";

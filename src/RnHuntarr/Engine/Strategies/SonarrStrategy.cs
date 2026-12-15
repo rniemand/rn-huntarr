@@ -94,7 +94,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             found++;
 
             var command = new { name = "EpisodeSearch", episodeIds = missing.Select(e => e.Id).ToArray() };
-            List<HistoryItem> history = [.. missing.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series))),
+            List<HistoryItem> history = [.. missing.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series), Library(e))),
                 new($"{show.Title} - Complete Series ({missing.Count} episodes)", SeriesKey(show), Link(show))];
             if (!await hunt.Search(HuntOperation.Missing, command, missing.Count, [SeriesKey(show), .. missing.Select(Key)], history, wait: true, ct))
                 return;
@@ -110,14 +110,14 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await client.GetAllPages<Episode>("wanted/cutoff?includeSeries=true", AllPageSize, ct))
             .Where(e => (!instance.MonitoredOnly || Monitored(e)) && e.AirDateUtc is { } aired && aired <= now)
-            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series))).ToList();
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), Library: Library(e))).ToList();
 
     /// <summary>MISS-01: every missing episode (monitored when monitored_only); those the missing hunt skips until aired
     /// (skip_future) are flagged rather than left out.</summary>
     public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct))
             .Where(e => !instance.MonitoredOnly || Monitored(e))
-            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), MissingList.NotReleased(instance, e.AirDateUtc, now))).ToList();
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), MissingList.NotReleased(instance, e.AirDateUtc, now), Library(e))).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
@@ -168,7 +168,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             var episodes = series.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
             var command = new { name = "EpisodeSearch", episodeIds = episodes.Select(e => e.Id).ToArray() };
             if (!await hunt.Search(op, command, episodes.Count, episodes.Select(Key).ToList(),
-                    episodes.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series))).ToList(), wait: true, ct))
+                    episodes.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series), Library(e))).ToList(), wait: true, ct))
                 return;
         }
     }
@@ -217,6 +217,9 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     private static string SeriesTitle(Episode e) => e.Series?.Title ?? $"Series {e.SeriesId}";
 
     private static string Key(Episode e) => $"episode:{e.Id}";
+
+    /// <summary>LIB-23: the episode's season page in the library browser.</summary>
+    private static string Library(Episode e) => $"/{e.SeriesId}/{e.SeasonNumber}";
 
     /// <summary>HIST-07: the series page.</summary>
     public static string? Link(Series? s) => s?.TitleSlug is { Length: > 0 } slug ? $"/series/{Uri.EscapeDataString(slug)}" : null;

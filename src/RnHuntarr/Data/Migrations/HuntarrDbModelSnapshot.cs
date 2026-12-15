@@ -215,6 +215,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("items_in_command");
 
+                    b.Property<string>("LibraryPath")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("library_path");
+
                     b.Property<string>("LinkPath")
                         .HasColumnType("TEXT")
                         .HasColumnName("link_path");

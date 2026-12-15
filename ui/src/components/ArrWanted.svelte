@@ -19,7 +19,8 @@
         ignore: 'Stop searching', title: 'Ignore missing item' });
 
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
-  interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean }
+  // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
+  interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null }
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -144,6 +145,9 @@
               <td class="muted">{day(item.date)}</td>
               <td class="row-action">
                 {#if working[item.id]}<span class="spinner" role="status" aria-label={`${working[item.id]} ${item.name}`} title={working[item.id]}></span>{/if}
+                {#if item.library}
+                  <IconButton icon={icons.library} text="Library" label="Show in the library" href={`/${app}/${id}${item.library}`} sameTab />
+                {/if}
                 <IconButton icon={icons.search} text="Search" label={`Automatic search: ${appTitles[app]} grabs the best release`}
                   disabled={item.id in working} onclick={() => searchNow(item)} />
                 <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release" disabled={item.id in working}

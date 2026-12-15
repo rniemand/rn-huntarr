@@ -49,14 +49,14 @@ public sealed class LidarrStrategy : IHuntStrategy
     /// <summary>UPG-01: the albums <see cref="HuntUpgrade"/> chooses from.</summary>
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await Wanted(client, instance, "wanted/cutoff", ct)).Where(a => !instance.MonitoredOnly || Monitored(a))
-            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist))).ToList();
+            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), Library: Library(a))).ToList();
 
     /// <summary>MISS-01: every missing album (monitored when monitored_only); those <see cref="HuntMissing"/> skips until
     /// released (skip_future) are flagged rather than left out.</summary>
     public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await Wanted(client, instance, "wanted/missing", ct))
             .Where(a => !instance.MonitoredOnly || Monitored(a))
-            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now))).ToList();
+            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now), Library(a))).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
@@ -75,13 +75,16 @@ public sealed class LidarrStrategy : IHuntStrategy
         if (albums.Count == 0) return;
         await hunt.Search(op, new { name = "AlbumSearch", albumIds = albums.Select(a => a.Id).ToArray() }, albums.Count,
             albums.Select(AlbumKey).ToList(),
-            albums.Select(a => new HistoryItem(Name(a), AlbumKey(a), Link(a.Artist))).ToList(),
+            albums.Select(a => new HistoryItem(Name(a), AlbumKey(a), Link(a.Artist), Library(a))).ToList(),
             wait: false, ct);
     }
 
     private static bool Monitored(Album a) => a.Monitored && a.Artist?.Monitored != false; // HUNT-21
 
     private static string AlbumKey(Album a) => $"album:{a.Id}";
+
+    /// <summary>LIB-23: the album page in the library browser.</summary>
+    private static string Library(Album a) => $"/{a.ArtistId}/{a.Id}";
 
     private static string ArtistKey(int id) => $"artist:{id}";
 

@@ -50,6 +50,18 @@ public sealed class HistoryApiTests : IAsyncDisposable
     private static List<string> Names(JsonElement page) =>
         page.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("display_name").GetString()!).ToList();
 
+    [Theory] // LIB-23
+    [InlineData("sonarr", "episode:9", "/4/2", "/4/2")]
+    [InlineData("sonarr", "episode:9", null, null)]
+    [InlineData("sonarr", "series:4", null, "/4")]
+    [InlineData("sonarr", "season:4_2", null, "/4/2")]
+    [InlineData("radarr", "movie:7", null, "/7")]
+    [InlineData("lidarr", "artist:3", null, "/3")]
+    [InlineData("lidarr", "album:8", "/3/8", "/3/8")]
+    [InlineData("readarr", "book:1", null, null)]
+    public void LibraryPath_ComesFromTheStoredPathOrTheKey(string app, string key, string? stored, string? expected) =>
+        Assert.Equal(expected, HistoryEndpoints.LibraryPath(new HistoryEntry { App = app, EntityKey = key, LibraryPath = stored }));
+
     [Fact]
     public async Task Links_to_the_item_on_the_instance_url() // HIST-07
     {

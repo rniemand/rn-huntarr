@@ -9,7 +9,9 @@ public enum HuntOperation { Missing, Upgrade }
 /// A history line for a command: e.g. "Show - S01E02 - Title" with key "episode:123". HIST-07: <paramref name="Link"/>
 /// is the item's page path in the *arr UI (e.g. "/series/firefly"), if known.
 /// </summary>
-public sealed record HistoryItem(string DisplayName, string EntityKey, string? Link = null);
+/// <summary><paramref name="Library"/> (LIB-23): the item's page in the library browser, after /{app}/{instance}; only needed
+/// where the key alone does not give it (episodes, albums).</summary>
+public sealed record HistoryItem(string DisplayName, string EntityKey, string? Link = null, string? Library = null);
 
 /// <summary>Per-app search strategies (§6.3). Each sends its commands through <see cref="HuntContext.Search"/>.</summary>
 public interface IHuntStrategy
@@ -36,7 +38,8 @@ public interface IHuntStrategy
 
 /// <summary>UPG-01 / MISS-01: one upgrade or missing candidate. <c>Link</c> is a page path on the *arr, like history links (HIST-07).</summary>
 /// <summary><paramref name="NotReleased"/> (MISS-01): not out yet (or no date), so the missing hunt skips it while skip_future is on.</summary>
-public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false);
+/// <summary><paramref name="Library"/> (LIB-23): the item's page in the library browser, after /{app}/{instance}.</summary>
+public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false, string? Library = null);
 
 public static class MissingList
 {
@@ -177,7 +180,7 @@ public sealed class HuntContext(
         var app = instance.App.ToString().ToLowerInvariant();
         db.History.AddRange(history.Select(h => new HistoryEntry
         {
-            Timestamp = now, DisplayName = h.DisplayName, EntityKey = h.EntityKey, LinkPath = h.Link, InstanceId = id,
+            Timestamp = now, DisplayName = h.DisplayName, EntityKey = h.EntityKey, LinkPath = h.Link, LibraryPath = h.Library, InstanceId = id,
             App = app, Operation = operation, ItemsInCommand = items,
         }));
 

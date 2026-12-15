@@ -6,7 +6,7 @@ namespace RnHuntarr;
 
 public sealed record HistoryEntryDto(
     long Id, DateTime Timestamp, string DisplayName, string EntityKey, Guid InstanceId, string InstanceName, string App,
-    string Operation, int ItemsInCommand, string HowLongAgo, string? Link);
+    string Operation, int ItemsInCommand, string HowLongAgo, string? Link, string? Library = null);
 
 public sealed record HistoryPageDto(List<HistoryEntryDto> Entries, int TotalEntries, int TotalPages, int CurrentPage);
 
@@ -28,6 +28,7 @@ public static class HistoryEndpoints
             var names = instances.ToDictionary(i => i.Id, i => i.DeletedAt is null ? i.Name : $"{i.Name} (deleted)");
             // HIST-07: the stored path on the instance's current URL, so a changed URL still links.
             var urls = instances.Where(i => i.DeletedAt is null && i.ApiUrl.Length > 0).ToDictionary(i => i.Id, i => i.ApiUrl);
+            var live = instances.Where(i => i.DeletedAt is null).Select(i => i.Id).ToHashSet();
             if (search?.Trim().ToLowerInvariant() is { Length: > 0 } s)
             {
                 var byName = names.Where(n => n.Value.Contains(s, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
@@ -44,7 +45,8 @@ public static class HistoryEndpoints
                 .Skip((current - 1) * size).Take(size).AsEnumerable()
                 .Select(h => new HistoryEntryDto(h.Id, h.Timestamp, h.DisplayName, h.EntityKey, h.InstanceId,
                     names.GetValueOrDefault(h.InstanceId, "(unknown)"), h.App, h.Operation, h.ItemsInCommand, HowLongAgo(now - h.Timestamp),
-                    h.LinkPath is { Length: > 0 } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null))
+                    h.LinkPath is { Length: > 0 } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null,
+                    live.Contains(h.InstanceId) && LibraryPath(h) is { } library ? $"/{h.App}/{h.InstanceId}{library}" : null))
                 .ToList();
             return Results.Ok(new HistoryPageDto(entries, total, pages, current));
         });
@@ -54,6 +56,21 @@ public static class HistoryEndpoints
                 ? Results.Ok(new { deleted = await query.ExecuteDeleteAsync() })
                 : Results.ValidationProblem(UnknownApp));
     }
+
+    /// <summary>
+    /// LIB-23: the item's page in the library browser, after /{app}/{instance}: the stored path (episodes, albums), else
+    /// what the key gives. Null for apps with no library browser and for older episode and album rows.
+    /// </summary>
+    public static string? LibraryPath(HistoryEntry h) =>
+        h.App is not ("sonarr" or "radarr" or "lidarr") ? null
+        : h.LibraryPath is { Length: > 0 } stored ? stored
+        : h.EntityKey.Split(':') is [var type, var id] ? type switch
+        {
+            "series" or "movie" or "artist" => $"/{id}",
+            "season" => "/" + id.Replace('_', '/'),
+            _ => null,
+        }
+        : null;
 
     private static readonly Dictionary<string, string[]> UnknownApp = new() { ["app"] = ["Unknown app."] };
 
