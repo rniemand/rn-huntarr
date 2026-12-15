@@ -308,7 +308,7 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 @media not ((hover: none) and (pointer: coarse)) { .app-card .tabs [role='tab']:hover { background: var(--hover); } }
 .app-card .tabs [role='tab'][aria-selected='true'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .app-card.unconfigured { opacity: 0.55; }
-.sab .daily-limit { margin: 0.4rem 0 0.2rem; }
+.sab .daily-limit { margin: 0.4rem 0 0.9rem; } /* clear of the tab bar below */
 .badge { font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--border); }
 .badge.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--panel)); }
 .badge.bad { color: var(--error); border-color: color-mix(in srgb, var(--error) 45%, var(--panel)); }
