@@ -35,3 +35,20 @@ export function onscreen(node: HTMLElement, cb: (on: boolean) => void) {
   };
 }
 
+/**
+ * `use:scrollFade`: MOB-22 for any row that scrolls sideways (tabs, a card's buttons): sets `fade-start` / `fade-end`
+ * while there is more to scroll that way, so the clipped edge fades out.
+ */
+export function scrollFade(node: HTMLElement) {
+  const edges = () => {
+    node.classList.toggle('fade-start', node.scrollLeft > 1);
+    node.classList.toggle('fade-end', node.scrollLeft + node.clientWidth < node.scrollWidth - 1);
+  };
+  const ro = new ResizeObserver(edges);
+  const observe = () => { ro.disconnect(); ro.observe(node); for (const c of node.children) ro.observe(c); edges(); };
+  const mo = new MutationObserver(observe); // buttons come and go (collapsed cards, paused instances)
+  observe();
+  mo.observe(node, { childList: true });
+  node.addEventListener('scroll', edges, { passive: true });
+  return { destroy: () => { ro.disconnect(); mo.disconnect(); node.removeEventListener('scroll', edges); } };
+}

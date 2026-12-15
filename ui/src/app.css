@@ -244,9 +244,9 @@ fieldset.card + fieldset.card { margin-top: 0; }
 .section-head { justify-content: space-between; }
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
-.tabs.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
-.tabs.fade-start { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
-.tabs.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+:is(.tabs, .icon-row).fade-end { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+:is(.tabs, .icon-row).fade-start { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
+:is(.tabs, .icon-row).fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 .tabs [role='tab'] { flex: none; min-height: 0; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 0.5rem 0.9rem; color: var(--muted); margin-bottom: -1px; transition: color var(--ease), border-color var(--ease); }
 .tabs [role='tab'][aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 @media not ((hover: none) and (pointer: coarse)) { .tabs [role='tab']:hover { color: var(--text); } }
@@ -296,6 +296,9 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   .app-card header .sep, .app-card header .spacer { display: none; }
   .app-card header .counts, .app-card header .icon-row { flex-basis: 100%; }
 }
+/* MOB-25: a card's buttons stay on one line and scroll sideways, as the tabs do (MOB-22), rather than widening the page. */
+.app-card header .icon-row { min-width: 0; max-width: calc(100% + 6px); overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; } /* the padding keeps focus rings unclipped */
+.app-card header .icon-row::-webkit-scrollbar { display: none; }
 .app-card .spacer { flex: 1; }
 .app-card:not(.sab) h2 a { color: inherit; text-decoration: none; }
 /* Card tabs are a compact segmented control, so they read as tabs inside the card rather than another rule. */

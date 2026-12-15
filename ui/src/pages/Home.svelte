@@ -14,7 +14,7 @@
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
-  import { poller, onscreen } from '../lib/poll';
+  import { poller, onscreen, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
@@ -307,7 +307,7 @@
             <span class="badge bad" title={profilarr.error ?? ''}>Offline</span>
           {/if}
           <span class="spacer"></span>
-          <div class="icon-row">
+          <div class="icon-row" use:scrollFade>
             {#if profilarr.api_url}<IconButton icon={icons.open} label="Open Profilarr in a new tab" href={profilarr.api_url} />{/if}
             {@render mover('profilarr')}
           </div>
@@ -347,7 +347,7 @@
             <span class="badge bad" title={prowlarr.error ?? ''}>Offline</span>
           {/if}
           <span class="spacer"></span>
-          <div class="icon-row">
+          <div class="icon-row" use:scrollFade>
             {#if prowlarr.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} />{/if}
             {@render mover('prowlarr')}
           </div>
@@ -392,7 +392,7 @@
                 title={`${count(lib.missing)} missing, ${count(lib.cutoff_unmet)} below the quality cutoff`}>{count(wanted)} wanted</span>
             {/if}
             <span class="spacer"></span>
-            <div class="icon-row">
+            <div class="icon-row" use:scrollFade>
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
               <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
               {#if !collapsed[app]}
@@ -414,7 +414,7 @@
           {:else}
             <h2>{appTitles[app]}</h2>
             <span class="spacer"></span>
-            <div class="icon-row">{@render mover(app)}</div>
+            <div class="icon-row" use:scrollFade>{@render mover(app)}</div>
           {/if}
         </header>
 

@@ -5,6 +5,7 @@
   import IconButton from './IconButton.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
+  import { scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
 
@@ -118,7 +119,7 @@
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
     <span class="status small" class:error={result?.online === false && instance.enabled}>{statusLine}</span>
     <span class="spacer"></span>
-    <div class="icon-row">
+    <div class="icon-row" use:scrollFade>
       {#if queue}
         {#if queue.paused}
           <IconButton icon={icons.play} tone="primary" label="Resume the whole queue" disabled={busy} onclick={() => setPaused(false)} />
