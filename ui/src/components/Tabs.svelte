@@ -37,13 +37,12 @@
   {#each tabs as [id, text] (id)}
     <button type="button" role="tab" id={`${prefix}tab-${id}`} aria-controls={`${prefix}panel-${id}`} aria-selected={active === id}
       tabindex={active === id ? 0 : -1} onclick={() => (active = id)} onkeydown={key}>
-      {#if icons[id]}<span class="icon tab-icon" aria-hidden="true" style:mask-image={`url("${icons[id]}")`}></span>{/if}{text}{#if flagged.includes(id)}<span class="flag" title="Has errors" aria-label="(has errors)">•</span>{/if}{#if counts[id]}<span class="count" class:alert={alerts.includes(id)} aria-label={alerts.includes(id) ? `(${counts[id]}, with failures)` : `(${counts[id]})`}>{counts[id]}</span>{/if}
+      {#if icons[id]}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons[id]}")`}></span>{/if}{text}{#if flagged.includes(id)}<span class="flag" title="Has errors" aria-label="(has errors)">•</span>{/if}{#if counts[id]}<span class="count" class:alert={alerts.includes(id)} aria-label={alerts.includes(id) ? `(${counts[id]}, with failures)` : `(${counts[id]})`}>{counts[id]}</span>{/if}
     </button>
   {/each}
 </div>
 
 <style>
-  .tab-icon { margin-right: 0.4rem; vertical-align: -0.125em; }
   .flag { color: var(--error); margin-left: 0.3rem; }
   .count { margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 999px; font-size: 0.72rem; line-height: 1.3rem; display: inline-block; min-width: 1.3rem; text-align: center; font-variant-numeric: tabular-nums; background: var(--accent); color: var(--accent-text); }
   .count.alert { background: var(--error); color: var(--panel); }
