@@ -1,0 +1,90 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>DISC-01/02/03: Radarr's Discover list through RnHuntarr, and adding or ignoring a movie from it (Radarr 5.x shapes, trimmed).</summary>
+public sealed class DiscoverTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private const string Lookup = """{"title": "Heat", "year": 1995, "tmdbId": 949, "images": []}""";
+
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+
+    public DiscoverTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(
+            path == "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true" ? Json("""
+                [{"tmdbId": 949, "title": "Heat", "year": 1995, "overview": "A heist.", "genres": ["Crime"], "isRecommendation": true,
+                  "isTrending": false, "isPopular": true, "isExcluded": false, "isExisting": false},
+                 {"tmdbId": 1, "title": "Owned", "year": 2000, "isExisting": true},
+                 {"tmdbId": 2, "title": "Excluded", "year": 2001, "isExcluded": true}]
+                """)
+            : path == "qualityprofile" ? Json("""[{"id": 1, "name": "Any", "cutoff": 1, "items": []}, {"id": 4, "name": "HD-1080p", "items": []}]""")
+            : path == "rootfolder" ? Json("""[{"id": 1, "path": "/movies", "freeSpace": 1}, {"id": 2, "path": "/kids", "freeSpace": 1}]""")
+            : path == "movie/lookup/tmdb?tmdbId=949" ? Json(Lookup)
+            : path is "movie" or "exclusions" ? Json("{}", HttpStatusCode.Created)
+            : Status(HttpStatusCode.NotFound));
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<string> Create(string app)
+    {
+        using var res = await _http.PostAsync($"/api/apps/{app}/instances", JsonContent.Create(new { api_url = $"http://{app}:8989", api_key = Key }));
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+    }
+
+    [Fact] // DISC-01
+    public async Task Discover_lists_new_movies_with_profiles_and_folders()
+    {
+        var id = await Create("radarr");
+        var body = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/discover"))!;
+        var movie = Assert.Single(body["movies"]!.AsArray())!;
+        Assert.Equal(949, movie["tmdb_id"]!.GetValue<int>());
+        Assert.True(movie["recommended"]!.GetValue<bool>());
+        Assert.Equal("https://www.themoviedb.org/movie/949", movie["link"]!.GetValue<string>());
+        Assert.Equal(["Any", "HD-1080p"], body["profiles"]!.AsArray().Select(p => p!["name"]!.GetValue<string>()));
+        Assert.Equal(["/movies", "/kids"], body["root_folders"]!.AsArray().Select(p => p!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/discover")).StatusCode);
+    }
+
+    [Fact] // DISC-02
+    public async Task Add_posts_the_looked_up_movie_with_the_chosen_profile()
+    {
+        var id = await Create("radarr");
+        using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/discover/949/add", new { quality_profile_id = 4, root_folder = "/kids" });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = JsonNode.Parse(Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post).Body!)!;
+        Assert.Equal("Heat", post["title"]!.GetValue<string>());
+        Assert.Equal(4, post["qualityProfileId"]!.GetValue<int>());
+        Assert.Equal("/kids", post["rootFolderPath"]!.GetValue<string>());
+        Assert.True(post["monitored"]!.GetValue<bool>());
+        Assert.True(post["addOptions"]!["searchForMovie"]!.GetValue<bool>());
+
+        // no folder given: Radarr's first; an unknown folder or no profile: refused, nothing sent
+        using var first = await _http.PostAsJsonAsync($"/api/instances/{id}/discover/949/add", new { quality_profile_id = 4 });
+        Assert.Equal("/movies", JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Post).Body!)!["rootFolderPath"]!.GetValue<string>());
+        using var badFolder = await _http.PostAsJsonAsync($"/api/instances/{id}/discover/949/add", new { quality_profile_id = 4, root_folder = "/etc" });
+        using var noProfile = await _http.PostAsJsonAsync($"/api/instances/{id}/discover/949/add", new { root_folder = "/kids" });
+        Assert.Equal(HttpStatusCode.BadRequest, badFolder.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, noProfile.StatusCode);
+        Assert.Equal(2, _app.Arr.Requests.Count(r => r.Method == HttpMethod.Post));
+    }
+
+    [Fact] // DISC-03
+    public async Task Ignore_adds_an_import_list_exclusion()
+    {
+        var id = await Create("radarr");
+        using var res = await _http.PostAsync($"/api/instances/{id}/discover/949/ignore", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.EndsWith("/api/v3/exclusions", post.Url);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"tmdbId": 949, "movieTitle": "Heat", "movieYear": 1995}"""), JsonNode.Parse(post.Body!)), post.Body);
+    }
+}

@@ -54,6 +54,20 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
         m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images);
 }
 
+/// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
+public sealed record RadarrDiscoverIn(int TmdbId, string Title, int Year, string? Overview, List<string>? Genres, bool IsExcluded,
+    bool IsExisting, bool IsRecommendation, bool IsTrending, bool IsPopular);
+public sealed record DiscoverMovie(int TmdbId, string Title, int Year, string? Overview, List<string>? Genres, bool Recommended,
+    bool Trending, bool Popular, string Link)
+{
+    public static DiscoverMovie From(RadarrDiscoverIn m) => new(m.TmdbId, m.Title, m.Year, m.Overview, m.Genres, m.IsRecommendation,
+        m.IsTrending, m.IsPopular, $"https://www.themoviedb.org/movie/{m.TmdbId}");
+}
+public sealed record RadarrProfile(int Id, string Name);
+public sealed record RadarrRootFolder(string Path);
+public sealed record Discover(List<DiscoverMovie> Movies, List<RadarrProfile> Profiles, List<string> RootFolders);
+public sealed record DiscoverAdd(int? QualityProfileId, string? RootFolder);
+
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
@@ -293,6 +307,55 @@ public static partial class LibraryEndpoints
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct);
+                return Results.NoContent();
+            }));
+
+        // DISC-01: Radarr's Discover list (its import lists plus TMDB recommendations, trending and popular), without the
+        // movies already in Radarr or excluded, plus the quality profiles and root folders to add one with.
+        app.MapGet("/api/instances/{id:guid}/discover", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                var movies = client.Get<List<RadarrDiscoverIn>>(
+                    "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true", ct);
+                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
+                var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+                await Task.WhenAll(movies, profiles, folders);
+                return Results.Ok(new Discover(
+                    movies.Result.Where(m => !m.IsExisting && !m.IsExcluded && m.TmdbId > 0).Select(DiscoverMovie.From).ToList(),
+                    profiles.Result, folders.Result.Select(f => f.Path).ToList()));
+            }));
+
+        // DISC-02: adds a discovered movie to Radarr with the chosen quality profile (and root folder, else Radarr's first),
+        // monitored, and searches for it. Radarr's own lookup fills in the movie, as its Discover page does.
+        app.MapPost("/api/instances/{id:guid}/discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) =>
+        {
+            if (body.QualityProfileId is not > 0)
+                return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
+            return With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+                var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
+                if (folder is null)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Radarr's root folders."] });
+                var movie = await client.Get<JsonObject>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
+                movie["qualityProfileId"] = body.QualityProfileId;
+                movie["rootFolderPath"] = folder;
+                movie["monitored"] = true;
+                movie["minimumAvailability"] = "released";
+                movie["addOptions"] = new JsonObject { ["searchForMovie"] = true, ["monitor"] = "movieOnly" };
+                await client.Post("movie", movie, ct);
+                return Results.NoContent();
+            });
+        });
+
+        // DISC-03: ignores a discovered movie: a Radarr import list exclusion, so Discover and the import lists skip it.
+        app.MapPost("/api/instances/{id:guid}/discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                var movie = await client.Get<RadarrDiscoverIn>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
+                await client.Post("exclusions", new { tmdbId, movieTitle = movie.Title, movieYear = movie.Year }, ct);
                 return Results.NoContent();
             }));
 

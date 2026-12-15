@@ -10,6 +10,7 @@
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrWanted from '../components/ArrWanted.svelte';
+  import RadarrDiscover from '../components/RadarrDiscover.svelte';
   import ArrQueue from '../components/ArrQueue.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
@@ -124,14 +125,16 @@
     new Date(iso).toDateString() === new Date().toDateString() ? time(iso) : new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
-  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01
+  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'],
+    ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01
   type CardTab = (typeof cardTabs)[number][0];
+  const tabsFor = (a: AppName) => (a === 'radarr' ? cardTabs : cardTabs.filter(([t]) => t !== 'discover')); // Discover: Radarr only
   // Each card's open tab, kept in this browser; an unknown saved tab falls back to Overview.
   const cardTabKey = 'rn-huntarr.home.card-tabs';
   let cardTab = $state<Record<AppName, CardTab>>((() => {
     let saved: Record<string, unknown> = {};
     try { saved = JSON.parse(localStorage.getItem(cardTabKey) ?? '{}') ?? {}; } catch { /* corrupt: use the defaults */ }
-    const pick = (a: AppName): CardTab => cardTabs.find(([t]) => t === saved[a])?.[0] ?? 'overview';
+    const pick = (a: AppName): CardTab => tabsFor(a).find(([t]) => t === saved[a])?.[0] ?? 'overview';
     return { sonarr: pick('sonarr'), radarr: pick('radarr'), lidarr: pick('lidarr') };
   })());
   $effect(() => localStorage.setItem(cardTabKey, JSON.stringify(cardTab)));
@@ -426,7 +429,7 @@
           <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
         {:else}
           {@const cap = caps[i.instance_id]}
-          <Tabs tabs={cardTabs} bind:active={cardTab[app]} label={`${appTitles[app]} card`} prefix={`${app}-`}
+          <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} card`} prefix={`${app}-`}
             counts={{ overview: library[i.instance_id]?.queue ?? 0, missing: library[i.instance_id]?.missing ?? 0, upgrades: library[i.instance_id]?.cutoff_unmet ?? 0 }} /> <!-- the footer's counts (STAT-05) -->
           {#if cardTab[app] === 'overview'}
             <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
@@ -462,6 +465,10 @@
           {:else if cardTab[app] === 'upgrades'}
             <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}>
               {#key i.instance_id}<ArrWanted {app} instance={i} list="upgrades" />{/key}
+            </div>
+          {:else if cardTab[app] === 'discover'}
+            <div role="tabpanel" id={`${app}-panel-discover`} aria-labelledby={`${app}-tab-discover`}>
+              {#key i.instance_id}<RadarrDiscover instance={i} />{/key}
             </div>
           {:else if cardTab[app] === 'logs'}
             <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>

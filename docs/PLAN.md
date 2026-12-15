@@ -652,6 +652,11 @@ Also in S28:
 - **Build:** `DELETE /api/instances/{id}/movies/{movieId}` in `LibraryEndpoints`; a Delete button and confirmation `Modal` on `RadarrMovie.svelte`.
 - **Done when:** `LibraryTests` cover the call sent and the Radarr-only check; UI build passes; cancel and confirm checked in the browser against a stand-in Radarr.
 
+### S91 Radarr Discover tab
+- **Spec:** DISC-01, DISC-02, DISC-03
+- **Build:** `GET /api/instances/{id}/discover` and `POST …/discover/{tmdbId}/add|ignore` in `LibraryEndpoints`; `RadarrDiscover.svelte` as a Radarr-only Discover tab on the Home card.
+- **Done when:** `DiscoverTests` cover the list filter, the add body (profile, folder, fallback, refusals) and the exclusion body; UI build passes; add and ignore checked in the browser against a stand-in Radarr.
+
 ---
 
 ## Notes
