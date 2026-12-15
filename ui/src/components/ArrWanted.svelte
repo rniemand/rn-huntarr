@@ -20,7 +20,8 @@
 
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
-  interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null }
+  interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
+    quality?: string | null } // quality (UPG-04): the file on disk, where the app reports it (Sonarr upgrades)
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -33,7 +34,8 @@
     try { return JSON.parse(localStorage.getItem(viewKey) ?? 'null') as { search?: unknown; sort?: unknown; desc?: unknown } | null; } catch { return null; }
   })();
   let search = $state(typeof savedView?.search === 'string' ? savedView.search : '');
-  let sort = $state<'name' | 'date'>(savedView?.sort === 'date' ? 'date' : 'name');
+  type Column = 'name' | 'date' | 'quality';
+  let sort = $state<Column>(savedView?.sort === 'date' || savedView?.sort === 'quality' ? savedView.sort : 'name');
   let desc = $state(savedView?.desc === true);
   $effect(() => localStorage.setItem(viewKey, JSON.stringify({ search, sort, desc })));
   // The page, kept in this browser per instance and list; a search or sort change starts again at 1.
@@ -49,20 +51,21 @@
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
     const list = (items ?? []).filter((i) => !q || i.name.toLowerCase().includes(q));
-    const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : (i.date ?? ''));
+    const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase() : (i.date ?? ''));
     list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (desc ? -1 : 1));
     return list;
   });
+  const showQuality = $derived(items?.some((i) => i.quality) ?? false);
   const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const current = $derived(Math.min(page, pages));
   const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
 
-  function sortBy(column: 'name' | 'date') {
+  function sortBy(column: Column) {
     desc = sort === column ? !desc : false;
     sort = column;
     page = 1;
   }
-  const ariaSort = (column: 'name' | 'date') => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
+  const ariaSort = (column: Column) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
   const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}`;
 
   // UPG-02 / MISS-02: unmonitor one item, after a confirmation modal.
@@ -130,6 +133,7 @@
           <tr>
             <th aria-sort={ariaSort('name')}><button type="button" class="link" onclick={() => sortBy('name')}>Name</button></th>
             <th aria-sort={ariaSort('date')}><button type="button" class="link" onclick={() => sortBy('date')}>{dateLabel[app]}</button></th>
+            {#if showQuality}<th aria-sort={ariaSort('quality')}><button type="button" class="link" onclick={() => sortBy('quality')}>Quality</button></th>{/if}
             <th></th>
           </tr>
         </thead>
@@ -143,6 +147,7 @@
                 {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
+              {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
               <td class="row-action">
                 {#if working[item.id]}<span class="spinner" role="status" aria-label={`${working[item.id]} ${item.name}`} title={working[item.id]}></span>{/if}
                 {#if item.library}

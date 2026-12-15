@@ -108,9 +108,9 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     /// monitored_only, aired only (HUNT-SN-4).
     /// </summary>
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
-        (await client.GetAllPages<Episode>("wanted/cutoff?includeSeries=true", AllPageSize, ct))
+        (await client.GetAllPages<Episode>("wanted/cutoff?includeSeries=true&includeEpisodeFile=true", AllPageSize, ct))
             .Where(e => (!instance.MonitoredOnly || Monitored(e)) && e.AirDateUtc is { } aired && aired <= now)
-            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), Library: Library(e))).ToList();
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), Library: Library(e), Quality: e.EpisodeFile?.Quality?.Quality?.Name)).ToList();
 
     /// <summary>MISS-01: every missing episode (monitored when monitored_only); those the missing hunt skips until aired
     /// (skip_future) are flagged rather than left out.</summary>
@@ -229,7 +229,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 
     public sealed record Episode(
         int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored,
-        Series? Series, bool HasFile = false);
+        Series? Series, bool HasFile = false, SonarrEpisodeFile? EpisodeFile = null); // EpisodeFile: with includeEpisodeFile=true
 
     public sealed record Series(int Id, string? Title, bool Monitored, string? TitleSlug = null);
 }

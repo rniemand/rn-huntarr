@@ -11,6 +11,7 @@ public sealed class UpgradeTests : IAsyncDisposable
     private const string SonarrCutoff = """
         {"page": 1, "pageSize": 1000, "totalRecords": 4, "records": [
           {"id": 11, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 2, "title": "Train", "airDateUtc": "2020-01-02T00:00:00Z", "monitored": true,
+           "episodeFile": {"id": 7, "size": 1, "quality": {"quality": {"id": 4, "name": "HDTV-720p"}}},
            "series": {"id": 1, "title": "Firefly", "monitored": true, "titleSlug": "firefly"}},
           {"id": 12, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 3, "title": "Future", "airDateUtc": "2999-01-01T00:00:00Z", "monitored": true,
            "series": {"id": 1, "title": "Firefly", "monitored": true, "titleSlug": "firefly"}},
@@ -54,6 +55,9 @@ public sealed class UpgradeTests : IAsyncDisposable
         Assert.Equal(["babylon 5 - S02E05", "Firefly - S01E02 - Train"], items.Select(i => i!["name"]!.GetValue<string>()));
         Assert.Equal("http://sonarr:8989/series/firefly", items[1]!["link"]!.GetValue<string>());
         Assert.Equal(11, items[1]!["id"]!.GetValue<int>());
+        Assert.Equal("HDTV-720p", items[1]!["quality"]!.GetValue<string>()); // UPG-04
+        Assert.Null(items[0]!["quality"]);
+        Assert.Contains(_app.Arr.Requests, r => r.Url.Contains("includeEpisodeFile=true"));
     }
 
     [Theory]
