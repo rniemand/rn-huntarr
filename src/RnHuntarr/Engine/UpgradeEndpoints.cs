@@ -21,9 +21,17 @@ public static class UpgradeEndpoints
         app.MapGet($"/api/instances/{{id:guid}}/{list}", (Guid id, HuntarrDb db, ArrClientFactory arr, IEnumerable<IHuntStrategy> strategies,
                 TimeProvider clock, CancellationToken ct) =>
             WithStrategy(id, db, arr, strategies, ct, async (i, client, strategy) =>
-                Results.Ok((await read(strategy, client, i, clock.GetUtcNow(), ct))
-                    .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link })
-                    .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList())));
+            {
+                var items = await read(strategy, client, i, clock.GetUtcNow(), ct);
+                // MISS-03: the item's own key is recorded even when a season or artist search covered it.
+                Dictionary<string, int>? counts = null;
+                if (list == "missing" && ItemType(i.App) is { } type)
+                    counts = await db.SearchedEntities.AsNoTracking().Where(s => s.InstanceId == i.Id && s.EntityType == type)
+                        .ToDictionaryAsync(s => s.EntityKey, s => s.SearchCount, ct);
+                return Results.Ok(items
+                    .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link, Searches = counts?.GetValueOrDefault(u.Id.ToString()) })
+                    .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
 
         app.MapPost($"/api/instances/{{id:guid}}/{list}/{{itemId:int}}/ignore", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr,
                 IEnumerable<IHuntStrategy> strategies, ILoggerFactory logs, CancellationToken ct) =>
@@ -36,6 +44,11 @@ public static class UpgradeEndpoints
                 return Results.NoContent();
             }));
     }
+
+    private static string? ItemType(ArrApp app) => app switch
+    {
+        ArrApp.Sonarr => "episode", ArrApp.Radarr => "movie", ArrApp.Lidarr => "album", _ => null,
+    };
 
     private static async Task<IResult> WithStrategy(Guid id, HuntarrDb db, ArrClientFactory arr, IEnumerable<IHuntStrategy> strategies,
         CancellationToken ct, Func<Instance, ArrClient, IHuntStrategy, Task<IResult>> action)

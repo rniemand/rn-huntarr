@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using RnHuntarr.Data;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -55,6 +57,24 @@ public sealed class MissingTests : IAsyncDisposable
         Assert.Equal([(21, false), (22, true)], items.Select(i => (i!["id"]!.GetValue<int>(), i["not_released"]!.GetValue<bool>())));
         Assert.Equal((21, "Firefly - S01E04 - Shindig", "http://sonarr:8989/series/firefly"),
             (items[0]!["id"]!.GetValue<int>(), items[0]!["name"]!.GetValue<string>(), items[0]!["link"]!.GetValue<string>()));
+    }
+
+    [Fact] // MISS-03
+    public async Task Missing_items_carry_how_often_the_hunt_searched_them()
+    {
+        var id = await Create("sonarr", "http://sonarr:8989");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.SearchedEntities.AddRange(
+                new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "episode", EntityKey = "21", LastSearchedAt = DateTime.UtcNow, SearchCount = 3 },
+                new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "season", EntityKey = "22", LastSearchedAt = DateTime.UtcNow, SearchCount = 9 });
+            await db.SaveChangesAsync();
+        }
+
+        var items = await List(id);
+
+        Assert.Equal([(21, 3), (22, 0)], items.Select(i => (i!["id"]!.GetValue<int>(), i["searches"]!.GetValue<int>())));
     }
 
     [Theory]

@@ -692,6 +692,11 @@ Also in S28:
 - **Build:** a `busy` prop on `IconButton` (spinner instead of the icon, disabled, `aria-busy`); set from per-item in-flight state in `ArrWanted`, `RadarrMovie`, `LidarrAlbum`, `SonarrSeason` and the Home card's Run now.
 - **Done when:** UI build passes; a search button shows the spinner and is disabled while its request runs and returns to its icon afterwards, checked in the browser.
 
+### S99 Search count on the Missing tab
+- **Spec:** MISS-03
+- **Build:** `UpgradeItem.Searches`, filled on the missing list from `SearchedEntities` (episode, movie or album keys); a sortable Searches column in `ArrWanted` when items carry it.
+- **Done when:** a test shows the count on a missing item (0 for one never searched); UI build passes; the column shows and sorts, checked in the browser.
+
 ---
 
 ## Notes

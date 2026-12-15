@@ -21,7 +21,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null } // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades)
+    quality?: string | null; searches?: number | null } // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -34,8 +34,8 @@
     try { return JSON.parse(localStorage.getItem(viewKey) ?? 'null') as { search?: unknown; sort?: unknown; desc?: unknown } | null; } catch { return null; }
   })();
   let search = $state(typeof savedView?.search === 'string' ? savedView.search : '');
-  type Column = 'name' | 'date' | 'quality';
-  let sort = $state<Column>(savedView?.sort === 'date' || savedView?.sort === 'quality' ? savedView.sort : 'name');
+  type Column = 'name' | 'date' | 'quality' | 'searches';
+  let sort = $state<Column>(savedView?.sort === 'date' || savedView?.sort === 'quality' || savedView?.sort === 'searches' ? savedView.sort : 'name');
   let desc = $state(savedView?.desc === true);
   $effect(() => localStorage.setItem(viewKey, JSON.stringify({ search, sort, desc })));
   // The page, kept in this browser per instance and list; a search or sort change starts again at 1.
@@ -51,11 +51,13 @@
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
     const list = (items ?? []).filter((i) => !q || i.name.toLowerCase().includes(q));
-    const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase() : (i.date ?? ''));
+    const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase()
+      : sort === 'searches' ? (i.searches ?? 0) : (i.date ?? ''));
     list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (desc ? -1 : 1));
     return list;
   });
   const showQuality = $derived(items?.some((i) => i.quality) ?? false);
+  const showSearches = $derived(items?.some((i) => i.searches != null) ?? false);
   const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const current = $derived(Math.min(page, pages));
   const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
@@ -134,6 +136,8 @@
             <th aria-sort={ariaSort('name')}><button type="button" class="link" onclick={() => sortBy('name')}>Name</button></th>
             <th aria-sort={ariaSort('date')}><button type="button" class="link" onclick={() => sortBy('date')}>{dateLabel[app]}</button></th>
             {#if showQuality}<th aria-sort={ariaSort('quality')}><button type="button" class="link" onclick={() => sortBy('quality')}>Quality</button></th>{/if}
+            {#if showSearches}<th aria-sort={ariaSort('searches')} class="num"><button type="button" class="link" onclick={() => sortBy('searches')}
+              title="Times the hunt has searched for it (manual searches and a state reset aside)">Searches</button></th>{/if}
             <th></th>
           </tr>
         </thead>
@@ -148,6 +152,7 @@
               </td>
               <td class="muted">{day(item.date)}</td>
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
+              {#if showSearches}<td class="muted num" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>{/if}
               <td class="row-action">
                 {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
                 {#if item.library}
@@ -211,6 +216,7 @@
   }
   .item-name { word-break: break-word; }
   .nr { margin-left: 0.4rem; }
+  .num { text-align: right; }
   .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
   .spacer { flex: 1; }
 </style>
