@@ -8,6 +8,8 @@
   } from '../lib/settings';
   import SearchFields from './SearchFields.svelte';
   import Help from './Help.svelte';
+  import IconButton from './IconButton.svelte';
+  import * as icons from '../lib/icons';
   import Modal from './Modal.svelte';
 
   let {
@@ -160,7 +162,11 @@
     {/if}
     <span class="status small" class:error={status?.online === false}>{statusLine}</span>
     {#if !isNew && base.api_url && base.has_api_key}
-      <a class="browse small" href={`/${app}/${base.id}`}>Browse library</a><!-- LIB-08 -->
+      <!-- LIB-08, and the release calendar (LIB-22) -->
+      <div class="icon-row browse">
+        <IconButton icon={icons.library} label={`Browse the ${base.name} library`} text="Library" href={`/${app}/${base.id}`} sameTab />
+        <IconButton icon={icons.calendar} label={`${base.name} release calendar`} text="Calendar" href={`/${app}/${base.id}/calendar`} sameTab />
+      </div>
     {/if}
   </header>
 

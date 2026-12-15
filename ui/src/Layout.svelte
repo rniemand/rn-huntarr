@@ -71,6 +71,7 @@
   <header class="topbar">
     <button class="menu" bind:this={menuButton} aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen ? closeMenu() : openMenu())}>☰</button>
     <span class="brand">RnHuntarr</span>
+    <IconButton icon={home} label="Home" href="/" sameTab /><!-- always one tap from Home, without opening the menu -->
     <IconButton icon={search} label="Search" onclick={() => globalSearch.show()} />
   </header>
 

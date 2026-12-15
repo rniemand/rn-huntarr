@@ -383,7 +383,8 @@
             <span class="badge {tone}">{label}</span>
             {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
             <span class="muted small sep" aria-hidden="true">·</span>
-            <span class="muted small counts">{counts.hunted} hunted · {counts.upgraded} upgraded</span>
+            <span class="muted small counts">{counts.hunted} hunted · {counts.upgraded} upgraded
+            <!-- inside .counts, so on a phone it stays on the counts' line (MOB-24 puts that line on its own) -->
             {#if collapsed[app] && library[i.instance_id]}
               <!-- collapsed: the tabs' counts are hidden, so the header shows what's wanted (as the *arrs' Wanted: missing + cutoff unmet) -->
               {@const lib = library[i.instance_id]!}
@@ -391,6 +392,7 @@
               <span class="badge {wanted ? 'warn' : 'muted'}"
                 title={`${count(lib.missing)} missing, ${count(lib.cutoff_unmet)} below the quality cutoff`}>{count(wanted)} wanted</span>
             {/if}
+            </span>
             <span class="spacer"></span>
             <div class="icon-row" use:scrollFade>
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
