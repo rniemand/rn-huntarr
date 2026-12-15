@@ -149,12 +149,12 @@
               <td class="muted">{day(item.date)}</td>
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
               <td class="row-action">
-                {#if working[item.id]}<span class="spinner" role="status" aria-label={`${working[item.id]} ${item.name}`} title={working[item.id]}></span>{/if}
+                {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
                 {#if item.library}
                   <IconButton icon={icons.library} text="Library" label="Show in the library" href={`/${app}/${id}${item.library}`} sameTab />
                 {/if}
                 <IconButton icon={icons.search} text="Search" label={`Automatic search: ${appTitles[app]} grabs the best release`}
-                  disabled={item.id in working} onclick={() => searchNow(item)} />
+                  busy={working[item.id] === 'Searching…'} disabled={item.id in working} onclick={() => searchNow(item)} />
                 <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release" disabled={item.id in working}
                   onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
                 <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore}: unmonitor in ${appTitles[app]}`}

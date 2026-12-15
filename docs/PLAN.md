@@ -687,6 +687,11 @@ Also in S28:
 - **Build:** one `:is(td, [role='tabpanel']) .icon-btn` rule set in `app.css` (with the touch-size override); the per-component size overrides in `ArrWanted`, `RadarrDiscover`, `ProwlarrSearch` and `ProwlarrSent` removed, and the SABnzbd-only table rule folded in.
 - **Done when:** UI build passes; every row button on Home measures the same size with no background or border (desktop and mobile), checked in the browser.
 
+### S98 Spinner on search buttons
+- **Spec:** UI-15
+- **Build:** a `busy` prop on `IconButton` (spinner instead of the icon, disabled, `aria-busy`); set from per-item in-flight state in `ArrWanted`, `RadarrMovie`, `LidarrAlbum`, `SonarrSeason` and the Home card's Run now.
+- **Done when:** UI build passes; a search button shows the spinner and is disabled while its request runs and returns to its icon afterwards, checked in the browser.
+
 ---
 
 ## Notes

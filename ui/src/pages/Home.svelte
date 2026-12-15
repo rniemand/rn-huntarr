@@ -212,7 +212,12 @@
     setTimeout(load, 3000); // a started cycle usually finishes within seconds
   }
 
-  const runInstance = (i: InstanceStatus) => act(() => post(`/api/run-now/instance/${i.instance_id}`), `Started a cycle for ${i.name}.`);
+  let starting = $state<Record<string, boolean>>({});
+  async function runInstance(i: InstanceStatus) {
+    starting[i.instance_id] = true;
+    await act(() => post(`/api/run-now/instance/${i.instance_id}`), `Started a cycle for ${i.name}.`);
+    delete starting[i.instance_id];
+  }
   const pause = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/pause`), `Paused ${i.name}.`);
   const clearOverride = (i: InstanceStatus) =>
     act(() => api('DELETE', `/api/instances/${i.instance_id}/cap-override`), `${i.name} is back to its configured API limit.`);
@@ -403,7 +408,7 @@
               {#if !collapsed[app]}
               <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
-                disabled={!i.enabled || i.paused || i.state === 'running'} />
+                busy={starting[i.instance_id] || i.state === 'running'} disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}
                 <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
               {/if}

@@ -32,12 +32,17 @@
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
   }
 
+  let searching = $state(false);
+
   async function search() {
+    searching = true;
     try {
       await post(`/api/instances/${id}/movies/${movieId}/search`);
       note = { ok: true, text: 'Search started.' };
     } catch (err) {
       note = { ok: false, text: message(err) };
+    } finally {
+      searching = false;
     }
   }
 
@@ -92,7 +97,7 @@
     </div>
     {#if movie.has_file}<p class="muted small">{movie.quality ?? 'Unknown quality'} · {gb(movie.size_on_disk)}</p>{/if}
     <div class="icon-row tight">
-      <IconButton plain icon={icons.search} text="Search" label={`Search for ${movie.title}`} onclick={search} />
+      <IconButton plain icon={icons.search} text="Search" label={`Search for ${movie.title}`} busy={searching} onclick={search} />
       <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${movie.title}: pick the release`}
         onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
       <IconButton plain icon={icons.trash} text="Delete file" label={`Delete the file for ${movie.title}`} tone="danger" disabled={!movie.has_file}

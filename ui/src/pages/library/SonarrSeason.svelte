@@ -29,12 +29,17 @@
   const title = $derived(season === '0' ? 'Specials' : `Season ${season}`);
   const code = (e: Episode) => `S${String(e.season_number).padStart(2, '0')}E${String(e.episode_number).padStart(2, '0')}`;
 
+  let searching = $state<Record<number, boolean>>({});
+
   async function search(e: Episode) {
+    searching[e.id] = true;
     try {
       await post(`/api/instances/${id}/episodes/${e.id}/search`);
       note = { ok: true, text: `Search started for ${code(e)}.` };
     } catch (err) {
       note = { ok: false, text: message(err) };
+    } finally {
+      delete searching[e.id];
     }
   }
 
@@ -100,7 +105,7 @@
             <td class="full">
               <div class="icon-row tight">
                 <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
-                <IconButton plain icon={icons.search} text="Search" label={`Search for ${code(e)}`} onclick={() => search(e)} />
+                <IconButton plain icon={icons.search} text="Search" label={`Search for ${code(e)}`} busy={searching[e.id]} onclick={() => search(e)} />
                 <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${code(e)}: pick the release`} onclick={() => (picking = { url: `/api/instances/${id}/episodes/${e.id}/releases`, title: `${series?.title ?? ''} ${code(e)}`, what: code(e) })} />
                 <IconButton plain icon={icons.trash} text="Delete" label={`Delete the file for ${code(e)}`} tone="danger" disabled={!e.has_file}
                   onclick={() => { deleteError = ''; deleting = e; }} />

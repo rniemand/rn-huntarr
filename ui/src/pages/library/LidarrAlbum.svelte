@@ -35,12 +35,17 @@
     load().catch((e) => (error = message(e)));
   });
 
+  let searching = $state(false);
+
   async function search() {
+    searching = true;
     try {
       await post(`/api/instances/${id}/albums/${albumId}/search`);
       note = { ok: true, text: 'Search started.' };
     } catch (err) {
       note = { ok: false, text: message(err) };
+    } finally {
+      searching = false;
     }
   }
 
@@ -82,7 +87,7 @@
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
     <div class="icon-row tight">
-      <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} onclick={search} />
+      <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
       <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
         onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
       <IconButton plain icon={icons.trash} text="Delete" label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
