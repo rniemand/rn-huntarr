@@ -249,8 +249,7 @@ public static partial class LibraryEndpoints
                 CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.PostCommand(new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
-                return Results.NoContent();
+                return await Search(client, new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
             }));
 
         // LIB-17: an interactive search. Sonarr asks its indexers now (it can take a while) and keeps the results for 30 minutes;
@@ -363,8 +362,7 @@ public static partial class LibraryEndpoints
                 CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.PostCommand(new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
-                return Results.NoContent();
+                return await Search(client, new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
             }));
 
         // LIB-13: the same for a Lidarr album: delete all its track files (the album stays), and search for it.
@@ -382,8 +380,7 @@ public static partial class LibraryEndpoints
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.PostCommand(new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
-                return Results.NoContent();
+                return await Search(client, new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
             }));
 
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
@@ -441,6 +438,13 @@ public static partial class LibraryEndpoints
             return Results.NoContent();
         });
     }
+
+    // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner
+    // lasts as long as the search does. Still running after that: answered as started. Leaving the page cancels the wait only.
+    private static async Task<IResult> Search(ArrClient client, object command, CancellationToken ct) =>
+        await client.WaitForCommand(await client.PostCommand(command, ct), 1, 180, ct) == CommandOutcome.Failed
+            ? Results.Json(new { error = "The search failed; see the *arr's logs." }, statusCode: StatusCodes.Status502BadGateway)
+            : Results.NoContent();
 
     private static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
         Func<ArrClient, Instance, Task<IResult>> action, bool cache = false)

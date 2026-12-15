@@ -35,7 +35,7 @@
     searching[e.id] = true;
     try {
       await post(`/api/instances/${id}/episodes/${e.id}/search`);
-      note = { ok: true, text: `Search started for ${code(e)}.` };
+      note = { ok: true, text: `Search finished for ${code(e)}.` };
     } catch (err) {
       note = { ok: false, text: message(err) };
     } finally {

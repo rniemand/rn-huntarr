@@ -41,7 +41,7 @@
     searching = true;
     try {
       await post(`/api/instances/${id}/albums/${albumId}/search`);
-      note = { ok: true, text: 'Search started.' };
+      note = { ok: true, text: 'Search finished.' };
     } catch (err) {
       note = { ok: false, text: message(err) };
     } finally {

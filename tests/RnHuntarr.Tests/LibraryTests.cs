@@ -104,6 +104,7 @@ public sealed class LibraryTests : IAsyncDisposable
                 """)
             : path == "release" ? Json("{}")
             : path == "command" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "queued"}""")
+            : path == "command/9" ? Json("""{"id": 9, "name": "EpisodeSearch", "status": "completed"}""")
             : path == "artist/2" ? Json(JsonNode.Parse(Artists)![0]!.ToJsonString())
             : path == "album/20" ? Json(JsonNode.Parse(Albums)![1]!.ToJsonString())
             : path == "mediacover/artist/1/poster-500.jpg" ? Image("small")

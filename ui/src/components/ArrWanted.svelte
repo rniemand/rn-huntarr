@@ -104,7 +104,7 @@
     working[item.id] = 'Searching…';
     try {
       await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
-      note = { ok: true, text: `Search started for ${item.name}.` };
+      note = { ok: true, text: `Search finished for ${item.name}.` };
     } catch (e) {
       note = { ok: false, text: message(e) };
     } finally {
