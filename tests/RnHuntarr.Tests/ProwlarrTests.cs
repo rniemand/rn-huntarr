@@ -32,11 +32,13 @@ public sealed class ProwlarrTests : IAsyncDisposable
     private const string DownloadUrl = "http://prowlarr:9696/1/download?apikey=" + Key + "&link=abc";
     private const string SearchResults = """
         [{"guid": "a", "indexerId": 1, "indexer": "NZBgeek", "title": "Old.Release", "size": 1000, "publishDate": "2020-01-01T00:00:00Z",
-          "grabs": 3, "protocol": "usenet", "downloadUrl": "http://prowlarr:9696/1/download?apikey=0123456789abcdef0123456789abcdef&link=old"},
+          "grabs": 3, "protocol": "usenet", "downloadUrl": "http://prowlarr:9696/1/download?apikey=0123456789abcdef0123456789abcdef&link=old",
+          "categories": [{"id": 100045, "name": "HD Movies"}, {"id": 2000, "name": "Movies"}, {"id": 2040, "name": "Movies/HD"}]},
          {"guid": "b", "indexerId": 2, "indexer": "1337x", "title": "Torrent.Release", "size": 2000, "publishDate": "2021-01-01T00:00:00Z",
           "protocol": "torrent", "downloadUrl": "http://prowlarr:9696/2/download?apikey=0123456789abcdef0123456789abcdef&link=t"},
          {"guid": "c", "indexerId": 1, "indexer": "NZBgeek", "title": "New.Release", "size": 3000, "publishDate": "2022-01-01T00:00:00Z",
-          "protocol": "usenet", "downloadUrl": "http://prowlarr:9696/1/download?apikey=0123456789abcdef0123456789abcdef&link=abc"}]
+          "protocol": "usenet", "downloadUrl": "http://prowlarr:9696/1/download?apikey=0123456789abcdef0123456789abcdef&link=abc",
+          "categories": [{"id": 100050, "name": "Emulation"}]}]
         """;
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
@@ -60,6 +62,8 @@ public sealed class ProwlarrTests : IAsyncDisposable
         var results = await Search("some film");
         Assert.Equal(["New.Release", "Old.Release"], results.Select(r => r!["title"]!.GetValue<string>()));
         Assert.Equal(("NZBgeek", 3000L), (results[0]!["indexer"]!.GetValue<string>(), results[0]!["size"]!.GetValue<long>()));
+        // PSRCH-08: the most specific standard category, else the indexer's own
+        Assert.Equal(["Emulation", "Movies/HD"], results.Select(r => r!["category"]!.GetValue<string>()));
         Assert.Contains("query=some film&type=search", Uri.UnescapeDataString(_app.Arr.Requests.Single(r => r.Url.Contains("/search?")).Url));
 
         var cats = await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{sabId}/categories");

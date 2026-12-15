@@ -12,7 +12,8 @@
   let { sab }: { sab: SabInstance } = $props();
 
   // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
-  interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null }
+  interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null;
+    category?: string | null } // category: PSRCH-08
   const categoryKey = 'rn-huntarr.prowlarr.category';
 
   const queryKey = 'rn-huntarr.prowlarr.query';
@@ -74,10 +75,11 @@
     .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
 
   // Click a heading to sort (as LIB-20): size and grabs biggest first, age newest first, text A–Z; a third click returns to newest first.
-  type Column = 'title' | 'indexer' | 'size' | 'grabs' | 'age';
-  const columns: [Column, string][] = [['title', 'Title'], ['indexer', 'Indexer'], ['size', 'Size'], ['grabs', 'Grabs'], ['age', 'Age']];
+  type Column = 'title' | 'category' | 'indexer' | 'size' | 'grabs' | 'age';
+  const columns: [Column, string][] = [['title', 'Title'], ['category', 'Category'], ['indexer', 'Indexer'], ['size', 'Size'], ['grabs', 'Grabs'], ['age', 'Age']];
   const key: Record<Column, (r: Result) => string | number> = {
     title: (r) => r.title.toLowerCase(),
+    category: (r) => (r.category ?? '').toLowerCase(),
     indexer: (r) => r.indexer.toLowerCase(),
     size: (r) => r.size,
     grabs: (r) => r.grabs ?? -1,
@@ -240,6 +242,7 @@
                 {r.title}
                 {#if r.sent_at}<span class="badge warn" title={`Sent to SABnzbd ${new Date(r.sent_at).toLocaleString()}`}>Sent {age(r.sent_at) === 'today' ? 'today' : `${age(r.sent_at)} ago`}</span>{/if}
               </td>
+              <td class="muted">{r.category ?? '—'}</td>
               <td class="muted">{r.indexer}</td>
               <td class="muted nowrap">{bytes(r.size)}</td>
               <td class="muted">{r.grabs ?? '—'}</td>

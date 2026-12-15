@@ -667,6 +667,11 @@ Also in S28:
 - **Build:** `/api/prowlarr/categories` also reads `indexer` and appends the enabled usenet indexers' custom categories (ids 100000+), one per id.
 - **Done when:** `ProwlarrTests` cover the merged list (shared id, disabled and torrent indexers left out); full suite passes.
 
+### S94 Category column in Prowlarr search results
+- **Spec:** PSRCH-08
+- **Build:** `Category` on `SearchResult` (`ReleaseCategory` picks from the release's `categories`); a sortable Category column in `ProwlarrSearch.svelte`.
+- **Done when:** `ProwlarrTests` cover the pick order; UI build passes; the column checked in the browser against a stand-in Prowlarr.
+
 ---
 
 ## Notes
