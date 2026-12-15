@@ -5,6 +5,8 @@
   import { every } from '../lib/refresh.svelte';
   import ConnectionForm from '../components/ConnectionForm.svelte';
   import RefreshForm from '../components/RefreshForm.svelte';
+  import Tabs from '../components/Tabs.svelte';
+  import * as icons from '../lib/icons';
 
   // The *arrs Profilarr syncs to, from its status (Profilarr's /api/v1/status).
   interface Sync { configured: boolean; status: string; last_synced_at: string | null }
@@ -20,16 +22,33 @@
   statusPoll.run();
   onDestroy(statusPoll.start());
 
+  // UI-08: tabs as on the other app pages; Synced apps once Profilarr is set up. Panels are hidden, not removed, so
+  // unsaved edits survive switching tabs.
+  let tab = $state<'connection' | 'synced' | 'refresh'>('connection');
+  const tabs = $derived([
+    ['connection', 'Connection'] as const,
+    ...(status?.configured ? [['synced', 'Synced apps'] as const] : []),
+    ['refresh', 'Refresh'] as const,
+  ]);
+  $effect(() => {
+    if (!tabs.some(([id]) => id === tab)) tab = 'connection'; // Synced apps went away (Profilarr cleared)
+  });
+
   const tones: Record<string, string> = { idle: 'good', pending: 'warn', in_progress: 'warn', failed: 'bad' };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'never');
 </script>
 
 <div class="page-head"><h1>Profilarr</h1></div>
 
-<ConnectionForm slug="profilarr" name="Profilarr v2" placeholder="http://host:6868" onsaved={loadStatus}
-  keyHelp="Create one in Profilarr under Settings → Security, with at least read access to System." />
+<Tabs {tabs} bind:active={tab} label="Profilarr settings" icons={{ refresh: icons.refresh }} />
+
+<div role="tabpanel" id="panel-connection" aria-labelledby="tab-connection" hidden={tab !== 'connection'}>
+  <ConnectionForm slug="profilarr" name="Profilarr v2" placeholder="http://host:6868" onsaved={loadStatus}
+    keyHelp="Create one in Profilarr under Settings → Security, with at least read access to System." />
+</div>
 
 {#if status?.configured}
+  <div role="tabpanel" id="panel-synced" aria-labelledby="tab-synced" hidden={tab !== 'synced'}>
   <section class="card instance">
     <header><h2>Synced apps</h2></header>
     {#if !status.online}
@@ -56,9 +75,12 @@
       </div>
     {/if}
   </section>
+  </div>
 {/if}
 
-<RefreshForm id="profilarr" fields={[['profilarr_status_refresh', 'Status', 'The Profilarr card on Home and the synced apps here.']]} />
+<div role="tabpanel" id="panel-refresh" aria-labelledby="tab-refresh" hidden={tab !== 'refresh'}>
+  <RefreshForm id="profilarr" fields={[['profilarr_status_refresh', 'Status', 'The Profilarr card on Home and the synced apps here.']]} />
+</div>
 
 {#snippet state(managed: boolean, sync: string, at: string | null, detail = '')}
   {#if managed}
