@@ -682,6 +682,11 @@ Also in S28:
 - **Build:** `Id` on `SentRelease` and `DELETE /api/prowlarr/sent/{id}`; a delete button per row in `ProwlarrSent.svelte`; smaller row buttons in the History tab of `ProwlarrSearch.svelte`.
 - **Done when:** `ProwlarrTests` cover the delete (record gone, title no longer flagged, 404 after); UI build passes; both checked in the browser.
 
+### S97 Uniform bare-icon row buttons
+- **Spec:** UI-14
+- **Build:** one `:is(td, [role='tabpanel']) .icon-btn` rule set in `app.css` (with the touch-size override); the per-component size overrides in `ArrWanted`, `RadarrDiscover`, `ProwlarrSearch` and `ProwlarrSent` removed, and the SABnzbd-only table rule folded in.
+- **Done when:** UI build passes; every row button on Home measures the same size with no background or border (desktop and mobile), checked in the browser.
+
 ---
 
 ## Notes

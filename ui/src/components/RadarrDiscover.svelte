@@ -135,8 +135,6 @@
   .opts input { flex: 1; min-width: 10rem; padding-block: 0.2rem; }
   .disc td { padding-block: 0.15rem; }
   .disc .badge { margin-left: 0.35rem; }
-  .disc :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
-  @media (pointer: coarse) { .disc :global(.icon-btn) { width: 40px; height: 40px; } } /* MOB-07 */
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
   /* MOB-05: on narrow screens the actions go on their own line */
@@ -146,7 +144,6 @@
     .disc td { border: none; }
     .disc .name { flex: 1; }
     .disc .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
-    .disc :global(.icon-btn:has(.icon-text)) { width: auto; }
   }
   .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
   .spacer { flex: 1; }

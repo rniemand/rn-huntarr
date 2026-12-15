@@ -124,8 +124,19 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
   .icon-btn .icon-text { display: inline; font-size: 0.8rem; white-space: nowrap; }
 }
 .icon-row.tight { gap: 0.1rem; }
-.cap .icon-btn, .sab td .icon-btn { width: 1.5rem; height: 1.5rem; vertical-align: middle; } /* inline in a line of text or a table row */
-.cap .icon-btn .icon, .sab td .icon-btn .icon { width: 0.8rem; height: 0.8rem; }
+.cap .icon-btn { width: 1.5rem; height: 1.5rem; vertical-align: middle; } /* inline in a line of text */
+.cap .icon-btn .icon { width: 0.8rem; height: 0.8rem; }
+/* UI-14: every button in a table row or a tab panel is the bare icon (no border, background or padding), one size, its
+   colour saying what it does: muted, red for destructive (danger), accent for the main action (primary); hover brightens. */
+:is(td, [role='tabpanel']) .icon-btn { width: 1.5rem; height: 1.5rem; padding: 0; vertical-align: middle; border-color: transparent; background: transparent; color: var(--muted); text-decoration: none; }
+:is(td, [role='tabpanel']) .icon-btn.danger { color: var(--error); }
+:is(td, [role='tabpanel']) .icon-btn.primary { color: var(--accent); }
+:is(td, [role='tabpanel']) .icon-btn:disabled { opacity: 0.4; }
+@media not ((hover: none) and (pointer: coarse)) {
+  :is(td, [role='tabpanel']) .icon-btn:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--accent); }
+  :is(td, [role='tabpanel']) .icon-btn.danger:hover:not(:disabled) { color: color-mix(in srgb, var(--error) 70%, var(--text)); }
+}
+@media (max-width: 600px) { :is(td, [role='tabpanel']) .icon-btn:has(.icon-text) { width: auto; padding: 0; } } /* MOB-05 labels: icon + text, still bare */
 /* Bootstrap's Tooltip JS, styled here instead of importing Bootstrap's CSS (which would restyle the whole app). */
 .tooltip { position: absolute; z-index: 1080; font-size: 0.8rem; line-height: 1.35; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
 .tooltip.show { opacity: 1; }
@@ -358,8 +369,8 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   input:not([type='checkbox'], [type='radio']), select, textarea { font-size: 16px; } /* MOB-15: under 16 px iOS Safari zooms in on focus */
   .icon-btn:not(:has(.icon-text)) { width: 44px; }
   .icon-btn { height: 44px; }
-  .icon-btn.plain, .cap .icon-btn, .sab td .icon-btn, .sidebar .user .icon-btn { height: 40px; }
-  .icon-btn.plain:not(:has(.icon-text)), .cap .icon-btn:not(:has(.icon-text)), .sab td .icon-btn:not(:has(.icon-text)),
+  .icon-btn.plain, .cap .icon-btn, :is(td, [role='tabpanel']) .icon-btn, .sidebar .user .icon-btn { height: 40px; }
+  .icon-btn.plain:not(:has(.icon-text)), .cap .icon-btn:not(:has(.icon-text)), :is(td, [role='tabpanel']) .icon-btn:not(:has(.icon-text)),
     .sidebar .user .icon-btn { width: 40px; }
   .icon-row.tight { gap: 0.35rem; }
   .menu { min-height: 44px; min-width: 44px; }

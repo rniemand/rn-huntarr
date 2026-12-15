@@ -321,16 +321,12 @@
   .phistory, .psent { margin-top: 0.5rem; }
   .clear-history { margin-top: 0.6rem; }
   .phistory .table-wrap { max-height: 16rem; overflow: auto; margin-top: 0.4rem; }
-  /* compact row buttons, as on the Missing and Upgrades tabs */
   .phistory td { padding-block: 0.15rem; }
-  .phistory :global(td .icon-btn) { width: 1.6rem; height: 1.6rem; }
-  @media (pointer: coarse) { .phistory :global(td .icon-btn) { width: 40px; height: 40px; } } /* MOB-07 */
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
   .title .badge { margin-left: 0.35rem; }
   .nowrap { white-space: nowrap; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
-  .presults :global(.icon-btn:has(.icon-text)) { width: auto; }
   .presults thead th { position: sticky; top: 0; background: var(--panel); }
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
   th[aria-sort='ascending'] button::after { content: ' ▲'; }

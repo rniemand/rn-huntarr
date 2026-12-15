@@ -66,6 +66,4 @@
   .nowrap { white-space: nowrap; }
   .sent { max-height: 22rem; overflow: auto; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
-  .sent :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
-  @media (pointer: coarse) { .sent :global(.icon-btn) { width: 40px; height: 40px; } } /* MOB-07 */
 </style>

@@ -200,8 +200,6 @@
   th[aria-sort='descending'] button::after { content: ' ▼'; }
   /* Compact rows: the icon button sets the row height, so shrink it here. */
   .upg td { padding-block: 0.15rem; }
-  .upg :global(.icon-btn) { width: 1.6rem; height: 1.6rem; }
-  @media (pointer: coarse) { .upg :global(.icon-btn) { width: 40px; height: 40px; } } /* MOB-07 */
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
   /* MOB-05: on narrow screens the labelled actions go on their own line under the name and date. */
@@ -210,7 +208,6 @@
     .upg th, .upg td { border: none; }
     .upg .name { flex: 1; }
     .upg .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
-    .upg :global(.icon-btn:has(.icon-text)) { width: auto; } /* room for the label */
   }
   .item-name { word-break: break-word; }
   .nr { margin-left: 0.4rem; }

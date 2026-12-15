@@ -499,6 +499,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-10** The sidebar footer links to the GitHub project (https://github.com/rniemand/rn-huntarr) and the Docker Hub image (https://hub.docker.com/repository/docker/niemandr/rn-huntarr), opened in a new tab (`rel="noopener noreferrer"`).
 - **UI-11** Modals are static (`components/Modal.svelte`): only the close button or the form's Cancel shut them; Escape and clicks outside do nothing. Their content is recreated on each open.
 - **UI-13** A sidebar footer button switches between the dark and light themes; the choice is kept in the browser (`localStorage`), and dark stays the default (UI-05).
+- **UI-14** (S97, at the user's request) Every icon button in a table row or a tab panel (the Home cards' tabs, SABnzbd's queue, the Prowlarr search, library tables) is the bare icon: no border, background or padding, one size (1.5rem; 40 px on touch screens, MOB-07), muted, red for destructive actions, accent for the main one; hover turns it the accent colour. One rule in `app.css`; components don't size their own row buttons. Card header icon rows keep their bordered buttons.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
