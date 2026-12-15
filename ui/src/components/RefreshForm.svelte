@@ -4,6 +4,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { refreshDefaults, setRefresh, type RefreshKey } from '../lib/refresh.svelte';
   import Help from './Help.svelte';
+  import * as icons from '../lib/icons';
 
   // REFRESH-01: an app's Refresh section; how often the UI reloads that app's data. Saved in the general settings.
   let { id, fields }: { id: string; fields: [RefreshKey, string, string][] } = $props();
@@ -48,7 +49,7 @@
 </script>
 
 <section class="card instance">
-  <header><h2>Refresh</h2></header>
+  <header><h2><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.refresh}")`}></span> Refresh</h2></header>
   <p class="muted small">How often, in seconds, the pages reload this data while it is on screen.</p>
   {#if base}
     <form onsubmit={save}>
@@ -74,3 +75,7 @@
     <p class="error small">{note.text}</p>
   {/if}
 </section>
+
+<style>
+  h2 .icon { color: var(--accent); vertical-align: -0.125em; }
+</style>

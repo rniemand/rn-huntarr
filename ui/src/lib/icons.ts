@@ -10,6 +10,7 @@ export { default as open } from 'bootstrap-icons/icons/box-arrow-up-right.svg?ur
 export { default as runNow } from 'bootstrap-icons/icons/lightning-charge-fill.svg?url';
 export { default as pause } from 'bootstrap-icons/icons/pause-fill.svg?url';
 export { default as play } from 'bootstrap-icons/icons/play-fill.svg?url';
+export { default as refresh } from 'bootstrap-icons/icons/arrow-repeat.svg?url';
 export { default as reset } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';
 export { default as importFolder } from 'bootstrap-icons/icons/box-arrow-in-down.svg?url';
 export { default as monitored } from 'bootstrap-icons/icons/bookmark-fill.svg?url';

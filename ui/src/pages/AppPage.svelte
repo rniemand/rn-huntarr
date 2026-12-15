@@ -10,6 +10,7 @@
   import RefreshForm from '../components/RefreshForm.svelte';
   import InstanceCard from '../components/InstanceCard.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import * as icons from '../lib/icons';
 
   // UI-02: app defaults plus one card per instance (CFG-04: at most 9). UI-08: one tab per instance, then App defaults.
   const MAX_INSTANCES = 9;
@@ -117,7 +118,7 @@
     <p class="muted">{appTitles[app]} is not configured. Add an instance to start hunting.</p>
   {/if}
 
-  <Tabs {tabs} bind:active={tab} label={`${appTitles[app]} instances`} />
+  <Tabs {tabs} bind:active={tab} label={`${appTitles[app]} instances`} icons={{ refresh: icons.refresh }} />
   <!-- Panels are hidden, not removed, so unsaved edits survive switching tabs. -->
   {#each instances as instance (instance.id)}
     <div role="tabpanel" id={`panel-${instance.id}`} aria-labelledby={`tab-${instance.id}`} hidden={tab !== instance.id}>
