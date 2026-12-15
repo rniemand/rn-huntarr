@@ -220,6 +220,16 @@ public static partial class LibraryEndpoints
                 return Results.NoContent();
             }));
 
+        // LIB-27: removes the show from Sonarr and deletes its folder and files from disk. No import list exclusion, so a list
+        // can add it again. The UI asks first.
+        app.MapDelete("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct);
+                return Results.NoContent();
+            }));
+
         // A manual search: not counted against the hourly cap and not written to History, like a search started in Sonarr.
         app.MapPost("/api/instances/{id:guid}/episodes/{episodeId:int}/search", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>

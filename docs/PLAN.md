@@ -642,6 +642,11 @@ Also in S28:
 - **Build:** `SabnzbdClient` reads, saves and deletes categories through `get_config`/`set_config`/`del_config`; three `category-settings` endpoints; `SabnzbdCategories.svelte` as a third tab of the Home SABnzbd card.
 - **Done when:** `SabnzbdTests` cover listing, the calls sent, validation and a locked config; UI build passes; add, edit, remove and the Default category checked in the browser against a stand-in SABnzbd.
 
+### S89 Delete a Sonarr show with its files
+- **Spec:** LIB-27
+- **Build:** `DELETE /api/instances/{id}/series/{seriesId}` in `LibraryEndpoints`; a Delete button and confirmation `Modal` on `SonarrShow.svelte`.
+- **Done when:** `LibraryTests` cover the call sent and the Sonarr-only check; UI build passes; cancel and confirm checked in the browser against a stand-in Sonarr.
+
 ---
 
 ## Notes
