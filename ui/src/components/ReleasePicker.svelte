@@ -88,7 +88,7 @@
 <Modal wide bind:open={() => search !== null, (v) => { if (!v) search = null; }} title={`Releases for ${search?.title ?? ''}`}>
   {#if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if releases === null}
-    {#if !error}<p class="muted" role="status">Searching {app}'s indexers… this can take a minute.</p>{/if}
+    {#if !error}<p class="muted searching" role="status"><span class="spinner" aria-hidden="true"></span>Searching {app}'s indexers… this can take a minute.</p>{/if}
   {:else if shown === null || shown.length === 0}
     <p class="muted">No releases found.</p>
   {:else}
@@ -165,4 +165,5 @@
     .releases .grab { flex-basis: 100%; margin-top: 0.4rem; }
     .releases .grab :global(.icon-btn) { width: 100%; height: 44px; border: 1px solid var(--border); }
   }
+  .searching { display: flex; align-items: center; gap: 0.5rem; }
 </style>
