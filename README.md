@@ -9,43 +9,20 @@
 [![Docker Hub](https://img.shields.io/docker/pulls/niemandr/rn-huntarr?logo=docker&label=docker%20pulls)](https://hub.docker.com/repository/docker/niemandr/rn-huntarr)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-RnHuntarr keeps your *arr apps searching for **missing** and **upgradable** media, a little at a time, so your
-indexers don't get hammered. It's a from-scratch replacement for Huntarr, built with .NET 10 and Svelte 5, and runs
-as a single small Docker container.
+RnHuntarr keeps Sonarr, Radarr and Lidarr searching for **missing** and **upgradable** media, a little at a time, so
+your indexers don't get hammered. It also puts your SABnzbd queue, Prowlarr search and Profilarr sync status on one
+dashboard. It runs as a single small Docker container.
 
 ![Home dashboard](docs/images/home.png)
 
-## Supported apps
+## Contents
 
-| App | What RnHuntarr does |
-|---|---|
-| **Sonarr** (v3 API) | Searches missing and cutoff-unmet episodes, as episodes, season packs or whole shows |
-| **Radarr** (v3 API) | Searches missing and cutoff-unmet films, by release date type |
-| **Lidarr** (v1 API) | Searches missing and cutoff-unmet albums, by album or by artist |
-| **SABnzbd** | Shows the download queue and download totals on Home; pause and resume the queue or one item |
-
-Up to 9 instances of each, each with its own settings.
-
-## Features
-
-- **Steady, gentle hunting**: a set number of items per cycle, a wait between cycles, an hourly search cap and a
-  download-queue limit, per instance.
-- **No repeat searches**: an item is skipped for a set number of hours after it was searched.
-- **Live dashboard**: connection status, hunt counters, hourly cap usage and library counts (missing, cutoff
-  unmet, upcoming, queued) for every instance, with each app's recent searches one tab away.
-- **Scheduling**: pause, resume or change the API limit at set times, for everything, one app or one instance.
-- **Daily download limit**: on a capped connection, stop searching for the rest of the day once SABnzbd has
-  downloaded a set number of GB (Settings → General → Downloads; 0 = off). Searching resumes at midnight.
-- **Automatic import**: give an instance an import folder and its Home row gets a button that asks Sonarr, Radarr
-  or Lidarr to scan that folder and import what it finds.
-- **History and logs**: a searchable record of every item searched, and live, filterable logs.
-- **Secure by default**: one local account with optional two-factor sign-in (TOTP); or skip sign-in on your home
-  network, or behind your own SSO proxy.
-
-| App settings | History |
-|---|---|
-| ![Sonarr settings](docs/images/sonarr.png) | ![History](docs/images/history.png) |
-| ![Lidarr settings](docs/images/lidarr.png) | ![SABnzbd settings](docs/images/sabnzbd.png) |
+- [Quick start](#quick-start) (5 minutes)
+- [First run](#first-run)
+- [Features](#features)
+- [Configuration](#configuration)
+- [Updating and backups](#updating-and-backups)
+- [Running from source](#running-from-source)
 
 ## Quick start
 
@@ -73,21 +50,163 @@ Up to 9 instances of each, each with its own settings.
    docker compose up -d
    ```
 
-3. Open <http://localhost:9705>, create your account, then add your instances under **Apps** (URL and API key,
-   then **Test connection**).
+3. Open <http://localhost:9705> (or `http://<your-server>:9705`) and follow [First run](#first-run).
 
-Everything RnHuntarr stores (database, keys, logs) lives in `./config`.
+Everything RnHuntarr stores (database, settings, logs) lives in `./config`.
 
-<details>
-<summary>More Docker options</summary>
+## First run
 
-- `PORT` changes the port the app listens on (default `9705`).
-- Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as `./config` is already writable by
-  that user.
-- The image has a `/ping` health check.
-- To build the image from source, use the repository's `docker-compose.yml` (`build: .`).
+**1. Create your account.** The setup page asks for a user name and password, then who has to sign in:
 
-</details>
+| Sign-in mode | Use it when |
+|---|---|
+| **Login** (recommended) | Everyone signs in. |
+| **Local bypass** | No sign-in from your home network; anyone else signs in. |
+| **No login** | RnHuntarr sits behind a reverse proxy that does its own sign-in (Authelia, Authentik, …). |
+
+You can then turn on two-factor sign-in with any authenticator app, or skip it and do it later on the **User** page.
+
+**2. Connect your apps.** Each app has its own page under **Apps** in the sidebar. Enter the URL and API key, press
+**Test connection**, then **Save**. The connection test uses the URL as RnHuntarr's container sees it, so use the
+host name or IP your other containers use, not `localhost`.
+
+| App | URL example | Where to find the API key |
+|---|---|---|
+| Sonarr | `http://sonarr:8989` | Sonarr → Settings → General → Security |
+| Radarr | `http://radarr:7878` | Radarr → Settings → General → Security |
+| Lidarr | `http://lidarr:8686` | Lidarr → Settings → General → Security |
+| SABnzbd | `http://sabnzbd:8080` | SABnzbd → Config → General → Security |
+| Prowlarr | `http://prowlarr:9696` | Prowlarr → Settings → General → Security |
+| Profilarr (v2) | `http://profilarr:6868` | Profilarr → Settings → Security (read access to System is enough) |
+
+Every app is optional: add only the ones you run. If you use a URL base (e.g. `/sonarr`), include it in the URL.
+
+**3. Done.** Hunting starts straight away with gentle defaults: one missing item per instance every 15 minutes, and
+at most 20 searches an hour. Watch it on **Home**, and raise the numbers once you're happy
+(see [Configuration](#configuration)).
+
+![Sonarr instance settings](docs/images/sonarr.png)
+
+## Features
+
+**Hunting (Sonarr, Radarr, Lidarr)**
+
+- Searches missing and below-cutoff items a few at a time, with a wait between cycles, an hourly search cap and an
+  optional download-queue limit, per instance.
+- Doesn't search the same item again for a set time (a week by default).
+- Searches Sonarr by episode, season pack or whole show; Radarr by physical, digital or cinema release; Lidarr by
+  album or artist.
+- Skips monitored-only and unreleased items if you want it to (both on by default).
+- Up to 9 instances of each app, each with its own settings.
+
+**Dashboard**
+
+- One card per app showing connection status, next cycle, hunt counters, hourly-cap use and library counts (missing,
+  upgrades, upcoming, queued).
+- Each card has tabs for history, missing, upgrades and the app's own logs. You can search, ignore or open any item
+  from there.
+- See each app's download queue, with the reason when an import is stuck.
+- Quick buttons to open the app, its release calendar or library, run a cycle now, pause, or start an import.
+- Reorder and collapse the cards; your layout is remembered in the browser.
+- Works on phones: the layout reflows and long button rows scroll sideways.
+
+**Downloads**
+
+- **SABnzbd:** shows the live queue, a filterable history and download totals. Pause or resume the queue or one
+  item.
+- **Daily download limit:** on a capped connection, hunting stops for the day once SABnzbd has downloaded a set
+  number of GB.
+- **Automatic import:** give an instance an import folder and its card gets a button that asks the app to scan and
+  import it.
+
+**Prowlarr search**
+
+- Search your indexers by text, category or indexer, then send a result straight to SABnzbd.
+- Releases you've already sent are marked, so you don't download the same thing twice. Recent searches and sent
+  releases each have their own tab.
+
+![Prowlarr search](docs/images/prowlarr.png)
+
+**Everything else**
+
+- **Library browser:** browse your shows, films and artists, and view each app's release calendar.
+- **Scheduling:** pause, resume or change the API limit at set times, for everything, one app or one instance.
+- **History and logs:** a searchable record of every item searched, and live, filterable logs.
+- **Profilarr:** shows which quality profiles are synced to which app, and when.
+- **Secure by default:** one local account with optional two-factor sign-in. API keys are stored but never sent back
+  to the browser.
+
+| History | On a phone |
+|---|---|
+| ![History](docs/images/history.png) | <img src="docs/images/mobile.png" alt="Home on a phone" width="300"> |
+
+## Configuration
+
+Everything is configured in the UI and saved in `./config`; there are no config files to edit.
+
+### Docker
+
+| Variable | Default | What it does |
+|---|---|---|
+| `TZ` | `UTC` | Time zone for logs, hourly caps, schedules and the daily download limit. |
+| `PUID` / `PGID` | `1000` | User and group that own `./config`. The app never runs as root. |
+| `PORT` | `9705` | Port the app listens on inside the container. |
+
+Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as `./config` is already writable by
+that user. The image has a `/ping` health check.
+
+### Hunting, per instance (Sonarr, Radarr, Lidarr)
+
+Each instance has these settings. **App defaults** holds the values new instances start with.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Missing per cycle | `1` | Missing items searched each cycle (0 turns missing searches off). |
+| Upgrades per cycle | `0` | Below-cutoff items searched each cycle (0 turns upgrades off). |
+| Seconds between cycles | `900` | Wait between cycles (60 s to 7 days). |
+| Hourly search cap | `20` | Most search commands an hour; protects your indexers. |
+| Max download queue | general setting | Skip a cycle while the download queue holds this many items (-1 = off). |
+| Monitored only | on | Only search monitored items. |
+| Skip future releases | on | Skip items that aren't released yet. |
+| Missing / upgrade mode | per app | Sonarr: episodes, season packs or shows. Lidarr: album or artist. Radarr: which release date counts. |
+| Import folder | empty | Folder the import button asks the app to scan, as the app sees it. |
+
+### General (Settings page)
+
+| Setting | Default | What it does |
+|---|---|---|
+| Search an item again after | `168` hours | How long an item is left alone after it was searched. |
+| Daily download limit | `0` GB (off) | Stop hunting for the day once SABnzbd has downloaded this much. Resumes at midnight. |
+| Max download queue | `-1` (off) | Default for instances that don't set their own. |
+| Keep history for | `90` days | How long the search history is kept. |
+| API timeout | `120` seconds | How long to wait for an app to answer. |
+| Verify SSL certificates | on | Turn off for apps with self-signed certificates. |
+| Trusted proxy IPs/CIDRs | empty | Reverse proxies allowed to pass on the real client address. |
+| Enable verbose logging | off | More detailed logs, switched on live. |
+
+### Refresh intervals
+
+Each app page has a **Refresh** tab that sets how often the UI reloads that app's data while it's on screen.
+
+| App | Defaults |
+|---|---|
+| Sonarr, Radarr, Lidarr | status 30 s, library counts 60 s, download queue 30 s |
+| SABnzbd | queue 3 s, download totals 15 s, history 30 s |
+| Prowlarr | status 30 s, sent list 30 s |
+| Profilarr | status 30 s |
+
+### Scheduling
+
+The **Scheduling** page runs actions at set times: pause or resume hunting, or change the hourly cap. Each one
+applies to everything, one app or one instance. Times use the container's `TZ`.
+
+## Updating and backups
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Database changes are applied automatically on start. To back up, copy `./config` while the container is stopped.
 
 ## Running from source
 
@@ -99,7 +218,8 @@ dotnet run --project src/RnHuntarr          # API and UI on http://localhost:970
 ```
 
 For UI work with hot reload, keep the app running, run `npm run dev` in `ui/` and open <http://localhost:5173>
-(it proxies `/api` to the app).
+(it proxies `/api` to the app). To build the Docker image yourself, use the repository's `docker-compose.yml`
+(`build: .`).
 
 ## Contributing
 
