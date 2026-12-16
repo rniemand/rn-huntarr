@@ -7,6 +7,7 @@
   import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
+  import PlayerBar from './components/PlayerBar.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -117,5 +118,6 @@
 
   <main class="content" inert={menuOpen && narrow.current}>
     {@render children()}
+    <PlayerBar />
   </main>
 </div>

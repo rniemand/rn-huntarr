@@ -7,9 +7,11 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
+  import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
 
   // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
-  // PLAY-01: a downloaded track plays in the bar below the list, then the next downloaded one.
+  // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
+  // tracks and the whole album can also be added to the end of the queue.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean;
     track_file_id: number }
 
@@ -70,30 +72,21 @@
     }
   }
 
-  let playing = $state<Track | null>(null);
-  let paused = $state(true);
-  let playError = $state('');
   const playable = $derived(tracks?.filter((t) => t.has_file && t.track_file_id > 0) ?? []);
+  const toItem = (t: Track) => entry({
+    instanceId: id, trackFileId: t.track_file_id, title: t.title ?? 'Track', artist: artistName, album: album?.title ?? '',
+    albumUrl: `/lidarr/${id}/${artistId}/${albumId}`, cover: album ? cover(id, album.images, 'cover') : null,
+  });
+  // The track the player is on, if it's one of this album's.
+  const playingHere = (t: Track) => current()?.instanceId === id && current()?.trackFileId === t.track_file_id;
 
+  // Play on a track: the album from that track on becomes the queue; on the playing track: pause / resume.
   function play(t: Track) {
-    playError = '';
-    if (playing?.id === t.id) paused = !paused;
-    else [playing, paused] = [t, false];
+    if (playingHere(t)) player.paused = !player.paused;
+    else playNow(playable.map(toItem), playable.indexOf(t));
   }
-  function next() {
-    const i = playable.findIndex((t) => t.id === playing?.id);
-    if (i >= 0 && i + 1 < playable.length) play(playable[i + 1]);
-  }
-  // The <audio> element can't read the JSON error, so ask the endpoint once to say why the file wouldn't play.
-  async function failed() {
-    if (!playing) return;
-    try {
-      const r = await fetch(`/api/instances/${id}/trackfiles/${playing.track_file_id}/stream`, { headers: { Range: 'bytes=0-0' } });
-      playError = r.ok ? 'Your browser can\'t play this file.' : ((await r.json().catch(() => null))?.error ?? `Can't play this file (${r.status}).`);
-    } catch (e) {
-      playError = message(e);
-    }
-    paused = true;
+  function queued(text: string) {
+    note = { ok: true, text };
   }
 
   const length = (ms: number) => (ms > 0 ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}` : '—');
@@ -115,6 +108,11 @@
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
     <div class="icon-row tight">
+      {#if playable.length}
+        <IconButton plain icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
+        <IconButton plain icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
+          onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
+      {/if}
       <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
       <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
         onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
@@ -128,12 +126,16 @@
       <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Length</th><th>Status</th></tr></thead>
       <tbody>
         {#each tracks as t (t.id)}
-          {@const current = playing?.id === t.id}
-          <tr class:current>
+          {@const here = playingHere(t)}
+          {@const on = here && !player.paused}
+          <tr class:current={here}>
             <td class="play">
               {#if t.has_file && t.track_file_id > 0}
-                <IconButton icon={current && !paused ? icons.pause : icons.play} label={`${current && !paused ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`}
-                  onclick={() => play(t)} />
+                <span class="track-actions">
+                  <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`} onclick={() => play(t)} />
+                  <IconButton plain icon={icons.add} label={`Add ${t.title ?? 'this track'} to the queue`}
+                    onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
+                </span>
               {/if}
             </td>
             <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
@@ -147,16 +149,6 @@
       </tbody>
     </table>
   </div>
-  {#if playing}
-    <div class="card player" role="region" aria-label="Player">
-      <span class="small"><strong>{playing.title ?? 'Track'}</strong> <span class="muted">· {artistName} – {album.title}</span></span>
-      {#key playing.id}
-        <audio controls autoplay preload="metadata" bind:paused src={`/api/instances/${id}/trackfiles/${playing.track_file_id}/stream`}
-          onended={next} onerror={failed}></audio>
-      {/key}
-      {#if playError}<p class="error small" role="alert">{playError}</p>{/if}
-    </div>
-  {/if}
 {/if}
 
 <ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
@@ -174,8 +166,7 @@
 </Modal>
 
 <style>
-  .play { width: 1%; }
+  .play { width: 1%; white-space: nowrap; }
+  .track-actions { display: inline-flex; }
   tr.current td { font-weight: 600; }
-  .player { position: sticky; bottom: 0; display: grid; gap: 0.35rem; margin-top: 0.75rem; padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
-  .player audio { width: 100%; }
 </style>

@@ -1,0 +1,104 @@
+<script lang="ts">
+  import { player, current, save, next, previous, playAt, remove, move, clear } from '../lib/player.svelte';
+  import * as icons from '../lib/icons';
+  import IconButton from './IconButton.svelte';
+
+  // PLAY-02: the app-wide player, docked at the bottom of every page while the queue has tracks. It sits in the layout,
+  // so navigating doesn't stop the music.
+  let audio = $state<HTMLAudioElement>();
+  let showQueue = $state(false);
+  let savedAt = 0;
+  const track = $derived(current());
+  // Other bars docked at the bottom (Settings' save bar) sit above the player: --player-height is its height, or 0.
+  let height = $state(0);
+  $effect(() => {
+    document.documentElement.style.setProperty('--player-height', `${track ? height : 0}px`);
+  });
+
+  // Back where it was after a reload; later loads start at 0 (go() resets position).
+  function loaded() {
+    if (audio && player.position > 0) audio.currentTime = player.position;
+    player.position = 0;
+  }
+  function progress() {
+    if (audio && Date.now() - savedAt > 5000) {
+      savedAt = Date.now();
+      save(audio.currentTime);
+    }
+  }
+  // <audio> can't read the endpoint's JSON error, so ask for one byte to learn why the file wouldn't play.
+  async function failed() {
+    if (!track) return;
+    player.paused = true;
+    try {
+      const r = await fetch(`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`, { headers: { Range: 'bytes=0-0' } });
+      player.error = r.ok ? "Your browser can't play this file." : ((await r.json().catch(() => null))?.error ?? `Can't play this file (${r.status}).`);
+    } catch {
+      player.error = "Can't reach RnHuntarr.";
+    }
+  }
+</script>
+
+{#if track}
+  <div class="card player" role="region" aria-label="Player" bind:offsetHeight={height}>
+    {#if showQueue}
+      <div class="queue">
+        <div class="queue-head">
+          <strong class="small">Queue · {player.queue.length} {player.queue.length === 1 ? 'track' : 'tracks'}</strong>
+          <button type="button" class="small" onclick={clear}>Clear queue</button>
+        </div>
+        <ol>
+          {#each player.queue as q, i (q.key)}
+            <li class:current={i === player.index}>
+              <button type="button" class="link" onclick={() => playAt(i)} aria-current={i === player.index || undefined}>
+                {q.title} <span class="muted">· {q.artist}</span>
+              </button>
+              <span class="row-actions">
+                <IconButton plain icon={icons.moveUp} label={`Move ${q.title} up`} disabled={i === 0} onclick={() => move(i, -1)} />
+                <IconButton plain icon={icons.moveDown} label={`Move ${q.title} down`} disabled={i === player.queue.length - 1} onclick={() => move(i, 1)} />
+                <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => remove(i)} />
+              </span>
+            </li>
+          {/each}
+        </ol>
+      </div>
+    {/if}
+    <div class="now">
+      {#if track.cover}<img src={track.cover} alt="" />{/if}
+      <div class="what small">
+        <strong>{track.title}</strong>
+        <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
+      </div>
+      <div class="controls">
+        <IconButton icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
+        <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
+        <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
+        <IconButton icon={icons.queue} label={showQueue ? 'Hide the queue' : 'Show the queue'} onclick={() => (showQueue = !showQueue)} />
+      </div>
+      {#key track.key}
+        <audio bind:this={audio} bind:paused={player.paused} controls preload="metadata" autoplay={!player.paused}
+          src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
+          onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={next} onerror={failed}></audio>
+      {/key}
+    </div>
+    {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+  </div>
+{/if}
+
+<style>
+  .player { position: sticky; bottom: 0; z-index: 5; margin-top: 1rem; display: grid; gap: 0.5rem;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.15); }
+  .now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .now img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; }
+  .what { display: grid; min-width: 8rem; flex: 1; }
+  .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .controls { display: flex; gap: 0.25rem; }
+  audio { flex: 2 1 16rem; min-width: 12rem; height: 2.25rem; }
+  .queue { max-height: 40vh; overflow-y: auto; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+  .queue-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem; }
+  .queue ol { margin: 0; padding-left: 1.75rem; }
+  .queue li { display: flex; align-items: center; gap: 0.5rem; }
+  .queue li.current { font-weight: 600; }
+  .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; cursor: pointer; }
+  .row-actions { display: flex; white-space: nowrap; }
+</style>
