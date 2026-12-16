@@ -113,6 +113,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("message");
 
+                    b.Property<string>("Options")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("options");
+
                     b.Property<string>("OutputPath")
                         .HasColumnType("TEXT")
                         .HasColumnName("output_path");
@@ -295,6 +299,14 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("trusted_proxies");
+
+                    b.Property<bool>("VideoAllAudio")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_all_audio");
+
+                    b.Property<bool>("VideoAllSubtitles")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_all_subtitles");
 
                     b.Property<bool>("VideoEncodingRadarr")
                         .HasColumnType("INTEGER")

@@ -42,12 +42,12 @@ public sealed record LidarrCalendarAlbum(int Id, int ArtistId, string? ArtistNam
     public static LidarrCalendarAlbum From(LidarrCalendarIn a) =>
         new(a.Id, a.ArtistId, a.Artist?.ArtistName, a.Title, a.AlbumType, a.ReleaseDate, a.Monitored, a.Statistics);
 }
-public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality, int SeriesId = 0, int SeasonNumber = 0, string? Path = null,
-    string? RelativePath = null); // same quality shape as Radarr's
+public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality, int SeriesId = 0, int SeasonNumber = 0,
+    string? Path = null); // same quality shape as Radarr's
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
-public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null, string? RelativePath = null);
+public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null);
@@ -57,7 +57,7 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
 {
     public static RadarrMovie From(RadarrMovieIn m, Transcode.EncodePaths paths) => new(m.Id, m.Title, m.Year, m.Status, m.Studio, m.Monitored,
         m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
-        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && paths.EncodedFor(ArrApp.Radarr, f.Path, f.RelativePath) is not null);
+        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && paths.EncodedFor(ArrApp.Radarr, f.Path) is not null);
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -178,7 +178,7 @@ public static partial class LibraryEndpoints
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
                         Quality = f.Quality?.Quality?.Name, Size = f.Size,
-                        Encoded = paths.EncodedFor(ArrApp.Sonarr, f.Path, f.RelativePath) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
+                        Encoded = paths.EncodedFor(ArrApp.Sonarr, f.Path) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
                     } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
             }));

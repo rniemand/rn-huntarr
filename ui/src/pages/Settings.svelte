@@ -34,6 +34,8 @@
     video_preset_sonarr: string;
     video_encoding_radarr: boolean;
     video_preset_radarr: string;
+    video_all_audio: boolean;
+    video_all_subtitles: boolean;
   }
   interface EncodingStatus {
     ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
@@ -105,7 +107,7 @@
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ['tmdb_api_key', 'discover'],
     ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'video_encoding_sonarr', 'video_preset_sonarr',
-      'video_encoding_radarr', 'video_preset_radarr'].map((k) => [k, 'encoding']),
+      'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -144,6 +146,13 @@
     { key: `video_preset_${app}`, label: 'Preset', type: 'select',
       help: presetOf(draft?.[`video_preset_${app}`])?.description || 'The HandBrake preset files are encoded with.',
       options: presetOptions(draft?.[`video_preset_${app}`]) },
+  ];
+  // VENC-09: HandBrake's presets keep one audio track and no subtitles; these keep them all.
+  const videoTracks: Field<Key>[] = [
+    { key: 'video_all_audio', label: 'Keep every audio track', type: 'bool',
+      help: 'Encode all audio tracks (other languages, commentary), not only the first.' },
+    { key: 'video_all_subtitles', label: 'Keep subtitles', type: 'bool',
+      help: 'Keep every subtitle track, never burned into the picture. MP4 can\'t hold picture subtitles (Blu-ray PGS): use an MKV preset to keep those.' },
   ];
   const sonarrVideo = $derived(videoFields('sonarr', 'Sonarr episodes'));
   const radarrVideo = $derived(videoFields('radarr', 'Radarr movies'));
@@ -342,6 +351,7 @@
       {/if}
       <SearchFields fields={sonarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <SearchFields fields={videoTracks} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     </div>
 

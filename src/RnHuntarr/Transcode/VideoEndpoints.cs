@@ -5,7 +5,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Transcode;
 
 /// <summary>VENC-02: a Sonarr episode file or Radarr movie file: its show or movie, season (0 for a movie) and paths, as the *arr gives them.</summary>
-public sealed record VideoFile(int Id, int MediaId, int Season, string? Path, string? RelativePath);
+public sealed record VideoFile(int Id, int MediaId, int Season, string? Path);
 
 /// <summary>VENC-02/05/06: queuing Sonarr and Radarr files to encode, and downloading or deleting a file's encoded copy.</summary>
 public static class VideoEndpoints
@@ -16,20 +16,20 @@ public static class VideoEndpoints
     {
         // VENC-02: every downloaded episode of a season.
         app.MapPost("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/encode", (Guid id, int seriesId, int season, HuntarrDb db,
-                ArrClientFactory arr, HandBrake handBrake, Encoder encoder, CancellationToken ct) =>
+                ArrClientFactory arr, HandBrake handBrake, Encoder encoder, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
                 var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct))
-                    .Where(f => f.SeasonNumber == season).Select(f => new VideoFile(f.Id, seriesId, season, f.Path, f.RelativePath));
-                return await Enqueue(db, id, ArrApp.Sonarr, files, handBrake, encoder, ct);
+                    .Where(f => f.SeasonNumber == season).Select(f => new VideoFile(f.Id, seriesId, season, f.Path));
+                return await Enqueue(db, id, ArrApp.Sonarr, files, handBrake, encoder, paths, ct);
             }));
 
         // VENC-02: one episode file (Sonarr) or movie file (Radarr).
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/encode", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
-                HandBrake handBrake, Encoder encoder, CancellationToken ct) =>
+                HandBrake handBrake, Encoder encoder, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
                 await File(client, instance.App, fileId, ct) is not { } file ? Results.NotFound()
-                    : await Enqueue(db, id, instance.App, [file], handBrake, encoder, ct)));
+                    : await Enqueue(db, id, instance.App, [file], handBrake, encoder, paths, ct)));
 
         // VENC-05: the original file, or with ?encoded=true its encoded copy, as a download. The paths come from the *arr, never the request.
         app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/download", (Guid id, int fileId, bool? encoded, HuntarrDb db,
@@ -37,7 +37,7 @@ public static class VideoEndpoints
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
                 if (await File(client, instance.App, fileId, ct) is not { Path: { } source } file) return Results.NotFound();
-                var path = encoded == true ? paths.EncodedFor(instance.App, source, file.RelativePath) : Path.GetFullPath(source);
+                var path = encoded == true ? paths.EncodedFor(instance.App, source) : Path.GetFullPath(source);
                 if (path is null) return Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound);
                 if (!System.IO.File.Exists(path))
                     return Results.Json(new { error = $"RnHuntarr can't find {path}. Mount your media folder in RnHuntarr at the same path {instance.App} uses." },
@@ -51,7 +51,7 @@ public static class VideoEndpoints
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
                 if (await File(client, instance.App, fileId, ct) is not { } file
-                    || paths.EncodedFor(instance.App, file.Path, file.RelativePath) is not { } path)
+                    || paths.EncodedFor(instance.App, file.Path) is not { } path)
                     return Results.NotFound();
                 try
                 {
@@ -87,23 +87,26 @@ public static class VideoEndpoints
         if (app == ArrApp.Sonarr)
         {
             var f = await client.Get<SonarrEpisodeFile>($"episodefile/{fileId}", ct);
-            return new VideoFile(f.Id, f.SeriesId, f.SeasonNumber, f.Path, f.RelativePath);
+            return new VideoFile(f.Id, f.SeriesId, f.SeasonNumber, f.Path);
         }
         if (app != ArrApp.Radarr) return null;
         var m = await client.Get<RadarrMovieFile>($"moviefile/{fileId}", ct);
-        return new VideoFile(m.Id, m.MovieId, 0, m.Path, m.RelativePath);
+        return new VideoFile(m.Id, m.MovieId, 0, m.Path);
     }
 
     private static async Task<IResult> Enqueue(HuntarrDb db, Guid id, ArrApp app, IEnumerable<VideoFile> files, HandBrake handBrake,
-        Encoder encoder, CancellationToken ct)
+        Encoder encoder, EncodePaths paths, CancellationToken ct)
     {
         var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         var (on, name) = app == ArrApp.Sonarr ? (s.VideoEncodingSonarr, s.VideoPresetSonarr) : (s.VideoEncodingRadarr, s.VideoPresetRadarr);
         if (!on) return Conflict($"Turn on {app} encoding in Settings → Encoding first.");
+        // VENC-04: not into the container's own disk, where the copies would be lost
+        if (!Directory.Exists(paths.VideoDir) || !EncodingEndpoints.Writable(paths.VideoDir))
+            return Conflict($"The video folder {paths.VideoDir} isn't mounted or isn't writable: mount a folder there, read-write (VIDEO_DIR).");
         var presets = await handBrake.Presets(ct);
         if (presets.Count == 0) return Conflict("HandBrakeCLI isn't installed, so files can't be encoded.");
         if (presets.FirstOrDefault(p => p.Name == name) is not { } preset) return Conflict($"HandBrake has no preset called {name}: pick another in Settings → Encoding.");
-        return Results.Ok(new { Queued = await encoder.EnqueueVideo(db, id, app, files, preset, ct) });
+        return Results.Ok(new { Queued = await encoder.EnqueueVideo(db, id, app, files, preset, HandBrake.Options(s), ct) });
     }
 
     private static IResult Conflict(string error) => Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);

@@ -50,12 +50,66 @@ public partial class HandBrake(IConfiguration config)
         }
     }
 
-    /// <summary>Runs HandBrakeCLI; with <paramref name="progress"/>, reports how far it got, 0–1.</summary>
+    /// <summary>
+    /// Runs HandBrakeCLI with <c>--json</c> progress, at low priority (<c>nice -n 10</c> on Linux) so the server stays responsive;
+    /// with <paramref name="progress"/>, reports how far it got, 0–1.
+    /// </summary>
     public virtual async Task Encode(IReadOnlyList<string> args, Action<double>? progress, CancellationToken ct)
     {
-        var (code, _, error) = await Ffmpeg.Run(Exe, args, ct, line => { if (progress is not null && Progress(line) is { } p) progress(p); });
-        if (code != 0)
-            throw new EncodeException($"HandBrake failed: {error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "no details"}");
+        var json = new JsonProgress();
+        List<string> all = OperatingSystem.IsWindows() ? ["--json", .. args] : ["-n", "10", Exe, "--json", .. args];
+        var (code, _, error) = await Ffmpeg.Run(OperatingSystem.IsWindows() ? Exe : "nice", all, ct,
+            line => { if (progress is not null && (json.Read(line) ?? Progress(line)) is { } p) progress(p); });
+        if (code != 0) throw new EncodeException($"HandBrake failed: {ErrorFrom(error)}");
+    }
+
+    /// <summary>The reason in HandBrake's log: its last few error lines (without timestamps), else its last line.</summary>
+    public static string ErrorFrom(string log)
+    {
+        var lines = log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(l => Timestamp().Replace(l, "")).Where(l => l.Length > 0).ToList();
+        var errors = lines.Where(l => ErrorLine().IsMatch(l)).Distinct().TakeLast(3).ToList();
+        return errors.Count > 0 ? string.Join(" ", errors) : lines.LastOrDefault() ?? "no details";
+    }
+
+    [GeneratedRegex(@"^\[\d{2}:\d{2}:\d{2}\]\s*")]
+    private static partial Regex Timestamp();
+
+    [GeneratedRegex(@"error|invalid|fail|no title found|unable|cannot|not found", RegexOptions.IgnoreCase)]
+    private static partial Regex ErrorLine();
+
+    /// <summary>
+    /// VENC-02: reads <c>--json</c> progress, one line at a time: <c>"Progress": 0.42</c> inside a <c>"Working"</c> block, with that
+    /// block's <c>Pass</c> and <c>PassCount</c> (two-pass encodes run the bar twice otherwise).
+    /// </summary>
+    public sealed partial class JsonProgress
+    {
+        private string? _section;
+        private int _pass = 1, _passes = 1;
+
+        public double? Read(string line)
+        {
+            var m = JsonLine().Match(line);
+            if (!m.Success) return null;
+            var (key, value) = (m.Groups[1].Value, m.Groups[2].Value);
+            if (value == "{")
+            {
+                _section = key;
+                return null;
+            }
+            if (_section != "Working") return null;
+            switch (key)
+            {
+                case "Pass" when int.TryParse(value, out var p): _pass = Math.Max(p, 1); break;
+                case "PassCount" when int.TryParse(value, out var n): _passes = Math.Max(n, 1); break;
+                case "Progress" when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var x):
+                    return Math.Clamp((Math.Min(_pass, _passes) - 1 + x) / _passes, 0, 1);
+            }
+            return null;
+        }
+
+        [GeneratedRegex(@"^\s*""(\w+)""\s*:\s*(\{|-?[\d.]+(?:[eE][-+]?\d+)?)")]
+        private static partial Regex JsonLine();
     }
 
     /// <summary>
@@ -90,6 +144,18 @@ public partial class HandBrake(IConfiguration config)
     [GeneratedRegex(@"Encoding: task (\d+) of (\d+), ([\d.]+) %")]
     private static partial Regex ProgressLine();
 
-    public static List<string> Args(string source, string output, string preset, string container) =>
-        ["-i", source, "-o", output, "--preset", preset, "-f", container == "mkv" ? "av_mkv" : "av_mp4"];
+    /// <summary>VENC-09: <paramref name="options"/> adds every audio track and every subtitle track (none burned into the picture).</summary>
+    public static List<string> Args(string source, string output, string preset, string container, string? options = null)
+    {
+        List<string> args = ["-i", source, "-o", output, "--preset", preset, "-f", container == "mkv" ? "av_mkv" : "av_mp4"];
+        var opts = (options ?? "").Split(',');
+        if (opts.Contains(AllAudio)) args.Add("--all-audio");
+        if (opts.Contains(AllSubtitles)) args.AddRange(["--all-subtitles", "--subtitle-burned=none"]);
+        return args;
+    }
+
+    public const string AllAudio = "all-audio", AllSubtitles = "all-subtitles";
+
+    public static string? Options(Data.GeneralSettings s) =>
+        string.Join(',', new[] { s.VideoAllAudio ? AllAudio : null, s.VideoAllSubtitles ? AllSubtitles : null }.OfType<string>()) is { Length: > 0 } o ? o : null;
 }

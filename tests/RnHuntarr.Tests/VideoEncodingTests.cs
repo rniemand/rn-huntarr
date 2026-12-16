@@ -37,6 +37,8 @@ public sealed class VideoEncodingTests : IAsyncDisposable
 
     public VideoEncodingTests()
     {
+        Directory.CreateDirectory(Path.Combine(_video, "tv", "Old"));
+        File.WriteAllText(Path.Combine(_video, "tv", "Old", ".x.rnh-encoding.mp4"), "cut off"); // left by a stopped encode
         _app = new(s => s.Replace(ServiceDescriptor.Singleton<HandBrake>(new FakeHandBrake())), settings: new() { ["VIDEO_DIR"] = _video });
         _http = _app.Api();
         object[] files =
@@ -65,7 +67,7 @@ public sealed class VideoEncodingTests : IAsyncDisposable
     {
         await _app.DisposeAsync();
         Directory.Delete(_media, recursive: true);
-        Directory.Delete(_video, recursive: true);
+        if (Directory.Exists(_video)) Directory.Delete(_video, recursive: true);
     }
 
     private object EpisodeFile(int id, int season, string relative, string content) =>
@@ -79,7 +81,14 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         return path;
     }
 
-    private string Encoded(string relative) => Path.Combine(_video, relative);
+    /// <summary>VENC-04: a media file's copy: its whole path mirrored below the app's folder, in the given container.</summary>
+    private string Encoded(string folder, string media, string container)
+    {
+        var full = Path.Combine(_media, media);
+        return Path.ChangeExtension(Path.Combine(_video, folder, Path.GetRelativePath(Path.GetPathRoot(full)!, full)), container);
+    }
+
+    private string Tv(string relative, string container = "mp4") => Encoded("tv", $"tv/Show/{relative}", container);
 
     private async Task<string> Instance(string app, object settings)
     {
@@ -120,14 +129,15 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         Assert.Equal(2, (await Post($"/api/instances/{id}/series/7/seasons/1/encode"))["queued"]!.GetValue<int>());
         var q = await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
 
-        Assert.Equal("video:Fast 1080p30", File.ReadAllText(Encoded("tv/Show/Season 1/Show - S01E01.mp4")));
+        Assert.Equal("video:Fast 1080p30", File.ReadAllText(Tv("Season 1/Show - S01E01.mkv")));
         Assert.Equal("original", File.ReadAllText(Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv"))); // only read
         Assert.DoesNotContain(Directory.GetFiles(_video, "*", SearchOption.AllDirectories), f => f.Contains("rnh-encoding"));
-        Assert.True(Directory.Exists(Encoded("movies"))); // VENC-04: made at start
+        Assert.True(Directory.Exists(Path.Combine(_video, "movies"))); // VENC-04: made at start
+        Assert.False(File.Exists(Path.Combine(_video, "tv", "Old", ".x.rnh-encoding.mp4"))); // old temp files cleared at start
         var job = q["recent"]![0]!;
         Assert.Equal("sonarr", job["app"]!.GetValue<string>());
         Assert.StartsWith("HandBrakeCLI -i ", job["command"]!.GetValue<string>());
-        Assert.EndsWith(" --preset 'Fast 1080p30' -f av_mp4", job["command"]!.GetValue<string>());
+        Assert.EndsWith(" --preset 'Fast 1080p30' -f av_mp4 --all-audio --all-subtitles --subtitle-burned=none", job["command"]!.GetValue<string>()); // VENC-09
         Assert.Equal(0, (await Post($"/api/instances/{id}/series/7/seasons/1/encode"))["queued"]!.GetValue<int>()); // already encoded
 
         // VENC-05: the episode list marks it; both files download.
@@ -142,7 +152,7 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         // VENC-06: delete the encoded copy, never the original.
         using (var del = await _http.DeleteAsync($"/api/instances/{id}/videofiles/11/encoded"))
             Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
-        Assert.False(File.Exists(Encoded("tv/Show/Season 1/Show - S01E01.mp4")));
+        Assert.False(File.Exists(Tv("Season 1/Show - S01E01.mkv")));
         Assert.True(File.Exists(Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv")));
         Assert.Equal(1, (await Post($"/api/instances/{id}/videofiles/11/encode"))["queued"]!.GetValue<int>());
     }
@@ -155,7 +165,7 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         Assert.Equal(1, (await Post($"/api/instances/{id}/videofiles/31/encode"))["queued"]!.GetValue<int>());
         await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
 
-        Assert.Equal("video:H.265 MKV 1080p30", File.ReadAllText(Encoded("movies/Film (2020)/Film (2020).mkv")));
+        Assert.Equal("video:H.265 MKV 1080p30", File.ReadAllText(Encoded("movies", "movies/Film (2020)/Film (2020).mkv", "mkv")));
         var movies = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/movies"))!.AsArray();
         Assert.True(movies[0]!["encoded"]!.GetValue<bool>());
         Assert.Equal(31, movies[0]!["movie_file_id"]!.GetValue<int>());
@@ -170,6 +180,26 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         using var put = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_encoding_sonarr = true, video_preset_sonarr = "Nope" }));
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Contains("no preset called Nope", (await Post($"/api/instances/{id}/videofiles/11/encode", HttpStatusCode.Conflict))["error"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Refuses_without_a_video_folder_and_never_makes_a_second_copy_in_another_container()
+    {
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        Assert.Equal(1, (await Post($"/api/instances/{id}/videofiles/11/encode"))["queued"]!.GetValue<int>());
+        Directory.CreateDirectory(Path.GetDirectoryName(Tv("Season 1/Show - S01E01.mkv", "mkv"))!);
+        File.WriteAllText(Tv("Season 1/Show - S01E01.mkv", "mkv"), "earlier"); // encoded with an MKV preset meanwhile
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+
+        var job = (await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0))["recent"]![0]!;
+        Assert.Equal("failed", job["status"]!.GetValue<string>());
+        Assert.Contains("already encoded", job["message"]!.GetValue<string>());
+        Assert.False(File.Exists(Tv("Season 1/Show - S01E01.mkv")));
+        Assert.Equal("earlier", File.ReadAllText(Tv("Season 1/Show - S01E01.mkv", "mkv")));
+
+        Directory.Delete(_video, recursive: true); // VENC-04: no folder mounted
+        Assert.Contains("isn't mounted", (await Post($"/api/instances/{id}/videofiles/12/encode", HttpStatusCode.Conflict))["error"]!.GetValue<string>());
     }
 
     [Fact]
@@ -200,14 +230,14 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         q = await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
         Assert.Equal(2, q["held"]!.GetValue<int>());
         Assert.Equal(["Show - S01E01.mkv"], Files(q, "recent"));
-        Assert.False(File.Exists(Encoded("tv/Show/Season 2/Show - S02E01.mp4")));
+        Assert.False(File.Exists(Tv("Season 2/Show - S02E01.mkv")));
         Assert.DoesNotContain(Directory.GetFiles(_video, "*", SearchOption.AllDirectories), f => f.Contains("rnh-encoding"));
         var episodes = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/series/7/episodes"))!.AsArray();
         Assert.Equal("held", episodes[1]!["encoding"]!.GetValue<string>());
 
         await Post($"/api/encoding/jobs/{Id(q, "S01E02.mkv")}/release", HttpStatusCode.NoContent);
         await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
-        Assert.True(File.Exists(Encoded("tv/Show/Season 1/Show - S01E02.mp4")));
+        Assert.True(File.Exists(Tv("Season 1/Show - S01E02.mkv")));
         Assert.Equal(1, (await Post("/api/encoding/cancel"))["cancelled"]!.GetValue<int>()); // the held one
     }
 
@@ -230,14 +260,24 @@ public sealed class VideoEncodingTests : IAsyncDisposable
 
         Assert.Equal(0.75, HandBrake.Progress("Encoding: task 2 of 2, 50.00 % (120.0 fps, avg 110.0 fps, ETA 00h01m00s)"));
         Assert.Null(HandBrake.Progress("Muxing: this may take awhile..."));
+
+        // --json progress: only the Working block counts, per pass.
+        var json = new HandBrake.JsonProgress();
+        string[] lines = ["Progress: {", "    \"Scanning\": {", "        \"Progress\": 0.9,", "    },", "    \"State\": \"WORKING\",",
+            "    \"Working\": {", "        \"Pass\": 2,", "        \"PassCount\": 2,", "        \"Progress\": 0.5,", "    }", "}"];
+        Assert.Equal([0.75], lines.Select(json.Read).OfType<double>());
+
+        Assert.Equal("Invalid preset Nope", HandBrake.ErrorFrom("[12:00:00] hb_init: starting libhb thread\n[12:00:01] Invalid preset Nope\nHandBrake has exited.\n"));
+        Assert.Equal("HandBrake has exited.", HandBrake.ErrorFrom("[12:00:00] hb_init: starting libhb thread\nHandBrake has exited.\n"));
     }
 
     [Fact]
-    public void An_encoded_copy_keeps_the_place_below_its_show_folder_and_never_leaves_the_video_folder()
+    public void An_encoded_copy_mirrors_the_whole_path_and_never_leaves_the_video_folder()
     {
         var paths = new EncodePaths("/backup", Path.GetFullPath("/video"));
-        Assert.Equal(Path.GetFullPath("/video/tv/Show/Season 1/Show - S01E01"), paths.VideoBase(ArrApp.Sonarr, "/tv/Show/Season 1/Show - S01E01.mkv", "Season 1/Show - S01E01.mkv"));
-        Assert.Equal(Path.GetFullPath("/video/movies/Film/Film"), paths.VideoBase(ArrApp.Radarr, "/movies/Film/Film.mkv", null));
-        Assert.Null(paths.VideoBase(ArrApp.Sonarr, "/tv/x/../../../etc/passwd", "../../../etc/passwd"));
+        Assert.Equal(Path.GetFullPath("/video/tv/tv/Show/Season 1/Show - S01E01"), paths.VideoBase(ArrApp.Sonarr, Path.GetFullPath("/tv/Show/Season 1/Show - S01E01.mkv")));
+        Assert.Equal(Path.GetFullPath("/video/tv/anime/Show/x"), paths.VideoBase(ArrApp.Sonarr, Path.GetFullPath("/anime/Show/x.mkv"))); // another root: another copy
+        Assert.Equal(Path.GetFullPath("/video/movies/movies/Film/Film"), paths.VideoBase(ArrApp.Radarr, Path.GetFullPath("/movies/Film/Film.mkv")));
+        Assert.Equal(Path.GetFullPath("/video/tv/etc/passwd"), paths.VideoBase(ArrApp.Sonarr, "/tv/x/../../../etc/passwd")); // normalised, still inside
     }
 }

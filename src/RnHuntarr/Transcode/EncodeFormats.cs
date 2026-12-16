@@ -66,7 +66,7 @@ public static class EncodeFormats
     /// <summary>ENC-09: a job's ffmpeg command line, quoted for a POSIX shell; null when its format or quality is unknown.</summary>
     public static string? Command(Data.EncodeJob job) =>
         job.App != Data.ArrApp.Lidarr
-            ? job.OutputPath is { } o ? "HandBrakeCLI " + string.Join(' ', HandBrake.Args(job.SourcePath, o, job.Quality, job.Format).Select(Quote)) : null
+            ? job.OutputPath is { } o ? "HandBrakeCLI " + string.Join(' ', HandBrake.Args(job.SourcePath, o, job.Quality, job.Format, job.Options).Select(Quote)) : null
         : All.TryGetValue(job.Format, out var f) && f.Qualities.TryGetValue(job.Quality, out var q)
             ? "ffmpeg " + string.Join(' ', FfmpegArgs(job.SourcePath, TempFor(job.SourcePath, f), f, q).Select(Quote))
             : null;

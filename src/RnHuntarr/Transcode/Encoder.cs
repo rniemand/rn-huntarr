@@ -20,25 +20,22 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     public string VideoRoot(ArrApp app) => Path.Combine(VideoDir, app == ArrApp.Sonarr ? "tv" : "movies");
 
     /// <summary>
-    /// VENC-04: where a file's encoded copy goes, without its extension: the show's or movie's folder name, then the file's path
-    /// below that folder as the *arr gives it (<paramref name="relativePath"/>, "Season 1/Show - S01E01.mkv"). Null when it would land outside.
+    /// VENC-04: where a file's encoded copy goes, without its extension: the file's whole path mirrored below the app's folder
+    /// (<c>/tv/Show/Season 1/x.mkv</c> → <c>/video/tv/tv/Show/Season 1/x</c>), so shows in different root folders or instances
+    /// never share a copy (one file, one copy). Null when it would land outside.
     /// </summary>
-    public string? VideoBase(ArrApp app, string? path, string? relativePath)
+    public string? VideoBase(ArrApp app, string? path)
     {
         if (string.IsNullOrEmpty(path) || VideoDir.Length == 0) return null;
-        var full = path.Replace('\\', '/');
-        var rel = (relativePath ?? "").Replace('\\', '/').TrimStart('/');
-        if (rel.Length == 0 || !full.EndsWith("/" + rel, StringComparison.Ordinal)) rel = Path.GetFileName(full);
-        var folder = Path.GetFileName(full[..^rel.Length].TrimEnd('/'));
-        if (folder.Length == 0) return null;
+        var full = Path.GetFullPath(path);
         var root = Path.GetFullPath(VideoRoot(app));
-        var target = Path.GetFullPath(Path.Combine(root, folder, Path.ChangeExtension(rel, null)));
+        var target = Path.GetFullPath(Path.Combine(root, Path.ChangeExtension(Path.GetRelativePath(Path.GetPathRoot(full)!, full), null)));
         return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? target : null;
     }
 
     /// <summary>VENC-05: the encoded copy of a file, if there is one (in any container a preset writes).</summary>
-    public string? EncodedFor(ArrApp app, string? path, string? relativePath) =>
-        VideoBase(app, path, relativePath) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(File.Exists) : null;
+    public string? EncodedFor(ArrApp app, string? path) =>
+        VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(File.Exists) : null;
 }
 
 /// <summary>
@@ -120,7 +117,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// in the queue and files already encoded. Returns how many were queued.
     /// </summary>
     public async Task<int> EnqueueVideo(HuntarrDb db, Guid instanceId, ArrApp app, IEnumerable<VideoFile> files, HandBrakePreset preset,
-        CancellationToken ct)
+        string? options, CancellationToken ct)
     {
         var list = files.Where(f => !string.IsNullOrEmpty(f.Path)).ToList();
         var ids = list.Select(f => f.Id).ToList();
@@ -129,13 +126,13 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                 && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
             .Select(j => j.TrackFileId).ToListAsync(ct)).ToHashSet();
         var now = clock.GetUtcNow().UtcDateTime;
-        var jobs = list.Where(f => !active.Contains(f.Id) && paths.EncodedFor(app, f.Path, f.RelativePath) is null)
-            .Select(f => (File: f, Base: paths.VideoBase(app, f.Path, f.RelativePath)))
+        var jobs = list.Where(f => !active.Contains(f.Id) && paths.EncodedFor(app, f.Path) is null)
+            .Select(f => (File: f, Base: paths.VideoBase(app, f.Path)))
             .Where(f => f.Base is not null)
             .Select(f => new EncodeJob
             {
                 InstanceId = instanceId, App = app, ArtistId = f.File.MediaId, AlbumId = f.File.Season, TrackFileId = f.File.Id,
-                SourcePath = f.File.Path!, OutputPath = $"{f.Base}.{preset.Container}", Format = preset.Container, Quality = preset.Name,
+                SourcePath = f.File.Path!, OutputPath = $"{f.Base}.{preset.Container}", Format = preset.Container, Quality = preset.Name, Options = options,
                 Status = EncodeStatus.Queued, CreatedAt = now,
             }).ToList();
         db.EncodeJobs.AddRange(jobs);
@@ -407,15 +404,20 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         if (!File.Exists(source))
             throw new EncodeException($"RnHuntarr can't find {source}. Mount your {what} folder at the same path {app} uses (read-only is enough).");
         var output = job.OutputPath ?? throw new EncodeException("This file has no output path.");
-        if (File.Exists(output)) throw new EncodeException($"{Path.GetFileName(output)} is already encoded. Delete the encoded file to encode it again.");
+        // An encoded copy in any container (the preset may have changed since): one copy per file.
+        if ((File.Exists(output) ? output : paths.EncodedFor(job.App, source)) is { } existing)
+            throw new EncodeException($"{Path.GetFileName(existing)} is already encoded. Delete the encoded file to encode it again.");
         var dir = Path.GetDirectoryName(output)!;
         MakeFolder(dir, Directory.Exists(paths.VideoDir) ? paths.VideoDir : Path.GetDirectoryName(source)!, "the video folder's owner");
+        var need = new FileInfo(source).Length; // an encode is rarely bigger than its source
+        if (FreeSpace(dir) is { } free && free < need)
+            throw new EncodeException($"Not enough free space in {paths.VideoDir}: about {need / 1048576} MB needed, {free / 1048576} MB free.");
         var temp = Path.Combine(dir, $".{Path.GetFileNameWithoutExtension(output)}.rnh-encoding{Path.GetExtension(output)}");
         try
         {
             job.SizeBefore = new FileInfo(source).Length;
             Progress = 0;
-            await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format), p => Progress = p, ct);
+            await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format, job.Options), p => Progress = p, ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("HandBrake wrote no video.");
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
@@ -429,7 +431,17 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
     }
 
-    /// <summary>VENC-04: the video folder's tv and movies folders, made at start with the video folder's own mode, when it's mounted.</summary>
+    /// <summary>The free space on the disk holding <paramref name="dir"/>; null when it can't be read.</summary>
+    internal static long? FreeSpace(string dir)
+    {
+        try { return new DriveInfo(dir).AvailableFreeSpace; }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// VENC-04: the video folder's tv and movies folders, made at start with the video folder's own mode, when it's mounted.
+    /// Temp files left by an encode that was cut off (RnHuntarr stopped mid-file) are removed: nothing is encoding yet.
+    /// </summary>
     private void VideoFolders()
     {
         if (paths.VideoDir.Length == 0 || !Directory.Exists(paths.VideoDir)) return;
@@ -437,6 +449,19 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         {
             try { MakeFolder(paths.VideoRoot(app), paths.VideoDir, "the video folder's owner"); }
             catch (Exception e) when (e is EncodeException or IOException) { log.LogWarning("Can't make {Dir}: {Error}", paths.VideoRoot(app), e.Message); }
+        }
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }; // temp files are dot files
+        try
+        {
+            foreach (var temp in Directory.EnumerateFiles(paths.VideoDir, ".*.rnh-encoding.*", options))
+            {
+                File.Delete(temp);
+                log.LogInformation("Removed {Temp}, left by an encode that was cut off", temp);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning("Can't clear old temp files from {Dir}: {Error}", paths.VideoDir, e.Message);
         }
     }
 

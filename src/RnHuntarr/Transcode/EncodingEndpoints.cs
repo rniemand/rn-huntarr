@@ -118,7 +118,7 @@ public static class EncodingEndpoints
 
     private static int Skip(int? page, int size) => (int)Math.Min(int.MaxValue, (Math.Max(page ?? 1, 1) - 1L) * size);
 
-    private static bool Writable(string dir)
+    internal static bool Writable(string dir)
     {
         try
         {

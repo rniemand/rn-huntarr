@@ -241,15 +241,17 @@ separate output folder. The originals are only read, never changed, and Sonarr a
 |---|---|---|
 | Encode Sonarr episodes / Encode Radarr movies | off | Allows encoding that app's files and shows the **Encoder** queue in the menu. |
 | Preset | Fast 1080p30 | One of HandBrake's built-in presets, set for each app. The list comes from the HandBrakeCLI in the image. |
+| Keep every audio track | on | Encode all audio tracks, not only the first (HandBrake's presets keep one). |
+| Keep subtitles | on | Keep every subtitle track, never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
 
 What you need:
 
 - **Sonarr's and Radarr's media folders mounted**, at the same paths those apps use (read-only is enough), e.g.
   `/path/to/tv:/tv:ro` if Sonarr sees `/tv/Show/Season 1/…`.
-- **An output folder** mounted at `/video` (`/path/to/encoded:/video`), writable by `PUID`/`PGID`. RnHuntarr makes
-  `tv` and `movies` folders in it and keeps each file's place below its show or movie folder:
-  `/tv/Show/Season 1/Show - S01E01.mkv` is encoded to `/video/tv/Show/Season 1/Show - S01E01.mp4`
-  (`.mkv` for HandBrake's Matroska and Production presets).
+- **An output folder** mounted at `/video` (`/path/to/encoded:/video`), writable by `PUID`/`PGID`. Without it, nothing
+  is queued. RnHuntarr makes `tv` and `movies` folders in it and mirrors each file's whole path there, so shows in
+  different root folders or Sonarr instances never share a copy: `/tv/Show/Season 1/Show - S01E01.mkv` is encoded to
+  `/video/tv/tv/Show/Season 1/Show - S01E01.mp4` (`.mkv` for HandBrake's Matroska and Production presets).
 
 Queue an episode, a whole season (from the show page or the season page) or a movie with its **Encode** button. An
 episode or movie with an encoded copy shows an **Encoded** badge, with buttons to download the original or the
@@ -258,6 +260,10 @@ encoded file and to delete the encoded copy. To encode a file again, delete its 
 On the **Encoder** page, any waiting file can be held (skipped until you resume it) and the queue can be reordered by
 dragging rows or with the move-to-top and move-to-bottom buttons. Holding the file that's encoding stops it; it starts
 again from the beginning when resumed.
+
+HandBrake runs at low priority (`nice`), so the server stays responsive, and a file isn't started without at least its
+own size free in the video folder. A file already encoded in another format (after changing presets) isn't encoded
+twice.
 
 ### Refresh intervals
 
