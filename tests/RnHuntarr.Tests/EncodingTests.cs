@@ -224,6 +224,11 @@ public sealed class EncodingTests : IAsyncDisposable
         var q = await Queue();
         Assert.True(q["paused"]!.GetValue<bool>());
         Assert.Equal(5, q["queued"]!.GetValue<int>());
+        // ENC-12: paged, 2 a page, in queue order
+        string[] Page(JsonNode n, string list) => n[list]!.AsArray().Select(j => Path.GetFileName(j!["source_path"]!.GetValue<string>())).ToArray();
+        var page2 = JsonNode.Parse(await _http.GetStringAsync("/api/encoding/queue?limit=2&active_page=2"))!;
+        Assert.Equal(["04 Four.m4a", "05 Five.m4a"], Page(page2, "active")); // 01, 02 | 04, 05 | 06 (not the .mp3)
+        Assert.Equal(5, page2["queued"]!.GetValue<int>());
         Assert.Equal(5, (await Post("/api/encoding/cancel"))["cancelled"]!.GetValue<int>());
         await Post("/api/encoding/resume", HttpStatusCode.NoContent);
 

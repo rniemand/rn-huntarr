@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
@@ -25,15 +26,16 @@ public static class EncodingEndpoints
         });
 
         // ENC-07: the queue: counts, then queued and running files first, then the latest finished ones.
-        app.MapGet("/api/encoding/queue", async (int? limit, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        // ENC-12: active_page / recent_page page each list by limit.
+        app.MapGet("/api/encoding/queue", async (int? limit, [FromQuery(Name = "active_page")] int? activePage, [FromQuery(Name = "recent_page")] int? recentPage, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
         {
             var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
             var counts = await db.EncodeJobs.GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
             var take = Math.Clamp(limit ?? 200, 0, 1000);
             var active = await db.EncodeJobs.AsNoTracking().Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running)
-                .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Id).Take(take).ToListAsync(ct);
+                .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Id).Skip(Skip(activePage, take)).Take(take).ToListAsync(ct);
             var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
-                .OrderByDescending(j => j.FinishedAt).Take(take).ToListAsync(ct);
+                .OrderByDescending(j => j.FinishedAt).ThenByDescending(j => j.Id).Skip(Skip(recentPage, take)).Take(take).ToListAsync(ct);
             foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped)) j.Command = EncodeFormats.Command(j); // ENC-09
             return new
             {
@@ -104,6 +106,8 @@ public static class EncodingEndpoints
                 : Results.Json(new { error = string.Join(" ", errors), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
         });
     }
+
+    private static int Skip(int? page, int size) => (int)Math.Min(int.MaxValue, (Math.Max(page ?? 1, 1) - 1L) * size);
 
     private static bool Writable(string dir)
     {

@@ -7,6 +7,7 @@
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
+  import Pager from '../components/Pager.svelte';
 
   // ENC-07: the encode queue: what's encoding and waiting (pause, resume, cancel all), then the latest finished files,
   // where an encoded file with a backup can be restored (ENC-05).
@@ -16,9 +17,20 @@
   let busy = $state(false);
   let cancelling = $state(false);
 
-  const load = () => loadEncoding(200).then((q) => { queue = q; error = ''; }).catch((e) => (error = message(e)));
+  // ENC-12: both lists are paged on the server; a page past the end (the queue shrinking) goes back to the last one.
+  const PAGE_SIZE = 25;
+  let activePage = $state(1);
+  let recentPage = $state(1);
+  const pagesOf = (n: number) => Math.max(1, Math.ceil(n / PAGE_SIZE));
+  const load = () => loadEncoding(PAGE_SIZE, activePage, recentPage).then((q) => {
+    queue = q;
+    error = '';
+    activePage = Math.min(activePage, pagesOf(q.queued + q.running));
+    recentPage = Math.min(recentPage, pagesOf(q.finished));
+  }).catch((e) => (error = message(e)));
+  $effect(() => { activePage; recentPage; load(); }); // a page change loads at once
   const poll = poller(load, () => (queue?.running ? 1000 : 3000)); // ENC-10: quicker while a file encodes, for its progress bar
-  poll.run();
+
   onDestroy(poll.start());
 
   async function act(fn: () => Promise<unknown>, done?: (r: any) => string) {
@@ -112,9 +124,7 @@
           </tbody>
         </table>
       </div>
-      {#if queue.queued + queue.running > queue.active.length}
-        <p class="muted small">Showing the first {queue.active.length} of {queue.queued + queue.running}.</p>
-      {/if}
+      {#if queue.queued + queue.running > PAGE_SIZE}<Pager bind:page={activePage} pages={pagesOf(queue.queued + queue.running)} />{/if}
     {/if}
   </section>
 
@@ -136,7 +146,8 @@
           <tbody>
             {#each queue.recent as j (j.id)}
               <tr>
-                <td class="primary">{file(j.output_path ?? j.source_path)}<span class="muted block">{folder(j.source_path)}</span>{@render command(j)}</td>
+                <td class="primary">{file(j.output_path ?? j.source_path)}<a class="muted block" href={`/lidarr/${j.instance_id}/${j.artist_id}/${j.album_id}`}
+                  title="Open the album in the Lidarr library">{folder(j.source_path)}</a>{@render command(j)}</td>
                 <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
                 <td data-label="Size">{sizes(j)}</td>
                 <td class="muted">{when(j.finished_at)}</td>
@@ -151,6 +162,7 @@
           </tbody>
         </table>
       </div>
+      {#if queue.finished > PAGE_SIZE}<Pager bind:page={recentPage} pages={pagesOf(queue.finished)} />{/if}
     {/if}
   </section>
 {/if}

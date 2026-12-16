@@ -15,8 +15,8 @@ export interface EncodeQueue {
 }
 
 /** Reads the queue (limit 0: counts only) and keeps the sidebar's copy current. */
-export async function loadEncoding(limit = 0) {
-  const q = await get<EncodeQueue>(`/api/encoding/queue?limit=${limit}`);
+export async function loadEncoding(limit = 0, activePage = 1, recentPage = 1) {
+  const q = await get<EncodeQueue>(`/api/encoding/queue?limit=${limit}&active_page=${activePage}&recent_page=${recentPage}`);
   Object.assign(encoding, { enabled: q.enabled, format: q.format, paused: q.paused, queued: q.queued, running: q.running });
   return q;
 }
