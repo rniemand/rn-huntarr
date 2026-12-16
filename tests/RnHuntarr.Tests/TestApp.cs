@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -54,7 +55,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     public HttpClient Api(bool signIn = true, CookieContainer? jar = null)
     {
         jar ??= new CookieContainer();
-        return CreateDefaultClient(new CsrfHandler(jar, signIn), new CookieContainerHandler(jar));
+        return CreateDefaultClient(new CsrfHandler(jar, signIn), new FakeTimeCookies(jar));
     }
 
     public override async ValueTask DisposeAsync()
@@ -101,6 +102,36 @@ public sealed class CsrfHandler(CookieContainer jar, bool signIn) : DelegatingHa
     }
 
     private string? Token(Uri root) => jar.GetCookies(root)["XSRF-TOKEN"]?.Value;
+}
+
+/// <summary>
+/// A cookie jar handler like <see cref="CookieContainerHandler"/>, except that it drops a cookie's expiry date before storing
+/// it: the app dates cookies by its (often fake, days-old) clock, which a real-time jar would see as expired. A deletion
+/// (an expiry before 2000, as ASP.NET sends) still deletes. The response's Set-Cookie headers are left as sent.
+/// </summary>
+public sealed partial class FakeTimeCookies(CookieContainer jar) : DelegatingHandler
+{
+    [GeneratedRegex(@";\s*(?:expires|max-age)=[^;]*", RegexOptions.IgnoreCase)]
+    private static partial Regex Expiry();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var uri = request.RequestUri!;
+        if (jar.GetCookieHeader(uri) is { Length: > 0 } cookies) request.Headers.Add("Cookie", cookies);
+        var response = await base.SendAsync(request, ct);
+        if (response.Headers.TryGetValues("Set-Cookie", out var headers))
+            foreach (var header in headers)
+            {
+                jar.SetCookies(uri, header);
+                var stored = jar.GetCookies(uri).FirstOrDefault(c => header.StartsWith(c.Name + "=", StringComparison.Ordinal));
+                if (stored is null && !IsDeletion(header)) jar.SetCookies(uri, Expiry().Replace(header, ""));
+            }
+        return response;
+    }
+
+    private static bool IsDeletion(string header) =>
+        Regex.Match(header, @"expires=([^;]+)", RegexOptions.IgnoreCase) is { Success: true } m
+        && DateTimeOffset.TryParse(m.Groups[1].Value, out var at) && at.Year < 2000;
 }
 
 /// <summary>Sets the socket address from the <see cref="Header"/> request header (test hosts have none), for per-client IPs.</summary>
