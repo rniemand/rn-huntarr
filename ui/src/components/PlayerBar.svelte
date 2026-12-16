@@ -3,6 +3,8 @@
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
+  import { dislike } from '../lib/likes.svelte';
+  import { message } from '../lib/api';
   import Modal from './Modal.svelte';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
@@ -40,6 +42,14 @@
     for (const [action, handler] of handlers) navigator.mediaSession.setActionHandler(action, handler);
     return () => { for (const [action] of handlers) navigator.mediaSession.setActionHandler(action, null); };
   });
+  // LIKE-03: dislike the current song and go straight on to the next one (it leaves the queue, as a finished song does).
+  function dislikeCurrent() {
+    const item = track;
+    if (!item) return;
+    player.paused = false;
+    finished();
+    dislike(item).catch((e) => (player.error = message(e)));
+  }
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());
   $effect(() => {
@@ -72,6 +82,12 @@
   }
 </script>
 
+{#snippet dislikeButton()}
+  {#if track?.trackId != null}
+    <IconButton plain icon={icons.dislike} label={`Dislike ${track.title}: skip it and leave it out of Shuffle`} onclick={dislikeCurrent} />
+  {/if}
+{/snippet}
+
 {#if track}
   <div class="card player" role="region" aria-label="Player">
     <div class="now">
@@ -81,7 +97,7 @@
         <strong>{track.title}</strong>
         <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
       </div>
-      <div class="controls like"><LikeButton item={track} onerror={(text) => (player.error = text)} /></div>
+      <div class="controls like"><LikeButton item={track} onerror={(text) => (player.error = text)} />{@render dislikeButton()}</div>
       <div class="controls main">
         <IconButton icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
         <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
@@ -100,11 +116,11 @@
         <span>{clock(duration || 0)}</span>
       </div>
       <div class="controls side">
-        <span class="narrow-only"><LikeButton item={track} onerror={(text) => (player.error = text)} /></span>
+        <span class="narrow-only"><LikeButton item={track} onerror={(text) => (player.error = text)} />{@render dislikeButton()}</span>
         <IconButton icon={icons.saveFile} label={`Download ${track.title}`} href={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`} />
         <span class="wide-only">
           <IconButton icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track.instanceId}`} sameTab />
-          <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
+          <IconButton icon={icons.playlist} label="My songs" href="/liked" sameTab />
         </span>
         <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
         <IconButton icon={icons.clear} label="Close the player" onclick={clear} />
@@ -125,7 +141,7 @@
   <div class="queue-head">
     <span class="muted small">Click a song to play it. A song leaves the queue once it has played.{#if player.continuous} Continuous play is on: when the queue runs out, a random song is added.{/if}</span>
     <span class="head-actions">
-      <a class="small" href="/queues" onclick={() => (showQueue = false)}>Save or load a queue…</a>
+      <a class="small" href="/queues" onclick={() => (showQueue = false)}>Save or load a playlist…</a>
       <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
     </span>
   </div>

@@ -39,6 +39,7 @@ public static class LikeEndpoints
             if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
             var like = db.LikedTracks.SingleOrDefault(l => l.InstanceId == id && l.TrackId == trackId);
             if (like is null) db.LikedTracks.Add(like = new LikedTrack { InstanceId = id, TrackId = trackId, LikedAt = clock.GetUtcNow().UtcDateTime });
+            db.DislikedTracks.Where(d => d.InstanceId == id && d.TrackId == trackId).ExecuteDelete(); // LIKE-03: liking undoes a dislike
             (like.Title, like.Artist, like.Album) = (Clip(body.Title), Clip(body.Artist), Clip(body.Album));
             (like.ArtistId, like.AlbumId) = (body.ArtistId, body.AlbumId);
             db.SaveChanges();
@@ -48,6 +49,32 @@ public static class LikeEndpoints
         app.MapDelete("/api/instances/{id:guid}/likes/{trackId:int}", (Guid id, int trackId, HuntarrDb db) =>
         {
             db.LikedTracks.Where(l => l.InstanceId == id && l.TrackId == trackId).ExecuteDelete();
+            return Results.NoContent();
+        });
+
+        // LIKE-03: disliked tracks, newest first, as saved (no Lidarr call): for the Disliked songs tab and the player.
+        app.MapGet("/api/dislikes", (HuntarrDb db) =>
+            db.DislikedTracks.AsNoTracking()
+                .Where(d => db.Instances.Any(i => i.Id == d.InstanceId && i.DeletedAt == null))
+                .OrderByDescending(d => d.DislikedAt).ThenByDescending(d => d.Id).ToList());
+
+        // Idempotent, like a like; disliking undoes a like.
+        app.MapPut("/api/instances/{id:guid}/dislikes/{trackId:int}", (Guid id, int trackId, LikeIn body, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
+            var dislike = db.DislikedTracks.SingleOrDefault(d => d.InstanceId == id && d.TrackId == trackId);
+            if (dislike is null)
+                db.DislikedTracks.Add(dislike = new DislikedTrack { InstanceId = id, TrackId = trackId, DislikedAt = clock.GetUtcNow().UtcDateTime });
+            (dislike.Title, dislike.Artist, dislike.Album) = (Clip(body.Title), Clip(body.Artist), Clip(body.Album));
+            (dislike.ArtistId, dislike.AlbumId) = (body.ArtistId, body.AlbumId);
+            db.LikedTracks.Where(l => l.InstanceId == id && l.TrackId == trackId).ExecuteDelete();
+            db.SaveChanges();
+            return Results.Ok(dislike);
+        });
+
+        app.MapDelete("/api/instances/{id:guid}/dislikes/{trackId:int}", (Guid id, int trackId, HuntarrDb db) =>
+        {
+            db.DislikedTracks.Where(d => d.InstanceId == id && d.TrackId == trackId).ExecuteDelete();
             return Results.NoContent();
         });
 

@@ -7,7 +7,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports; PLAY-03/04 track lists; LIKE-01/02 likes; QUEUE-01 saved queues.</summary>
+/// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports; PLAY-03/04 track lists; LIKE-01/02 likes; LIKE-03 dislikes; QUEUE-01 saved queues.</summary>
 public sealed class TrackStreamTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
@@ -181,6 +181,31 @@ public sealed class TrackStreamTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/likes/1", like)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}")).StatusCode);
         Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray()); // a deleted instance's likes are hidden
+    }
+
+    [Fact] // LIKE-03
+    public async Task Dislikes_undo_likes_and_are_left_out_of_shuffle()
+    {
+        var id = await Create("lidarr");
+        var song = new { title = "B", artist = "Seven", album = "Twenty", artist_id = 7, album_id = 20 };
+        await _http.PutAsJsonAsync($"/api/instances/{id}/likes/1", song);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/dislikes/1", song)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/dislikes/1", song)).StatusCode); // idempotent
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray()); // disliking unlikes
+        var dislikes = JsonNode.Parse(await _http.GetStringAsync("/api/dislikes"))!.AsArray();
+        Assert.Equal(("B", "Seven", 1), (dislikes.Single()!["title"]!.GetValue<string>(), dislikes[0]!["artist"]!.GetValue<string>(),
+            dislikes[0]!["track_id"]!.GetValue<int>()));
+
+        var shuffled = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count=50"))!.AsArray();
+        Assert.Equal(["A", "C"], shuffled.Select(t => t!["title"]!.GetValue<string>()).Order());
+
+        await _http.PutAsJsonAsync($"/api/instances/{id}/likes/1", song); // liking undoes the dislike
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/dislikes"))!.AsArray());
+        await _http.PutAsJsonAsync($"/api/instances/{id}/dislikes/1", song);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}/dislikes/1")).StatusCode);
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/dislikes"))!.AsArray());
+        Assert.Equal(3, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count=50"))!.AsArray().Count);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/dislikes/1", song)).StatusCode);
     }
 
     [Fact] // LIKE-02

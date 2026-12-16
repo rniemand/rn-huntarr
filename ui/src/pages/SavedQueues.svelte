@@ -80,10 +80,6 @@
   }
 </script>
 
-<div class="page-head">
-  <h1>Saved queues{#if queues} <span class="muted">· {queues.length}</span>{/if}</h1>
-</div>
-
 <form class="save" onsubmit={saveCurrent}>
   <input bind:value={name} maxlength="100" placeholder="Name" aria-label="Name for the current queue" disabled={!current.length} />
   <button type="submit" disabled={busy || !current.length || !name.trim()}>Save current queue</button>
@@ -96,7 +92,7 @@
 {:else if queues === null}
   <p class="muted">Loading…</p>
 {:else if queues.length === 0}
-  <p class="muted">No saved queues yet. Build a queue in the player, then save it here.</p>
+  <p class="muted">No playlists yet. Build a queue in the player, then save it here.</p>
 {:else}
   <div class="card table-wrap">
     <table>
