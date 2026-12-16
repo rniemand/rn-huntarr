@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, clear, finished, topUp, setContinuous } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, clear, finished, topUp, setContinuous, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -11,8 +11,11 @@
   let showQueue = $state(false);
   let savedAt = 0;
   // PLAY-08: phones get a slim seek bar in place of the browser's audio controls.
-  let time = $state(0);
+  let time = $state(0); // read from <audio>, never bound to it: a binding would carry it into the next song's element
   let duration = $state(0);
+  $effect(() => {
+    if (track?.key) time = 0; // a new song starts at 0 on the seek bar too
+  });
   // PLAY-11: in continuous mode, a queue down to its last song gets a random one added.
   $effect(() => {
     if (player.continuous && player.queue.length && player.index >= player.queue.length - 1) topUp();
@@ -47,8 +50,10 @@
   function loaded() {
     if (audio && player.position > 0) audio.currentTime = player.position;
     player.position = 0;
+    time = audio?.currentTime ?? 0;
   }
   function progress() {
+    if (audio) time = audio.currentTime;
     if (audio && Date.now() - savedAt > 5000) {
       savedAt = Date.now();
       save(audio.currentTime);
@@ -83,14 +88,15 @@
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
         <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
         <IconButton icon={icons.continuous} tone={player.continuous ? 'primary' : ''}
-          label={player.continuous ? 'Continuous play is on: random songs keep playing. Turn it off' : 'Continuous play: keep playing random songs when the queue runs out'}
+          label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked ' : ''}songs keep playing. Turn it off` : 'Continuous play: keep playing random songs when the queue runs out'}
           onclick={() => setContinuous(player.continuous ? null : track.instanceId)} />
       </div>
       </div>
       <div class="row">
       <div class="seek small muted">
         <span>{clock(time)}</span>
-        <input type="range" min="0" max={duration || 0} step="1" bind:value={time} disabled={!duration} aria-label="Seek" />
+        <input type="range" min="0" max={duration || 0} step="1" value={time} disabled={!duration} aria-label="Seek"
+          oninput={(e) => audio && (audio.currentTime = Number(e.currentTarget.value))} />
         <span>{clock(duration || 0)}</span>
       </div>
       <div class="controls side">
@@ -103,7 +109,7 @@
       </div>
       </div>
       {#key track.key}
-        <audio bind:this={audio} bind:paused={player.paused} bind:currentTime={time} bind:duration controls preload="metadata" autoplay={!player.paused}
+        <audio bind:this={audio} bind:paused={player.paused} bind:duration controls preload="metadata" autoplay={!player.paused}
           src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
           onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={finished} onerror={failed}></audio>
       {/key}

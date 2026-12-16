@@ -11,7 +11,7 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
-  import { enqueue, playNow, randomTracks, setContinuous, player } from '../../lib/player.svelte';
+  import { enqueue, randomTracks, startContinuous, player } from '../../lib/player.svelte';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
   interface Artist { id: number; artist_name: string; monitored: boolean; statistics: LidarrStats | null; images: ArrImage[] | null }
@@ -60,13 +60,7 @@
   async function continuous() {
     [starting, note] = [true, null];
     try {
-      const tracks = await randomTracks(id, 1);
-      if (!tracks.length) {
-        note = { ok: false, text: 'No downloaded tracks to play.' };
-        return;
-      }
-      playNow(tracks);
-      setContinuous(id);
+      if (!(await startContinuous(id))) note = { ok: false, text: 'No downloaded tracks to play.' };
     } catch (e) {
       note = { ok: false, text: message(e) };
     } finally {

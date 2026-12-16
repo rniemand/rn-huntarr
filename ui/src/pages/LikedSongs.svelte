@@ -3,7 +3,7 @@
   import { date } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
-  import { player, current, playNow, enqueue, type QueueItem } from '../lib/player.svelte';
+  import { player, current, playNow, enqueue, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
@@ -29,6 +29,19 @@
     if (playingHere(item)) player.paused = !player.paused;
     else playNow(fresh(playable), playable.indexOf(item)); // the playlist from this song on, like an album
   }
+
+  // PLAY-12: Continuous play: a random liked song now, then random liked songs for as long as it's on.
+  let starting = $state(false);
+  async function continuous() {
+    [starting, note] = [true, null];
+    try {
+      if (!(await startContinuous(LIKED))) note = { ok: false, text: 'No liked songs can be played.' };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      starting = false;
+    }
+  }
 </script>
 
 <div class="page-head">
@@ -48,6 +61,8 @@
       <IconButton plain icon={icons.play} text="Play" label="Play the liked songs" disabled={!playable.length} onclick={() => playNow(fresh(playable))} />
       <IconButton plain icon={icons.shuffle} text="Shuffle" label="Play the liked songs in random order" disabled={!playable.length}
         onclick={() => playNow(shuffled(fresh(playable)))} />
+      <IconButton plain icon={icons.continuous} text={player.continuous === LIKED ? 'Restart continuous' : 'Continuous play'} busy={starting}
+        label="Continuous play: random liked songs, non-stop, until you turn it off in the player" disabled={!playable.length} onclick={continuous} />
       <IconButton plain icon={icons.queue} text="Queue" label="Add the liked songs to the queue" disabled={!playable.length}
         onclick={() => { enqueue(fresh(playable)); note = { ok: true, text: `Added ${playable.length} ${playable.length === 1 ? 'song' : 'songs'} to the queue.` }; }} />
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}

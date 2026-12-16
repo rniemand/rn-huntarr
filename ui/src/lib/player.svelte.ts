@@ -36,7 +36,7 @@ export const player = $state({
   paused: true, // never autoplays after a reload: browsers block that anyway
   position: saved?.position ?? 0, // where to start the current track when it loads (a restored queue)
   error: '',
-  continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, or null
+  continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, LIKED, or null
 });
 
 let counter = 0;
@@ -125,13 +125,26 @@ export async function randomTracks(instanceId: string, count: number): Promise<Q
 
 // PLAY-11: continuous mode. While it's on, a queue down to its last song gets a random one added (from that Lidarr
 // instance), so the music never runs out and Next always has a song; songs queued by hand still play first.
+export const LIKED = 'liked'; // PLAY-12: continuous play from the liked songs, not a Lidarr instance
+
+/** PLAY-12: a random playable liked song, preferring ones not already in the queue. */
+async function randomLiked(): Promise<QueueItem[]> {
+  const { toItem } = await import('./savedTracks'); // savedTracks imports this module
+  const { tracks } = await get<{ tracks: import('./savedTracks').SavedTrack[] }>('/api/likes/tracks');
+  const playable = tracks.filter((t) => t.track_file_id > 0);
+  const queued = new Set(player.queue.map((q) => `${q.instanceId}:${q.trackId}`));
+  const fresh = playable.filter((t) => !queued.has(`${t.instance_id}:${t.track_id}`));
+  const pool = fresh.length ? fresh : playable;
+  return pool.length ? [toItem(pool[Math.floor(Math.random() * pool.length)])] : [];
+}
+
 let topping = false;
 export async function topUp() {
   const from = player.continuous;
   if (!from || topping || player.index < player.queue.length - 1) return;
   topping = true;
   try {
-    const items = await randomTracks(from, 1);
+    const items = from === LIKED ? await randomLiked() : await randomTracks(from, 1);
     if (player.continuous !== from) return; // turned off meanwhile
     if (!items.length) {
       [player.continuous, player.error] = [null, 'No downloaded songs to play.'];
@@ -147,9 +160,18 @@ export async function topUp() {
   }
 }
 
-/** Turns continuous mode on (random songs from this instance) or off (null). */
-export function setContinuous(instanceId: string | null) {
-  player.continuous = instanceId;
+/** Turns continuous mode on (random songs from this instance, or LIKED) or off (null). */
+export function setContinuous(source: string | null) {
+  player.continuous = source;
   save();
   topUp();
+}
+
+/** Continuous play from scratch: a random song now (replacing the queue), then more for as long as it's on. False: none to play. */
+export async function startContinuous(source: string): Promise<boolean> {
+  const items = source === LIKED ? await randomLiked() : await randomTracks(source, 1);
+  if (!items.length) return false;
+  playNow(items);
+  setContinuous(source);
+  return true;
 }
