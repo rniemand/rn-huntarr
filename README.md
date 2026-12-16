@@ -243,6 +243,7 @@ Settings → **Encoding** re-encodes Lidarr track files. Everything is off until
 | Format / Quality | MP3, VBR V0 | FLAC (level 8/5), MP3 (V0, 320/256/192 kbps), AAC .m4a (256/192 kbps), Opus (192/160/128 kbps) or Ogg Vorbis (q8/q7/q6). |
 | Back up originals | off | Move each original to the backup folder instead of deleting it, so it can be restored. |
 | Encode new tracks automatically | off | Every minute, queue the tracks Lidarr imported since the last check. Your existing library is not queued. |
+| Parallel audio encoders | `1` | How many music files are encoded at the same time (1–8). Video encoding stays one at a time. |
 
 What you need:
 

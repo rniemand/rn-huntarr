@@ -70,6 +70,8 @@ public sealed class GeneralSettings : IValidatableObject
     public bool EncodingBackup { get; set; }
     /// <summary>ENC-06: queue newly imported Lidarr tracks automatically.</summary>
     public bool EncodingAuto { get; set; }
+    /// <summary>ENC-15: how many audio files encode at once (video stays one at a time).</summary>
+    [Range(1, 8, ErrorMessage = RangeMsg)] public int EncodingParallel { get; set; } = 1;
 
     // VENC-01: encoding Sonarr and Radarr files to the video folder with HandBrake, each with its own preset (VENC-03).
     public bool VideoEncodingSonarr { get; set; }

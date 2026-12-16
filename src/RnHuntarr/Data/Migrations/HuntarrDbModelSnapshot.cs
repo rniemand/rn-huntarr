@@ -271,6 +271,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("encoding_format");
 
+                    b.Property<int>("EncodingParallel")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_parallel");
+
                     b.Property<string>("EncodingQuality")
                         .IsRequired()
                         .HasColumnType("TEXT")

@@ -22,14 +22,30 @@ public sealed class EncodingTests : IAsyncDisposable
         public override Task<string?> Version(CancellationToken ct) => Task.FromResult<string?>("ffmpeg version test");
         public override Task<string> Codec(string path, CancellationToken ct) => Task.FromResult(File.ReadAllText(path).Split('-')[0]);
         public override Task<TimeSpan?> Duration(string path, CancellationToken ct) => Task.FromResult<TimeSpan?>(TimeSpan.FromSeconds(10));
-        public override Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+        /// <summary>ENC-15: how long each encode takes, the encodes run and the most at once.</summary>
+        public int DelayMs, Calls, Max;
+        private int _now;
+
+        public override async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
         {
-            progress?.Invoke(TimeSpan.FromSeconds(5));
-            if (File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]).Contains("broken")) throw new EncodeException("ffmpeg failed: broken file");
-            File.WriteAllText(args[^1], "encoded");
-            return Task.CompletedTask;
+            Interlocked.Increment(ref Calls);
+            var now = Interlocked.Increment(ref _now);
+            lock (this) Max = Math.Max(Max, now);
+            try
+            {
+                progress?.Invoke(TimeSpan.FromSeconds(5));
+                if (DelayMs > 0) await Task.Delay(DelayMs, ct);
+                if (File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]).Contains("broken")) throw new EncodeException("ffmpeg failed: broken file");
+                File.WriteAllText(args[^1], "encoded");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _now);
+            }
         }
     }
+
+    private readonly FakeFfmpeg _ffmpeg = new();
 
     private readonly string _music = Directory.CreateTempSubdirectory("rnh-music-").FullName;
     private readonly string _backup = Directory.CreateTempSubdirectory("rnh-backup-").FullName;
@@ -39,7 +55,7 @@ public sealed class EncodingTests : IAsyncDisposable
 
     public EncodingTests()
     {
-        _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(new FakeFfmpeg())), settings: new() { ["BACKUP_DIR"] = _backup });
+        _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)), settings: new() { ["BACKUP_DIR"] = _backup });
         _http = _app.Api();
         string[][] files = [["01 One.flac", "flac"], ["02 Two.flac", "flac"], ["03 Three.mp3", "mp3"], ["04 Four.m4a", "aac"],
             ["05 Five.m4a", "alac"], ["06 Six.flac", "flac-broken"]];
@@ -212,6 +228,26 @@ public sealed class EncodingTests : IAsyncDisposable
         using var bad = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_format = "mp3", encoding_quality = "q8" }));
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         Assert.Contains("encoding_quality", await bad.Content.ReadAsStringAsync());
+
+        using var many = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_parallel = 9 })); // ENC-15: 1–8
+        Assert.Equal(HttpStatusCode.BadRequest, many.StatusCode);
+        Assert.Contains("encoding_parallel", await many.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Parallel_audio_encoders_share_the_queue_and_encode_each_file_once()
+    {
+        _ffmpeg.DelayMs = 500;
+        var id = await Lidarr(new { encoding_enabled = true, encoding_format = "mp3", encoding_quality = "320", encoding_parallel = 3 });
+
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var q = await Idle();
+
+        Assert.Equal(4, _ffmpeg.Calls); // 01, 02, 05 and the broken 06: none twice
+        Assert.InRange(_ffmpeg.Max, 2, 3);
+        var outcomes = Outcomes(q);
+        Assert.All(new[] { "01 One.flac", "02 Two.flac", "05 Five.m4a" }, f => Assert.Equal("done", outcomes[f]));
+        Assert.Equal("failed", outcomes["06 Six.flac"]);
     }
 
     [Fact]
