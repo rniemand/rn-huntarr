@@ -1,0 +1,213 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Engine;
+using RnHuntarr.Sabnzbd;
+
+namespace RnHuntarr.Health;
+
+/// <summary>HEALTH-02: worst first, so ordering by level puts errors on top.</summary>
+public enum HealthLevel { Error, Warning, Notice }
+
+public sealed record HealthIssue(string Source, HealthLevel Level, string Message, string? Link);
+
+/// <summary>HEALTH-01: an instance's last health check. <paramref name="App"/>: sonarr, radarr, lidarr, prowlarr or sabnzbd.</summary>
+public sealed record InstanceHealth(Guid InstanceId, string App, string Name, bool Online, DateTimeOffset CheckedAt, string? Error,
+    List<HealthIssue> Issues);
+
+/// <summary>HEALTH-10: what changed at a check. <paramref name="Online"/>: the new state when it changed, else null.</summary>
+public sealed record HealthChange(InstanceHealth Health, List<HealthIssue> Appeared, List<HealthIssue> Cleared, bool? Online);
+
+/// <summary>HEALTH-10: raised in process for each change (NOTIFY subscribes).</summary>
+public sealed class HealthChanged
+{
+    public event Action<HealthChange>? Changed;
+    public void Publish(HealthChange change) => Changed?.Invoke(change);
+}
+
+/// <summary>
+/// HEALTH-01: every 5 minutes asks each enabled, configured Sonarr, Radarr, Lidarr, Prowlarr and SABnzbd instance for its
+/// own list of problems, and keeps the answers in memory. Woken early when an instance is added or changed.
+/// </summary>
+public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory arr, IHttpClientFactory http, HealthChanged changed,
+    SettingsChanged settings, IConfiguration config, TimeProvider clock, ILogger<HealthMonitor> log) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    /// <summary>HEALTH-03: "Check now" asks the apps at most this often; a sooner call gets the current results.</summary>
+    public static readonly TimeSpan CheckNowEvery = TimeSpan.FromSeconds(30);
+    /// <summary>Prowlarr is a single settings row, not an instance; this is its id in health results.</summary>
+    public static readonly Guid ProwlarrId = new("00000000-0000-0000-0000-00000000b001");
+
+    private sealed record Target(Guid Id, string App, string Name, Func<CancellationToken, Task<List<HealthIssue>>> Fetch);
+
+    private readonly ConcurrentDictionary<Guid, InstanceHealth> _results = new();
+    private readonly ConcurrentDictionary<Guid, List<HealthIssue>> _known = new(); // the last issues seen while online, for diffs
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Wakeup _wake = new();
+    private DateTimeOffset? _checkedNowAt; // the last check "Check now" made; the scheduled ones don't count
+
+    public IReadOnlyList<InstanceHealth> Current =>
+        [.. _results.Values.OrderBy(h => h.App, StringComparer.Ordinal).ThenBy(h => h.Name, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Asks every instance at the next moment (an instance was added or its connection changed).</summary>
+    public void Wake() => _wake.RunNow();
+
+    /// <summary>HEALTH-03: asks every instance now, unless that was done in the last <see cref="CheckNowEvery"/>.</summary>
+    public async Task<IReadOnlyList<InstanceHealth>> CheckNow(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            // Callers that waited for a check that just ran share its answer.
+            if (_checkedNowAt is not { } at || clock.GetUtcNow() - at >= CheckNowEvery)
+            {
+                await Check(ct);
+                _checkedNowAt = clock.GetUtcNow();
+            }
+        }
+        finally { _gate.Release(); }
+        return Current;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        // HEALTH_BACKGROUND=false leaves only "Check now": the test host sets it, so its fake apps see no unasked calls.
+        if (!config.GetValue("HEALTH_BACKGROUND", true)) return;
+        settings.Changed += OnSettingsChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await _gate.WaitAsync(ct);
+                try { await Check(ct); }
+                catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Checking app health failed"); }
+                finally { _gate.Release(); }
+                try { await _wake.Wait(Interval, clock, ct); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+        finally { settings.Changed -= OnSettingsChanged; }
+    }
+
+    private void OnSettingsChanged(Guid? id)
+    {
+        if (id is not null) Wake(); // an *arr instance was added, edited or paused; schedules (null) change no connection
+    }
+
+    /// <summary>One look at every instance, at most 4 at once. Call under <see cref="_gate"/>.</summary>
+    private async Task Check(CancellationToken ct)
+    {
+        var targets = await Targets(ct);
+        foreach (var gone in _results.Keys.Except(targets.Select(t => t.Id)).ToList())
+        {
+            _results.TryRemove(gone, out _);
+            _known.TryRemove(gone, out _);
+        }
+        await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+            async (target, token) => Record(target, await Ask(target, token)));
+    }
+
+    private async Task<InstanceHealth> Ask(Target target, CancellationToken ct)
+    {
+        try
+        {
+            var issues = (await target.Fetch(ct)).OrderBy(i => i.Level).ThenBy(i => i.Message, StringComparer.OrdinalIgnoreCase).ToList();
+            return new(target.Id, target.App, target.Name, true, clock.GetUtcNow(), null, issues);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            var error = e is SabnzbdException ? e.Message : ArrErrors.Describe(e, Title(target.App)); // HEALTH-09: sanitised
+            return new(target.Id, target.App, target.Name, false, clock.GetUtcNow(), error, []);
+        }
+    }
+
+    private void Record(Target target, InstanceHealth health)
+    {
+        var before = _results.GetValueOrDefault(target.Id);
+        _results[target.Id] = health;
+        // HEALTH-09: one log line per outage, not one every 5 minutes.
+        if (!health.Online && before?.Online != false) log.LogWarning("Couldn't check {Instance}'s health: {Error}", target.Name, health.Error);
+        if (health.Online && before?.Online == false) log.LogInformation("{Instance} answers health checks again", target.Name);
+        if (!health.Online)
+        {
+            if (before is { Online: true }) Publish(new(health, [], [], false));
+            return; // while it is down its issues are unknown: nothing appears or clears
+        }
+        var known = _known.GetValueOrDefault(target.Id);
+        _known[target.Id] = health.Issues;
+        if (before is null) return; // HEALTH-10: the first result after start-up is no change
+        var appeared = known is null ? [] : health.Issues.Where(i => !known.Any(k => Same(i, k))).ToList();
+        var cleared = known is null ? [] : known.Where(k => !health.Issues.Any(i => Same(i, k))).ToList();
+        bool? online = before.Online ? null : true;
+        if (appeared.Count > 0 || cleared.Count > 0 || online is not null) Publish(new(health, appeared, cleared, online));
+    }
+
+    private static bool Same(HealthIssue a, HealthIssue b) => a.Source == b.Source && a.Message == b.Message;
+
+    private void Publish(HealthChange change)
+    {
+        try { changed.Publish(change); }
+        catch (Exception e) { log.LogError(e, "A health change handler failed"); }
+    }
+
+    private static string Title(string app) => app switch { "sabnzbd" => "SABnzbd", _ => char.ToUpperInvariant(app[0]) + app[1..] };
+
+    private async Task<List<Target>> Targets(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        var targets = new List<Target>();
+        foreach (var i in await db.Instances.AsNoTracking()
+                     .Where(i => i.DeletedAt == null && i.Enabled && i.ApiUrl != "" && i.ApiKey != ""
+                         && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr || i.App == ArrApp.Lidarr)).ToListAsync(ct))
+        {
+            var client = arr.Create(i, general);
+            targets.Add(new(i.Id, i.App.ToString().ToLowerInvariant(), i.Name,
+                async t => ArrIssues(await client.Get<JsonElement>("health", t))));
+        }
+        if (await db.ProwlarrSettings.AsNoTracking().SingleOrDefaultAsync(ct) is { Enabled: true, ApiUrl.Length: > 0, ApiKey.Length: > 0 } p)
+            targets.Add(new(ProwlarrId, "prowlarr", "Prowlarr",
+                async t => ArrIssues(await KeyedApi.GetJson(http, $"{p.ApiUrl}/api/v1/health", p.ApiKey, general, clock, t, JsonValueKind.Array))));
+        foreach (var s in await db.SabnzbdInstances.AsNoTracking().Where(s => s.Enabled && s.ApiUrl != "" && s.ApiKey != "").ToListAsync(ct))
+        {
+            var client = SabnzbdClient.Create(http, s, general, clock);
+            targets.Add(new(s.Id, "sabnzbd", s.Name, async t => SabIssues(await client.GetWarnings(t))));
+        }
+        return targets;
+    }
+
+    /// <summary>HEALTH-02: an *arr's <c>health</c> answer: <c>[{source, type, message, wikiUrl}]</c>; <c>ok</c> entries dropped.</summary>
+    public static List<HealthIssue> ArrIssues(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Array) throw new JsonException("Not a JSON array.");
+        var issues = new List<HealthIssue>();
+        foreach (var e in json.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object))
+        {
+            HealthLevel? level = Str(e, "type")?.ToLowerInvariant() switch
+            {
+                "error" => HealthLevel.Error,
+                "warning" => HealthLevel.Warning,
+                "notice" => HealthLevel.Notice,
+                _ => null, // ok, or unknown
+            };
+            if (level is null || Str(e, "message") is not { Length: > 0 } message) continue;
+            issues.Add(new(Str(e, "source") ?? "", level.Value, message, HttpLink(Str(e, "wikiUrl"))));
+        }
+        return issues;
+    }
+
+    /// <summary>HEALTH-02: SABnzbd's warnings: <c>[{text, type, time}]</c>, or plain strings from older versions.</summary>
+    public static List<HealthIssue> SabIssues(List<(string Text, string? Type)> warnings) =>
+        [.. warnings.Where(w => w.Text.Length > 0)
+            .Select(w => new HealthIssue("SABnzbd", string.Equals(w.Type, "error", StringComparison.OrdinalIgnoreCase) ? HealthLevel.Error : HealthLevel.Warning,
+                w.Text, null))];
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string? HttpLink(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps) ? url : null;
+}

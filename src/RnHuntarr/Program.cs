@@ -60,6 +60,9 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.HandBrake>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeWatcher>();
+builder.Services.AddSingleton<RnHuntarr.Health.HealthChanged>(); // HEALTH-10
+builder.Services.AddSingleton<RnHuntarr.Health.HealthMonitor>(); // HEALTH-01
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Health.HealthMonitor>());
 builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -96,6 +99,7 @@ app.MapUserEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
+RnHuntarr.Health.HealthEndpoints.MapHealthEndpoints(app);
 app.MapStatsEndpoints();
 app.MapLogEndpoints();
 app.MapArrLogEndpoints();

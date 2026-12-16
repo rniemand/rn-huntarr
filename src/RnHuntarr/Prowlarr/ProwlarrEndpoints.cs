@@ -202,13 +202,14 @@ public static class ProwlarrEndpoints
 
         g.MapGet("/settings", (HuntarrDb db) => Settings(db));
 
-        g.MapPut("/settings", (JsonObject body, HuntarrDb db, Json json) =>
+        g.MapPut("/settings", (JsonObject body, HuntarrDb db, Json json, Health.HealthMonitor health) =>
         {
             var current = Settings(db);
             if (SettingsEndpoints.Merge(current, body, json, out var merged, m => m.Id = 1) is { Count: > 0 } errors)
                 return Results.ValidationProblem(errors);
             db.Entry(current).CurrentValues.SetValues(merged);
             db.SaveChanges();
+            health.Wake(); // HEALTH-01
             return Results.Ok(current);
         });
 

@@ -35,6 +35,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
+        builder.UseSetting("HEALTH_BACKGROUND", "false"); // the health loop's calls would land among each test's own requests
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
         builder.ConfigureServices((ctx, s) =>
         {

@@ -37,7 +37,7 @@ public static class SabnzbdEndpoints
 
         g.MapGet("/instances", (HuntarrDb db) => db.SabnzbdInstances.OrderBy(i => i.Name).ToList());
 
-        g.MapPost("/instances", (JsonObject body, HuntarrDb db, Json json) =>
+        g.MapPost("/instances", (JsonObject body, HuntarrDb db, Json json, Health.HealthMonitor health) =>
         {
             var existing = db.SabnzbdInstances.ToList();
             if (existing.Count >= MaxInstances)
@@ -49,10 +49,11 @@ public static class SabnzbdEndpoints
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             db.SabnzbdInstances.Add(instance);
             db.SaveChanges();
+            health.Wake(); // HEALTH-01
             return Results.Created($"/api/sabnzbd/instances/{instance.Id}", instance);
         });
 
-        g.MapPut("/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json) =>
+        g.MapPut("/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json, Health.HealthMonitor health) =>
         {
             if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
             var errors = SettingsEndpoints.Merge(current, body, json, out var merged, m => (m.Id, m.Primary) = (id, current.Primary));
@@ -60,10 +61,11 @@ public static class SabnzbdEndpoints
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             db.Entry(current).CurrentValues.SetValues(merged);
             db.SaveChanges();
+            health.Wake(); // HEALTH-01
             return Results.Ok(current);
         });
 
-        g.MapDelete("/instances/{id:guid}", (Guid id, HuntarrDb db) =>
+        g.MapDelete("/instances/{id:guid}", (Guid id, HuntarrDb db, Health.HealthMonitor health) =>
         {
             if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
             db.SabnzbdInstances.Remove(current); // nothing else refers to it, so no soft delete
@@ -71,6 +73,7 @@ public static class SabnzbdEndpoints
             if (current.Primary && db.SabnzbdInstances.Where(i => i.Id != id).OrderBy(i => i.Name).FirstOrDefault() is { } next)
                 next.Primary = true;
             db.SaveChanges();
+            health.Wake(); // HEALTH-01: its result goes
             return Results.NoContent();
         });
 

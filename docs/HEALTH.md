@@ -1,6 +1,6 @@
 # Health overview — specification (`HEALTH`)
 
-Status: **proposed**. To build on its own branch (`feature/health`), before `docs/NOTIFY.md`, which uses its issues
+Status: **in progress** (H1 done). Built on its own branch (`feature/health`), before `docs/NOTIFY.md`, which uses its issues
 as one of its events. When it ships, fold §3 into `docs/SPEC.md` as §25.
 
 ## 1. Goal
@@ -76,13 +76,23 @@ The *arrs' health APIs:
   *arr does; NOTIFY handles debouncing for messages.
 - **Not in scope:** fixing issues from RnHuntarr (e.g. "test all indexers"); history of past issues.
 
+- **H1 decisions.** `Health/HealthMonitor.cs` holds the loop, the sources (as static mappers `ArrIssues`/`SabIssues`
+  plus `SabnzbdClient.GetWarnings`) and `HealthChanged`; `Health/HealthEndpoints.cs` the two endpoints. Only
+  **enabled** instances are checked (paused ones are). The 30 s throttle applies to "Check now" calls only, so a check
+  right after the scheduled one (or right after adding an instance) still asks the apps. While an instance is down its
+  issues are empty and nothing appears or clears; when it is back, issues are compared with the last ones seen online.
+  The loop is woken by `SettingsChanged` with an instance id (*arr add, edit, pause) and by the SABnzbd and Prowlarr
+  save endpoints. Prowlarr's results use the fixed id `HealthMonitor.ProwlarrId`. Setting `HEALTH_BACKGROUND=false`
+  turns the loop off (only "Check now" asks); the test host sets it, since the loop's calls would land among each
+  test's own fake-app requests. The once-per-outage log line has no test (the test host doesn't capture logs).
+
 ## 6. Delivery phases
 
-| Phase | Scope |
-|-------|-------|
-| H1 | `HealthMonitor`, the three sources, `GET /api/health`, `POST /api/health/check`, `HealthChanged`; tests with fake *arr/SAB/Prowlarr answers (both SAB shapes, unreachable, `ok` dropped, ordering, check-now throttle, once-per-outage log) |
-| H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting |
-| H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 |
+| Phase | Scope | Status |
+|-------|-------|--------|
+| H1 | `HealthMonitor`, the three sources, `GET /api/health`, `POST /api/health/check`, `HealthChanged`; tests with fake *arr/SAB/Prowlarr answers (both SAB shapes, unreachable, `ok` dropped, ordering, check-now throttle, once-per-outage log) | done |
+| H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting | todo |
+| H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 | todo |
 
 ### Test plan (minimum)
 
