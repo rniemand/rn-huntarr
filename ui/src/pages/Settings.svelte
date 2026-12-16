@@ -308,5 +308,5 @@
 <style>
   .settings { gap: 1rem; max-width: 60rem; }
   .panel:not([hidden]) { display: grid; gap: 1rem; }
-  .save-bar { position: sticky; bottom: var(--player-height, 0px); /* above the music player (PLAY-02) */ background: var(--bg); padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom)); /* MOB-20 */ border-top: 1px solid var(--border); }
+  .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom)); /* MOB-20 */ border-top: 1px solid var(--border); }
 </style>

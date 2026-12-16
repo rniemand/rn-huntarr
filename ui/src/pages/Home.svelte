@@ -4,7 +4,6 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import type { SabInstance } from '../lib/sabnzbd';
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
-  import { playerSlot } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
@@ -295,7 +294,6 @@
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
-<div class="player-slot" use:playerSlot></div><!-- PLAY-05: the music player, above everything else -->
 {#if sabPrimary}
   {#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} bind:collapsed={sabCollapsed} />{/key}
 {/if}

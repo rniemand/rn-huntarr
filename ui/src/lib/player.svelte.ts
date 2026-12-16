@@ -104,27 +104,3 @@ export function move(index: number, by: -1 | 1) {
   else if (player.index === to) player.index = index;
   save();
 }
-
-// PLAY-05: where the player is shown. It sits at the bottom of every page, except where a page gives it a slot (the dashboard,
-// at the top). It is moved there rather than drawn again, so the one <audio> keeps playing. Moving is synchronous, so a page
-// that goes away hands the player back before the browser could notice it was detached and pause it.
-const dock: { box: HTMLElement | null; home: HTMLElement | null; slot: HTMLElement | null } = { box: null, home: null, slot: null };
-const place = () => dock.box && (dock.slot ?? dock.home)?.appendChild(dock.box);
-
-/** PlayerBar: the player's own element and its usual place. */
-export function dockPlayer(box: HTMLElement, home: HTMLElement) {
-  [dock.box, dock.home] = [box, home];
-  place();
-}
-
-/** A Svelte action for a page's player slot. */
-export function playerSlot(node: HTMLElement) {
-  dock.slot = node;
-  place();
-  return {
-    destroy() {
-      if (dock.slot === node) dock.slot = null;
-      place();
-    },
-  };
-}

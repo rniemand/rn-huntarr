@@ -133,7 +133,7 @@
   <GlobalSearch bind:this={globalSearch} />
 
   <main class="content" inert={menuOpen && narrow.current}>
-    {@render children()}
     <PlayerBar />
+    {@render children()}
   </main>
 </div>

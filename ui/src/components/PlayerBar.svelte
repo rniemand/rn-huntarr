@@ -1,27 +1,18 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { player, current, save, next, previous, playAt, remove, move, clear, dockPlayer, finished } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, clear, finished } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import Modal from './Modal.svelte';
 
-  // PLAY-02: the app-wide player, docked at the bottom of every page while the queue has tracks. It sits in the layout,
+  // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
   let audio = $state<HTMLAudioElement>();
   let showQueue = $state(false);
-  let home: HTMLElement;
-  let box: HTMLElement;
-  onMount(() => dockPlayer(box, home));
   let savedAt = 0;
   const track = $derived(current());
   $effect(() => {
     if (!track) showQueue = false; // the queue emptied
-  });
-  // Other bars docked at the bottom (Settings' save bar) sit above the player: --player-height is its height, or 0.
-  let height = $state(0);
-  $effect(() => {
-    document.documentElement.style.setProperty('--player-height', `${track ? height : 0}px`);
   });
 
   // Back where it was after a reload; later loads start at 0 (go() resets position).
@@ -48,10 +39,8 @@
   }
 </script>
 
-<div class="player-home" bind:this={home}></div>
-<div class="player-box" bind:this={box}>
 {#if track}
-  <div class="card player" role="region" aria-label="Player" bind:offsetHeight={height}>
+  <div class="card player" role="region" aria-label="Player">
     <div class="now">
       {#if track.cover}<img src={track.cover} alt="" />{/if}
       <div class="what small">
@@ -76,9 +65,8 @@
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
   </div>
 {/if}
-</div>
 
-<!-- The queue, in a modal. It's a dialog in the top layer, outside the moving player box, so it stays open wherever the player is. -->
+<!-- The queue, in a modal. -->
 <Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
   <div class="queue-head">
     <span class="muted small">Click a song to play it. A song leaves the queue once it has played.</span>
@@ -104,10 +92,7 @@
 </Modal>
 
 <style>
-  /* On the dashboard (PLAY-05) the player is a card at the top, not docked at the bottom. */
-  :global(.player-slot) .player { position: static; margin: 0 0 1rem; box-shadow: none; }
-  .player { position: sticky; bottom: 0; z-index: 5; margin-top: 1rem; display: grid; gap: 0.5rem;
-    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.15); }
+  .player { margin: 0 0 1rem; display: grid; gap: 0.5rem; }
   .now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
   .now img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; }
   .what { display: grid; min-width: 8rem; flex: 1; }
