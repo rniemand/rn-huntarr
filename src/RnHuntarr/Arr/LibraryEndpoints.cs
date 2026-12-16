@@ -116,7 +116,7 @@ public sealed record LidarrMediaInfo(JsonElement? AudioBitrate = null)
     };
 }
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
-    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null, string? Bitrate = null);
+    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null, string? Bitrate = null, string? Quality = null);
 public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
     List<ArrImage>? AlbumImages);
 
@@ -242,11 +242,11 @@ public static partial class LibraryEndpoints
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
-                // Each track's file size and bitrate (LIB-29), from the album's track files.
+                // Each track's file size, quality and bitrate (LIB-29), from the album's track files.
                 var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct);
                 var files = (await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct)).ToDictionary(f => f.Id);
                 return Results.Ok((await tracks)
-                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate } : t)
+                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate, Quality = f.Quality?.Quality?.Name } : t)
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
             }));
 

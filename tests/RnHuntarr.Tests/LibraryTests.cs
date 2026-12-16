@@ -66,7 +66,7 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "episode/102" ? Json("""{"id": 102, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false, "monitored": true, "episodeFileId": 0}""")
             : path is "episode/monitor" or "episodefile/55" or "series/7?deleteFiles=true&addImportListExclusion=false"
                 or "movie/2?deleteFiles=true&addImportExclusion=false" or "moviefile/1" or "trackfile/301" or "trackfile/302" ? Json("[]")
-            : path == "trackfile?albumId=20" ? Json("""[{"id": 301, "size": 5242880, "mediaInfo": {"audioBitrate": "1004 kbps"}}, {"id": 302}]""")
+            : path == "trackfile?albumId=20" ? Json("""[{"id": 301, "size": 5242880, "mediaInfo": {"audioBitrate": "1004 kbps"}, "quality": {"quality": {"id": 6, "name": "FLAC"}}}, {"id": 302}]""")
             : path == "trackfile?albumId=21" ? Json("[]")
             : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
             : path == "calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true&includeSeries=true" ? Json("""
@@ -209,6 +209,7 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal(["Mysterons", "Sour Times"], tracks.Select(t => t!["title"]!.GetValue<string>()));
         Assert.Equal([null, 5242880L], tracks.Select(t => t!["size"]?.GetValue<long>()));
         Assert.Equal([null, "1004 kbps"], tracks.Select(t => t!["bitrate"]?.GetValue<string>())); // LIB-29
+        Assert.Equal([null, "FLAC"], tracks.Select(t => t!["quality"]?.GetValue<string>()));
     }
 
     [Fact]
