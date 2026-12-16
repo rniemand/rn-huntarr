@@ -1,4 +1,4 @@
-import { get, post } from './api';
+import { api, get, post } from './api';
 
 // HEALTH-03/04: each app's own problems, as RnHuntarr last checked them (every 5 minutes on the server).
 export type HealthLevel = 'error' | 'warning' | 'notice';
@@ -6,6 +6,7 @@ export interface HealthIssue { source: string; level: HealthLevel; message: stri
 export interface InstanceHealth {
   instance_id: string; app: string; name: string; url: string; online: boolean; checked_at: string; error: string | null;
   issues: HealthIssue[]; hidden: number;
+  hidden_issues: HealthIssue[]; // HEALTH-07: not in issues, badges or dots
 }
 
 /** `open`: the instance whose issues the dialog shows. */
@@ -20,6 +21,12 @@ export async function loadHealth() {
 
 export async function checkHealth() {
   health.list = await post<InstanceHealth[]>('/api/health/check');
+}
+
+/** HEALTH-07: hide an issue (until it goes away and comes back) or show it again. */
+export async function setHidden(h: InstanceHealth, issue: HealthIssue, hide: boolean) {
+  await api(hide ? 'POST' : 'DELETE', '/api/health/hide', { instance_id: h.instance_id, source: issue.source, message: issue.message });
+  await loadHealth();
 }
 
 export const healthOf = (id: string) => health.list.find((h) => h.instance_id === id) ?? null;

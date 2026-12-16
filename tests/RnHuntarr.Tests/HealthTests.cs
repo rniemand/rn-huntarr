@@ -176,4 +176,41 @@ public sealed class HealthTests : IAsyncDisposable
         Assert.Empty(await Check());
         Assert.Empty(JsonSerializer.Deserialize<JsonArray>(await _http.GetStringAsync("/api/health"))!);
     }
+
+    [Fact] // HEALTH-07
+    public async Task Hidden_issues_are_set_aside_until_they_go_away_and_come_back_and_go_with_their_instance()
+    {
+        const string issue = """[{"source": "IndexerStatusCheck", "type": "warning", "message": "Indexers unavailable: NZBgeek"}]""";
+        _health = issue;
+        var id = await Sonarr();
+        await Check();
+        var hide = new { instance_id = id, source = "IndexerStatusCheck", message = "Indexers unavailable: NZBgeek" };
+        using (var res = await _http.PostAsJsonAsync("/api/health/hide", hide)) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        using (await _http.PostAsJsonAsync("/api/health/hide", hide)) { } // twice is fine
+        var h = JsonSerializer.Deserialize<JsonArray>(await _http.GetStringAsync("/api/health"))!.Single()!;
+        Assert.Empty(h["issues"]!.AsArray());
+        Assert.Equal(1, h["hidden"]!.GetValue<int>());
+        Assert.Equal("Indexers unavailable: NZBgeek", h["hidden_issues"]![0]!["message"]!.GetValue<string>());
+
+        // a different indexer named is a new issue
+        _health = issue.Replace("NZBgeek", "DrunkenSlug");
+        _clock.Advance(HealthMonitor.CheckNowEvery);
+        Assert.Single((await Check()).Single()!["issues"]!.AsArray());
+        // the hidden one went away, so when it comes back it shows
+        _health = issue;
+        _clock.Advance(HealthMonitor.CheckNowEvery);
+        Assert.Equal(0, (await Check()).Single()!["hidden"]!.GetValue<int>());
+
+        // show again
+        using (await _http.PostAsJsonAsync("/api/health/hide", hide)) { }
+        using (var req = new HttpRequestMessage(HttpMethod.Delete, "/api/health/hide") { Content = JsonContent.Create(hide) })
+        using (var res = await _http.SendAsync(req)) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Single(JsonSerializer.Deserialize<JsonArray>(await _http.GetStringAsync("/api/health"))!.Single()!["issues"]!.AsArray());
+
+        // the instance's rows go with it (daily prune)
+        using (await _http.PostAsJsonAsync("/api/health/hide", hide)) { }
+        using (await _http.DeleteAsync($"/api/instances/{id}")) { }
+        using var scope = _app.Services.CreateScope();
+        Assert.Equal(1, await HealthMonitor.PruneHidden(scope.ServiceProvider.GetRequiredService<RnHuntarr.Data.HuntarrDb>(), CancellationToken.None));
+    }
 }

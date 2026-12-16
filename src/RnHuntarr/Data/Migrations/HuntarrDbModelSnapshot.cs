@@ -436,6 +436,25 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("general_settings", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.HealthHidden", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime>("HiddenAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("hidden_at");
+
+                    b.HasKey("InstanceId", "Key");
+
+                    b.ToTable("health_hidden", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>
                 {
                     b.Property<long>("Id")

@@ -107,7 +107,33 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
         }
         await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
             async (target, token) => Record(target, await Ask(target, token)));
+        await Unhide(ct);
     }
+
+    /// <summary>HEALTH-07: an issue that went away is shown again if it comes back, so its hidden row goes with it.</summary>
+    private async Task Unhide(CancellationToken ct)
+    {
+        var online = _results.Values.Where(h => h.Online).ToDictionary(h => h.InstanceId, h => h.Issues.Select(i => Key(i.Source, i.Message)).ToHashSet());
+        if (online.Count == 0) return;
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var ids = online.Keys.ToList();
+        var gone = (await db.HealthHidden.Where(h => ids.Contains(h.InstanceId)).ToListAsync(ct))
+            .Where(h => !online[h.InstanceId].Contains(h.Key)).ToList();
+        if (gone.Count == 0) return;
+        db.HealthHidden.RemoveRange(gone);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>HEALTH-07: what identifies an issue to hide; a changed message is a new issue.</summary>
+    public static string Key(string source, string message) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{source}\n{message}")));
+
+    /// <summary>HEALTH-07: hidden rows of instances that were deleted (daily, from <see cref="DailyPruner"/>).</summary>
+    public static Task<int> PruneHidden(HuntarrDb db, CancellationToken ct) =>
+        db.HealthHidden.Where(h => h.InstanceId != ProwlarrId
+            && !db.Instances.Any(i => i.Id == h.InstanceId && i.DeletedAt == null)
+            && !db.SabnzbdInstances.Any(s => s.Id == h.InstanceId)).ExecuteDeleteAsync(ct);
 
     private async Task<InstanceHealth> Ask(Target target, CancellationToken ct)
     {

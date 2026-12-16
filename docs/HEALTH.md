@@ -1,7 +1,7 @@
 # Health overview — specification (`HEALTH`)
 
-Status: **in progress** (H1–H2 done). Built on its own branch (`feature/health`), before `docs/NOTIFY.md`, which uses its issues
-as one of its events. When it ships, fold §3 into `docs/SPEC.md` as §25.
+Status: **built** (H1–H3) on `feature/health`, before `docs/NOTIFY.md`, which uses its issues as one of its events.
+§3 is folded into `docs/SPEC.md` as §25.
 
 ## 1. Goal
 
@@ -93,6 +93,11 @@ The *arrs' health APIs:
   `lib/health.svelte.ts`, polled by the layout every minute; one `HealthDialog` in the layout serves every badge.
   Checked in the browser against a fake Sonarr: badge, sidebar dot, dialog with Help links, and a paused instance
   showing Online from the health check.
+- **H3 decisions.** "Shown again when it disappears and comes back" is done by dropping a hidden row as soon as a
+  check of the reachable instance no longer reports that issue, so there is no "gone for 30 days" timer; the daily
+  prune only drops rows of deleted instances (SABnzbd rows go when the SABnzbd instance is deleted; Prowlarr's never
+  do). Results carry `hidden_issues` beside the `hidden` count, so the dialog can list them and offer "Show again"
+  (`DELETE /api/health/hide`). `HealthChanged` still reports hidden issues; NOTIFY decides whether hidden ones notify.
 
 ## 6. Delivery phases
 
@@ -100,7 +105,7 @@ The *arrs' health APIs:
 |-------|-------|--------|
 | H1 | `HealthMonitor`, the three sources, `GET /api/health`, `POST /api/health/check`, `HealthChanged`; tests with fake *arr/SAB/Prowlarr answers (both SAB shapes, unreachable, `ok` dropped, ordering, check-now throttle, once-per-outage log) | done |
 | H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting | done |
-| H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 | todo |
+| H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 | done |
 
 ### Test plan (minimum)
 
