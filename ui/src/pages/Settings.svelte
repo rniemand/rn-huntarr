@@ -357,8 +357,9 @@
     </div>
 
     <div class="panel" role="tabpanel" id="panel-encoding" aria-labelledby="tab-encoding" hidden={tab !== 'encoding'}>
+    <!-- Settings → Encoding: one section per app, then what Sonarr and Radarr share. -->
     <fieldset class="card">
-      <legend>Encoding</legend>
+      <legend>Lidarr · music</legend>
       <p class="muted small">Re-encode Lidarr track files to another format with ffmpeg. RnHuntarr must see your music folder
         <strong>read-write</strong>, at the same path Lidarr uses. Once a file is encoded, Lidarr rescans its folder to pick it up.</p>
       {#if encodingStatus && !encodingStatus.ffmpeg}
@@ -371,9 +372,8 @@
       <p class="warning small">If an album's quality profile in Lidarr doesn't accept {formatOf(draft.encoding_format)?.label ?? 'the new format'},
         Lidarr (and RnHuntarr's upgrade search) will see the encoded files as below the cutoff and download the album again.
         Use a profile that accepts the format you encode to.</p>
-    </fieldset>
-    <fieldset class="card">
-      <legend>Backups</legend>
+      <SearchFields fields={encodingAuto} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <h3 class="sub">Backups</h3>
       <SearchFields fields={encodingBackup} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       {#if encodingStatus}
         <p class="small" class:muted={encodingStatus.backup_writable} class:warning={!encodingStatus.backup_writable}>
@@ -384,13 +384,18 @@
         or delete them yourself.</p>
     </fieldset>
     <fieldset class="card">
-      <legend>Automatic</legend>
-      <SearchFields fields={encodingAuto} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <legend>Sonarr · TV</legend>
+      <p class="muted small">Encode Sonarr episodes with HandBrake to the video folder's <code>tv</code> folder. The originals are only read.</p>
+      <SearchFields fields={sonarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     <fieldset class="card">
-      <legend>Video (Sonarr, Radarr)</legend>
-      <p class="muted small">Encode Sonarr episodes and Radarr movies with HandBrake to the video folder, keeping each file's place below
-        its show or movie folder. The originals are only read: mount Sonarr's and Radarr's folders at the same paths they use (read-only is enough).</p>
+      <legend>Radarr · movies</legend>
+      <p class="muted small">Encode Radarr movies with HandBrake to the video folder's <code>movies</code> folder. The originals are only read.</p>
+      <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+    <fieldset class="card">
+      <legend>Sonarr and Radarr · shared</legend>
+      <p class="muted small">How HandBrake encodes for both, and where the copies go. Each copy keeps its file's place below its show or movie folder.</p>
       {#if encodingStatus && !encodingStatus.hand_brake}
         <p class="warning">HandBrakeCLI isn't installed, so episodes and movies can't be encoded. The Docker image includes it; elsewhere, install it or set HANDBRAKE_PATH.</p>
       {:else if encodingStatus}
@@ -401,13 +406,9 @@
           Video folder: {encodingStatus.video_dir}{encodingStatus.video_writable ? '' : ' (not writable: mount a folder there, read-write)'}
         </p>
       {/if}
-      <SearchFields fields={sonarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
-      <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <SearchFields fields={videoTracks} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <p class="muted small">For a GPU (NVIDIA NVENC or Intel Quick Sync), pass it to the container: HandBrake's hardware presets show up once it finds one.</p>
-    </fieldset>
-    <fieldset class="card">
-      <legend>Leftover copies</legend>
+      <h3 class="sub">Leftover copies</h3>
       <p class="muted small">When Sonarr or Radarr upgrades, renames or deletes a file, its encoded copy stays in the video folder. Find the copies
         whose original is gone, and delete them (with any folders that leaves empty).</p>
       <div class="actions">
@@ -514,6 +515,7 @@
 </Modal>
 
 <style>
+  h3.sub { font-size: 0.95rem; margin: 1.25rem 0 0.25rem; padding-top: 1rem; border-top: 1px solid var(--border); }
   .leftovers { max-height: 14rem; overflow: auto; padding-left: 1.2rem; word-break: break-all; }
   .settings { gap: 1rem; max-width: 60rem; }
   .panel:not([hidden]) { display: grid; gap: 1rem; }

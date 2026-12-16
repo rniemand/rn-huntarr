@@ -50,15 +50,18 @@ public sealed record RadarrQuality(RadarrQualityName? Quality);
 public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
-    string? TitleSlug = null);
+    string? TitleSlug = null, string? Certification = null);
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
-    int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null) // VENC-05
+    int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
+    string? Certification = null, // LIB-31: the age rating (PG-13, R…), for filtering
+    bool Favorite = false) // LIB-34
 {
     /// <param name="encoded">VENC-05: whether the movie file at a path has an encoded copy.</param>
     public static RadarrMovie From(RadarrMovieIn m, Func<string?, bool> encoded) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
-        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && encoded(f.Path));
+        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && encoded(f.Path),
+        Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim());
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -105,7 +108,8 @@ public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int Tr
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
-    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null);
+    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
+    bool? InFormat = null); // ENC-14: every track file is in the encoding format; null without files
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
 public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null,
@@ -147,6 +151,13 @@ public sealed record MonitoredBody(bool? Monitored);
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
 public static partial class LibraryEndpoints
 {
+    /// <summary>ENC-14: the file extension of the configured encoding format (".mp3").</summary>
+    private static async Task<string> FormatExtension(HuntarrDb db, CancellationToken ct) =>
+        Transcode.EncodeFormats.All.GetValueOrDefault((await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).EncodingFormat)?.Extension ?? "";
+
+    private static bool InFormat(string path, string ext) =>
+        ext.Length > 0 && System.IO.Path.GetExtension(path).Equals(ext, StringComparison.OrdinalIgnoreCase);
+
     // What follows "MediaCover/" in an *arr image URL: Sonarr/Radarr/Lidarr "{id}/poster.jpg", Lidarr albums "Albums/{id}/cover.jpg".
     [GeneratedRegex(@"^(?:(Albums|Artists)/)?(\d+)/([a-z]+\.(?:jpg|jpeg|png))$")]
     private static partial Regex CoverPath();
@@ -214,9 +225,11 @@ public static partial class LibraryEndpoints
                 var movies = await client.Get<List<RadarrMovieIn>>("movie", ct);
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var favorites = (await db.FavoriteMovies.AsNoTracking().Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)).ToHashSet();
                 return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => s.LocalPath(ArrApp.Radarr, p) is var local
                     && paths.VideoBase(ArrApp.Radarr, local) is { } b && copies.Contains(b)
-                    && paths.EncodedFor(ArrApp.Radarr, local) is not null)) // only the copies found are checked for being current
+                    && paths.EncodedFor(ArrApp.Radarr, local) is not null) // only the copies found are checked for being current
+                    with { Favorite = favorites.Contains(m.Id) })
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
@@ -229,6 +242,7 @@ public static partial class LibraryEndpoints
                 return Results.Ok(RadarrMovie.From(movie, p => paths.EncodedFor(ArrApp.Radarr, s.LocalPath(ArrApp.Radarr, p)) is not null) with
                 {
                     Link = Link(instance, "movie", movie.TitleSlug),
+                    Favorite = await db.FavoriteMovies.AnyAsync(f => f.InstanceId == id && f.MovieId == movieId, ct),
                     Encoding = movie.MovieFile is { } f ? (await EncodeJobs(db, id, ct)).GetValueOrDefault(f.Id) : null,
                 });
             }));
@@ -237,6 +251,20 @@ public static partial class LibraryEndpoints
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<LidarrArtist>>("artist", ct))
                     .OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ToList())));
+
+        // ENC-14: for each artist with files, whether every track file is in the encoding format. Lidarr lists files per artist
+        // (or album) only, so this is one call per artist, a few at a time; the gallery asks for it after it has shown.
+        app.MapGet("/api/instances/{id:guid}/artists/formats", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var ext = await FormatExtension(db, ct);
+                var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0).ToList();
+                var result = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
+                await Parallel.ForEachAsync(artists, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (a, token) =>
+                    result[a.Id] = (await client.Get<List<LidarrTrackFile>>($"trackfile?artistId={a.Id}", token))
+                        .Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext)));
+                return Results.Ok(result.OrderBy(r => r.Key).ToDictionary(r => r.Key.ToString(), r => r.Value));
+            }));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
@@ -256,8 +284,12 @@ public static partial class LibraryEndpoints
                 // ENC-08: each album's track file qualities ("FLAC", "MP3-320"), so the artist page can show what to re-encode.
                 var qualities = files.Result.Where(f => f.Quality?.Quality?.Name is not null).GroupBy(f => f.AlbumId)
                     .ToDictionary(g => g.Key, g => g.Select(f => f.Quality!.Quality!.Name!).Distinct().Order().ToList());
+                var ext = await FormatExtension(db, ct);
+                var inFormat = files.Result.Where(f => f.Path is not null).GroupBy(f => f.AlbumId)
+                    .ToDictionary(g => g.Key, g => g.All(f => InFormat(f.Path!, ext)));
                 return Results.Ok(albums.Result
-                    .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId), Qualities = qualities.GetValueOrDefault(a.Id) })
+                    .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId), Qualities = qualities.GetValueOrDefault(a.Id),
+                        InFormat = inFormat.TryGetValue(a.Id, out var all) ? all : null })
                     .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
@@ -474,6 +506,7 @@ public static partial class LibraryEndpoints
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct);
+                await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDeleteAsync(ct); // LIB-34
                 return Results.NoContent();
             }));
 

@@ -1,5 +1,5 @@
 // LIB-02/04/06/07: shared bits of the read-only library pages.
-import { get } from './api';
+import { api, get } from './api';
 import type { InstanceStatus } from './settings';
 
 export interface ArrImage { cover_type: string | null; url: string | null }
@@ -31,6 +31,9 @@ export function episodeState(e: { has_file: boolean; monitored: boolean; air_dat
 export const dateOf = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
 
 export const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
+/** LIB-34: mark or unmark a Radarr movie as a favourite. */
+export const setFavorite = (instance: string, movie: number, on: boolean) =>
+  api(on ? 'PUT' : 'DELETE', `/api/instances/${instance}/movies/${movie}/favorite`);
 export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : '—');
 /** Sonarr seasons in order, specials (season 0) last. */
 export const bySeason = <T extends { season_number: number }>(seasons: T[] | null | undefined) =>
@@ -41,6 +44,7 @@ export interface LidarrStats { album_count: number; track_file_count: number; tr
 export interface Album {
   id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean; link?: string | null;
   statistics: LidarrStats | null; images: ArrImage[] | null; qualities?: string[] | null; // ENC-08: its track files' Lidarr qualities
+  in_format?: boolean | null; // ENC-14: every track file is in the encoding format; null without files
 }
 
 export function albumState(a: Album): [string, Tone] {

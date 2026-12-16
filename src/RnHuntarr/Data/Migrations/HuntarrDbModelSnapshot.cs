@@ -160,6 +160,33 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("encode_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.FavoriteMovie", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("MovieId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("movie_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "MovieId")
+                        .IsUnique();
+
+                    b.ToTable("favorite_movies", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.GeneralSettings", b =>
                 {
                     b.Property<int>("Id")

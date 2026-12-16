@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, get, post, message } from '../../lib/api';
   import { navigate } from '../../lib/router.svelte';
-  import { cover, gb, type ArrImage, type Tone } from '../../lib/library';
+  import { cover, gb, setFavorite, type ArrImage, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
@@ -15,6 +15,7 @@
     id: number; title: string; year: number; status: string | null; studio: string | null; monitored: boolean; has_file: boolean;
     is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
     movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
+    favorite: boolean; // LIB-34
   }
 
   let { id, movieId }: { id: string; movieId: string } = $props();
@@ -35,6 +36,17 @@
   }
 
   let searching = $state(false);
+  async function toggleFavorite() {
+    if (!movie) return;
+    const on = !movie.favorite;
+    movie.favorite = on;
+    try {
+      await setFavorite(id, movie.id, on);
+    } catch (err) {
+      movie.favorite = !on;
+      note = { ok: false, text: message(err) };
+    }
+  }
 
   async function search() {
     searching = true;
@@ -127,6 +139,8 @@
       <span class="badge {tone}">{label}</span>
       {#if movie.encoded}<span class="badge good">Encoded</span>{:else if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
       <MonitorToggle bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
+      <IconButton icon={movie.favorite ? icons.liked : icons.like} text={movie.favorite ? 'Favourite' : 'Add to favourites'}
+        label={movie.favorite ? `Remove ${movie.title} from favourites` : `Add ${movie.title} to favourites`} onclick={toggleFavorite} />
       <IconButton icon={icons.trash} tone="danger" text="Delete" label={`Delete ${movie.title} from Radarr, with its files`}
         onclick={() => { deleteError = ''; removing = true; }} />
     </div>

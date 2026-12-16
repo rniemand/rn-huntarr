@@ -127,7 +127,7 @@
                 ondrop={(e) => { e.preventDefault(); if (waiting) drop(j); }}
                 ondragend={() => { dragging = null; over = null; }}>
                 <td class="act grip" aria-hidden="true">{#if waiting}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
-                <td class="primary">{file(j.source_path)}{@render command(j)}</td>
+                <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.source_path)}</a>{@render command(j)}</td>
                 <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
                 <td data-label="To">{toLabel(j)}</td>
                 <td>
@@ -186,7 +186,7 @@
           <tbody>
             {#each queue.recent as j (j.id)}
               <tr>
-                <td class="primary">{file(j.output_path ?? j.source_path)}<a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
+                <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.output_path ?? j.source_path)}</a><a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
                 <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
                 <td data-label="Size">{sizes(j)}</td>
                 <td class="muted">{when(j.finished_at)}</td>

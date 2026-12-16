@@ -50,6 +50,23 @@ public static class LikeEndpoints
             db.LikedTracks.Where(l => l.InstanceId == id && l.TrackId == trackId).ExecuteDelete();
             return Results.NoContent();
         });
+
+        // LIB-34: favourite Radarr movies. Idempotent both ways.
+        app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Radarr)) return Results.NotFound();
+            if (!db.FavoriteMovies.Any(f => f.InstanceId == id && f.MovieId == movieId))
+            {
+                db.FavoriteMovies.Add(new FavoriteMovie { InstanceId = id, MovieId = movieId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+                db.SaveChanges();
+            }
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db) =>
+        {
+            db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDelete();
+            return Results.NoContent();
+        });
     }
 
     private static string Clip(string? s) => (s ?? "").Trim() is var t && t.Length > 300 ? t[..300] : t;

@@ -12,6 +12,7 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import { encoding } from '../../lib/encoding.svelte';
   import { enqueue, randomTracks, startContinuous, player } from '../../lib/player.svelte';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
@@ -30,7 +31,15 @@
     instanceName(id, 'Lidarr').then((n) => (name = n)).catch(() => {});
     get<Artist[]>(`/api/instances/${id}/artists`).then((a) => (artists = a)).catch((e) => (error = message(e)));
   });
-  const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter)));
+  // ENC-14: which artists have every file in the encoding format; asked for after the gallery shows (one Lidarr call per artist).
+  let formats = $state<Record<string, boolean> | null>(null);
+  let todoOnly = $state(false);
+  $effect(() => {
+    if (!encoding.enabled || !artists) return;
+    untrack(() => get<Record<string, boolean>>(`/api/instances/${id}/artists/formats`).then((f) => (formats = f)).catch(() => {}));
+  });
+  const todo = (a: Artist) => formats?.[a.id] === false;
+  const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a))));
   const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
   // LIB-30: the downloaded songs and their size on disk, under the album count.
   const songs = (s: LidarrStats | null) => (s?.track_file_count ? `${s.track_file_count} song${s.track_file_count === 1 ? '' : 's'} · ${bytes(s.size_on_disk)}` : '');
@@ -77,6 +86,7 @@
   <div class="tools">
     {#if artists}
       <UnmonitoredToggle />
+      {#if formats}<label class="check small"><input type="checkbox" bind:checked={todoOnly} /> Not all {encoding.format.toUpperCase()}</label>{/if}
       <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
     {/if}
     <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
@@ -101,12 +111,13 @@
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </form>
   {/if}
-  <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
+  <p class="muted small">{filter.trim() || todoOnly || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
   <div class="gallery">
     {#each shown as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square
         subtitle={a.statistics ? albums(a.statistics.album_count) : ''} detail={songs(a.statistics)} badge={a.monitored ? null : ['Unmonitored', 'warn']}
-        have={a.statistics?.track_file_count} total={a.statistics?.track_count} />
+        have={a.statistics?.track_file_count} total={a.statistics?.track_count}
+        check={formats?.[a.id] ? `Every file is ${encoding.format.toUpperCase()}` : ''} />
     {/each}
   </div>
   {#if !shown.length}<p class="muted">No artists match.</p>{/if}

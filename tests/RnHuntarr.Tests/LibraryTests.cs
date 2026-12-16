@@ -54,9 +54,9 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "artist" ? Json(Artists)
             : path == "album?artistId=2" ? Json(Albums)
             : path == "trackfile?artistId=2" ? Json("""
-                [{"id": 301, "albumId": 20, "quality": {"quality": {"id": 6, "name": "FLAC"}}},
-                 {"id": 302, "albumId": 20, "quality": {"quality": {"id": 4, "name": "MP3-320"}}},
-                 {"id": 303, "albumId": 20, "quality": {"quality": {"id": 6, "name": "FLAC"}}}]
+                [{"id": 301, "albumId": 20, "path": "/music/Portishead/Dummy/01.flac", "quality": {"quality": {"id": 6, "name": "FLAC"}}},
+                 {"id": 302, "albumId": 20, "path": "/music/Portishead/Dummy/02.mp3", "quality": {"quality": {"id": 4, "name": "MP3-320"}}},
+                 {"id": 303, "albumId": 20, "path": "/music/Portishead/Dummy/03.flac", "quality": {"quality": {"id": 6, "name": "FLAC"}}}]
                 """)
             : path == "series/1" ? Json(JsonNode.Parse(Fixture("sonarr/series.json"))![0]!.ToJsonString())
             : path == "movie/1" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![0]!.ToJsonString())
@@ -168,7 +168,33 @@ public sealed class LibraryTests : IAsyncDisposable
             list.Select(m => m!["title"]!.GetValue<string>()));
         var matrix = list.Single(m => m!["title"]!.GetValue<string>() == "The Matrix")!;
         Assert.Equal(("HDTV-720p", true), (matrix["quality"]!.GetValue<string>(), matrix["has_file"]!.GetValue<bool>()));
+        Assert.Equal("R", matrix["certification"]!.GetValue<string>()); // LIB-31
+        Assert.Null(list.Single(m => m!["title"]!.GetValue<string>() == "Inception")!["certification"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/instances/{await Create("sonarr")}/movies")).Item1);
+    }
+
+    [Fact]
+    public async Task Radarr_movies_can_be_marked_as_favourites()
+    {
+        var id = await Create("radarr");
+        async Task<bool> Favorite(int movie) =>
+            (await Get($"/api/instances/{id}/movies")).Item2!.AsArray().Single(m => m!["id"]!.GetValue<int>() == movie)!["favorite"]!.GetValue<bool>();
+
+        for (var i = 0; i < 2; i++) // LIB-34: idempotent
+            using (var put = await _http.PutAsync($"/api/instances/{id}/movies/1/favorite", null))
+                Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        Assert.True(await Favorite(1));
+        Assert.False(await Favorite(2));
+        Assert.True((await Get($"/api/instances/{id}/movies/1")).Item2!["favorite"]!.GetValue<bool>());
+        using (var put = await _http.PutAsync($"/api/instances/{await Create("sonarr")}/movies/1/favorite", null))
+            Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+
+        using (await _http.DeleteAsync($"/api/instances/{id}/movies/1/favorite")) { }
+        Assert.False(await Favorite(1));
+
+        using (await _http.PutAsync($"/api/instances/{id}/movies/2/favorite", null)) { }
+        using (var del = await _http.DeleteAsync($"/api/instances/{id}/movies/2")) Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
+        Assert.False(await Favorite(2)); // deleting the movie drops its favourite (the fake Radarr still lists it)
     }
 
     [Fact]
@@ -186,6 +212,25 @@ public sealed class LibraryTests : IAsyncDisposable
         Assert.Equal("""["FLAC","MP3-320"]""", albums[0]!["qualities"]!.ToJsonString()); // ENC-08
         Assert.Null(albums[1]!["qualities"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/instances/{await Create("radarr")}/artists")).Item1);
+    }
+
+    [Fact]
+    public async Task Albums_and_artists_say_whether_every_file_is_in_the_encoding_format()
+    {
+        var id = await Create("lidarr");
+
+        // ENC-14: Dummy has FLAC and MP3 files and the format is MP3 (the default); Third has no files.
+        var (_, albums) = await Get($"/api/instances/{id}/artists/2/albums");
+        Assert.False(albums![0]!["in_format"]!.GetValue<bool>());
+        Assert.Null(albums[1]!["in_format"]);
+        var (_, formats) = await Get($"/api/instances/{id}/artists/formats");
+        Assert.Equal("""{"2":false}""", formats!.ToJsonString()); // artist 1 has no files: not asked about
+
+        var inner = _app.Arr.Respond; // every file MP3 now
+        _app.Arr.Respond = (path, ct) => path == "trackfile?artistId=2"
+            ? Task.FromResult(Json("""[{"id": 302, "albumId": 20, "path": "/music/Portishead/Dummy/02.MP3"}]""")) : inner(path, ct);
+        Assert.True((await Get($"/api/instances/{id}/artists/2/albums")).Item2![0]!["in_format"]!.GetValue<bool>());
+        Assert.Equal("""{"2":true}""", (await Get($"/api/instances/{id}/artists/formats")).Item2!.ToJsonString());
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Tone } from '../lib/library';
+  import * as icons from '../lib/icons';
 
   // LIB-07: one gallery tile: cover art (or the title on a blank card when there is none), the title and a line under it.
   let {
@@ -10,11 +11,17 @@
     detail = '',
     badge = null,
     corner = '',
+    size = '',
+    favorite = false,
+    check = '',
     square = false,
     have = null,
     total = null,
   }: {
     href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string;
+    favorite?: boolean; // LIB-34: a heart at the top left
+    check?: string; // ENC-14: a green tick at the top left, with this as its label
+    size?: string; // LIB-33: a badge at the bottom right (the corner badge moves to the left)
     square?: boolean; have?: number | null; total?: number | null;
   } = $props();
 
@@ -29,7 +36,10 @@
       <span class="blank">{title}</span>
     {/if}
     {#if badge}<span class="badge {badge[1]} on-art">{badge[0]}</span>{/if}
-    {#if corner}<span class="badge muted corner">{corner}</span>{/if}
+    {#if corner}<span class="badge muted corner" class:left={!!size}>{corner}</span>{/if}
+    {#if size}<span class="badge muted corner">{size}</span>{/if}
+    {#if check}<span class="check" role="img" aria-label={check} title={check} style:mask-image={`url("${icons.inFormat}")`}></span>{/if}
+    {#if favorite}<span class="fav" role="img" aria-label="Favourite" style:mask-image={`url("${icons.liked}")`}></span>{/if}
   </span>
   {#if total}
     <span class="bar good thin" role="meter" aria-label={`${title}: ${have} of ${total}`} aria-valuemin="0" aria-valuemax={total}
@@ -51,6 +61,11 @@
   .blank { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.75rem; text-align: center; color: var(--muted); }
   .on-art { position: absolute; top: 0.4rem; right: 0.4rem; background: var(--panel); }
   .corner { position: absolute; bottom: 0.4rem; right: 0.4rem; background: var(--panel); }
+  .corner.left { right: auto; left: 0.4rem; }
+  .check { position: absolute; top: 0.45rem; left: 0.45rem; width: 1.1rem; height: 1.1rem; background: var(--good);
+    mask-size: contain; mask-repeat: no-repeat; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.6)); }
+  .fav { position: absolute; top: 0.45rem; left: 0.45rem; width: 1.1rem; height: 1.1rem; background: var(--error);
+    mask-size: contain; mask-repeat: no-repeat; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.6)); }
   .thin { height: 0.35rem; margin: 0.2rem 0 0; }
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
