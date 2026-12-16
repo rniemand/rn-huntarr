@@ -67,6 +67,7 @@
   <div class="card player" role="region" aria-label="Player">
     <div class="now">
       {#if track.cover}<img src={track.cover} alt="" />{/if}
+      <div class="row">
       <div class="what small">
         <strong>{track.title}</strong>
         <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
@@ -78,14 +79,21 @@
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
         <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
       </div>
-      <div class="controls side">
-        <IconButton icon={icons.saveFile} label={`Download ${track.title}`} href={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`} />
-        <span class="wide-only"><IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab /></span>
       </div>
+      <div class="row">
       <div class="seek small muted">
         <span>{clock(time)}</span>
         <input type="range" min="0" max={duration || 0} step="1" bind:value={time} disabled={!duration} aria-label="Seek" />
         <span>{clock(duration || 0)}</span>
+      </div>
+      <div class="controls side">
+        <span class="narrow-only"><LikeButton item={track} onerror={(text) => (player.error = text)} /></span>
+        <IconButton icon={icons.saveFile} label={`Download ${track.title}`} href={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`} />
+        <span class="wide-only">
+          <IconButton icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track.instanceId}`} sameTab />
+          <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
+        </span>
+      </div>
       </div>
       {#key track.key}
         <audio bind:this={audio} bind:paused={player.paused} bind:currentTime={time} bind:duration controls preload="metadata" autoplay={!player.paused}
@@ -132,18 +140,19 @@
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .controls { display: flex; align-items: center; gap: 0.25rem; }
   .like { margin-right: -0.5rem; } /* as close to previous as the other controls are to each other */
-  .seek { display: none; }
+  .seek, .narrow-only { display: none; }
+  .row, .wide-only { display: contents; } /* on desktop one line; on phones each .row is a line of its own */
   /* PLAY-08: on phones two rows, the track and its main controls, then a slim seek bar with like and download. The cover,
      the browser's audio controls (the element still plays) and the Liked songs link (it's in the menu) are left out. */
   @media (max-width: 600px) {
     .player { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; gap: 0.25rem; }
-    .now { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'what what main' 'seek like side'; gap: 0 0.25rem; }
-    .now img, audio, .wide-only { display: none; }
-    .what { grid-area: what; min-width: 0; }
-    .main { grid-area: main; gap: 0; }
-    .like { grid-area: like; margin: 0; }
-    .side { grid-area: side; gap: 0; }
-    .seek { grid-area: seek; display: flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+    .now { display: grid; gap: 0; }
+    .row { display: flex; align-items: center; gap: 0.25rem; }
+    .now img, audio, .like, .wide-only { display: none; }
+    .narrow-only { display: contents; }
+    .what { min-width: 0; }
+    .main, .side { gap: 0; }
+    .seek { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
     .seek input { flex: 1; min-width: 0; min-height: 0; padding: 0; border: none; background: none; accent-color: var(--accent); }
   }
   audio { flex: 2 1 16rem; min-width: 12rem; height: 2.25rem; }
