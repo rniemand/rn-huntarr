@@ -10,7 +10,7 @@
   let { instance }: { instance: InstanceStatus } = $props();
 
   interface Movie { tmdb_id: number; title: string; year: number; overview: string | null; genres: string[] | null;
-    recommended: boolean; trending: boolean; popular: boolean; link: string }
+    recommended: boolean; trending: boolean; popular: boolean; link: string; poster: string | null }
   interface Profile { id: number; name: string }
   const PAGE_SIZE = 10;
 
@@ -99,10 +99,16 @@
           {#each pageItems as m (m.tmdb_id)}
             <tr aria-busy={m.tmdb_id in working}>
               <td class="name">
-                <a href={m.link} target="_blank" rel="noopener noreferrer" title={m.overview ?? 'Open on TMDB'}>{name(m)}</a>
-                {#if m.recommended}<span class="badge muted">Recommended</span>{/if}
-                {#if m.trending}<span class="badge muted">Trending</span>{/if}
-                {#if m.popular}<span class="badge muted">Popular</span>{/if}
+                <div class="movie">
+                  {#if m.poster}<img src={m.poster} alt="" loading="lazy" />{:else}<span class="noposter"></span>{/if}
+                  <div>
+                    <a href={m.link} target="_blank" rel="noopener noreferrer" title="Open on TMDB">{name(m)}</a>
+                    {#if m.recommended}<span class="badge muted">Recommended</span>{/if}
+                    {#if m.trending}<span class="badge muted">Trending</span>{/if}
+                    {#if m.popular}<span class="badge muted">Popular</span>{/if}
+                    {#if m.overview}<p class="overview muted" title={m.overview}>{m.overview}</p>{/if}
+                  </div>
+                </div>
               </td>
               <td class="muted">{m.genres?.slice(0, 3).join(', ') || '—'}</td>
               <td class="row-action">
@@ -135,6 +141,9 @@
   .opts input { flex: 1; min-width: 10rem; padding-block: 0.2rem; }
   .disc td { padding-block: 0.15rem; }
   .disc .badge { margin-left: 0.35rem; }
+  .movie { display: flex; gap: 0.6rem; align-items: flex-start; }
+  .movie img, .noposter { flex: none; width: 46px; aspect-ratio: 2 / 3; border-radius: 3px; background: var(--border); object-fit: cover; }
+  .overview { margin: 0.15rem 0 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
   /* MOB-05: on narrow screens the actions go on their own line */

@@ -154,7 +154,7 @@ public static class Auth
     private static Task SecurityHeaders(HttpContext ctx, Func<Task> next)
     {
         var h = ctx.Response.Headers;
-        h.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        h.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; "
             + "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
         h.XContentTypeOptions = "nosniff";
         h.XFrameOptions = "DENY";

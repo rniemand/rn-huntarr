@@ -20,7 +20,10 @@ public sealed class DiscoverTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(
             path == "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true" ? Json("""
                 [{"tmdbId": 949, "title": "Heat", "year": 1995, "overview": "A heist.", "genres": ["Crime"], "isRecommendation": true,
-                  "isTrending": false, "isPopular": true, "isExcluded": false, "isExisting": false},
+                  "isTrending": false, "isPopular": true, "isExcluded": false, "isExisting": false,
+                  "images": [{"coverType": "fanart", "remoteUrl": "https://image.tmdb.org/t/p/original/f.jpg"},
+                             {"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/p-1.jpg"}]},
+                 {"tmdbId": 3, "title": "Elsewhere", "year": 2002, "images": [{"coverType": "poster", "remoteUrl": "https://evil.example/p.jpg"}]},
                  {"tmdbId": 1, "title": "Owned", "year": 2000, "isExisting": true},
                  {"tmdbId": 2, "title": "Excluded", "year": 2001, "isExcluded": true}]
                 """)
@@ -45,8 +48,12 @@ public sealed class DiscoverTests : IAsyncDisposable
     {
         var id = await Create("radarr");
         var body = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/discover"))!;
-        var movie = Assert.Single(body["movies"]!.AsArray())!;
+        var movies = body["movies"]!.AsArray();
+        Assert.Equal(2, movies.Count);
+        var movie = movies[0]!;
         Assert.Equal(949, movie["tmdb_id"]!.GetValue<int>());
+        Assert.Equal("https://image.tmdb.org/t/p/w92/p-1.jpg", movie["poster"]!.GetValue<string>());
+        Assert.Null(movies[1]!["poster"]); // DISC-04: only TMDB posters
         Assert.True(movie["recommended"]!.GetValue<bool>());
         Assert.Equal("https://www.themoviedb.org/movie/949", movie["link"]!.GetValue<string>());
         Assert.Equal(["Any", "HD-1080p"], body["profiles"]!.AsArray().Select(p => p!["name"]!.GetValue<string>()));

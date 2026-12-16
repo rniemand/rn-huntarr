@@ -56,12 +56,21 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
 public sealed record RadarrDiscoverIn(int TmdbId, string Title, int Year, string? Overview, List<string>? Genres, bool IsExcluded,
-    bool IsExisting, bool IsRecommendation, bool IsTrending, bool IsPopular);
-public sealed record DiscoverMovie(int TmdbId, string Title, int Year, string? Overview, List<string>? Genres, bool Recommended,
-    bool Trending, bool Popular, string Link)
+    bool IsExisting, bool IsRecommendation, bool IsTrending, bool IsPopular, List<RemoteImage>? Images = null);
+public sealed record RemoteImage(string? CoverType, string? RemoteUrl);
+public sealed partial record DiscoverMovie(int TmdbId, string Title, int Year, string? Overview, List<string>? Genres, bool Recommended,
+    bool Trending, bool Popular, string Link, string? Poster)
 {
     public static DiscoverMovie From(RadarrDiscoverIn m) => new(m.TmdbId, m.Title, m.Year, m.Overview, m.Genres, m.IsRecommendation,
-        m.IsTrending, m.IsPopular, $"https://www.themoviedb.org/movie/{m.TmdbId}");
+        m.IsTrending, m.IsPopular, $"https://www.themoviedb.org/movie/{m.TmdbId}", PosterOf(m.Images));
+
+    // DISC-04: the TMDB poster ("…/t/p/original/x.jpg") at thumbnail size; only TMDB, the one outside image host the CSP allows.
+    private static string? PosterOf(List<RemoteImage>? images) =>
+        images?.FirstOrDefault(i => i.CoverType == "poster")?.RemoteUrl is { } url
+            && TmdbImage().Match(url) is { Success: true } m ? $"https://image.tmdb.org/t/p/w92/{m.Groups[1].Value}" : null;
+
+    [GeneratedRegex(@"^https://image\.tmdb\.org/t/p/\w+/([\w-]+\.(?:jpg|jpeg|png))$")]
+    private static partial Regex TmdbImage();
 }
 public sealed record RadarrProfile(int Id, string Name);
 public sealed record RadarrRootFolder(string Path);
