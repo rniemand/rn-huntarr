@@ -83,6 +83,12 @@ public sealed record LidarrExclusionIn(string? ForeignId);
 public sealed record LidarrRootFolder(string Path, int DefaultMetadataProfileId);
 /// <summary>LDISC-01: an artist Last.fm finds similar to <paramref name="SimilarTo"/>; <paramref name="Score"/> sums the matches.</summary>
 public sealed record DiscoverArtist(string Mbid, string Name, double Score, List<string> SimilarTo, string Link);
+/// <summary>SDISC-01: a Sonarr show as a TMDB seed, an import list exclusion, and a show TMDB recommends.</summary>
+public sealed record SonarrSeed(string Title, int TmdbId, DateTimeOffset? Added);
+public sealed record SonarrExclusionIn(string? Title);
+public sealed record DiscoverShow(int TmdbId, string Title, int Year, string? Overview, List<string> Genres, List<string> SimilarTo,
+    string Link, string? Poster);
+public sealed record SeriesDiscover(bool Configured, List<DiscoverShow> Shows, List<RadarrProfile> Profiles, List<string> RootFolders);
 public sealed record ArtistDiscover(bool Configured, List<DiscoverArtist> Artists, List<RadarrProfile> Profiles, List<string> RootFolders);
 
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
@@ -391,7 +397,7 @@ public static partial class LibraryEndpoints
                 if (!general.HasLastfmApiKey) return Results.Ok(new ArtistDiscover(false, [], profiles.Result, paths));
 
                 // shortcut: Last.fm is asked afresh on every load (10 calls); cache the answers if its rate limit bites.
-                var seeds = artists.Result.OrderByDescending(a => a.Added).Take(ArtistDiscoverSeeds).Select(a => a.ArtistName).ToList();
+                var seeds = artists.Result.OrderByDescending(a => a.Added).Take(DiscoverSeeds).Select(a => a.ArtistName).ToList();
                 var answers = await Task.WhenAll(seeds.Select(async seed =>
                 {
                     try { return (Seed: seed, Similar: await LastFm.GetSimilar(http, general.LastfmApiKey, seed, 20, general, clock, ct), Error: (Exception?)null); }
@@ -446,6 +452,90 @@ public static partial class LibraryEndpoints
             {
                 if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
                 await client.Post("importlistexclusion", new { foreignId = mbid.ToString(), artistName = artist["artistName"]?.ToString() }, ct);
+                return Results.NoContent();
+            }));
+
+        // SDISC-01: Sonarr's Discover list: TMDB's recommendations for the shows most recently added to Sonarr, without those
+        // already in Sonarr or excluded; configured = false (and no TMDB call) until a TMDB API key is saved.
+        app.MapGet("/api/instances/{id:guid}/series-discover", (Guid id, HuntarrDb db, ArrClientFactory arr, IHttpClientFactory http,
+                TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var series = client.Get<List<SonarrSeed>>("series", ct);
+                var exclusions = client.Get<List<SonarrExclusionIn>>("importlistexclusion", ct);
+                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
+                var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+                await Task.WhenAll(series, exclusions, profiles, folders);
+                var paths = folders.Result.Select(f => f.Path).ToList();
+                if (!general.HasTmdbApiKey) return Results.Ok(new SeriesDiscover(false, [], profiles.Result, paths));
+
+                // shortcut: TMDB is asked afresh on every load (11 calls); cache the answers if its rate limit bites.
+                var seeds = series.Result.Where(s => s.TmdbId > 0).OrderByDescending(s => s.Added).Take(DiscoverSeeds).ToList();
+                var genres = Tmdb.GetGenres(http, general.TmdbApiKey, general, clock, ct);
+                var answers = await Task.WhenAll(seeds.Select(async seed =>
+                {
+                    try { return (Seed: seed.Title, Shows: await Tmdb.GetRecommendations(http, general.TmdbApiKey, seed.TmdbId, general, clock, ct), Error: (Exception?)null); }
+                    catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed.Title, Shows: new List<Tmdb.Show>(), Error: e); }
+                }));
+                if (answers.Length > 0 && answers.All(a => a.Error is not null))
+                    return Results.Json(new { error = Tmdb.Describe(answers[0].Error!) }, statusCode: StatusCodes.Status502BadGateway);
+                Dictionary<int, string> names;
+                try { names = await genres; } catch (Exception) when (!ct.IsCancellationRequested) { names = []; } // genres are a nicety
+
+                // shortcut: Sonarr's exclusions carry TVDB ids, TMDB's answers TMDB ids, so exclusions are matched by title.
+                var excluded = exclusions.Result.Select(e => e.Title).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var owned = series.Result.Select(s => s.TmdbId).ToHashSet();
+                // Shows more seeds recommend first, then by how high TMDB ranked them.
+                var found = answers.SelectMany(a => a.Shows.Select((s, rank) => (a.Seed, s, rank)))
+                    .Where(x => !owned.Contains(x.s.Id) && !excluded.Contains(x.s.Name))
+                    .GroupBy(x => x.s.Id)
+                    .OrderByDescending(g => g.Count()).ThenBy(g => g.Min(x => x.rank))
+                    .Select(g =>
+                    {
+                        var s = g.First().s;
+                        return new DiscoverShow(s.Id, s.Name, s.Year, s.Overview,
+                            s.GenreIds.Select(names.GetValueOrDefault).OfType<string>().ToList(), g.Select(x => x.Seed).Distinct().ToList(),
+                            $"https://www.themoviedb.org/tv/{s.Id}",
+                            TmdbPosterPath().IsMatch(s.PosterPath) ? $"https://image.tmdb.org/t/p/w92{s.PosterPath}" : null);
+                    })
+                    .ToList();
+                return Results.Ok(new SeriesDiscover(true, found, profiles.Result, paths));
+            }));
+
+        // SDISC-02: adds a discovered show to Sonarr with the chosen quality profile and root folder, all seasons monitored,
+        // and searches for the missing episodes. TMDB gives its TVDB id; Sonarr's own lookup fills in the show.
+        app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
+                ArrClientFactory arr, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body.QualityProfileId is not > 0)
+                return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
+            return With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+                var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
+                if (folder is null)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Sonarr's root folders."] });
+                var (show, _, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
+                if (error is not null) return error;
+                show!["qualityProfileId"] = body.QualityProfileId;
+                show["rootFolderPath"] = folder;
+                show["monitored"] = true;
+                show["seasonFolder"] = true;
+                show["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
+                await client.Post("series", show, ct);
+                return Results.NoContent();
+            });
+        });
+
+        // SDISC-03: ignores a discovered show: a Sonarr import list exclusion, so Discover and the import lists skip it.
+        app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
+                IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var (show, tvdbId, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
+                if (error is not null) return error;
+                await client.Post("importlistexclusion", new { tvdbId, title = show!["title"]?.ToString() }, ct);
                 return Results.NoContent();
             }));
 
@@ -509,7 +599,36 @@ public static partial class LibraryEndpoints
         });
     }
 
-    private const int ArtistDiscoverSeeds = 10;
+    private const int DiscoverSeeds = 10;
+
+    // SDISC-01: a TMDB poster path ("/x.jpg"), so only TMDB's image host ends up in an <img>.
+    [GeneratedRegex(@"^/[\w-]+\.(?:jpg|jpeg|png)$")]
+    private static partial Regex TmdbPosterPath();
+
+    /// <summary>SDISC-02/03: Sonarr's metadata for a TMDB show, by the TVDB id TMDB gives; or the error to answer with.</summary>
+    private static async Task<(JsonObject? Show, int TvdbId, IResult? Error)> LookUpShow(ArrClient client, HuntarrDb db, IHttpClientFactory http,
+        TimeProvider clock, int tmdbId, CancellationToken ct)
+    {
+        var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        if (!general.HasTmdbApiKey)
+            return (null, 0, Results.Json(new { error = "Add a TMDB API key in Settings first." }, statusCode: StatusCodes.Status409Conflict));
+        int? tvdbId;
+        try
+        {
+            tvdbId = await Tmdb.GetTvdbId(http, general.TmdbApiKey, tmdbId, general, clock, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return (null, 0, Results.Json(new { error = Tmdb.Describe(e) }, statusCode: StatusCodes.Status502BadGateway));
+        }
+        if (tvdbId is not { } tvdb)
+            return (null, 0, Results.Json(new { error = "TMDB has no TVDB id for this show, so Sonarr can't add it." }, statusCode: StatusCodes.Status404NotFound));
+        var show = (await client.Get<List<JsonObject>>($"series/lookup?term=tvdb:{tvdb}", ct))
+            .FirstOrDefault(s => s["tvdbId"]?.GetValue<int>() == tvdb);
+        return show is null
+            ? (null, 0, Results.Json(new { error = "Sonarr doesn't know this show." }, statusCode: StatusCodes.Status404NotFound))
+            : (show, tvdb, null);
+    }
 
     /// <summary>LDISC-02/03: Lidarr's metadata for a MusicBrainz artist id, or null when it has none.</summary>
     private static async Task<JsonObject?> LookUpArtist(ArrClient client, Guid mbid, CancellationToken ct) =>

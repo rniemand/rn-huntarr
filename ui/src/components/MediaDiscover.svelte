@@ -7,28 +7,31 @@
 
   // DISC-01/02/03: the Discover tab of the Radarr card: Radarr's suggestions (import lists, recommendations, trending,
   // popular) not yet in Radarr; add one with the chosen quality profile, or ignore it (a Radarr import list exclusion).
-  let { instance }: { instance: InstanceStatus } = $props();
+  // SDISC-01/02/03: the same on the Sonarr card, from TMDB's recommendations for the shows last added to Sonarr.
+  let { instance, app }: { instance: InstanceStatus; app: 'radarr' | 'sonarr' } = $props();
+  const [arr, kind, route] = untrack(() => app) === 'sonarr' ? ['Sonarr', 'show', 'series-discover'] : ['Radarr', 'movie', 'discover'];
 
   interface Movie { tmdb_id: number; title: string; year: number; overview: string | null; genres: string[] | null;
-    recommended: boolean; trending: boolean; popular: boolean; link: string; poster: string | null }
+    recommended?: boolean; trending?: boolean; popular?: boolean; similar_to?: string[]; link: string; poster: string | null }
   interface Profile { id: number; name: string }
   const PAGE_SIZE = 10;
 
   const id = untrack(() => instance.instance_id);
+  let configured = $state(true);
   let movies = $state<Movie[] | null>(null);
   let profiles = $state<Profile[]>([]);
   let folders = $state<string[]>([]);
   let error = $state('');
-  // The chosen profile and folder, kept in this browser per instance; one Radarr no longer has falls back to its first.
+  // The chosen profile and folder, kept in this browser per instance; one the *arr no longer has falls back to its first.
   const prefKey = `rn-huntarr.home.discover.${id}`;
   const saved = (() => { try { return JSON.parse(localStorage.getItem(prefKey) ?? 'null') ?? {}; } catch { return {}; } })();
   let profile = $state<number>(Number(saved.profile) || 0);
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
   $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder })));
 
-  get<{ movies: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/discover`)
+  get<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
     .then((d) => {
-      [movies, profiles, folders] = [d.movies, d.profiles, d.root_folders];
+      [configured, movies, profiles, folders] = [d.configured ?? true, d.movies ?? d.shows ?? [], d.profiles, d.root_folders];
       if (!profiles.some((p) => p.id === profile)) profile = profiles[0]?.id ?? 0;
       if (!folders.includes(folder)) folder = folders[0] ?? '';
     })
@@ -51,12 +54,12 @@
   async function act(m: Movie, what: 'add' | 'ignore') {
     working[m.tmdb_id] = what === 'add' ? 'Adding…' : 'Ignoring…';
     try {
-      await post(`/api/instances/${id}/discover/${m.tmdb_id}/${what}`,
+      await post(`/api/instances/${id}/${route}/${m.tmdb_id}/${what}`,
         what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined);
       movies = movies?.filter((x) => x.tmdb_id !== m.tmdb_id) ?? null;
       note = { ok: true, text: what === 'add'
-        ? `Added ${name(m)} as ${profiles.find((p) => p.id === profile)?.name}; Radarr is searching for it.`
-        : `Ignored ${name(m)}: Radarr won't suggest it again.` };
+        ? `Added ${name(m)} as ${profiles.find((p) => p.id === profile)?.name}; ${arr} is searching for it.`
+        : `Ignored ${name(m)}: ${arr} won't suggest it again.` };
     } catch (e) {
       note = { ok: false, text: message(e) };
     } finally {
@@ -64,15 +67,17 @@
     }
   }
 
-  const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'movie' : 'movies'}`;
+  const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? kind : `${kind}s`}`;
 </script>
 
 {#if error}
   <p class="error small">{error}</p>
 {:else if !movies}
   <p class="muted small">Loading…</p>
+{:else if !configured}
+  <p class="muted small">Discover suggests shows like the ones you added last, from TMDB. Add a TMDB API key in <a href="/settings">Settings</a> to turn it on.</p>
 {:else if movies.length === 0}
-  <p class="muted small">No suggestions: Radarr's Discover list has nothing that isn't in Radarr or ignored already.</p>
+  <p class="muted small">No suggestions: {app === 'sonarr' ? "TMDB recommends nothing for your latest shows" : "Radarr's Discover list has nothing"} that isn't in {arr} or ignored already.</p>
 {:else}
   <div class="opts small">
     <label>Quality profile
@@ -94,7 +99,7 @@
   {:else}
     <div class="table-wrap">
       <table class="small disc">
-        <thead><tr><th>Movie</th><th>Genres</th><th></th></tr></thead>
+        <thead><tr><th>{kind === 'show' ? 'Show' : 'Movie'}</th><th>Genres</th><th></th></tr></thead>
         <tbody>
           {#each pageItems as m (m.tmdb_id)}
             <tr aria-busy={m.tmdb_id in working}>
@@ -106,6 +111,7 @@
                     {#if m.recommended}<span class="badge muted">Recommended</span>{/if}
                     {#if m.trending}<span class="badge muted">Trending</span>{/if}
                     {#if m.popular}<span class="badge muted">Popular</span>{/if}
+                    {#if m.similar_to?.length}<p class="muted because">Similar to {m.similar_to.slice(0, 3).join(', ')}</p>{/if}
                     {#if m.overview}<p class="overview muted" title={m.overview}>{m.overview}</p>{/if}
                   </div>
                 </div>
@@ -114,10 +120,10 @@
               <td class="row-action">
                 {#if working[m.tmdb_id]}<span class="spinner" role="status" aria-label={`${working[m.tmdb_id]} ${name(m)}`}></span>{/if}
                 <IconButton icon={icons.download} text="Download" disabled={!profile || m.tmdb_id in working}
-                  label={`Add ${name(m)} to Radarr with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for it`}
+                  label={`Add ${name(m)} to {arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for it`}
                   onclick={() => act(m, 'add')} />
                 <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={m.tmdb_id in working}
-                  label={`Ignore ${name(m)}: add it to Radarr's import list exclusions`} onclick={() => act(m, 'ignore')} />
+                  label={`Ignore ${name(m)}: add it to ${arr}'s import list exclusions`} onclick={() => act(m, 'ignore')} />
               </td>
             </tr>
           {/each}
@@ -141,6 +147,7 @@
   .opts input { flex: 1; min-width: 10rem; padding-block: 0.2rem; }
   .disc td { padding-block: 0.15rem; }
   .disc .badge { margin-left: 0.35rem; }
+  .because { margin: 0.1rem 0 0; }
   .movie { display: flex; gap: 0.6rem; align-items: flex-start; }
   .movie img, .noposter { flex: none; width: 46px; aspect-ratio: 2 / 3; border-radius: 3px; background: var(--border); object-fit: cover; }
   .overview { margin: 0.15rem 0 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

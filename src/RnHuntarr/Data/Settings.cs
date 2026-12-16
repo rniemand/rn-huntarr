@@ -36,6 +36,9 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>LDISC-01: the Last.fm API key for Lidarr's Discover tab. Write-only (SEC-07), like an *arr key.</summary>
     [JsonIgnore, StringLength(100, ErrorMessage = "At most {1} characters.")] public string LastfmApiKey { get; set; } = "";
     public bool HasLastfmApiKey => LastfmApiKey.Length > 0;
+    /// <summary>SDISC-01: the TMDB API key (v3 key or v4 read access token) for Sonarr's Discover tab. Write-only.</summary>
+    [JsonIgnore, StringLength(400, ErrorMessage = "At most {1} characters.")] public string TmdbApiKey { get; set; } = "";
+    public bool HasTmdbApiKey => TmdbApiKey.Length > 0;
 
     // REFRESH-01: how often the UI reloads each app's data, in seconds; edited in each app's Refresh section.
     // The *arr status and library counts come from one call for all apps, so Home uses the shortest of them.

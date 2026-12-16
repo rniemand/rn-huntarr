@@ -181,6 +181,12 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("ssl_verify");
 
+                    b.Property<string>("TmdbApiKey")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("tmdb_api_key");
+
                     b.PrimitiveCollection<string>("TrustedProxies")
                         .IsRequired()
                         .HasColumnType("TEXT")
