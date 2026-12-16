@@ -213,7 +213,8 @@ Settings → **Encoding** re-encodes Lidarr track files. Everything is off until
 What you need:
 
 - **The music folder mounted read-write**, at the same path Lidarr uses (`/path/to/music:/music`, no `:ro`).
-  RnHuntarr runs as `PUID`/`PGID`, so that user needs write access to the album folders.
+  RnHuntarr runs as `PUID`/`PGID`, so that user needs write access to the album folders: set them to the folders' owner
+  (usually the same as Lidarr's; on Unraid `PUID=99`, `PGID=100`).
 - **For backups, a backup folder** mounted at `/backup` (`/path/to/backup:/backup`). An original at
   `/music/Artist/Album/01.flac` is kept at `/backup/music/Artist/Album/01.flac`. Backups stay until you restore them
   (from the Encoder page or the album's **Restore** button) or delete them yourself.

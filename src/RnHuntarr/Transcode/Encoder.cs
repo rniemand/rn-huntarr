@@ -190,6 +190,10 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
     }
 
     /// <summary>ENC-03: one file. Sets the job's outcome; throws <see cref="EncodeException"/> for a failure.</summary>
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getuid")] private static extern uint GetUid();
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getgid")] private static extern uint GetGid();
+    private static string Uid() => OperatingSystem.IsWindows() ? "" : $" (uid {GetUid()}, gid {GetGid()})";
+
     internal async Task Process(EncodeJob job, GeneralSettings settings, CancellationToken ct)
     {
         var format = EncodeFormats.All[job.Format];
@@ -216,6 +220,15 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         var temp = Path.Combine(Path.GetDirectoryName(source)!, $".{Path.GetFileNameWithoutExtension(source)}.rnh-encoding{format.Extension}");
         try
         {
+            try
+            {
+                File.Create(temp).Dispose(); // ENC-03: ffmpeg's "Permission denied" doesn't say whose; ffmpeg -y overwrites this
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw new EncodeException($"RnHuntarr{Uid()} can't write to {Path.GetDirectoryName(source)}. " +
+                    "Set PUID/PGID to the music folder's owner (on Unraid usually 99/100) or let that user write to it.");
+            }
             job.SizeBefore = new FileInfo(source).Length;
             await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality), ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;

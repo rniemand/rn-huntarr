@@ -99,10 +99,10 @@ public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int Tr
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
-    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
+    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null);
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
-public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0);
+public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null);
 public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
@@ -214,9 +214,17 @@ public static partial class LibraryEndpoints
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
-                Results.Ok((await client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", ct))
-                    .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId) })
-                    .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList())));
+            {
+                var albums = client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", ct);
+                var files = client.Get<List<LidarrTrackFile>>($"trackfile?artistId={artistId}", ct);
+                await Task.WhenAll(albums, files);
+                // ENC-08: each album's track file qualities ("FLAC", "MP3-320"), so the artist page can show what to re-encode.
+                var qualities = files.Result.Where(f => f.Quality?.Quality?.Name is not null).GroupBy(f => f.AlbumId)
+                    .ToDictionary(g => g.Key, g => g.Select(f => f.Quality!.Quality!.Name!).Distinct().Order().ToList());
+                return Results.Ok(albums.Result
+                    .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId), Qualities = qualities.GetValueOrDefault(a.Id) })
+                    .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
 
         app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/tracks", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>

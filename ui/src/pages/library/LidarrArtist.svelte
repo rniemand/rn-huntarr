@@ -63,6 +63,8 @@
 
   // Downloaded is the usual case, so only the others get a badge on the cover.
   const badge = (a: Album) => (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
+  // ENC-08: the files' format in the corner, to spot albums worth re-encoding.
+  const format = (a: Album) => (!a.qualities?.length ? '' : a.qualities.length === 1 ? a.qualities[0] : 'Mixed');
 </script>
 
 {#if error}
@@ -91,7 +93,7 @@
   <div class="gallery small-tiles">
     {#each visible(albums) as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
-        subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} />
+        subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} corner={format(a)} />
     {/each}
   </div>
   {#if !visible(albums).length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}

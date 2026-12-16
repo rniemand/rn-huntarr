@@ -53,6 +53,11 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "movie" ? Json(Fixture("radarr/movie.json"))
             : path == "artist" ? Json(Artists)
             : path == "album?artistId=2" ? Json(Albums)
+            : path == "trackfile?artistId=2" ? Json("""
+                [{"id": 301, "albumId": 20, "quality": {"quality": {"id": 6, "name": "FLAC"}}},
+                 {"id": 302, "albumId": 20, "quality": {"quality": {"id": 4, "name": "MP3-320"}}},
+                 {"id": 303, "albumId": 20, "quality": {"quality": {"id": 6, "name": "FLAC"}}}]
+                """)
             : path == "series/1" ? Json(JsonNode.Parse(Fixture("sonarr/series.json"))![0]!.ToJsonString())
             : path == "movie/1" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![0]!.ToJsonString())
             : path == "track?albumId=20" ? Json(Tracks)
@@ -178,6 +183,8 @@ public sealed class LibraryTests : IAsyncDisposable
 
         var (_, albums) = await Get($"/api/instances/{id}/artists/2/albums");
         Assert.Equal(["Dummy", "Third"], albums!.AsArray().Select(a => a!["title"]!.GetValue<string>()));
+        Assert.Equal("""["FLAC","MP3-320"]""", albums[0]!["qualities"]!.ToJsonString()); // ENC-08
+        Assert.Null(albums[1]!["qualities"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/instances/{await Create("radarr")}/artists")).Item1);
     }
 
