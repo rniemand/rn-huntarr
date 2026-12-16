@@ -10,6 +10,10 @@
   let audio = $state<HTMLAudioElement>();
   let showQueue = $state(false);
   let savedAt = 0;
+  // PLAY-08: phones get a slim seek bar in place of the browser's audio controls.
+  let time = $state(0);
+  let duration = $state(0);
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());
   $effect(() => {
     if (!track) showQueue = false; // the queue emptied
@@ -47,17 +51,24 @@
         <strong>{track.title}</strong>
         <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
       </div>
-      <div class="controls">
-        <LikeButton item={track} onerror={(text) => (player.error = text)} />
+      <div class="controls main">
         <IconButton icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
         <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
         <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
+      </div>
+      <div class="controls side">
+        <LikeButton item={track} onerror={(text) => (player.error = text)} />
         <IconButton icon={icons.saveFile} label={`Download ${track.title}`} href={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`} />
-        <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
+        <span class="wide-only"><IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab /></span>
+      </div>
+      <div class="seek small muted">
+        <span>{clock(time)}</span>
+        <input type="range" min="0" max={duration || 0} step="1" bind:value={time} disabled={!duration} aria-label="Seek" />
+        <span>{clock(duration || 0)}</span>
       </div>
       {#key track.key}
-        <audio bind:this={audio} bind:paused={player.paused} controls preload="metadata" autoplay={!player.paused}
+        <audio bind:this={audio} bind:paused={player.paused} bind:currentTime={time} bind:duration controls preload="metadata" autoplay={!player.paused}
           src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
           onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={finished} onerror={failed}></audio>
       {/key}
@@ -100,6 +111,19 @@
   .what { display: grid; min-width: 8rem; flex: 1; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .controls { display: flex; align-items: center; gap: 0.25rem; }
+  .seek { display: none; }
+  /* PLAY-08: on phones two rows, the track and its main controls, then a slim seek bar with like and download. The cover,
+     the browser's audio controls (the element still plays) and the Liked songs link (it's in the menu) are left out. */
+  @media (max-width: 600px) {
+    .player { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; gap: 0.25rem; }
+    .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'what main' 'seek side'; gap: 0 0.25rem; }
+    .now img, audio, .wide-only { display: none; }
+    .what { grid-area: what; min-width: 0; }
+    .main { grid-area: main; gap: 0; }
+    .side { grid-area: side; gap: 0; }
+    .seek { grid-area: seek; display: flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+    .seek input { flex: 1; min-width: 0; min-height: 0; padding: 0; border: none; background: none; accent-color: var(--accent); }
+  }
   audio { flex: 2 1 16rem; min-width: 12rem; height: 2.25rem; }
   .queue { max-height: 60vh; overflow-y: auto; margin: 0; padding-left: 1.75rem; }
   .queue-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
