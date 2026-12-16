@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -99,6 +100,8 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
+/// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
+public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
 public sealed record LidarrTrackFile(int Id, string? Path = null);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile, int TrackFileId = 0, int AlbumId = 0);
@@ -223,7 +226,8 @@ public static partial class LibraryEndpoints
 
         // PLAY-01: a Lidarr track file, streamed to the browser's audio player (with ranges, for seeking). The path comes from
         // Lidarr, never the request, and only audio files are served. RnHuntarr must see the music folder at the path Lidarr does.
-        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
+        // DL-01: ?download=true sends the same file as an attachment under its own name, to save it.
+        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, bool? download, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
@@ -234,7 +238,43 @@ public static partial class LibraryEndpoints
                 if (!File.Exists(path))
                     return Results.Json(new { error = $"RnHuntarr can't find {path}. Mount your music folder in RnHuntarr at the same path Lidarr uses." },
                         statusCode: StatusCodes.Status404NotFound);
-                return TypedResults.PhysicalFile(path, type, enableRangeProcessing: true);
+                return TypedResults.PhysicalFile(path, type, download == true ? System.IO.Path.GetFileName(path) : null, enableRangeProcessing: true);
+            }));
+
+        // DL-02: an album's downloaded track files as one zip, streamed as it is built. Stored, not compressed (audio already is);
+        // entries keep their folders below the album's (CD1/, CD2/), and the zip is named "Artist - Album.zip".
+        app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/download", (Guid id, int albumId, HttpContext http, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var album = await client.Get<LidarrAlbumOf>($"album/{albumId}", ct);
+                var paths = (await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct))
+                    .Select(f => f.Path).OfType<string>().Where(p => AudioTypes.ContainsKey(System.IO.Path.GetExtension(p)))
+                    .Select(System.IO.Path.GetFullPath).ToList();
+                if (paths.Count == 0)
+                    return Results.Json(new { error = "This album has no downloaded tracks." }, statusCode: StatusCodes.Status404NotFound);
+                if (paths.FirstOrDefault(p => !File.Exists(p)) is { } gone)
+                    return Results.Json(new { error = $"RnHuntarr can't find {gone}. Mount your music folder in RnHuntarr at the same path Lidarr uses." },
+                        statusCode: StatusCodes.Status404NotFound);
+                var root = System.IO.Path.GetDirectoryName(paths[0]);
+                while (root is not null && !paths.All(p => p.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+                    root = System.IO.Path.GetDirectoryName(root);
+                var name = string.Concat($"{album.Artist?.ArtistName} - {album.Title}".Trim(' ', '-')
+                    .Select(c => "\\/:*?\"<>|".Contains(c) || char.IsControl(c) ? '_' : c));
+                return Results.Stream(async body =>
+                {
+                    // The zip writer still writes each entry's small data descriptor synchronously, even from its async API.
+                    http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
+                    await using var zip = await ZipArchive.CreateAsync(body, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, ct);
+                    foreach (var path in paths)
+                    {
+                        var entry = zip.CreateEntry(root is null ? System.IO.Path.GetFileName(path)
+                            : System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), CompressionLevel.NoCompression);
+                        await using var to = await entry.OpenAsync(ct);
+                        await using var from = File.OpenRead(path);
+                        await from.CopyToAsync(to, ct);
+                    }
+                }, "application/zip", $"{(name.Length == 0 ? "album" : name)}.zip");
             }));
 
         // PLAY-03: an artist's downloaded tracks, for Play all on the artist page (which orders them by its album list).

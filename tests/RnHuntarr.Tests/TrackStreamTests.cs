@@ -21,6 +21,8 @@ public sealed class TrackStreamTests : IAsyncDisposable
         _http = _app.Api();
         File.WriteAllBytes(Path.Combine(_dir, "01 Song.flac"), "fLaC-audio-bytes"u8.ToArray());
         File.WriteAllText(Path.Combine(_dir, "notes.txt"), "secret");
+        Directory.CreateDirectory(Path.Combine(_dir, "CD2"));
+        File.WriteAllBytes(Path.Combine(_dir, "CD2", "01 Other.mp3"), "ID3-other"u8.ToArray());
         string TrackFile(string name) => JsonSerializer.Serialize(new { id = 1, path = Path.Combine(_dir, name) });
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
@@ -43,6 +45,16 @@ public sealed class TrackStreamTests : IAsyncDisposable
                  {"id": 2, "albumId": 10, "title": "Missing", "hasFile": false, "trackFileId": 0}]
                 """),
             "album?albumIds=10&albumIds=20" => Json("""[{"id": 10, "title": "Ten"}, {"id": 20, "title": "Twenty", "images": [{"coverType": "cover", "url": "/MediaCover/Albums/20/cover.jpg"}]}]"""),
+            "album/30" => Json("""{"id": 30, "title": "Thirty: Live", "artist": {"id": 7, "artistName": "Seven"}}"""),
+            "trackfile?albumId=30" => Json(JsonSerializer.Serialize(new[]
+            {
+                new { id = 1, path = Path.Combine(_dir, "01 Song.flac") }, new { id = 2, path = Path.Combine(_dir, "notes.txt") },
+                new { id = 4, path = Path.Combine(_dir, "CD2", "01 Other.mp3") },
+            })),
+            "album/31" => Json("""{"id": 31, "title": "Gone"}"""),
+            "trackfile?albumId=31" => Json(JsonSerializer.Serialize(new[] { new { id = 3, path = Path.Combine(_dir, "02 Gone.mp3") } })),
+            "album/32" => Json("""{"id": 32, "title": "Empty"}"""),
+            "trackfile?albumId=32" => Json("[]"),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -85,6 +97,38 @@ public sealed class TrackStreamTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Contains("same path Lidarr uses", await missing.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/trackfiles/1/stream")).StatusCode);
+    }
+
+    [Fact] // DL-01
+    public async Task Downloads_a_track_under_its_own_name()
+    {
+        var id = await Create("lidarr");
+        using var res = await _http.GetAsync($"/api/instances/{id}/trackfiles/1/stream?download=true");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("attachment", res.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("01 Song.flac", res.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.Equal("fLaC-audio-bytes", await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact] // DL-02
+    public async Task Downloads_an_albums_audio_files_as_a_zip()
+    {
+        var id = await Create("lidarr");
+        using var res = await _http.GetAsync($"/api/instances/{id}/albums/30/download");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("application/zip", res.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("Seven - Thirty_ Live.zip", res.Content.Headers.ContentDisposition?.FileNameStar);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await res.Content.ReadAsByteArrayAsync()));
+        Assert.Equal(["01 Song.flac", "CD2/01 Other.mp3"], zip.Entries.Select(e => e.FullName));
+        using var other = new StreamReader(zip.GetEntry("CD2/01 Other.mp3")!.Open());
+        Assert.Equal("ID3-other", await other.ReadToEndAsync());
+
+        using var missing = await _http.GetAsync($"/api/instances/{id}/albums/31/download");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Contains("same path Lidarr uses", await missing.Content.ReadAsStringAsync());
+        using var empty = await _http.GetAsync($"/api/instances/{id}/albums/32/download");
+        Assert.Equal(HttpStatusCode.NotFound, empty.StatusCode);
+        Assert.Contains("no downloaded tracks", await empty.Content.ReadAsStringAsync());
     }
 
     [Fact] // PLAY-03

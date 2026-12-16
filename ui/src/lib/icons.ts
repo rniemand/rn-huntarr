@@ -10,6 +10,7 @@ export { default as library } from 'bootstrap-icons/icons/collection-play.svg?ur
 export { default as film } from 'bootstrap-icons/icons/film.svg?url';
 export { default as music } from 'bootstrap-icons/icons/music-note-beamed.svg?url';
 export { default as download } from 'bootstrap-icons/icons/cloud-arrow-down.svg?url';
+export { default as saveFile } from 'bootstrap-icons/icons/download.svg?url';
 export { default as sliders } from 'bootstrap-icons/icons/sliders.svg?url';
 export { default as binoculars } from 'bootstrap-icons/icons/binoculars.svg?url';
 export { default as open } from 'bootstrap-icons/icons/box-arrow-up-right.svg?url';
