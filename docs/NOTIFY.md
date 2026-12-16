@@ -1,8 +1,8 @@
 # Notifications — specification (`NOTIFY`)
 
-Status: **in progress** (N1–N3 done). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
-(`feature/notify`) after `docs/HEALTH.md`, whose `HealthChanged` event it uses. When it ships, fold §3 into
-`docs/SPEC.md` as §26, mark D-8 superseded, and drop notifications from §2.2's out-of-scope list.
+Status: **built** (N1–N4). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
+(`feature/notify`) after `docs/HEALTH.md`, whose `HealthChanged` event it uses. §3 is folded into `docs/SPEC.md`
+§26 (as built, with the decisions below); D-8 is marked superseded and notifications left §2.2's out-of-scope list.
 
 ## 1. Goal
 
@@ -115,7 +115,7 @@ Connect settings, and doubling them is noise.
 | N1 | Table + migration, target endpoints (secrets write-only), `Notifier`/`NotifyWorker` with retries, the four senders, Send test; tests with a fake HTTP handler per kind | done |
 | N2 | Event sources wired: encode failed/finished, download limit, sign-in failures, hunt command failed, health (`HealthChanged`); debounce and grouping (NOTIFY-05) with `FakeTimeProvider` tests | done |
 | N3 | UI: Settings → Notifications (targets, events, test, last error, recent list), `public_url` and offline-delay settings; quiet hours | done |
-| N4 | README, SPEC §26 (and D-8, §2.2), manual check against a real Discord webhook and ntfy topic | todo |
+| N4 | README, SPEC §26 (and D-8, §2.2); the manual check against a real Discord webhook and ntfy topic was skipped at the user's request | done |
 
 ### Test plan (minimum)
 

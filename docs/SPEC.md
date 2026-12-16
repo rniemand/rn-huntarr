@@ -49,7 +49,6 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 ### 2.2 Out of scope (explicitly dropped)
 
 - **Whisparr v2 and Whisparr v3 ("Eros")** — deferred (D-2). Their reference behaviour is kept in §6.3 marked *Deferred* so they can be added later.
-- **Notifications** (Discord/Apprise/webhooks) — not in v1 (D-8).
 - **Importing an existing newtarr/Huntarr config** — not needed (D-7); fresh config only.
 - Huntarr 7.x+ features: Requestarr, Prowlarr management, Plex OAuth, multi-user/roles, torrent clients and other NZB clients (SABnzbd is in, §21), built-in libraries.
 - Telemetry, update checks, phone-home, sponsor/community promo panels, the "Cleanuperr" advert page.
@@ -168,6 +167,8 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 | `debug_mode` | false | System → "Enable verbose logging" | Switches log level to DEBUG live |
 | `history_retention_days` | 90 | History → "Keep history for N days" (1–3650) | HIST-05 |
 | `daily_download_limit_gb` | 0 | General → Downloads → "Daily download limit (GB)" (0–100000) | LIMIT-01. 0 = off |
+| `public_url` | empty | Notifications → "Public URL" (http/https) | NOTIFY-06. Messages link to it; none when empty |
+| `notify_offline_minutes` | 10 | Notifications → "Offline delay (minutes)" (5–120) | NOTIFY-05 |
 
 Dropped upstream keys: `log_refresh_interval_seconds` (logs are streamed), `display_community_resources`, `check_for_updates`, `enable_notifications`, `notification_level`, `ui_theme` (non-functional upstream).
 
@@ -537,7 +538,7 @@ Agreed with the project owner on 2026-12-09.
 | D-5 | Search settings, sleep and hourly cap are **per instance**; app-level defaults seed new instances; one loop per instance | §5.1, §6.1, §8.1 |
 | D-6 | `skip_future` also skips items with **no** release date, for every app (decided by spec author: gentler on indexers; revisit if users miss items) | HUNT-22 |
 | D-7 | **No import** of an existing newtarr/Huntarr config | OPS-03, §16 |
-| D-8 | **No notifications** in v1 | §2.2 |
+| D-8 | *(superseded by §26)* **No notifications** in v1 | §2.2 |
 | D-9 | Main deployment is **standalone on LAN** → default auth mode is **Login** with setup wizard | §5.2, AUTH-01/02 |
 | D-10 | UI: **Svelte 5** SPA, built to static files and served by ASP.NET Core | ARCH-07, §17 |
 | D-11 | Scheduled "API limit" sets a **temporary override**; the configured cap is kept | SCHED-02, CAP-05 |
@@ -578,7 +579,7 @@ None.
 1. **Core:** SQLite schema + settings, instance loops, Sonarr & Radarr hunts (all modes), per-item state, hourly cap, queue limit, run-now, logs, Login auth + setup wizard, minimal UI (apps + home + logs), Docker.
 2. **Breadth:** Lidarr; History; Stats dashboard; Settings page; local-bypass and no-login modes; 2FA.
 3. **Ops:** Scheduler, security hardening review (§14.1), OpenAPI.
-4. **Later:** Whisparr v2/v3 (D-2), notifications (D-8), metrics.
+4. **Later:** Whisparr v2/v3 (D-2), metrics. (Notifications, once here, are §26.)
 
 ## 21. Download clients — `SAB`
 
@@ -732,3 +733,21 @@ Each app's own list of problems, shown in RnHuntarr. Design and phase notes: `do
 - **HEALTH-08** A health check newer than the hunt loop's last look decides the card's Online/Offline; `/api/status` is unchanged.
 - **HEALTH-09** Health calls use each app's normal client (SSL verification, timeout, no redirects) and never send or log API keys; an unreachable app is `online: false` with a sanitised error, logged once per outage.
 - **HEALTH-10** Changes (an issue appears or clears, an app goes offline or comes back) raise an in-process `HealthChanged` event; nothing for the first result after start-up, and nothing appears or clears while an app is down.
+
+## 26. Notifications — `NOTIFY` (at the user's request)
+
+Messages about what the user would otherwise only see by opening RnHuntarr, sent to services they already use.
+Supersedes D-8. Design, event audit and phase notes: `docs/NOTIFY.md`. "Downloaded" and "imported" messages are
+not sent: the *arrs' own Connect settings already do that.
+
+- **NOTIFY-01** Settings → **Notifications** holds up to 5 **targets**, each with a name, kind, URL, optional token, `enabled`, its events (NOTIFY-04) and optional quiet hours (NOTIFY-10). Each target card is its own form; the tab's "All targets" fieldset holds Public URL and Offline delay, saved with the page's Save.
+- **NOTIFY-02** Kinds: **Discord** (webhook URL), **ntfy** (topic URL, optional access token), **Apprise** (posts `{title, body, type}` to the Apprise API URL given, e.g. `/notify/{key}`; with the token field set it is sent as `urls`) and **Webhook** (POSTs the NOTIFY-08 JSON, token sent as a bearer header). The kinds are one pure `NotifySenders.Request(target, message)` switch.
+- **NOTIFY-03** URLs and tokens are secrets: write-only (answers carry `has_url`, `has_token`), never logged; log redaction also masks Discord webhook tokens. Absent or null keeps the stored value; `token: ""` clears it (the UI's "Remove token" checkbox). http/https only, no redirects, the general SSL setting and API timeout; errors shown are sanitised. Endpoints: `GET/POST /api/notifications/targets`, `PUT/DELETE /api/notifications/targets/{id}`, `POST /api/notifications/targets/{id}/test`, `GET /api/notifications/recent`.
+- **NOTIFY-04** Events: `encode_failed`, `encode_finished`, `download_limit`, `app_offline` (with its `app_online` follow-up), `health_issue` (and its clearing), `sign_in_failed`, `hunt_command_failed`. New targets get all but `hunt_command_failed`. Sources call one `NotifyRules` method each (Encoder, DailyDownloadLimit, HuntContext, Auth); `NotifyRules` subscribes to `HealthChanged` (HEALTH-10).
+- **NOTIFY-05** Grouping and debounce (constants except the offline delay): `encode_failed` within 2 minutes is one message (up to 5 names, then "and N more"); `encode_finished` is sent per encoder lane (audio, video) when it runs dry after encoding at least one file, with the counts and space saved; `app_offline` only after `notify_offline_minutes` (default 10, 5–120) unreachable, `app_online` only if `app_offline` was sent; a new health error or warning is confirmed 6 minutes later against `HealthMonitor.Current` (a newer check must still report it, not hidden; up to 3 waits) and its clearing is sent only if it was; `sign_in_failed` at the 5th failure from one address within 15 minutes (a wrong two-factor code counts), then at most once an hour per address.
+- **NOTIFY-06** A message has a title, a plain-text body (no secrets, file names not paths), a level (`info`, `warning`, `error`) and a link to the RnHuntarr page when `public_url` is set. Discord: an embed coloured by level; ntfy: priority and tags by level; Apprise: `type` `info`/`warning`/`failure`.
+- **NOTIFY-07** `Notifier.Raise` queues and never throws or blocks the source; `NotifyWorker` fans each message out on its own task. A failed send is retried after 30 s, 2 min and 10 min; then it is logged as a Warning and kept as the target's last error ("Last send failed …"); a success clears it. A failure to notify never notifies.
+- **NOTIFY-08** Webhook body: `{event, level, title, body, link, instance: {id, app, name} | null, at}`, snake_case, UTC ISO 8601.
+- **NOTIFY-09** **Send test** sends one attempt at once (no retries) and returns the result or the sanitised error.
+- **NOTIFY-10** **Quiet hours** per target: a daily window in server local time (may cross midnight; start and end set together). Messages below `error` inside it are held; at its end one `quiet_summary` is sent (up to 10 titles with times, the highest held level), or the message itself if only one was held; nothing if the target was removed or turned off meanwhile.
+- **NOTIFY-11** The last 50 sends (time, event, target, result; Send test as event `test`) are kept in memory and listed under the targets, refreshed every 15 s and after Send test. Held and grouped messages are in memory and lost on restart.
