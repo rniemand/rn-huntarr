@@ -576,6 +576,40 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("sabnzbd_instances", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.SavedQueue", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<int>("TrackCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("track_count");
+
+                    b.Property<string>("TracksJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("tracks_json");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("saved_queues", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Schedule", b =>
                 {
                     b.Property<Guid>("Id")

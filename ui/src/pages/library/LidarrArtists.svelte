@@ -70,6 +70,7 @@
       <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
     {/if}
     <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
+    <IconButton icon={icons.savedQueues} label="Saved queues" href="/queues" sameTab />
     <IconButton icon={icons.calendar} label="Calendar" href={`/lidarr/${id}/calendar`} sameTab />
   </div>
 </div>

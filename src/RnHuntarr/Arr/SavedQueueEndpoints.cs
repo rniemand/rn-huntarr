@@ -1,0 +1,89 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Arr;
+
+public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks);
+public sealed record SavedQueueTrackIn(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string? Title, string? Artist, string? Album);
+public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, DateTime CreatedAt, DateTime UpdatedAt)
+{
+    public static SavedQueueSummary From(SavedQueue q) => new(q.Id, q.Name, q.TrackCount, q.CreatedAt, q.UpdatedAt);
+}
+public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> Tracks, List<string> Errors, DateTime UpdatedAt);
+
+/// <summary>QUEUE-01: named play queues, saved in RnHuntarr (so every browser has them): list, create, open (with each song's
+/// current track file, as for Liked songs), replace (rename, edit or overwrite the songs) and delete.</summary>
+public static class SavedQueueEndpoints
+{
+    public const int MaxTracks = 2000;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static void MapSavedQueueEndpoints(this WebApplication app)
+    {
+        app.MapGet("/api/saved-queues", (HuntarrDb db) =>
+            db.SavedQueues.AsNoTracking().ToList().OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase).Select(SavedQueueSummary.From).ToList());
+
+        app.MapGet("/api/saved-queues/{id:long}", async (long id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        {
+            if (await db.SavedQueues.AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return Results.NotFound();
+            var (tracks, errors) = await TrackLookup.Resolve(Read(queue), db, arr, ct);
+            return Results.Ok(new SavedQueueDetail(queue.Id, queue.Name, tracks.OfType<ResolvedTrack>().ToList(), errors, queue.UpdatedAt));
+        });
+
+        app.MapPost("/api/saved-queues", (SavedQueueIn body, HuntarrDb db, TimeProvider clock) =>
+        {
+            var queue = new SavedQueue { CreatedAt = clock.GetUtcNow().UtcDateTime };
+            if (Apply(queue, body, db, clock) is { } problem) return problem;
+            db.SavedQueues.Add(queue);
+            db.SaveChanges();
+            return Results.Created($"/api/saved-queues/{queue.Id}", SavedQueueSummary.From(queue));
+        });
+
+        // A whole replacement: the name and the songs, in order (the editor and "update from the current queue" both send all).
+        app.MapPut("/api/saved-queues/{id:long}", (long id, SavedQueueIn body, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (db.SavedQueues.SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
+            if (Apply(queue, body, db, clock) is { } problem) return problem;
+            db.SaveChanges();
+            return Results.Ok(SavedQueueSummary.From(queue));
+        });
+
+        app.MapDelete("/api/saved-queues/{id:long}", (long id, HuntarrDb db) =>
+            db.SavedQueues.Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static List<TrackRef> Read(SavedQueue queue) => JsonSerializer.Deserialize<List<TrackRef>>(queue.TracksJson, Json) ?? [];
+
+    /// <summary>Validates the body and copies it onto the queue; a validation problem when it isn't valid.</summary>
+    private static IResult? Apply(SavedQueue queue, SavedQueueIn body, HuntarrDb db, TimeProvider clock)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var name = body.Name?.Trim() ?? "";
+        var tracks = body.Tracks ?? [];
+        if (name.Length is < 1 or > 100 || name.Any(char.IsControl))
+            errors["name"] = ["Give the queue a name of 1 to 100 characters."];
+        else if (db.SavedQueues.AsNoTracking().Where(q => q.Id != queue.Id).Select(q => q.Name).AsEnumerable()
+                 .Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+            errors["name"] = ["There's already a queue with this name."];
+        if (tracks.Count > MaxTracks)
+            errors["tracks"] = [$"A queue can hold at most {MaxTracks} songs."];
+        else
+        {
+            var instances = tracks.Select(t => t.InstanceId).Distinct().ToList();
+            var lidarrs = db.Instances.AsNoTracking().Where(i => instances.Contains(i.Id) && i.DeletedAt == null && i.App == ArrApp.Lidarr).Select(i => i.Id).ToHashSet();
+            if (tracks.Any(t => t.TrackId <= 0 || !lidarrs.Contains(t.InstanceId)))
+                errors["tracks"] = ["Every song must be a track of a Lidarr instance."];
+        }
+        if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+        queue.Name = name;
+        queue.TracksJson = JsonSerializer.Serialize(tracks.Select(t => new TrackRef(t.InstanceId, t.TrackId, t.ArtistId, t.AlbumId, Clip(t.Title),
+            Clip(t.Artist), Clip(t.Album))).ToList(), Json);
+        queue.TrackCount = tracks.Count;
+        queue.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+        return null;
+    }
+
+    private static string Clip(string? s) => (s ?? "").Trim() is var t && t.Length > 300 ? t[..300] : t;
+}

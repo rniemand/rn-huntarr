@@ -81,7 +81,10 @@
 <Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
   <div class="queue-head">
     <span class="muted small">Click a song to play it. A song leaves the queue once it has played.</span>
-    <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
+    <span class="head-actions">
+      <a class="small" href="/queues" onclick={() => (showQueue = false)}>Save or load a queue…</a>
+      <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
+    </span>
   </div>
   <ol class="queue">
     {#each player.queue as q, i (q.key)}
@@ -116,4 +119,5 @@
   .queue li.current { font-weight: 600; }
   .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; font: inherit; cursor: pointer; }
   .row-actions { display: flex; white-space: nowrap; }
+  .head-actions { display: flex; align-items: center; gap: 0.75rem; }
 </style>

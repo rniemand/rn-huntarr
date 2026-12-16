@@ -21,6 +21,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<ProwlarrSettings> ProwlarrSettings => Set<ProwlarrSettings>();
     public DbSet<ProwlarrGrab> ProwlarrGrabs => Set<ProwlarrGrab>();
     public DbSet<LikedTrack> LikedTracks => Set<LikedTrack>();
+    public DbSet<SavedQueue> SavedQueues => Set<SavedQueue>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -41,6 +42,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<ProwlarrGrab>().ToTable("prowlarr_grabs").HasIndex(g => g.Title);
         b.Entity<ProwlarrGrab>().HasIndex(g => g.SentAt);
         b.Entity<LikedTrack>().ToTable("liked_tracks").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
+        b.Entity<SavedQueue>().ToTable("saved_queues");
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())

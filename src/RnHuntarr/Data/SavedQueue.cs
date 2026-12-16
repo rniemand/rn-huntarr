@@ -1,0 +1,13 @@
+namespace RnHuntarr.Data;
+
+/// <summary>QUEUE-01: a named play queue the user saved. Its songs are kept as JSON (Arr.TrackRef: Lidarr ids and a snapshot of the
+/// names), in order; they're only ever read and written as a whole.</summary>
+public sealed class SavedQueue
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = "";
+    public string TracksJson { get; set; } = "[]";
+    public int TrackCount { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}

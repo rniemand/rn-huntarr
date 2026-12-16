@@ -7,7 +7,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports; PLAY-03/04 track lists; LIKE-01 likes.</summary>
+/// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports; PLAY-03/04 track lists; LIKE-01/02 likes; QUEUE-01 saved queues.</summary>
 public sealed class TrackStreamTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
@@ -162,6 +162,45 @@ public sealed class TrackStreamTests : IAsyncDisposable
         Assert.Single(list["errors"]!.AsArray());
         Assert.All(list["tracks"]!.AsArray(), t => Assert.Equal(0, t!["track_file_id"]!.GetValue<int>()));
         Assert.Equal("Old name", list["tracks"]![1]!["album"]!.GetValue<string>());
+    }
+
+    [Fact] // QUEUE-01
+    public async Task Saved_queues_are_created_opened_replaced_and_deleted()
+    {
+        var id = await Create("lidarr");
+        object Song(int track, int album, string title) => new { instance_id = id, track_id = track, artist_id = 7, album_id = album, title, artist = "Seven", album = "Saved" };
+
+        using var created = await _http.PostAsJsonAsync("/api/saved-queues", new { name = " Road trip ", tracks = new[] { Song(2, 10, "Missing"), Song(1, 20, "B") } });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var queueId = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<long>();
+
+        var list = JsonNode.Parse(await _http.GetStringAsync("/api/saved-queues"))!.AsArray();
+        Assert.Equal(("Road trip", 2), (list.Single()!["name"]!.GetValue<string>(), list.Single()!["track_count"]!.GetValue<int>()));
+
+        // Opened: in order, each with its current file from Lidarr (none for track 2) and album.
+        var open = JsonNode.Parse(await _http.GetStringAsync($"/api/saved-queues/{queueId}"))!;
+        var tracks = open["tracks"]!.AsArray();
+        Assert.Equal([2, 1], tracks.Select(t => t!["track_id"]!.GetValue<int>()));
+        Assert.Equal([0, 12], tracks.Select(t => t!["track_file_id"]!.GetValue<int>()));
+        Assert.Equal(("B (remaster)", "Twenty"), (tracks[1]!["title"]!.GetValue<string>(), tracks[1]!["album"]!.GetValue<string>()));
+
+        // Bad input: no name, a taken name, a song from a Sonarr instance.
+        await _http.PostAsJsonAsync("/api/saved-queues", new { name = "Other", tracks = Array.Empty<object>() });
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/saved-queues", new { name = "  ", tracks = Array.Empty<object>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync($"/api/saved-queues/{queueId}", new { name = "other", tracks = Array.Empty<object>() })).StatusCode);
+        var sonarr = await Create("sonarr");
+        var foreign = new { instance_id = sonarr, track_id = 1, artist_id = 0, album_id = 0, title = "x", artist = "x", album = "x" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/saved-queues", new { name = "Bad", tracks = new[] { foreign } })).StatusCode);
+
+        // Replaced: renamed and reordered, one song dropped.
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/saved-queues/{queueId}", new { name = "Drive", tracks = new[] { Song(1, 20, "B") } })).StatusCode);
+        open = JsonNode.Parse(await _http.GetStringAsync($"/api/saved-queues/{queueId}"))!;
+        Assert.Equal(("Drive", 1), (open["name"]!.GetValue<string>(), open["tracks"]!.AsArray().Count));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/saved-queues/{queueId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/saved-queues/{queueId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync($"/api/saved-queues/{queueId}")).StatusCode);
+        Assert.Equal(["Other"], JsonNode.Parse(await _http.GetStringAsync("/api/saved-queues"))!.AsArray().Select(q => q!["name"]!.GetValue<string>()));
     }
 
     [Fact]

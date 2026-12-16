@@ -1,15 +1,15 @@
 <script lang="ts">
   import { get, message } from '../lib/api';
-  import { cover, date, type ArrImage } from '../lib/library';
+  import { date } from '../lib/library';
+  import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
-  import { player, current, entry, playNow, enqueue, type QueueItem } from '../lib/player.svelte';
+  import { player, current, playNow, enqueue, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
   // LIKE-02: the Liked songs playlist, newest like first. Songs whose track has no file (or whose Lidarr didn't answer) are
   // listed but can't be played.
-  interface Song { instance_id: string; track_id: number; track_file_id: number; title: string; artist: string; album: string;
-    artist_id: number; album_id: number; album_images: ArrImage[] | null; liked_at: string }
+  interface Song extends SavedTrack { liked_at: string }
 
   let songs = $state<{ song: Song; item: QueueItem }[] | null>(null);
   let errors = $state<string[]>([]);
@@ -19,25 +19,11 @@
   get<{ tracks: Song[]; errors: string[] }>('/api/likes/tracks')
     .then((r) => {
       errors = r.errors;
-      songs = r.tracks.map((s) => ({ song: s, item: entry({
-        instanceId: s.instance_id, trackFileId: s.track_file_id, trackId: s.track_id, artistId: s.artist_id, albumId: s.album_id,
-        title: s.title || 'Track', artist: s.artist, album: s.album, albumUrl: `/lidarr/${s.instance_id}/${s.artist_id}/${s.album_id}`,
-        cover: cover(s.instance_id, s.album_images, 'cover'),
-      }) }));
+      songs = r.tracks.map((s) => ({ song: s, item: toItem(s) }));
     })
     .catch((e) => (error = message(e)));
 
   const playable = $derived((songs ?? []).filter((s) => s.song.track_file_id > 0).map((s) => s.item));
-  // Fresh keys each time: the same song can be in the queue more than once.
-  const fresh = (items: QueueItem[]) => items.map(({ key: _, ...rest }) => entry(rest));
-  const shuffled = (items: QueueItem[]) => {
-    const a = [...items];
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  };
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {
     if (playingHere(item)) player.paused = !player.paused;

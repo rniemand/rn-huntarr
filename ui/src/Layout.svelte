@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, savedQueues } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
@@ -37,6 +37,7 @@
   ];
   const links = $derived([
     ['/liked', 'Liked songs', playlist], // LIKE-02
+    ['/queues', 'Saved queues', savedQueues], // QUEUE-01
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
