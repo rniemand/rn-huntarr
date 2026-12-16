@@ -4,7 +4,9 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, message } from '../../lib/api';
+  import { message } from '../../lib/api';
+  import { Cached } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
   import { cover, instanceName, matches, type ArrImage } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
@@ -35,8 +37,11 @@
 
   $effect(() => {
     instanceName(id, 'Sonarr').then((n) => (name = n)).catch(() => {});
-    get<Series[]>(`/api/instances/${id}/series`).then((s) => (series = s)).catch((e) => (error = message(e)));
+    data.load().catch((e) => (error = message(e)));
   });
+  // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
+  const data = new Cached<Series[]>(() => `/api/instances/${id}/series`, (s) => (series = s));
+  const reload = () => data.load(true).catch((e) => (error = message(e)));
   const shown = $derived(visible(series ?? []).filter((s) => matches(s.title, filter)));
 </script>
 
@@ -47,9 +52,11 @@
       <UnmonitoredToggle />
       <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
     {/if}
+    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading} onclick={reload} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
   </div>
 </div>
+<CacheNotice meta={data.meta} app="Sonarr" />
 
 {#if error}
   <p class="error">{error}</p>

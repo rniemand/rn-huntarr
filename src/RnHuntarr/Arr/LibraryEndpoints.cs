@@ -17,7 +17,7 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
-    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null,
+    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
@@ -44,6 +44,8 @@ public sealed record LidarrCalendarAlbum(int Id, int ArtistId, string? ArtistNam
 }
 public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality, int SeriesId = 0, int SeasonNumber = 0,
     string? Path = null); // same quality shape as Radarr's
+/// <summary>CACHE-01: a show's episodes and episode files, cached together as <c>episodes/{seriesId}</c>.</summary>
+public sealed record SonarrEpisodesIn(List<SonarrEpisode> Episodes, List<SonarrEpisodeFile> Files);
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
@@ -170,29 +172,42 @@ public static partial class LibraryEndpoints
     public static void MapLibraryEndpoints(this IEndpointRouteBuilder app)
     {
         // shortcut: whole lists in one response, filtered in the browser; page them here if huge libraries make it slow.
-        app.MapGet("/api/instances/{id:guid}/series", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<SonarrSeries>>("series", ct))
-                    .OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList())));
-
-        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+        // CACHE-01: the shows, a show and its episodes from the cache; ?refresh=true asks Sonarr (CACHE-02).
+        app.MapGet("/api/instances/{id:guid}/series", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
-                var series = await client.Get<SonarrSeries>($"series/{seriesId}", ct);
+                var cached = await cache.Get(instance, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+                cached.Describe(response);
+                return Results.Ok(cached.Value.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
+
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, bool? refresh, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var cached = await cache.Get(instance, $"series/{seriesId}", refresh == true, t => client.Get<SonarrSeries>($"series/{seriesId}", t), ct);
+                cached.Describe(response);
+                var series = cached.Value;
                 return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug) });
             }));
 
-        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                Transcode.EncodePaths paths, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, bool? refresh, HttpResponse response,
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
                 // LIB-14: each episode's file quality and size, from the series' episode files. VENC-05: and whether it's encoded.
-                var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct);
-                var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).ToDictionary(f => f.Id);
+                var cached = await cache.Get(instance, $"episodes/{seriesId}", refresh == true, async t =>
+                {
+                    var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", t);
+                    var files = client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", t);
+                    return new SonarrEpisodesIn(await episodes, await files);
+                }, ct);
+                cached.Describe(response);
+                var files = cached.Value.Files.ToDictionary(f => f.Id);
                 var jobs = await EncodeJobs(db, id, ct);
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                return Results.Ok((await episodes)
+                return Results.Ok(cached.Value.Episodes
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
                         Quality = f.Quality?.Quality?.Name, Size = f.Size,
@@ -419,12 +434,15 @@ public static partial class LibraryEndpoints
         // LIB-08: monitored toggles. Each reads the item from the *arr and puts it back with the flag changed, so every other
         // field is sent back as the *arr gave it.
         app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/monitored", (Guid id, int seriesId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
+                changed: () => SeriesChanged(cache, id, seriesId)));
 
+        // Sonarr sets the season's episodes to match, so they are invalidated too.
         app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/monitored", (Guid id, int seriesId, int season,
-                MonitoredBody body, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+                MonitoredBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
-                series => series["seasons"]?.AsArray().FirstOrDefault(s => (int?)s?["seasonNumber"] == season) as JsonObject));
+                series => series["seasons"]?.AsArray().FirstOrDefault(s => (int?)s?["seasonNumber"] == season) as JsonObject,
+                changed: () => SeriesChanged(cache, id, seriesId, episodes: true)));
 
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/monitored", (Guid id, int movieId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct,
@@ -438,33 +456,36 @@ public static partial class LibraryEndpoints
 
         // LIB-11: per-episode actions on the season page.
         app.MapPut("/api/instances/{id:guid}/episodes/{episodeId:int}/monitored", (Guid id, int episodeId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => body.Monitored is not { } monitored
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => body.Monitored is not { } monitored
             ? Task.FromResult(MonitoredRequired())
             : With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.Put("episode/monitor", new { episodeIds = new[] { episodeId }, monitored }, ct);
+                try { await client.Put("episode/monitor", new { episodeIds = new[] { episodeId }, monitored }, ct); }
+                finally { await EpisodeChanged(cache, client, id, episodeId); }
                 return Results.NoContent();
             }));
 
         // Deletes the episode's file from disk (Sonarr keeps the episode itself). The file id is read from Sonarr, not taken
         // from the browser, so only the file of this episode can go.
         app.MapDelete("/api/instances/{id:guid}/episodes/{episodeId:int}/file", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
                 var episode = await client.Get<SonarrEpisode>($"episode/{episodeId}", ct);
                 if (!episode.HasFile || episode.EpisodeFileId <= 0) return Results.NotFound();
-                await client.Delete($"episodefile/{episode.EpisodeFileId}", ct);
+                try { await client.Delete($"episodefile/{episode.EpisodeFileId}", ct); }
+                finally { await SeriesChanged(cache, id, episode.SeriesId, episodes: true); }
                 return Results.NoContent();
             }));
 
         // LIB-27: removes the show from Sonarr and deletes its folder and files from disk. No import list exclusion, so a list
         // can add it again. The UI asks first.
         app.MapDelete("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct);
+                try { await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct); }
+                finally { await SeriesChanged(cache, id, seriesId, gone: true); }
                 return Results.NoContent();
             }));
 
@@ -714,7 +735,7 @@ public static partial class LibraryEndpoints
         // SDISC-02: adds a discovered show to Sonarr with the chosen quality profile and root folder, all seasons monitored,
         // and searches for the missing episodes. TMDB gives its TVDB id; Sonarr's own lookup fills in the show.
         app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
-                ArrClientFactory arr, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+                ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
@@ -731,19 +752,25 @@ public static partial class LibraryEndpoints
                 show["monitored"] = true;
                 show["seasonFolder"] = true;
                 show["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
-                await client.Post("series", show, ct);
+                try { await client.Post("series", show, ct); }
+                finally
+                {
+                    await cache.Invalidate(id, "series", "discover"); // CACHE-04
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }
                 return Results.NoContent();
             });
         });
 
         // SDISC-03: ignores a discovered show: a Sonarr import list exclusion, so Discover and the import lists skip it.
         app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
-                IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+                ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
                 var (show, tvdbId, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
                 if (error is not null) return error;
-                await client.Post("importlistexclusion", new { tvdbId, title = show!["title"]?.ToString() }, ct);
+                try { await client.Post("importlistexclusion", new { tvdbId, title = show!["title"]?.ToString() }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
 
@@ -871,6 +898,34 @@ public static partial class LibraryEndpoints
             finally { if (changed is not null) await changed(); } // CACHE-04, even if the answer was lost on the way back
             return Results.NoContent();
         });
+    }
+
+    /// <summary>CACHE-04: a Sonarr show changed (monitored). <paramref name="episodes"/>: its episodes too (a season's or an
+    /// episode's monitored flag, a file deleted), which the calendar shows; <paramref name="gone"/>: it left the library.</summary>
+    internal static async Task SeriesChanged(ArrCache cache, Guid id, int seriesId, bool episodes = false, bool gone = false)
+    {
+        if (seriesId <= 0)
+        {
+            // Sonarr didn't say which show: every show's.
+            await cache.InvalidatePrefix(id, "series");
+            await cache.InvalidatePrefix(id, "episodes/");
+            await cache.InvalidatePrefix(id, "calendar/");
+            return;
+        }
+        List<string> keys = ["series", $"series/{seriesId}"];
+        if (episodes || gone) keys.Add($"episodes/{seriesId}");
+        if (gone) keys.Add("discover");
+        await cache.Invalidate(id, [.. keys]);
+        if (episodes || gone) await cache.InvalidatePrefix(id, "calendar/");
+    }
+
+    /// <summary>CACHE-04: an episode changed (monitored, ignored), by id only: its show is read from Sonarr.</summary>
+    internal static async Task EpisodeChanged(ArrCache cache, ArrClient client, Guid id, int episodeId)
+    {
+        var seriesId = 0;
+        try { seriesId = (await client.Get<SonarrEpisode>($"episode/{episodeId}", CancellationToken.None)).SeriesId; }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException or JsonException) { } // then every show's
+        await SeriesChanged(cache, id, seriesId, episodes: true);
     }
 
     /// <summary>CACHE-04: a Radarr movie changed (monitored, file deleted): its page and the list; with <paramref name="gone"/>, the movie

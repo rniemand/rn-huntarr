@@ -40,8 +40,9 @@ public static class UpgradeEndpoints
                 try { await strategy.Ignore(client, itemId, ct); }
                 finally
                 {
-                    // CACHE-04: ignoring unmonitors the item. shortcut: Sonarr episodes and Lidarr albums are added with their caches (C3/C4).
+                    // CACHE-04: ignoring unmonitors the item. shortcut: Lidarr albums are added with their cache (C4).
                     if (i.App == ArrApp.Radarr) await Arr.LibraryEndpoints.MovieChanged(cache, i.Id, itemId);
+                    else if (i.App == ArrApp.Sonarr) await Arr.LibraryEndpoints.EpisodeChanged(cache, client, i.Id, itemId);
                 }
                 var log = logs.CreateLogger("RnHuntarr.Upgrades");
                 using (log.BeginAppScope(i.App.ToString().ToLowerInvariant(), i.Name))

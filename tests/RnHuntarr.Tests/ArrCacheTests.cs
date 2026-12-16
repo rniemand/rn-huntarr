@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -178,5 +180,26 @@ public sealed class ArrCacheTests : IAsyncDisposable
         _clock.Advance(TimeSpan.FromDays(1));
         await _cache.Get(_radarr, "movies", false, Answer("A"), CancellationToken.None, freshFor: TimeSpan.FromDays(7));
         Assert.Equal(_clock.GetUtcNow().UtcDateTime, Db().ArrCache.Single().ReadAt);
+    }
+
+    /// <summary>CACHE-08: the record types stored in the cache. Changing one without bumping <see cref="ArrCache.Shape"/> would
+    /// deserialise old rows with the new fields missing.</summary>
+    [Fact]
+    public void Cached_shapes_change_only_with_a_shape_bump()
+    {
+        Type[] cached = [typeof(List<RadarrMovieIn>), typeof(List<SonarrSeries>), typeof(SonarrEpisodesIn)];
+        var signature = string.Join("\n", cached.Select(t => Signature(t, [])));
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signature)))[..16];
+        Assert.True(Shapes.GetValueOrDefault(ArrCache.Shape) == hash,
+            $"A cached record changed shape. Bump ArrCache.Shape and record {ArrCache.Shape + 1} => \"{hash}\" here.\n{signature}");
+    }
+
+    private static readonly Dictionary<int, string> Shapes = new() { [2] = "59AA93F4C04EB575" };
+
+    private static string Signature(Type t, HashSet<Type> seen)
+    {
+        if (t.IsGenericType) return $"{t.Name}<{string.Join(",", t.GetGenericArguments().Select(a => Signature(a, seen)))}>";
+        if (t.Namespace?.StartsWith("RnHuntarr") != true || !seen.Add(t)) return t.Name;
+        return $"{t.Name}{{{string.Join(";", t.GetProperties().OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => $"{p.Name}:{Signature(p.PropertyType, seen)}"))}}}";
     }
 }

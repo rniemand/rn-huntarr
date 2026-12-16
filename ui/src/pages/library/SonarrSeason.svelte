@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, get, post, message } from '../../lib/api';
+  import { api, post, message } from '../../lib/api';
+  import { Cached } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
   import { bySeason, cover, date, episodeState, gb, type ArrImage } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
@@ -21,11 +23,18 @@
   let error = $state('');
   let note = $state<{ ok: boolean; text: string } | null>(null);
 
-  const loadEpisodes = () =>
-    get<Episode[]>(`/api/instances/${id}/series/${seriesId}/episodes`).then((e) => (episodes = e.filter((x) => x.season_number === Number(season))));
+  // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale. After an action the server has
+  // invalidated the show's episodes, so loadEpisodes() is live (CACHE-04).
+  const show = new Cached<Series>(() => `/api/instances/${id}/series/${seriesId}`, (s) => (series = s));
+  const eps = new Cached<Episode[]>(() => `/api/instances/${id}/series/${seriesId}/episodes`,
+    (e) => (episodes = e.filter((x) => x.season_number === Number(season))));
+  const loadEpisodes = () => eps.load();
+  const loadAll = (refresh = false) => Promise.all([show.load(refresh), eps.load(refresh)]);
+  // Either read answering from an old copy says so.
+  const meta = $derived(eps.meta?.state === 'offline' ? eps.meta : show.meta);
 
   $effect(() => {
-    Promise.all([get<Series>(`/api/instances/${id}/series/${seriesId}`).then((s) => (series = s)), loadEpisodes()]).catch((e) => (error = message(e)));
+    loadAll().catch((e) => (error = message(e)));
   });
 
   const title = $derived(season === '0' ? 'Specials' : `Season ${season}`);
@@ -109,7 +118,9 @@
 {:else}
   {@const current = series.seasons?.find((s) => s.season_number === Number(season))}
   {@const art = cover(id, current?.images, 'poster') ?? cover(id, series.images, 'poster')}
-  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art} link={['Sonarr', series.link]}>
+  <CacheNotice {meta} app="Sonarr" />
+  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art} link={['Sonarr', series.link]}
+    reload={{ run: () => loadAll(true).catch((e) => (note = { ok: false, text: message(e) })), busy: show.reloading || eps.reloading }}>
     <div class="facts">
       <span class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</span>
       {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}

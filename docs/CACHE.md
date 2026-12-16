@@ -1,6 +1,6 @@
 # Library cache — specification (`CACHE`)
 
-Status: **in progress** (C1–C2 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
+Status: **in progress** (C1–C3 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
 `main` only on the user's OK). When it ships, fold §3's requirements into `docs/SPEC.md` as §24 and delete this
 file's §9 progress table.
 
@@ -141,7 +141,7 @@ rows; never guess.
 |-------------------|-------------|
 | Series monitored `PUT series/{s}/monitored` | `series/{s}`, `series` |
 | Season monitored `PUT series/{s}/seasons/{n}/monitored` | `series/{s}`, `series`, `episodes/{s}` (Sonarr cascades to episodes) |
-| Episode monitored `PUT episodes/{e}/monitored` | `episodes/{s}`, `series/{s}` (series: from the cached `episodes/*` rows, else `GET episode/{e}`; `ArrClient.Put` discards the response) |
+| Episode monitored `PUT episodes/{e}/monitored` | `episodes/{s}`, `series/{s}`, `series`, `calendar/*` (series from `GET episode/{e}`; if Sonarr can't answer, every `series*`, `episodes/*` and `calendar/*`) |
 | Delete episode file `DELETE episodes/{e}/file` | `episodes/{s}`, `series/{s}`, `series`, `calendar/*` (P) |
 | Delete series `DELETE series/{s}` | `series`, `series/{s}`, `episodes/{s}`, `calendar/*`, `discover`, S |
 | Episode search `POST episodes/{e}/search` | nothing (no library change until import → §7) |
@@ -232,6 +232,14 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
   add each phase's cached types to its list (that changes the hash: bump `Shape` then, since nothing is released yet
   it costs nothing). Checked in the browser against a fake Radarr: fresh → stale → one `?refresh=true`, the reload
   button, and the offline notice on both pages.
+- **C3 decisions.** `episodes/{s}` caches Sonarr's episodes and episode files together (`SonarrEpisodesIn`).
+  `SonarrEpisode` gained `SeriesId` (Sonarr sends it) so the file delete knows the show. `SeriesChanged` and
+  `EpisodeChanged` in `LibraryEndpoints` are the Sonarr helpers; anything touching episodes also invalidates
+  `calendar/*` and the `series` list, since the calendar shows monitored flags and the list counts files. When Sonarr
+  can't say which show an episode belongs to, every show's entries go (safe, and rare). The shape guard moved to
+  `ArrCacheTests` and now covers Radarr and Sonarr types (`Shape` = 2). The season page reads two cached entries; the
+  notice shows whichever is offline. Full-suite runs showed two timing flakes in `VideoEncodingTests` and
+  `EngineTests` (unrelated; pass alone and on rerun).
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
@@ -244,7 +252,7 @@ branch citing CACHE IDs.
 |-------|-------|--------|
 | C1 | `ArrCacheEntries` table + migration; `ArrCache` service (get / invalidate / drop / single flight / generations / offline); unit tests with fake clock | done |
 | C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | done |
-| C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | todo |
+| C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | done |
 | C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | todo |
 | C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | todo |
 | C6 | Calendar + discover caching; Clear cache button; pruner (CACHE-10); ffprobe memo; README + SPEC §24; manual end-to-end check against real *arrs | todo |
