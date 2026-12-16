@@ -64,6 +64,7 @@
         <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
         <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
+        <IconButton icon={icons.saveFile} label={`Download ${track.title}`} href={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`} />
         <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
       </div>
       {#key track.key}
