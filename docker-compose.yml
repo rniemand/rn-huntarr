@@ -10,7 +10,8 @@ services:
       # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
       #                              # (drop :ro to re-encode tracks: Settings → Encoding)
       # - /path/to/backup:/backup    # optional: where originals go before encoding, when backups are on
-      # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders, at the paths they use (video encoding)
+      # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (video encoding); if Sonarr uses
+      #                              # another path, set it under Settings → Encoding → Sonarr
       # - /path/to/movies:/movies:ro
       # - /path/to/encoded:/video    # optional: where encoded episodes and movies go
     environment:

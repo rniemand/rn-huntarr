@@ -39,6 +39,10 @@
     video_keep_smaller: boolean;
     video_auto_sonarr: boolean;
     video_auto_radarr: boolean;
+    video_arr_path_sonarr: string;
+    video_local_path_sonarr: string;
+    video_arr_path_radarr: string;
+    video_local_path_radarr: string;
   }
   interface EncodingStatus {
     ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
@@ -111,7 +115,8 @@
     ['tmdb_api_key', 'discover'],
     ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'video_encoding_sonarr', 'video_preset_sonarr',
       'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
-      'video_keep_smaller', 'video_auto_sonarr', 'video_auto_radarr'].map((k) => [k, 'encoding']),
+      'video_keep_smaller', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
+      'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -154,6 +159,12 @@
       options: presetOptions(draft?.[`video_preset_${app}`]) },
     { key: `video_auto_${app}`, label: 'Encode new imports automatically', type: 'bool',
       help: `Every minute, queue the files ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} imported since the last check. Your existing library is not queued.` },
+    // VENC-16: Sonarr's /media/tv is RnHuntarr's /tv.
+    { key: `video_arr_path_${app}`, label: `${app === 'sonarr' ? 'Sonarr' : 'Radarr'}'s folder`, type: 'text',
+      placeholder: app === 'sonarr' ? '/media/tv' : '/media/movies',
+      help: `Where ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} keeps its files (its root folder), when that isn't the path RnHuntarr has it at. Leave empty when both use the same path.` },
+    { key: `video_local_path_${app}`, label: 'Same folder in RnHuntarr', type: 'text', placeholder: app === 'sonarr' ? '/tv' : '/movies',
+      help: `Where that folder is mounted in RnHuntarr's container. Every ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} path under its folder is read from here.` },
   ];
   // VENC-09: HandBrake's presets keep one audio track and no subtitles; these keep them all.
   const videoTracks: Field<Key>[] = [

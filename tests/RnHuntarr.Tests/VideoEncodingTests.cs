@@ -343,6 +343,44 @@ public sealed class VideoEncodingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Sonarr_paths_are_translated_to_where_RnHuntarr_has_the_folder()
+    {
+        // VENC-16: Sonarr sees the TV folder at /media/tv; RnHuntarr has it at <media>/tv.
+        var tv = Path.Combine(_media, "tv");
+        var inner = _app.Arr.Respond;
+        _app.Arr.Respond = async (path, ct) =>
+        {
+            var res = await inner(path, ct);
+            return res.IsSuccessStatusCode ? Json((await res.Content.ReadAsStringAsync(ct)).Replace(JsonSerializer.Serialize(tv)[1..^1], "/media/tv")) : res;
+        };
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
+
+        using (var res = await _http.GetAsync($"/api/instances/{id}/videofiles/11/download"))
+            Assert.Contains("set Sonarr's folder", JsonNode.Parse(await res.Content.ReadAsStringAsync())!["error"]!.GetValue<string>());
+
+        using (var res = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_arr_path_sonarr = "/media/tv/", video_local_path_sonarr = "tv" })))
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode); // not a full path
+        using (var res = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_arr_path_sonarr = "/media/tv/", video_local_path_sonarr = tv })))
+            res.EnsureSuccessStatusCode();
+        Assert.Equal(Original, await _http.GetStringAsync($"/api/instances/{id}/videofiles/11/download"));
+        await Post($"/api/instances/{id}/series/7/seasons/1/encode");
+        var q = await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
+        Assert.All(q["recent"]!.AsArray(), j => Assert.Equal("done", j!["status"]!.GetValue<string>()));
+        Assert.True(File.Exists(Tv("Season 1/Show - S01E01.mkv")));
+        var episodes = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/series/7/episodes"))!.AsArray();
+        Assert.True(episodes[0]!["encoded"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData("/media/tv/Show/a.mkv", "/media/tv", "/tv", "/tv/Show/a.mkv")]
+    [InlineData("/media/tv/Show/a.mkv", "/media/tv/", "/tv/", "/tv/Show/a.mkv")]
+    [InlineData("/media/tvshows/a.mkv", "/media/tv", "/tv", "/media/tvshows/a.mkv")] // not under it
+    [InlineData("/media/tv/a.mkv", "", "/tv", "/media/tv/a.mkv")] // off
+    [InlineData(@"D:\TV\Show\a.mkv", @"d:\tv", "/tv", "/tv/Show/a.mkv")] // a Windows Sonarr
+    public void Maps_an_arr_path_to_the_local_one(string path, string from, string to, string expected) =>
+        Assert.Equal(expected, EncodePaths.Map(path, from, to));
+
+    [Fact]
     public async Task New_imports_are_queued_automatically_once_turned_on()
     {
         await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_auto_sonarr = true,

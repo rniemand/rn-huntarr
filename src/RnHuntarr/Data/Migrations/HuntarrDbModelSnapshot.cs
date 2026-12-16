@@ -308,6 +308,18 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_all_subtitles");
 
+                    b.Property<string>("VideoArrPathRadarr")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("video_arr_path_radarr");
+
+                    b.Property<string>("VideoArrPathSonarr")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("video_arr_path_sonarr");
+
                     b.Property<bool>("VideoAutoRadarr")
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_auto_radarr");
@@ -327,6 +339,18 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("VideoKeepSmaller")
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_keep_smaller");
+
+                    b.Property<string>("VideoLocalPathRadarr")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("video_local_path_radarr");
+
+                    b.Property<string>("VideoLocalPathSonarr")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("video_local_path_sonarr");
 
                     b.Property<string>("VideoPresetRadarr")
                         .IsRequired()

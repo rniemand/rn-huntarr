@@ -100,12 +100,12 @@ public sealed class EncodeWatcher(IServiceScopeFactory scopes, ArrClientFactory 
                 var episode = await client.Get<SonarrEpisode>($"episode/{episodeId}", ct);
                 if (!episode.HasFile || episode.EpisodeFileId <= 0) continue; // replaced or deleted since
                 var f = await client.Get<SonarrEpisodeFile>($"episodefile/{episode.EpisodeFileId}", ct);
-                files.Add(new VideoFile(f.Id, f.SeriesId, f.SeasonNumber, f.Path));
+                files.Add(new VideoFile(f.Id, f.SeriesId, f.SeasonNumber, settings.LocalPath(ArrApp.Sonarr, f.Path)));
             }
         else
             foreach (var movieId in events.Select(e => e.MovieId).Where(m => m > 0).Distinct())
                 if ((await client.Get<RadarrMovieIn>($"movie/{movieId}", ct)).MovieFile is { Id: > 0 } m)
-                    files.Add(new VideoFile(m.Id, movieId, 0, m.Path));
+                    files.Add(new VideoFile(m.Id, movieId, 0, settings.LocalPath(ArrApp.Radarr, m.Path)));
         var queued = await encoder.EnqueueVideo(db, instance.Id, instance.App, files.DistinctBy(f => f.Id), preset, HandBrake.Options(settings), ct);
         if (queued > 0) log.LogInformation("Queued {Count} new files from {Instance} to encode", queued, instance.Name);
     }

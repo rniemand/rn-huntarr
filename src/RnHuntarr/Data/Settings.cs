@@ -78,6 +78,22 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>
     public bool VideoAutoSonarr { get; set; }
     public bool VideoAutoRadarr { get; set; }
+    /// <summary>
+    /// VENC-16: where Sonarr's / Radarr's folder is in RnHuntarr, when they see it at another path (Sonarr's <c>/media/tv</c> mounted
+    /// here at <c>/tv</c>). No translation while the app's path is empty.
+    /// </summary>
+    [StringLength(500)] public string VideoArrPathSonarr { get; set; } = "";
+    [StringLength(500)] public string VideoLocalPathSonarr { get; set; } = "/tv";
+    [StringLength(500)] public string VideoArrPathRadarr { get; set; } = "";
+    [StringLength(500)] public string VideoLocalPathRadarr { get; set; } = "/movies";
+
+    /// <summary>VENC-16: a Sonarr or Radarr file path as RnHuntarr sees it.</summary>
+    public string? LocalPath(ArrApp app, string? path) => app switch
+    {
+        ArrApp.Sonarr => Transcode.EncodePaths.Map(path, VideoArrPathSonarr, VideoLocalPathSonarr),
+        ArrApp.Radarr => Transcode.EncodePaths.Map(path, VideoArrPathRadarr, VideoLocalPathRadarr),
+        _ => path,
+    };
 
     internal const string RangeMsg = "Must be between {1} and {2}.";
     internal const string MinMsg = "Must be at least {1}.";
@@ -92,6 +108,10 @@ public sealed class GeneralSettings : IValidatableObject
             yield return new($"Must be one of: {string.Join(", ", format.Qualities.Keys)}.", [nameof(EncodingQuality)]);
         if (string.IsNullOrWhiteSpace(VideoPresetSonarr)) yield return new("Pick a preset.", [nameof(VideoPresetSonarr)]);
         if (string.IsNullOrWhiteSpace(VideoPresetRadarr)) yield return new("Pick a preset.", [nameof(VideoPresetRadarr)]);
+        foreach (var (arr, local, name) in new[] { (VideoArrPathSonarr, VideoLocalPathSonarr, nameof(VideoLocalPathSonarr)),
+                     (VideoArrPathRadarr, VideoLocalPathRadarr, nameof(VideoLocalPathRadarr)) })
+            if (arr.Trim().Length > 0 && !Path.IsPathFullyQualified(local.Trim()))
+                yield return new("Must be a full path in RnHuntarr's container, such as /tv.", [name]);
     }
 }
 

@@ -40,7 +40,7 @@ dashboard. It runs as a single small Docker container.
          # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
          #                              # (drop :ro to re-encode tracks, see Encoding below)
          # - /path/to/backup:/backup    # optional: originals kept before encoding, when backups are on
-         # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders, at the paths they use,
+         # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (other paths: see Video encoding),
          # - /path/to/movies:/movies:ro #   to download episodes and movies and encode them (see Video encoding)
          # - /path/to/encoded:/video    # optional: where encoded episodes and movies go (tv/ and movies/ inside)
        environment:
@@ -245,11 +245,15 @@ separate output folder. The originals are only read, never changed, and Sonarr a
 | Keep subtitles | on | Keep every subtitle track, never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
 | Keep only if smaller | on | Discard an encode that comes out no smaller than its original (marked Skipped, not queued again with that preset). |
 | Encode new imports automatically | off | Per app: every minute, queue the files Sonarr or Radarr imported since the last check. Your existing library is not queued. |
+| Sonarr's / Radarr's folder | empty | Per app: the folder as Sonarr or Radarr sees it, when RnHuntarr has it at another path. |
+| Same folder in RnHuntarr | `/tv`, `/movies` | Per app: where that folder is mounted in RnHuntarr. |
 
 What you need:
 
-- **Sonarr's and Radarr's media folders mounted**, at the same paths those apps use (read-only is enough), e.g.
-  `/path/to/tv:/tv:ro` if Sonarr sees `/tv/Show/Season 1/…`.
+- **Sonarr's and Radarr's media folders mounted** (read-only is enough), e.g. `/path/to/tv:/tv:ro` and
+  `/path/to/movies:/movies:ro`. If Sonarr sees its folder at another path (say `/media/tv`), set **Sonarr's folder** to
+  `/media/tv` and **Same folder in RnHuntarr** to `/tv` under Settings → Encoding → Sonarr (the same for Radarr):
+  `/media/tv/Show/Season 1/…` is then read from `/tv/Show/Season 1/…`. Leave it empty when both use the same path.
 - **An output folder** mounted at `/video` (`/path/to/encoded:/video`), writable by `PUID`/`PGID`. Without it, nothing
   is queued. RnHuntarr makes `tv` and `movies` folders in it and mirrors each file's whole path there, so shows in
   different root folders or Sonarr instances never share a copy: `/tv/Show/Season 1/Show - S01E01.mkv` is encoded to

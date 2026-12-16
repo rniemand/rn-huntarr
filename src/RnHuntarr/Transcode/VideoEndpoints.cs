@@ -19,8 +19,9 @@ public static class VideoEndpoints
                 ArrClientFactory arr, HandBrake handBrake, Encoder encoder, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct))
-                    .Where(f => f.SeasonNumber == season).Select(f => new VideoFile(f.Id, seriesId, season, f.Path));
+                    .Where(f => f.SeasonNumber == season).Select(f => new VideoFile(f.Id, seriesId, season, s.LocalPath(ArrApp.Sonarr, f.Path)));
                 return await Enqueue(db, id, ArrApp.Sonarr, files, handBrake, encoder, paths, ct);
             }));
 
@@ -28,7 +29,7 @@ public static class VideoEndpoints
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/encode", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
                 HandBrake handBrake, Encoder encoder, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
-                await File(client, instance.App, fileId, ct) is not { } file ? Results.NotFound()
+                await File(db, client, instance.App, fileId, ct) is not { } file ? Results.NotFound()
                     : await Enqueue(db, id, instance.App, [file], handBrake, encoder, paths, ct)));
 
         // VENC-05: the original file, or with ?encoded=true its encoded copy, as a download. The paths come from the *arr, never the request.
@@ -36,13 +37,13 @@ public static class VideoEndpoints
                 ArrClientFactory arr, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                if (await File(client, instance.App, fileId, ct) is not { Path: { } source }) return Results.NotFound();
+                if (await File(db, client, instance.App, fileId, ct) is not { Path: { } source }) return Results.NotFound();
                 if (!EncodePaths.VideoExtensions.Contains(Path.GetExtension(source))) // VENC-05: only video files, whatever the *arr says
                     return Results.Json(new { error = "Not a video file." }, statusCode: StatusCodes.Status415UnsupportedMediaType);
                 var path = encoded == true ? paths.EncodedFor(instance.App, source) : Path.GetFullPath(source);
                 if (path is null) return Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound);
                 if (!System.IO.File.Exists(path))
-                    return Results.Json(new { error = $"RnHuntarr can't find {path}. Mount your media folder in RnHuntarr at the same path {instance.App} uses." },
+                    return Results.Json(new { error = $"RnHuntarr can't find {path}. {NotFound(instance.App)}" },
                         statusCode: StatusCodes.Status404NotFound);
                 return TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
                     Path.GetFileName(path), enableRangeProcessing: true);
@@ -53,7 +54,7 @@ public static class VideoEndpoints
                 EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                if (await File(client, instance.App, fileId, ct) is not { } file
+                if (await File(db, client, instance.App, fileId, ct) is not { } file
                     || paths.EncodedFor(instance.App, file.Path) is not { } path)
                     return Results.NotFound();
                 try
@@ -115,16 +116,26 @@ public static class VideoEndpoints
                 : Results.Json(new { error = "Only a waiting file can be moved." }, statusCode: StatusCodes.Status409Conflict));
     }
 
-    private static async Task<VideoFile?> File(ArrClient client, ArrApp app, int fileId, CancellationToken ct)
+    /// <summary>VENC-16: what to tell someone whose Sonarr or Radarr file isn't where RnHuntarr looked.</summary>
+    public static string NotFound(ArrApp app)
     {
+        var (name, folder) = app == ArrApp.Sonarr ? ("Sonarr", "/tv") : ("Radarr", "/movies");
+        return $"Mount your {name} folder in RnHuntarr (read-only is enough), at {folder} or the path {name} uses, and if they differ, " +
+            $"set {name}'s folder under Settings → Encoding → {name} so RnHuntarr can translate its paths.";
+    }
+
+    /// <summary>A Sonarr episode file or Radarr movie file, its path as RnHuntarr sees it (VENC-16).</summary>
+    private static async Task<VideoFile?> File(HuntarrDb db, ArrClient client, ArrApp app, int fileId, CancellationToken ct)
+    {
+        var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         if (app == ArrApp.Sonarr)
         {
             var f = await client.Get<SonarrEpisodeFile>($"episodefile/{fileId}", ct);
-            return new VideoFile(f.Id, f.SeriesId, f.SeasonNumber, f.Path);
+            return new VideoFile(f.Id, f.SeriesId, f.SeasonNumber, s.LocalPath(app, f.Path));
         }
         if (app != ArrApp.Radarr) return null;
         var m = await client.Get<RadarrMovieFile>($"moviefile/{fileId}", ct);
-        return new VideoFile(m.Id, m.MovieId, 0, m.Path);
+        return new VideoFile(m.Id, m.MovieId, 0, s.LocalPath(app, m.Path));
     }
 
     private static async Task<IResult> Enqueue(HuntarrDb db, Guid id, ArrApp app, IEnumerable<VideoFile> files, HandBrake handBrake,

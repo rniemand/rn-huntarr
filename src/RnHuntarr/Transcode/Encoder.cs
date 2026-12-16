@@ -40,6 +40,22 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     public string? EncodedFor(ArrApp app, string? path) =>
         VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(c => File.Exists(c) && !Stale(c, path!)) : null;
 
+    /// <summary>
+    /// VENC-16: <paramref name="path"/> with the folder <paramref name="from"/> (as Sonarr or Radarr sees it) swapped for
+    /// <paramref name="to"/> (as RnHuntarr sees it). Unchanged when it isn't under <paramref name="from"/> or that's empty.
+    /// A Windows *arr's path (<c>D:\TV</c>) matches case-insensitively, and its backslashes become slashes.
+    /// </summary>
+    public static string? Map(string? path, string? from, string? to)
+    {
+        from = from?.Trim().TrimEnd('/', '\\');
+        if (path is null || string.IsNullOrEmpty(from) || string.IsNullOrWhiteSpace(to)) return path;
+        var windows = from.Contains('\\') || from.Contains(':');
+        var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!path.StartsWith(from, comparison) || (path.Length > from.Length && path[from.Length] is not ('/' or '\\'))) return path;
+        var rest = path[from.Length..];
+        return to.Trim().TrimEnd('/') + (windows ? rest.Replace('\\', '/') : rest);
+    }
+
     /// <summary>Every copy of a file, current or not.</summary>
     internal IEnumerable<string> CopiesOf(ArrApp app, string? path) =>
         VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").Where(File.Exists) : [];
@@ -518,9 +534,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     private async Task ProcessVideo(EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
     {
         var source = job.SourcePath;
-        var (what, app) = job.App == ArrApp.Sonarr ? ("TV", "Sonarr") : ("movies", "Radarr");
-        if (!File.Exists(source))
-            throw new EncodeException($"RnHuntarr can't find {source}. Mount your {what} folder at the same path {app} uses (read-only is enough).");
+        if (!File.Exists(source)) throw new EncodeException($"RnHuntarr can't find {source}. {VideoEndpoints.NotFound(job.App)}");
         var output = job.OutputPath ?? throw new EncodeException("This file has no output path.");
         // A current copy in any container (the preset may have changed since): one copy per file.
         if (paths.EncodedFor(job.App, source) is { } existing)

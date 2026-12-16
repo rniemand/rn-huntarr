@@ -175,11 +175,12 @@ public static partial class LibraryEndpoints
                 var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct);
                 var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).ToDictionary(f => f.Id);
                 var jobs = await EncodeJobs(db, id, ct);
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 return Results.Ok((await episodes)
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
                         Quality = f.Quality?.Quality?.Name, Size = f.Size,
-                        Encoded = paths.EncodedFor(ArrApp.Sonarr, f.Path) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
+                        Encoded = paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path)) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
                     } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
             }));
@@ -212,8 +213,10 @@ public static partial class LibraryEndpoints
             {
                 var movies = await client.Get<List<RadarrMovieIn>>("movie", ct);
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
-                return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => paths.VideoBase(ArrApp.Radarr, p) is { } b && copies.Contains(b)
-                    && paths.EncodedFor(ArrApp.Radarr, p) is not null)) // only the copies found are checked for being current
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => s.LocalPath(ArrApp.Radarr, p) is var local
+                    && paths.VideoBase(ArrApp.Radarr, local) is { } b && copies.Contains(b)
+                    && paths.EncodedFor(ArrApp.Radarr, local) is not null)) // only the copies found are checked for being current
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
@@ -222,7 +225,8 @@ public static partial class LibraryEndpoints
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
                 var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
-                return Results.Ok(RadarrMovie.From(movie, p => paths.EncodedFor(ArrApp.Radarr, p) is not null) with
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                return Results.Ok(RadarrMovie.From(movie, p => paths.EncodedFor(ArrApp.Radarr, s.LocalPath(ArrApp.Radarr, p)) is not null) with
                 {
                     Link = Link(instance, "movie", movie.TitleSlug),
                     Encoding = movie.MovieFile is { } f ? (await EncodeJobs(db, id, ct)).GetValueOrDefault(f.Id) : null,

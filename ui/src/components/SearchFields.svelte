@@ -27,6 +27,8 @@
             <select {id} bind:value={value[f.key]}>
               {#each f.options as [v, label] (v)}<option value={v}>{label}</option>{/each}
             </select>
+          {:else if f.type === 'text'}
+            <input {id} type="text" spellcheck="false" autocomplete="off" bind:value={value[f.key]} placeholder={f.placeholder ?? ''} />
           {:else}
             <input {id} type="number" inputmode={(f.min ?? -1) >= 0 ? 'numeric' : undefined} min={f.min} max={f.max} step="1" bind:value={value[f.key]}
               placeholder={f.nullable ? 'Inherit' : ''} />

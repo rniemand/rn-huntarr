@@ -33,7 +33,8 @@ export interface Instance extends SearchSettings {
 export type Field<K extends string = keyof SearchSettings> =
   | { key: K; label: string; help: string; type: 'int'; min: number; max?: number; nullable?: boolean }
   | { key: K; label: string; help: string; type: 'bool' }
-  | { key: K; label: string; help: string; type: 'select'; options: [string, string][] };
+  | { key: K; label: string; help: string; type: 'select'; options: [string, string][] }
+  | { key: K; label: string; help: string; type: 'text'; placeholder?: string };
 
 const unit: Record<AppName, [string, string]> = {
   sonarr: ['units (see missing mode)', 'episodes or seasons (see upgrade mode)'],
