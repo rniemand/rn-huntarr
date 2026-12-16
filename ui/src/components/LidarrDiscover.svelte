@@ -117,6 +117,7 @@
     </div>
   {/if}
   <div class="pager small">
+    <IconButton icon={icons.first} label="First page" onclick={() => (page = 1)} disabled={current <= 1} />
     <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
     <span class="muted">Page {current} of {pages}</span>
     <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />

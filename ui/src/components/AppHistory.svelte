@@ -34,6 +34,7 @@
 {:else}
   <div class="table-wrap" class:busy={loading}><HistoryTable entries={data.entries} /></div>
   <div class="pager small">
+    <button onclick={() => load(1)} disabled={loading || data.current_page <= 1}>First</button>
     <button onclick={() => load(data!.current_page - 1)} disabled={loading || data.current_page <= 1}>Previous</button>
     <span class="muted">Page {data.current_page} of {data.total_pages}</span>
     <button onclick={() => load(data!.current_page + 1)} disabled={loading || data.current_page >= data.total_pages}>Next</button>

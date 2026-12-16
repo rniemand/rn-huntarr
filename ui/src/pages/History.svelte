@@ -122,6 +122,7 @@
     <HistoryTable entries={data.entries} />
   </div>
   <div class="pager">
+    <button onclick={() => go(1)} disabled={loading || data.current_page <= 1}>First</button>
     <button onclick={() => go(data!.current_page - 1)} disabled={loading || data.current_page <= 1}>Previous</button>
     <span class="muted small">Page {data.current_page} of {data.total_pages} · {data.total_entries} {data.total_entries === 1 ? 'entry' : 'entries'}</span>
     <button onclick={() => go(data!.current_page + 1)} disabled={loading || data.current_page >= data.total_pages}>Next</button>
