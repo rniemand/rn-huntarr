@@ -144,7 +144,8 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 - Optionally keeps each original in a backup folder, so an album or a single file can be restored.
 - Encode Sonarr episodes and Radarr movies with HandBrake to a separate folder, leaving the originals untouched.
 - An Encoder page shows the queue, with pause, resume, cancel and reordering, and the file encoding now with its
-  progress and time left. See [Encoding](#encoding).
+  progress and time left; a History tab with the finished files; and a Reporting tab with the space saved by
+  encoding music. See [Encoding](#encoding).
 
 **Music player**
 

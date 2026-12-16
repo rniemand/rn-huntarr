@@ -39,12 +39,12 @@ public static class EncodingEndpoints
         app.MapGet("/api/encoding/queue", async (int? limit, [FromQuery(Name = "active_page")] int? activePage, [FromQuery(Name = "recent_page")] int? recentPage, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
         {
             var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-            var counts = await db.EncodeJobs.GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+            var counts = await db.EncodeJobs.Where(j => j.ClearedAt == null).GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
             var take = Math.Clamp(limit ?? 200, 0, 1000);
             var active = await db.EncodeJobs.AsNoTracking()
                 .Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held)
                 .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).Skip(Skip(activePage, take)).Take(take).ToListAsync(ct);
-            var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
+            var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status) && j.ClearedAt == null)
                 .OrderByDescending(j => j.FinishedAt).ThenByDescending(j => j.Id).Skip(Skip(recentPage, take)).Take(take).ToListAsync(ct);
             foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped || j.App != ArrApp.Lidarr)) j.Command = EncodeFormats.Command(j); // ENC-09
             foreach (var j in active.Where(j => j.Status == EncodeStatus.Running))
@@ -71,12 +71,25 @@ public static class EncodingEndpoints
         app.MapPost("/api/encoding/cancel", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
             Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct) }));
 
-        // Clears finished files from the list, except encoded ones whose original can still be restored.
-        app.MapDelete("/api/encoding/finished", async (HuntarrDb db, CancellationToken ct) => Results.Ok(new
+        // Clears finished files from the list, except encoded ones whose original can still be restored. ENC-16: encoded music
+        // files are only hidden, for the Music Compression report.
+        app.MapDelete("/api/encoding/finished", async (HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
-            Deleted = await db.EncodeJobs.Where(j => Finished.Contains(j.Status) && !(j.Status == EncodeStatus.Done && j.BackupPath != null))
-                .ExecuteDeleteAsync(ct),
-        }));
+            var cleared = db.EncodeJobs.Where(j => Finished.Contains(j.Status) && j.ClearedAt == null && !(j.Status == EncodeStatus.Done && j.BackupPath != null));
+            var hidden = await cleared.Where(j => j.Status == EncodeStatus.Done && j.App == ArrApp.Lidarr)
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.ClearedAt, clock.GetUtcNow().UtcDateTime), ct);
+            return Results.Ok(new { Deleted = hidden + await cleared.Where(j => !(j.Status == EncodeStatus.Done && j.App == ArrApp.Lidarr)).ExecuteDeleteAsync(ct) });
+        });
+
+        // ENC-16: Music Compression report: space saved by encoding music, from the sizes logged for each encoded file (restored
+        // ones don't count: their original is back). A file encoded more than once counts each time.
+        app.MapGet("/api/encoding/reports/music-compression", async (HuntarrDb db, CancellationToken ct) =>
+        {
+            var jobs = db.EncodeJobs.Where(j => j.App == ArrApp.Lidarr && j.Status == EncodeStatus.Done && j.SizeBefore != null && j.SizeAfter != null);
+            var before = await jobs.SumAsync(j => j.SizeBefore!.Value, ct);
+            var after = await jobs.SumAsync(j => j.SizeAfter!.Value, ct);
+            return new { Files = await jobs.CountAsync(ct), SizeBefore = before, SizeAfter = after, Saved = before - after };
+        });
 
         app.MapPost("/api/encoding/jobs/{jobId:long}/restore", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
             await db.EncodeJobs.FindAsync([jobId], ct) is not { } job ? Results.NotFound()
