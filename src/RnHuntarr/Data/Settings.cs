@@ -33,10 +33,7 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }
-    /// <summary>LDISC-01: the Last.fm API key for Lidarr's Discover tab. Write-only (SEC-07), like an *arr key.</summary>
-    [JsonIgnore, StringLength(100, ErrorMessage = "At most {1} characters.")] public string LastfmApiKey { get; set; } = "";
-    public bool HasLastfmApiKey => LastfmApiKey.Length > 0;
-    /// <summary>SDISC-01: the TMDB API key (v3 key or v4 read access token) for Sonarr's Discover tab. Write-only.</summary>
+    /// <summary>SDISC-01: the TMDB API key (v3 key or v4 read access token) for Sonarr's Discover tab. Write-only (SEC-07), like an *arr key.</summary>
     [JsonIgnore, StringLength(400, ErrorMessage = "At most {1} characters.")] public string TmdbApiKey { get; set; } = "";
     public bool HasTmdbApiKey => TmdbApiKey.Length > 0;
 

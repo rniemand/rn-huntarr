@@ -5,16 +5,15 @@
   import IconButton from './IconButton.svelte';
   import * as icons from '../lib/icons';
 
-  // LDISC-01/02/03: the Discover tab of the Lidarr card: Last.fm's artists similar to the ones last added to Lidarr; add one
-  // with the chosen quality profile, or ignore it (a Lidarr import list exclusion).
+  // LDISC-01/02/03: the Discover tab of the Lidarr card: ListenBrainz's artists similar to the ones last added to Lidarr; add
+  // one with the chosen quality profile, or ignore it (a Lidarr import list exclusion).
   let { instance }: { instance: InstanceStatus } = $props();
 
-  interface Artist { mbid: string; name: string; score: number; similar_to: string[]; link: string }
+  interface Artist { mbid: string; name: string; comment: string | null; score: number; similar_to: string[]; link: string }
   interface Profile { id: number; name: string }
   const PAGE_SIZE = 10;
 
   const id = untrack(() => instance.instance_id);
-  let configured = $state(true);
   let artists = $state<Artist[] | null>(null);
   let profiles = $state<Profile[]>([]);
   let folders = $state<string[]>([]);
@@ -26,9 +25,9 @@
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
   $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder })));
 
-  get<{ configured: boolean; artists: Artist[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/artist-discover`)
+  get<{ artists: Artist[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/artist-discover`)
     .then((d) => {
-      [configured, artists, profiles, folders] = [d.configured, d.artists, d.profiles, d.root_folders];
+      [artists, profiles, folders] = [d.artists, d.profiles, d.root_folders];
       if (!profiles.some((p) => p.id === profile)) profile = profiles[0]?.id ?? 0;
       if (!folders.includes(folder)) folder = folders[0] ?? '';
     })
@@ -71,10 +70,8 @@
   <p class="error small">{error}</p>
 {:else if !artists}
   <p class="muted small">Loading…</p>
-{:else if !configured}
-  <p class="muted small">Discover suggests artists like the ones you added last, from Last.fm. Add a Last.fm API key in <a href="/settings">Settings</a> to turn it on.</p>
 {:else if artists.length === 0}
-  <p class="muted small">No suggestions: Last.fm found nothing like your latest artists that isn't in Lidarr or ignored already.</p>
+  <p class="muted small">No suggestions: ListenBrainz found nothing like your latest artists that isn't in Lidarr or ignored already.</p>
 {:else}
   <div class="opts small">
     <label>Quality profile
@@ -102,6 +99,7 @@
             <tr aria-busy={a.mbid in working}>
               <td class="name">
                 <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open on MusicBrainz">{a.name}</a>
+                {#if a.comment}<span class="muted"> · {a.comment}</span>{/if}
                 <p class="muted because">{because(a)}</p>
               </td>
               <td class="row-action">

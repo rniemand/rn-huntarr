@@ -23,7 +23,6 @@
     debug_mode: boolean;
     history_retention_days: number;
     daily_download_limit_gb: number;
-    has_lastfm_api_key: boolean;
     has_tmdb_api_key: boolean;
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
@@ -73,7 +72,7 @@
   let tab = $state<Tab>('general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
-    ...['lastfm_api_key', 'tmdb_api_key'].map((k) => [k, 'discover']),
+    ['tmdb_api_key', 'discover'],
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -94,10 +93,9 @@
   const proxyList = (text: string) => text.split(/[\s,]+/).map((p) => p.trim()).filter(Boolean);
   const current = $derived(draft ? normalise({ ...draft, trusted_proxies: proxyList(proxies) }) : null);
   const local = $derived(draft ? checkFields(allFields, draft) : {});
-  // LDISC-01, SDISC-01: write-only; empty keeps the saved key
-  let lastfmKey = $state('');
+  // SDISC-01: write-only; empty keeps the saved key
   let tmdbKey = $state('');
-  const keys = $derived({ ...(lastfmKey.trim() ? { lastfm_api_key: lastfmKey.trim() } : {}), ...(tmdbKey.trim() ? { tmdb_api_key: tmdbKey.trim() } : {}) });
+  const keys = $derived(tmdbKey.trim() ? { tmdb_api_key: tmdbKey.trim() } : {});
   const dirty = $derived(!!current && !!saved && (!same(current, saved) || Object.keys(keys).length > 0));
   $effect(() => setDirty('settings', dirty));
   onDestroy(() => setDirty('settings', false));
@@ -106,7 +104,6 @@
     saved = general;
     draft = structuredClone(general);
     proxies = general.trusted_proxies.join('\n');
-    lastfmKey = '';
     tmdbKey = '';
   }
 
@@ -222,19 +219,14 @@
     <div class="panel" role="tabpanel" id="panel-discover" aria-labelledby="tab-discover" hidden={tab !== 'discover'}>
     <fieldset class="card">
       <legend>Discover</legend>
-      <p class="muted small">The Sonarr and Lidarr Discover tabs on Home suggest shows and artists like the ones you added last. Each needs a free API key.</p>
+      <p class="muted small">The Sonarr Discover tab on Home suggests shows like the ones you added last, from TMDB. It needs a free TMDB API key.</p>
       <label class="field" for="settings-tmdb_api_key">
         <span>TMDB API key <Help text="Sonarr's Discover tab suggests shows like the ones you added last, from TMDB. Get a free key (or read access token) at themoviedb.org/settings/api." /></span>
         <input id="settings-tmdb_api_key" type="password" autocomplete="off" bind:value={tmdbKey}
           placeholder={draft.has_tmdb_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
       </label>
       {#if fieldErrors.tmdb_api_key}<p class="error small">{fieldErrors.tmdb_api_key[0]}</p>{/if}
-      <label class="field" for="settings-lastfm_api_key">
-        <span>Last.fm API key <Help text="Lidarr's Discover tab suggests artists like the ones you added last, from Last.fm. Get a free key at last.fm/api/account/create." /></span>
-        <input id="settings-lastfm_api_key" type="password" autocomplete="off" bind:value={lastfmKey}
-          placeholder={draft.has_lastfm_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
-      </label>
-      {#if fieldErrors.lastfm_api_key}<p class="error small">{fieldErrors.lastfm_api_key[0]}</p>{/if}
+      <p class="muted small">Lidarr's Discover tab needs no key: its suggestions come from ListenBrainz.</p>
     </fieldset>
     </div>
 

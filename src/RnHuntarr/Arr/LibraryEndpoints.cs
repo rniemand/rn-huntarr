@@ -77,19 +77,22 @@ public sealed record RadarrRootFolder(string Path);
 public sealed record Discover(List<DiscoverMovie> Movies, List<RadarrProfile> Profiles, List<string> RootFolders);
 public sealed record DiscoverAdd(int? QualityProfileId, string? RootFolder);
 
-/// <summary>LDISC-01: a Lidarr artist as a Last.fm seed, an import list exclusion, and a root folder with its default metadata profile.</summary>
+/// <summary>LDISC-01: a Lidarr artist as a ListenBrainz seed, an import list exclusion, and a root folder with its default metadata profile.</summary>
 public sealed record LidarrSeed(string ArtistName, string? ForeignArtistId, DateTimeOffset? Added);
 public sealed record LidarrExclusionIn(string? ForeignId);
 public sealed record LidarrRootFolder(string Path, int DefaultMetadataProfileId);
-/// <summary>LDISC-01: an artist Last.fm finds similar to <paramref name="SimilarTo"/>; <paramref name="Score"/> sums the matches.</summary>
-public sealed record DiscoverArtist(string Mbid, string Name, double Score, List<string> SimilarTo, string Link);
+/// <summary>
+/// LDISC-01: an artist ListenBrainz finds similar to <paramref name="SimilarTo"/>; <paramref name="Comment"/> is MusicBrainz's
+/// disambiguation ("US grunge band"), <paramref name="Score"/> sums its scaled scores.
+/// </summary>
+public sealed record DiscoverArtist(string Mbid, string Name, string? Comment, double Score, List<string> SimilarTo, string Link);
 /// <summary>SDISC-01: a Sonarr show as a TMDB seed, an import list exclusion, and a show TMDB recommends.</summary>
 public sealed record SonarrSeed(string Title, int TmdbId, DateTimeOffset? Added);
 public sealed record SonarrExclusionIn(string? Title);
 public sealed record DiscoverShow(int TmdbId, string Title, int Year, string? Overview, List<string> Genres, List<string> SimilarTo,
     string Link, string? Poster);
 public sealed record SeriesDiscover(bool Configured, List<DiscoverShow> Shows, List<RadarrProfile> Profiles, List<string> RootFolders);
-public sealed record ArtistDiscover(bool Configured, List<DiscoverArtist> Artists, List<RadarrProfile> Profiles, List<string> RootFolders);
+public sealed record ArtistDiscover(List<DiscoverArtist> Artists, List<RadarrProfile> Profiles, List<string> RootFolders);
 
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
@@ -381,8 +384,8 @@ public static partial class LibraryEndpoints
                 return Results.NoContent();
             }));
 
-        // LDISC-01: Lidarr's Discover list: Last.fm's artists similar to the most recently added ones, without those already in
-        // Lidarr or excluded; configured = false (and no Last.fm call) until a Last.fm API key is saved.
+        // LDISC-01: Lidarr's Discover list: ListenBrainz's artists similar to the most recently added ones, without those
+        // already in Lidarr or excluded. ListenBrainz works by MusicBrainz id, as Lidarr does, and needs no key.
         app.MapGet("/api/instances/{id:guid}/artist-discover", (Guid id, HuntarrDb db, ArrClientFactory arr, IHttpClientFactory http,
                 TimeProvider clock, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
@@ -393,30 +396,28 @@ public static partial class LibraryEndpoints
                 var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
                 var folders = client.Get<List<LidarrRootFolder>>("rootfolder", ct);
                 await Task.WhenAll(artists, exclusions, profiles, folders);
-                var paths = folders.Result.Select(f => f.Path).ToList();
-                if (!general.HasLastfmApiKey) return Results.Ok(new ArtistDiscover(false, [], profiles.Result, paths));
 
-                // shortcut: Last.fm is asked afresh on every load (10 calls); cache the answers if its rate limit bites.
-                var seeds = artists.Result.OrderByDescending(a => a.Added).Take(DiscoverSeeds).Select(a => a.ArtistName).ToList();
+                // shortcut: ListenBrainz is asked afresh on every load (10 calls); cache the answers if its rate limit bites.
+                var seeds = artists.Result.Where(a => Guid.TryParse(a.ForeignArtistId, out Guid _))
+                    .OrderByDescending(a => a.Added).Take(DiscoverSeeds).ToList();
                 var answers = await Task.WhenAll(seeds.Select(async seed =>
                 {
-                    try { return (Seed: seed, Similar: await LastFm.GetSimilar(http, general.LastfmApiKey, seed, 20, general, clock, ct), Error: (Exception?)null); }
-                    catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed, Similar: new List<LastFm.Similar>(), Error: e); }
+                    try { return (Seed: seed.ArtistName, Similar: await ListenBrainz.GetSimilar(http, Guid.Parse(seed.ForeignArtistId!), 20, general, clock, ct), Error: (Exception?)null); }
+                    catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed.ArtistName, Similar: new List<ListenBrainz.Similar>(), Error: e); }
                 }));
-                // One seed failing (an odd name) still leaves a list; all failing is Last.fm's problem (a bad key, say).
+                // One seed failing still leaves a list; all failing means ListenBrainz is down or has changed.
                 if (answers.Length > 0 && answers.All(a => a.Error is not null))
-                    return Results.Json(new { error = LastFm.Describe(answers[0].Error!) }, statusCode: StatusCodes.Status502BadGateway);
+                    return Results.Json(new { error = ListenBrainz.Describe(answers[0].Error!) }, statusCode: StatusCodes.Status502BadGateway);
 
                 var known = artists.Result.Select(a => a.ForeignArtistId).Concat(exclusions.Result.Select(e => e.ForeignId))
                     .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-                // Only artists with a MusicBrainz id: that is how Lidarr adds and excludes them.
                 var found = answers.SelectMany(a => a.Similar.Select(s => (a.Seed, s)))
-                    .Where(x => Guid.TryParse(x.s.Mbid, out Guid _) && !known.Contains(x.s.Mbid))
-                    .GroupBy(x => x.s.Mbid.ToLowerInvariant())
-                    .Select(g => new DiscoverArtist(g.Key, g.First().s.Name, Math.Round(g.Sum(x => x.s.Match), 3),
-                        g.Select(x => x.Seed).Distinct().ToList(), $"https://musicbrainz.org/artist/{g.Key}"))
+                    .Where(x => !known.Contains(x.s.Mbid))
+                    .GroupBy(x => x.s.Mbid)
+                    .Select(g => new DiscoverArtist(g.Key, g.First().s.Name, g.First().s.Comment is { Length: > 0 } c ? c : null,
+                        Math.Round(g.Sum(x => x.s.Score), 3), g.Select(x => x.Seed).Distinct().ToList(), $"https://musicbrainz.org/artist/{g.Key}"))
                     .OrderByDescending(a => a.Score).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
-                return Results.Ok(new ArtistDiscover(true, found, profiles.Result, paths));
+                return Results.Ok(new ArtistDiscover(found, profiles.Result, folders.Result.Select(f => f.Path).ToList()));
             }));
 
         // LDISC-02: adds a discovered artist to Lidarr with the chosen quality profile, the root folder's default metadata

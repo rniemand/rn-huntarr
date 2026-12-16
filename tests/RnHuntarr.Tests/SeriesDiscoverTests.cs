@@ -91,6 +91,18 @@ public sealed class SeriesDiscoverTests : IAsyncDisposable
     }
 
     [Fact] // SDISC-01
+    public async Task The_key_is_write_only_and_kept_by_a_save_without_it()
+    {
+        await SetTmdbKey("v3-key");
+        (await _http.PutAsJsonAsync("/api/settings/general", new { debug_mode = false })).EnsureSuccessStatusCode();
+        var general = JsonNode.Parse(await _http.GetStringAsync("/api/settings/general"))!.AsObject();
+        Assert.True(general["has_tmdb_api_key"]!.GetValue<bool>());
+        Assert.DoesNotContain("v3-key", general.ToJsonString());
+        await SetTmdbKey("");
+        Assert.False(JsonNode.Parse(await _http.GetStringAsync("/api/settings/general"))!["has_tmdb_api_key"]!.GetValue<bool>());
+    }
+
+    [Fact] // SDISC-01
     public async Task A_v4_token_goes_in_the_header_and_tmdbs_error_is_shown()
     {
         var id = await Create("sonarr");

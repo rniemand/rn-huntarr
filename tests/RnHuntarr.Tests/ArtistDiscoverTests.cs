@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>LDISC-01/02/03: Lidarr's Discover list from Last.fm similar artists, and adding or ignoring an artist from it.</summary>
+/// <summary>LDISC-01/02/03: Lidarr's Discover list from ListenBrainz similar artists, and adding or ignoring an artist from it.</summary>
 public sealed class ArtistDiscoverTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
@@ -15,16 +15,17 @@ public sealed class ArtistDiscoverTests : IAsyncDisposable
 
     private readonly TestApp _app = new();
     private readonly HttpClient _http;
-    private Func<string, HttpResponseMessage?> _lastfm = _ => null;
+    private Func<string, HttpResponseMessage?> _listenBrainz = _ => null;
 
     public ArtistDiscoverTests()
     {
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(
-            path.StartsWith("/2.0/?method=artist.getsimilar") ? _lastfm(path) ?? Similar(path)
+            path.StartsWith("/similar-artists/json?") ? _listenBrainz(path) ?? Similar(path)
             : path == "artist" ? Json($$"""
                 [{"artistName": "Old Band", "foreignArtistId": "{{Old}}", "added": "2020-01-01T00:00:00Z"},
-                 {"artistName": "New Band", "foreignArtistId": "{{New}}", "added": "2026-01-01T00:00:00Z"}]
+                 {"artistName": "New Band", "foreignArtistId": "{{New}}", "added": "2026-01-01T00:00:00Z"},
+                 {"artistName": "No Id", "foreignArtistId": "", "added": "2026-06-01T00:00:00Z"}]
                 """)
             : path == "importlistexclusion" ? Json($$"""[{"id": 1, "foreignId": "{{Excluded}}", "artistName": "Excluded"}]""")
             : path == "qualityprofile" ? Json("""[{"id": 1, "name": "Lossless"}, {"id": 3, "name": "MP3"}]""")
@@ -35,16 +36,16 @@ public sealed class ArtistDiscoverTests : IAsyncDisposable
             : Status(HttpStatusCode.NotFound));
     }
 
-    // Last.fm: matches come as strings; one has no MusicBrainz id, others are in Lidarr or excluded already.
-    private static HttpResponseMessage Similar(string path) => Json(path.Contains("artist=New%20Band")
+    // ListenBrainz: raw scores (shared sessions), scaled per seed to its best; some are in Lidarr or excluded already.
+    private static HttpResponseMessage Similar(string path) => Json(path.Contains($"artist_mbids={New}")
         ? $$"""
-            {"similarartists": {"artist": [{"name": "Similar", "mbid": "{{Sim}}", "match": "0.9"},
-              {"name": "Old Band", "mbid": "{{Old}}", "match": "0.8"}, {"name": "Excluded", "mbid": "{{Excluded}}", "match": "0.7"},
-              {"name": "No Id", "mbid": "", "match": "0.6"}]} }
+            [{"artist_mbid": "{{Sim}}", "name": "Similar", "comment": "US grunge band", "score": 900},
+             {"artist_mbid": "{{Old}}", "name": "Old Band", "comment": "", "score": 800},
+             {"artist_mbid": "{{Excluded}}", "name": "Excluded", "comment": "", "score": 700}]
             """
         : $$"""
-            {"similarartists": {"artist": [{"name": "Similar", "mbid": "{{Sim}}", "match": "0.5"},
-              {"name": "Other", "mbid": "{{Other}}", "match": 0.2}]} }
+            [{"artist_mbid": "{{Other}}", "name": "Other", "comment": "", "score": 50},
+             {"artist_mbid": "{{Sim}}", "name": "Similar", "comment": "US grunge band", "score": 20}]
             """);
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
@@ -56,23 +57,22 @@ public sealed class ArtistDiscoverTests : IAsyncDisposable
         return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
     }
 
-    private async Task SetLastfmKey(string key) =>
-        (await _http.PutAsJsonAsync("/api/settings/general", new { lastfm_api_key = key })).EnsureSuccessStatusCode();
-
     [Fact] // LDISC-01
     public async Task Lists_similar_artists_not_in_lidarr_best_first()
     {
         var id = await Lidarr();
-        await SetLastfmKey("lfm-key");
         var body = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/artist-discover"))!;
-        Assert.True(body["configured"]!.GetValue<bool>());
         var artists = body["artists"]!.AsArray();
+        // Similar: 900/900 + 20/50 = 1.4; Other: 50/50 = 1
         Assert.Equal([Sim, Other], artists.Select(a => a!["mbid"]!.GetValue<string>()));
         Assert.Equal(1.4, artists[0]!["score"]!.GetValue<double>());
+        Assert.Equal("US grunge band", artists[0]!["comment"]!.GetValue<string>());
+        Assert.Null(artists[1]!["comment"]);
         Assert.Equal(["New Band", "Old Band"], artists[0]!["similar_to"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal($"https://musicbrainz.org/artist/{Sim}", artists[0]!["link"]!.GetValue<string>());
         Assert.Equal(["/music", "/kids"], body["root_folders"]!.AsArray().Select(p => p!.GetValue<string>()));
-        Assert.Contains(_app.Arr.Requests, r => r.Url.StartsWith("https://ws.audioscrobbler.com/2.0/?") && r.Url.Contains("api_key=lfm-key"));
+        // one call per seed with a MusicBrainz id, no key
+        Assert.Equal(2, _app.Arr.Requests.Count(r => r.Url.StartsWith("https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=")));
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Radarr()}/artist-discover")).StatusCode);
     }
 
@@ -83,38 +83,14 @@ public sealed class ArtistDiscoverTests : IAsyncDisposable
     }
 
     [Fact] // LDISC-01
-    public async Task Without_a_key_it_is_not_configured_and_asks_last_fm_nothing()
+    public async Task Listenbrainz_failing_for_every_seed_is_a_bad_gateway()
     {
         var id = await Lidarr();
-        var body = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/artist-discover"))!;
-        Assert.False(body["configured"]!.GetValue<bool>());
-        Assert.Empty(body["artists"]!.AsArray());
-        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("audioscrobbler"));
-    }
-
-    [Fact] // LDISC-01
-    public async Task The_key_is_write_only_and_kept_by_a_save_without_it()
-    {
-        await SetLastfmKey("lfm-key");
-        (await _http.PutAsJsonAsync("/api/settings/general", new { debug_mode = false })).EnsureSuccessStatusCode();
-        var general = JsonNode.Parse(await _http.GetStringAsync("/api/settings/general"))!.AsObject();
-        Assert.True(general["has_lastfm_api_key"]!.GetValue<bool>());
-        Assert.DoesNotContain("lfm-key", general.ToJsonString());
-        await SetLastfmKey("");
-        Assert.False(JsonNode.Parse(await _http.GetStringAsync("/api/settings/general"))!["has_lastfm_api_key"]!.GetValue<bool>());
-    }
-
-    [Fact] // LDISC-01
-    public async Task A_bad_key_shows_last_fms_message()
-    {
-        var id = await Lidarr();
-        await SetLastfmKey("bad");
-        _lastfm = _ => Json("""{"error": 10, "message": "Invalid API key - You must be granted a valid key by last.fm"}""", HttpStatusCode.Forbidden);
+        _listenBrainz = _ => Status(HttpStatusCode.ServiceUnavailable);
         using var res = await _http.GetAsync($"/api/instances/{id}/artist-discover");
         Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
-        Assert.Contains("Invalid API key", JsonNode.Parse(await res.Content.ReadAsStringAsync())!["error"]!.GetValue<string>());
+        Assert.Contains("ListenBrainz", JsonNode.Parse(await res.Content.ReadAsStringAsync())!["error"]!.GetValue<string>());
     }
-
     [Fact] // LDISC-02
     public async Task Add_posts_the_looked_up_artist_with_the_profiles_and_folder()
     {
