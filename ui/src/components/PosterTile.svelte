@@ -7,13 +7,14 @@
     src,
     title,
     subtitle = '',
+    detail = '',
     badge = null,
     corner = '',
     square = false,
     have = null,
     total = null,
   }: {
-    href: string; src: string | null; title: string; subtitle?: string; badge?: [string, Tone] | null; corner?: string;
+    href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string;
     square?: boolean; have?: number | null; total?: number | null;
   } = $props();
 
@@ -36,6 +37,7 @@
   {/if}
   <span class="name">{title}</span>
   {#if subtitle}<span class="muted small">{subtitle}</span>{/if}
+  {#if detail}<span class="muted small">{detail}</span>{/if}
 </a>
 
 <style>

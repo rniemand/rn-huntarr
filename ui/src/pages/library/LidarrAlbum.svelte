@@ -16,7 +16,7 @@
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
   // tracks and the whole album can also be added to the end of the queue.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean;
-    track_file_id: number; size: number | null }
+    track_file_id: number; size: number | null; bitrate: string | null }
 
   let { id, artistId, albumId }: { id: string; artistId: string; albumId: string } = $props();
   let artistName = $state('');
@@ -171,7 +171,7 @@
   </LibraryHead>
   <div class="card table-wrap">
     <table>
-      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Length</th><th>Size</th><th>Status</th></tr></thead>
+      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Length</th><th>Bitrate</th><th>Size</th><th>Status</th></tr></thead>
       <tbody>
         {#each tracks as t (t.id)}
           {@const here = playingHere(t)}
@@ -191,11 +191,12 @@
             <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
             <td>{t.title ?? ''}</td>
             <td class="muted">{length(t.duration)}</td>
+            <td class="muted">{t.bitrate ?? '—'}</td>
             <td class="muted">{t.size ? bytes(t.size) : '—'}</td>
             <td><span class="badge {t.has_file ? 'good' : 'bad'}">{t.has_file ? 'Downloaded' : 'Missing'}</span></td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="muted">No tracks.</td></tr>
+          <tr><td colspan="7" class="muted">No tracks.</td></tr>
         {/each}
       </tbody>
     </table>

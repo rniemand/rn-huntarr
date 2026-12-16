@@ -8,6 +8,7 @@
   import { cover, instanceName, matches, type ArrImage, type LidarrStats } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
+  import { bytes } from '../../lib/sabnzbd';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -31,6 +32,8 @@
   });
   const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter)));
   const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
+  // LIB-30: the downloaded songs and their size on disk, under the album count.
+  const songs = (s: LidarrStats | null) => (s?.track_file_count ? `${s.track_file_count} song${s.track_file_count === 1 ? '' : 's'} · ${bytes(s.size_on_disk)}` : '');
 
   // PLAY-04: Shuffle adds this many random downloaded tracks, from random artists, to the queue. The count is remembered.
   const countKey = 'rn-huntarr.shuffle-count';
@@ -102,7 +105,7 @@
   <div class="gallery">
     {#each shown as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square
-        subtitle={a.statistics ? albums(a.statistics.album_count) : ''} badge={a.monitored ? null : ['Unmonitored', 'warn']}
+        subtitle={a.statistics ? albums(a.statistics.album_count) : ''} detail={songs(a.statistics)} badge={a.monitored ? null : ['Unmonitored', 'warn']}
         have={a.statistics?.track_file_count} total={a.statistics?.track_count} />
     {/each}
   </div>

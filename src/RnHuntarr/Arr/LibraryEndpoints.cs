@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -102,9 +103,20 @@ public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTi
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null);
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
-public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null);
+public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null,
+    LidarrMediaInfo? MediaInfo = null);
+/// <summary>LIB-29: Lidarr's audio details for a track file; the bitrate is a string ("320 kbps"), taken as kbps if a number.</summary>
+public sealed record LidarrMediaInfo(JsonElement? AudioBitrate = null)
+{
+    public string? Bitrate => AudioBitrate switch
+    {
+        { ValueKind: JsonValueKind.String } s when s.GetString() is { Length: > 0 } v && v != "0 kbps" => v,
+        { ValueKind: JsonValueKind.Number } n when n.TryGetInt32(out var k) && k > 0 => $"{k} kbps",
+        _ => null,
+    };
+}
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
-    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null);
+    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null, string? Bitrate = null);
 public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
     List<ArrImage>? AlbumImages);
 
@@ -230,11 +242,11 @@ public static partial class LibraryEndpoints
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
-                // Each track's file size, from the album's track files.
+                // Each track's file size and bitrate (LIB-29), from the album's track files.
                 var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct);
                 var files = (await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct)).ToDictionary(f => f.Id);
                 return Results.Ok((await tracks)
-                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size } : t)
+                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate } : t)
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
             }));
 
