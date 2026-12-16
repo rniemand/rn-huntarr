@@ -81,10 +81,9 @@
 {:else}
   {#if artists.some((a) => a.statistics?.track_file_count)}
     <form class="shuffle" onsubmit={(e) => { e.preventDefault(); shuffle(); }}>
-      <label class="small" for="shuffle-count">Shuffle</label>
-      <input id="shuffle-count" type="number" min="1" max="200" bind:value={count} aria-describedby="shuffle-hint" />
+      <button type="submit" disabled={shuffling} aria-describedby="shuffle-hint" title="Add random songs from random artists to the queue">{shuffling ? 'Shuffling…' : 'Shuffle'}</button>
+      <input type="number" min="1" max="200" bind:value={count} aria-label="How many random songs" />
       <span id="shuffle-hint" class="muted small">random songs</span>
-      <IconButton icon={icons.shuffle} text="Shuffle" label={`Add ${count} random songs from random artists to the queue`} busy={shuffling} onclick={shuffle} />
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </form>
   {/if}
@@ -100,6 +99,7 @@
 {/if}
 
 <style>
-  .shuffle { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin-bottom: 0.75rem; }
-  .shuffle input { width: 5rem; }
+  /* A row, not the app's column form; wraps only on narrow screens, the note going last. */
+  .shuffle { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-bottom: 0.75rem; }
+  .shuffle input { width: 4.5rem; text-align: right; }
 </style>
