@@ -10,15 +10,18 @@ namespace RnHuntarr.Arr;
 /// Offline: the cache (possibly invalid), because the *arr could not be reached.</summary>
 public enum CacheState { Live, Fresh, Stale, Offline }
 
-public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset FetchedAt, TimeSpan Age, string? Error = null)
+/// <summary>What a cached read says about where its answer came from, whatever its value.</summary>
+public interface ICacheResult
+{
+    CacheState State { get; }
+    TimeSpan Age { get; }
+    string? Error { get; }
+}
+
+public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset FetchedAt, TimeSpan Age, string? Error = null) : ICacheResult
 {
     /// <summary>CACHE-02/06: says where the answer came from, in headers, so bodies keep their shape.</summary>
-    public void Describe(HttpResponse response)
-    {
-        response.Headers["X-Cache"] = State.ToString().ToLowerInvariant();
-        response.Headers["X-Cache-Age"] = ((long)Math.Max(0, Age.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (Error is not null) response.Headers["X-Cache-Error"] = Uri.EscapeDataString(Error); // header values must be ASCII
-    }
+    public void Describe(HttpResponse response) => ArrCache.Describe(response, this);
 }
 
 /// <summary>
@@ -28,12 +31,23 @@ public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset Fe
 public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock)
 {
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
-    public const int Shape = 2;
+    public const int Shape = 3;
     public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TouchEvery = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private sealed record Fetched(string Json, DateTime At);
+
+    /// <summary>CACHE-02/06: the X-Cache headers for an answer built from several cached reads: the least current one decides
+    /// (offline, then stale, then fresh, then live), with the oldest age, so a stale part makes the UI ask again.</summary>
+    public static void Describe(HttpResponse response, params ICacheResult[] results)
+    {
+        if (results.Length == 0) return;
+        var worst = results.MaxBy(r => r.State)!;
+        response.Headers["X-Cache"] = worst.State.ToString().ToLowerInvariant();
+        response.Headers["X-Cache-Age"] = ((long)Math.Max(0, results.Max(r => r.Age).TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (worst.Error is not null) response.Headers["X-Cache-Error"] = Uri.EscapeDataString(worst.Error); // header values must be ASCII
+    }
 
     private readonly ConcurrentDictionary<(Guid, string), Lazy<Task<Fetched>>> _flights = new();
     // Invalidation sequence numbers: a fetch that started before one that covers its key must not store or be joined.

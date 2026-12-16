@@ -116,7 +116,7 @@ public static class EncodingEndpoints
             foreach (var job in jobs)
                 if (await encoder.Restore(db, job, ct, rescan: false) is { } error) errors.Add(error);
             if (jobs.Count > errors.Count)
-                await encoder.Rescan(db, id, jobs.Select(j => Path.GetDirectoryName(j.SourcePath)!).Distinct(), ct);
+                await encoder.Rescan(db, id, albumId, jobs.Select(j => Path.GetDirectoryName(j.SourcePath)!).Distinct(), ct);
             return errors.Count == 0 ? Results.Ok(new { Restored = jobs.Count })
                 : Results.Json(new { error = string.Join(" ", errors), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
         });

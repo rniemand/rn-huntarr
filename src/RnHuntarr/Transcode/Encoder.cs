@@ -152,7 +152,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 /// folder (or deleted) and the temp file put in its place. When an album has nothing left queued, Lidarr rescans its folders.
 /// </summary>
 public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
-    ILogger<Encoder> log) : BackgroundService
+    ILogger<Encoder> log, ArrCache cache) : BackgroundService
 {
     /// <summary>
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
@@ -353,7 +353,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
         (job.Status, job.Message) = (EncodeStatus.Restored, "Original restored.");
         await db.SaveChangesAsync(ct);
-        if (rescan) await Rescan(db, job.InstanceId, [Path.GetDirectoryName(job.SourcePath)!], ct);
+        if (rescan) await Rescan(db, job.InstanceId, job.AlbumId, [Path.GetDirectoryName(job.SourcePath)!], ct);
         return null;
     }
 
@@ -637,11 +637,13 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                     && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running), ct)
                 && !Paused)
                 continue;
-            if (_rescan.TryRemove(key, out var dirs)) await Rescan(db, key.Instance, dirs.Keys, ct);
+            if (_rescan.TryRemove(key, out var dirs)) await Rescan(db, key.Instance, key.Album, dirs.Keys, ct);
         }
     }
 
-    public async Task Rescan(HuntarrDb db, Guid instanceId, IEnumerable<string> dirs, CancellationToken ct)
+    /// <summary>Has Lidarr rescan an album's folders; once it has (CACHE-04), the album's cached tracks and files are invalidated,
+    /// in the background so the encode queue doesn't wait on Lidarr.</summary>
+    public async Task Rescan(HuntarrDb db, Guid instanceId, int albumId, IEnumerable<string> dirs, CancellationToken ct)
     {
         if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == instanceId && i.DeletedAt == null, ct) is not { } instance
             || instance.ApiUrl.Length == 0 || !instance.HasApiKey)
@@ -649,7 +651,20 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         try
         {
             var client = arr.Create(instance, await db.GeneralSettings.AsNoTracking().SingleAsync(ct));
-            await client.PostCommand(new { name = "RescanFolders", folders = dirs.ToArray() }, ct);
+            var command = await client.PostCommand(new { name = "RescanFolders", folders = dirs.ToArray() }, ct);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    // Until Lidarr has rescanned, the old files are what it would answer anyway.
+                    await client.WaitForCommand(command, 1, 600, CancellationToken.None);
+                    await LibraryEndpoints.AlbumChanged(cache, client, instanceId, albumId, files: true);
+                }
+                catch (Exception e)
+                {
+                    log.LogWarning("Couldn't refresh the cached tracks of album {Album} after the rescan: {Error}", albumId, e.Message);
+                }
+            }, CancellationToken.None);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

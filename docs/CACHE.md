@@ -1,6 +1,6 @@
 # Library cache — specification (`CACHE`)
 
-Status: **in progress** (C1–C3 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
+Status: **in progress** (C1–C4 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
 `main` only on the user's OK). When it ships, fold §3's requirements into `docs/SPEC.md` as §24 and delete this
 file's §9 progress table.
 
@@ -118,7 +118,7 @@ into existing `$state` rather than re-mounting.
 | `GET artists/formats` | `trackfiles/artist/{a}` per artist + `artists` | `artist`, `trackfile?artistId` × N | `InFormat` from the current encoding format |
 | `GET artists/{a}` | `artist/{a}` | `artist/{a}` | `Link` |
 | `GET artists/{a}/albums` | `albums/{a}`, `trackfiles/artist/{a}` | `album?artistId`, `trackfile?artistId` | `Qualities`, `InFormat`, `Link` |
-| `GET albums/{b}/tracks` | `tracks/{b}`, `trackfiles/album/{b}` | `track?albumId`, `trackfile?albumId` | size/bitrate/quality join |
+| `GET albums/{b}/tracks` | `tracks/{b}` (tracks and track files together) | `track?albumId`, `trackfile?albumId` | size/bitrate/quality join |
 | `GET artists/{a}/tracks` | `tracks/artist/{a}` | `track?artistId` | — |
 | `GET calendar` | `calendar/{start}/{end}` | `calendar?…` | — (pruned after 1 day unread; month grids repeat) |
 | `GET discover`, `artist-discover`, `series-discover` | `discover` | *arr lists + TMDB/ListenBrainz | — ; fresh window **1 h** for these (replaces the two `shortcut:` comments about rate limits) |
@@ -149,9 +149,9 @@ rows; never guess.
 | Delete movie file `DELETE movies/{m}/file` | `movie/{m}`, `movies`, `calendar/*` |
 | Delete movie `DELETE movies/{m}` | `movies`, `movie/{m}`, `calendar/*`, `discover`, S |
 | Movie search `POST movies/{m}/search` | nothing |
-| Artist monitored `PUT artists/{a}/monitored` | `artist/{a}`, `artists`, `albums/{a}` |
-| Album monitored `PUT albums/{b}/monitored` | `albums/{a}` (artist from the album the PUT already reads), `artist/{a}` |
-| Delete album files `DELETE albums/{b}/files` | `tracks/{b}`, `trackfiles/album/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `tracks/artist/{a}` |
+| Artist monitored `PUT artists/{a}/monitored` | `artist/{a}`, `artists`, `albums/{a}`, `calendar/*` |
+| Album monitored `PUT albums/{b}/monitored` | `albums/{a}` (artist from the album the PUT already reads), `artist/{a}`, `artists`, `calendar/*` |
+| Delete album files `DELETE albums/{b}/files` | `tracks/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `tracks/artist/{a}`, `calendar/*` |
 | Album search `POST albums/{b}/search` | nothing |
 | Grab release `POST releases` | nothing (queue only; import → §7) |
 | Discover add (movie / show / artist) | `movies` / `series` / `artists`, `discover`, `calendar/*`, S |
@@ -161,11 +161,11 @@ rows; never guess.
 
 | Action | Invalidates |
 |--------|-------------|
-| Upgrades/Missing **ignore** (`UpgradeEndpoints` → strategy `Ignore`: unmonitors episode / movie / album) | Sonarr: `episodes/{s}` (look up the episode's series), `series/{s}`; Radarr: `movie/{m}`, `movies`; Lidarr: `albums/{a}`, `artist/{a}` |
+| Upgrades/Missing **ignore** (`UpgradeEndpoints` → strategy `Ignore`: unmonitors episode / movie / album) | Sonarr: `episodes/{s}` (look up the episode's series), `series/{s}`; Radarr: `movie/{m}`, `movies`; Lidarr: `albums/{a}`, `artist/{a}`, `artists`, `tracks/{b}`, `calendar/*` (look up the album's artist; every artist's entries if Lidarr can't say) |
 | Upgrades/Missing **search** (`ArrWanted` → library search endpoints) | nothing |
 | Hunt engine searches (`HuntContext.PostCommand`) | nothing |
 | Import (`POST instances/{id}/import`) | nothing directly; §7 sees the imports |
-| **Audio encode finished** (`Encoder` → `Rescan` / `FlushRescans`: `RescanFolders`) | After the command **completes** (wait with `WaitForCommand` in the background, then): `tracks/{b}`, `trackfiles/album/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`. Files change extension, size and quality; until Lidarr has rescanned, the old cache is the truth Lidarr would give anyway. Album ids come from the jobs (`AlbumId`); artist from the cached album or a lookup. |
+| **Audio encode finished** (`Encoder` → `Rescan` / `FlushRescans`: `RescanFolders`) | After the command **completes** (wait with `WaitForCommand` in the background, then): `tracks/{b}`, `trackfiles/artist/{a}`, `tracks/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `calendar/*`. Files change extension, size and quality; until Lidarr has rescanned, the old cache is the truth Lidarr would give anyway. Album ids come from the jobs (`AlbumId`); the artist from a `GET album/{b}`. |
 | **Audio restore** (`POST albums/{b}/restore`, `POST encoding/jobs/{j}/restore`) | Same as audio encode finished. |
 | Audio encode queued / cancelled / held, video encode anything, delete encoded video copy, leftovers delete | nothing: overlay only (CACHE-07) |
 | Favourite / like / saved queue | nothing: overlay only |
@@ -180,7 +180,7 @@ rows; never guess.
 | Sonarr `downloadFolderImported`, `seriesFolderImported`, `episodeFileDeleted`, `episodeFileRenamed` | `episodes/{s}`, `series/{s}`, `series`, `calendar/*` |
 | Sonarr `grabbed`, `downloadFailed`, `downloadIgnored` | nothing (queue only) |
 | Radarr `downloadFolderImported`, `movieFolderImported`, `movieFileDeleted`, `movieFileRenamed` | `movie/{m}`, `movies`, `calendar/*` |
-| Lidarr `trackFileImported`, `trackFileDeleted`, `trackFileRenamed`, `trackFileRetagged`, `albumImportIncomplete`, `downloadImported` | `tracks/{b}`, `trackfiles/album/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `tracks/artist/{a}`, `calendar/*` |
+| Lidarr `trackFileImported`, `trackFileDeleted`, `trackFileRenamed`, `trackFileRetagged`, `albumImportIncomplete`, `downloadImported` | `tracks/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `tracks/artist/{a}`, `calendar/*` |
 | Any event naming an id the cache has never seen (a new series/movie/artist added in the *arr) | the list key (`series` / `movies` / `artists`), S |
 
 Not in history, so bounded only by CACHE-02 (one visit): monitored toggles, quality-profile or tag edits, metadata
@@ -240,6 +240,16 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
   `ArrCacheTests` and now covers Radarr and Sonarr types (`Shape` = 2). The season page reads two cached entries; the
   notice shows whichever is offline. Full-suite runs showed two timing flakes in `VideoEncodingTests` and
   `EngineTests` (unrelated; pass alone and on rerun).
+- **C4 decisions.** `tracks/{b}` caches an album's tracks and track files together (`LidarrTracksIn`), replacing the
+  separate `trackfiles/album/{b}` key. `trackfiles/artist/{a}` is shared by the albums page and `artists/formats`.
+  Endpoints built from several entries describe the least current one (`ArrCache.Describe(response, …)`: offline,
+  stale, fresh, live; the oldest age), so a stale part makes the UI ask again. `SetMonitored`'s `changed` callback now
+  gets the item the PUT sent, so the album monitored flip knows its artist. `ArtistChanged` and `AlbumChanged` are the
+  Lidarr helpers; when Lidarr can't say whose album it is, every artist's entries go. `Encoder.Rescan` takes the album
+  id and, in the background, waits for `RescanFolders` (`WaitForCommand`, 1 s × 600) before invalidating, so the
+  encode lane never waits on Lidarr. A test that changed Lidarr's data behind RnHuntarr's back now reads with
+  `?refresh=true`. `Shape` = 3. Checked in the browser against a fake Lidarr: the three pages, a monitored flip turning
+  the next reads live, and the offline notice after reload.
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
@@ -253,7 +263,7 @@ branch citing CACHE IDs.
 | C1 | `ArrCacheEntries` table + migration; `ArrCache` service (get / invalidate / drop / single flight / generations / offline); unit tests with fake clock | done |
 | C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | done |
 | C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | done |
-| C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | todo |
+| C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | done |
 | C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | todo |
 | C6 | Calendar + discover caching; Clear cache button; pruner (CACHE-10); ffprobe memo; README + SPEC §24; manual end-to-end check against real *arrs | todo |
 

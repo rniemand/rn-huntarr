@@ -18,6 +18,9 @@ export class Cached<T> {
   };
 }
 
+/** CACHE-06: of several cached reads on one page, the one to tell the user about: an offline one, else the first. */
+export const worst = (...metas: (CacheMeta | null)[]) => metas.find((m) => m?.state === 'offline') ?? metas[0] ?? null;
+
 /** "45 s", "12 min", "3 h", "2 days": how old cached data is. */
 export function ago(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)} s`;

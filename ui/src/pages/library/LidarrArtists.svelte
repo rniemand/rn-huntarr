@@ -4,7 +4,9 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, message } from '../../lib/api';
+  import { message } from '../../lib/api';
+  import { Cached, worst } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
   import { cover, instanceName, matches, type ArrImage, type LidarrStats } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
@@ -29,14 +31,18 @@
 
   $effect(() => {
     instanceName(id, 'Lidarr').then((n) => (name = n)).catch(() => {});
-    get<Artist[]>(`/api/instances/${id}/artists`).then((a) => (artists = a)).catch((e) => (error = message(e)));
+    data.load().catch((e) => (error = message(e)));
   });
+  // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale.
+  const data = new Cached<Artist[]>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
+  const fmt = new Cached<Record<string, boolean>>(() => `/api/instances/${id}/artists/formats`, (f) => (formats = f));
+  const reload = () => Promise.all([data.load(true), encoding.enabled ? fmt.load(true) : null]).catch((e) => (error = message(e)));
   // ENC-14: which artists have every file in the encoding format; asked for after the gallery shows (one Lidarr call per artist).
   let formats = $state<Record<string, boolean> | null>(null);
   let todoOnly = $state(false);
   $effect(() => {
     if (!encoding.enabled || !artists) return;
-    untrack(() => get<Record<string, boolean>>(`/api/instances/${id}/artists/formats`).then((f) => (formats = f)).catch(() => {}));
+    untrack(() => fmt.load().catch(() => {}));
   });
   const todo = (a: Artist) => formats?.[a.id] === false;
   const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a))));
@@ -91,9 +97,11 @@
     {/if}
     <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
     <IconButton icon={icons.savedQueues} label="Saved queues" href="/queues" sameTab />
+    <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={data.reloading || fmt.reloading} onclick={reload} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/lidarr/${id}/calendar`} sameTab />
   </div>
 </div>
+<CacheNotice meta={worst(data.meta, fmt.meta)} app="Lidarr" />
 
 {#if error}
   <p class="error">{error}</p>
