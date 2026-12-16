@@ -64,6 +64,18 @@ export function enqueue(items: QueueItem[]) {
   else save();
 }
 
+/** PLAY-06: the current song finished: it leaves the queue and the one after it plays. After the last, any songs skipped
+ *  past (earlier in the queue) stay, paused at the first; an empty queue closes the player. */
+export function finished() {
+  player.queue.splice(player.index, 1);
+  if (player.queue.length === 0) clear();
+  else if (player.index < player.queue.length) go(player.index);
+  else {
+    player.paused = true;
+    go(0, false);
+  }
+}
+
 export const playAt = (index: number) => index >= 0 && index < player.queue.length && go(index);
 export const next = () => (player.index + 1 < player.queue.length ? go(player.index + 1) : (player.paused = true));
 export const previous = () => go(Math.max(0, player.index - 1));

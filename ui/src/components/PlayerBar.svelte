@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { player, current, save, next, previous, playAt, remove, move, clear, dockPlayer } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, clear, dockPlayer, finished } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -87,7 +87,7 @@
       {#key track.key}
         <audio bind:this={audio} bind:paused={player.paused} controls preload="metadata" autoplay={!player.paused}
           src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
-          onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={next} onerror={failed}></audio>
+          onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={finished} onerror={failed}></audio>
       {/key}
     </div>
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
