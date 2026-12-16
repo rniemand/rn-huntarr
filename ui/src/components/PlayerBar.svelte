@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, clear, finished } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, clear, finished, topUp, setContinuous } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -13,6 +13,10 @@
   // PLAY-08: phones get a slim seek bar in place of the browser's audio controls.
   let time = $state(0);
   let duration = $state(0);
+  // PLAY-11: in continuous mode, a queue down to its last song gets a random one added.
+  $effect(() => {
+    if (player.continuous && player.queue.length && player.index >= player.queue.length - 1) topUp();
+  });
   // PLAY-09: keyboard media keys and the system's media controls (Windows' media flyout, phone lock screens) drive the player.
   $effect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -78,6 +82,9 @@
         <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
         <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
+        <IconButton icon={icons.continuous} tone={player.continuous ? 'primary' : ''}
+          label={player.continuous ? 'Continuous play is on: random songs keep playing. Turn it off' : 'Continuous play: keep playing random songs when the queue runs out'}
+          onclick={() => setContinuous(player.continuous ? null : track.instanceId)} />
       </div>
       </div>
       <div class="row">
@@ -108,7 +115,7 @@
 <!-- The queue, in a modal. -->
 <Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
   <div class="queue-head">
-    <span class="muted small">Click a song to play it. A song leaves the queue once it has played.</span>
+    <span class="muted small">Click a song to play it. A song leaves the queue once it has played.{#if player.continuous} Continuous play is on: when the queue runs out, a random song is added.{/if}</span>
     <span class="head-actions">
       <a class="small" href="/queues" onclick={() => (showQueue = false)}>Save or load a queue…</a>
       <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>

@@ -1,5 +1,7 @@
 // PLAY-02: the app-wide music player's queue. It lives outside the pages, so music keeps playing while you navigate, and is
 // saved in this browser (with the position in the current track), so a reload brings it back, paused.
+import { get, message } from './api';
+import { cover, type ArrImage } from './library';
 
 export interface QueueItem {
   key: string; // unique per queue entry: the same track can be queued twice
@@ -19,7 +21,10 @@ const storageKey = 'rn-huntarr.player';
 const saved = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-    return Array.isArray(s?.queue) ? { queue: s.queue as QueueItem[], index: Number(s.index) || 0, position: Number(s.position) || 0 } : null;
+    return Array.isArray(s?.queue)
+      ? { queue: s.queue as QueueItem[], index: Number(s.index) || 0, position: Number(s.position) || 0,
+          continuous: typeof s.continuous === 'string' ? (s.continuous as string) : null }
+      : null;
   } catch {
     return null;
   }
@@ -31,6 +36,7 @@ export const player = $state({
   paused: true, // never autoplays after a reload: browsers block that anyway
   position: saved?.position ?? 0, // where to start the current track when it loads (a restored queue)
   error: '',
+  continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, or null
 });
 
 let counter = 0;
@@ -41,7 +47,7 @@ export const current = () => player.queue[player.index] ?? null;
 
 export function save(position = player.position) {
   player.position = position;
-  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position }));
+  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position, continuous: player.continuous }));
 }
 
 function go(index: number, play = true) {
@@ -90,7 +96,7 @@ export function remove(index: number) {
 }
 
 export function clear() {
-  [player.queue, player.index, player.paused, player.error] = [[], 0, true, ''];
+  [player.queue, player.index, player.paused, player.error, player.continuous] = [[], 0, true, '', null];
   save(0);
 }
 
@@ -103,4 +109,47 @@ export function move(index: number, by: -1 | 1) {
   if (player.index === index) player.index = to;
   else if (player.index === to) player.index = index;
   save();
+}
+
+// PLAY-04: random downloaded songs, from random artists, of a Lidarr instance.
+interface ShuffleTrack { track_id: number; track_file_id: number; title: string | null; artist_id: number; artist_name: string;
+  album_id: number; album_title: string | null; album_images: ArrImage[] | null }
+export async function randomTracks(instanceId: string, count: number): Promise<QueueItem[]> {
+  const tracks = await get<ShuffleTrack[]>(`/api/instances/${instanceId}/shuffle?count=${count}`);
+  return tracks.map((t) => entry({
+    instanceId, trackFileId: t.track_file_id, trackId: t.track_id, artistId: t.artist_id, albumId: t.album_id,
+    title: t.title ?? 'Track', artist: t.artist_name, album: t.album_title ?? '', albumUrl: `/lidarr/${instanceId}/${t.artist_id}/${t.album_id}`,
+    cover: cover(instanceId, t.album_images, 'cover'),
+  }));
+}
+
+// PLAY-11: continuous mode. While it's on, a queue down to its last song gets a random one added (from that Lidarr
+// instance), so the music never runs out and Next always has a song; songs queued by hand still play first.
+let topping = false;
+export async function topUp() {
+  const from = player.continuous;
+  if (!from || topping || player.index < player.queue.length - 1) return;
+  topping = true;
+  try {
+    const items = await randomTracks(from, 1);
+    if (player.continuous !== from) return; // turned off meanwhile
+    if (!items.length) {
+      [player.continuous, player.error] = [null, 'No downloaded songs to play.'];
+      save();
+    } else if (player.queue.length) {
+      player.queue.push(...items);
+      save();
+    } else playNow(items);
+  } catch (e) {
+    player.error = message(e); // no retry loop: a queue change or turning it on again tries again
+  } finally {
+    topping = false;
+  }
+}
+
+/** Turns continuous mode on (random songs from this instance) or off (null). */
+export function setContinuous(instanceId: string | null) {
+  player.continuous = instanceId;
+  save();
+  topUp();
 }

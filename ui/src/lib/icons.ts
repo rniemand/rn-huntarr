@@ -20,6 +20,7 @@ export { default as play } from 'bootstrap-icons/icons/play-fill.svg?url';
 export { default as skipBack } from 'bootstrap-icons/icons/skip-start-fill.svg?url';
 export { default as skipForward } from 'bootstrap-icons/icons/skip-end-fill.svg?url';
 export { default as queue } from 'bootstrap-icons/icons/music-note-list.svg?url';
+export { default as continuous } from 'bootstrap-icons/icons/broadcast.svg?url';
 export { default as shuffle } from 'bootstrap-icons/icons/shuffle.svg?url';
 export { default as like } from 'bootstrap-icons/icons/heart.svg?url';
 export { default as liked } from 'bootstrap-icons/icons/heart-fill.svg?url';
