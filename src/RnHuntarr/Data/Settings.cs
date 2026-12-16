@@ -32,6 +32,11 @@ public sealed class GeneralSettings : IValidatableObject
     public bool DebugMode { get; set; }
     /// <summary>HEALTH-06: list the apps' notices ("a new version is available") with their errors and warnings.</summary>
     public bool HealthNotices { get; set; }
+    /// <summary>NOTIFY-06: RnHuntarr's own address as the user reaches it, for links in notifications; empty: no links.</summary>
+    [StringLength(500, ErrorMessage = "At most {1} characters.")]
+    public string PublicUrl { get; set => field = Instance.NormalizeUrl(value); } = "";
+    /// <summary>NOTIFY-05: how long an app must be unreachable before <c>app_offline</c> is sent.</summary>
+    [Range(5, 120, ErrorMessage = RangeMsg)] public int NotifyOfflineMinutes { get; set; } = 10;
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }
@@ -102,6 +107,7 @@ public sealed class GeneralSettings : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
+        if (PublicUrl.Length > 0 && !Instance.IsHttpUrl(PublicUrl)) yield return new("Must be an http:// or https:// URL.", [nameof(PublicUrl)]);
         foreach (var p in TrustedProxies.Where(p => !IPAddress.TryParse(p, out _) && !IPNetwork.TryParse(p, out _)))
             yield return new($"'{p}' is not an IP address or CIDR.", [nameof(TrustedProxies)]);
         if (!Transcode.EncodeFormats.All.TryGetValue(EncodingFormat, out var format))

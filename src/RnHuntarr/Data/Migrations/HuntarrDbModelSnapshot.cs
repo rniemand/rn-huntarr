@@ -300,6 +300,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("max_download_queue_size");
 
+                    b.Property<int>("NotifyOfflineMinutes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("notify_offline_minutes");
+
                     b.Property<int>("ProfilarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("profilarr_status_refresh");
@@ -311,6 +315,12 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<int>("ProwlarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("prowlarr_status_refresh");
+
+                    b.Property<string>("PublicUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("public_url");
 
                     b.Property<int>("RadarrQueueRefresh")
                         .HasColumnType("INTEGER")

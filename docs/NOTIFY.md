@@ -1,6 +1,6 @@
 # Notifications — specification (`NOTIFY`)
 
-Status: **in progress** (N1 done). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
+Status: **in progress** (N1–N2 done). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
 (`feature/notify`) after `docs/HEALTH.md`, whose `HealthChanged` event it uses. When it ships, fold §3 into
 `docs/SPEC.md` as §26, mark D-8 superseded, and drop notifications from §2.2's out-of-scope list.
 
@@ -88,13 +88,23 @@ Connect settings, and doubling them is noise.
   failed or not, goes in the recent list (NOTIFY-11 lands in N1, its UI in N3); test sends too, with event `test`. A
   successful send clears the target's `last_error`. The quiet-hours columns exist but are unused until N3. Log
   redaction now masks Discord webhook tokens; target URLs are never logged.
+- **N2 decisions.** The rules live in `Notify/NotifyRules.cs` (not the worker): sources call one method each
+  (`EncodeFailed`, `EncodeFinished`, `DownloadLimitReached`, `HuntCommandFailed`, `SignInFailed`) and it subscribes
+  to `HealthChanged`; `Notifier` only queues and sends. `public_url` and `notify_offline_minutes` (5–120, default 10)
+  are general settings now; their fields come with the N3 UI. Because `HealthChanged` fires only on changes, a new
+  issue is confirmed by a timer 6 minutes later (past the next scheduled check) that looks at `HealthMonitor.Current`:
+  sent if a newer check still reports it and it isn't hidden; if no newer check has run yet it waits again (3 tries).
+  Its clearing is sent only if it was. `encode_finished` is per encoder lane (audio, video): when a lane runs dry after
+  encoding at least one file, with that run's counts and the space saved. A wrong two-factor code counts as a failed
+  sign-in too. Tests cover grouping, sign-ins, outages and issue confirmation through the rules; the one-line calls
+  in Encoder, DailyDownloadLimit, HuntContext and Auth are not exercised end to end.
 
 ## 6. Delivery phases
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | N1 | Table + migration, target endpoints (secrets write-only), `Notifier`/`NotifyWorker` with retries, the four senders, Send test; tests with a fake HTTP handler per kind | done |
-| N2 | Event sources wired: encode failed/finished, download limit, sign-in failures, hunt command failed, health (`HealthChanged`); debounce and grouping (NOTIFY-05) with `FakeTimeProvider` tests | todo |
+| N2 | Event sources wired: encode failed/finished, download limit, sign-in failures, hunt command failed, health (`HealthChanged`); debounce and grouping (NOTIFY-05) with `FakeTimeProvider` tests | done |
 | N3 | UI: Settings → Notifications (targets, events, test, last error, recent list), `public_url` and offline-delay settings; quiet hours | todo |
 | N4 | README, SPEC §26 (and D-8, §2.2), manual check against a real Discord webhook and ntfy topic | todo |
 

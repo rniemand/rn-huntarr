@@ -122,10 +122,12 @@ public sealed class Notifier(IServiceScopeFactory scopes, IHttpClientFactory htt
 }
 
 /// <summary>NOTIFY-07: drains <see cref="Notifier"/>'s queue; each message's sends (and their retries) run on their own.</summary>
-public sealed class NotifyWorker(Notifier notifier, ILogger<NotifyWorker> log) : BackgroundService
+public sealed class NotifyWorker(Notifier notifier, NotifyRules rules, ILogger<NotifyWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        rules.Start(); // NOTIFY-04: health changes
+        using var stop = ct.Register(rules.Stop);
         try
         {
             await foreach (var message in notifier.Queue.ReadAllAsync(ct))

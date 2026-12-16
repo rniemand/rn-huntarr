@@ -67,7 +67,8 @@ public static class CandidateSelector
 /// stats (STAT-01). Not thread-safe; a cycle is sequential.
 /// </summary>
 public sealed class HuntContext(
-    HuntarrDb db, Instance instance, GeneralSettings general, ArrClient client, TimeProvider clock, Random random, ILogger log)
+    HuntarrDb db, Instance instance, GeneralSettings general, ArrClient client, TimeProvider clock, Random random, ILogger log,
+    Notify.NotifyRules? notify = null)
 {
     private HashSet<string>? _recent;
     private bool _capStopLogged;
@@ -152,7 +153,12 @@ public sealed class HuntContext(
         if (wait)
         {
             var outcome = await client.WaitForCommand(id, general.CommandWaitDelay, general.CommandWaitAttempts, ct);
-            if (outcome is CommandOutcome.Failed or CommandOutcome.TimedOut) log.LogWarning("Search command {Id} {Outcome}", id, outcome);
+            if (outcome is CommandOutcome.Failed or CommandOutcome.TimedOut)
+            {
+                log.LogWarning("Search command {Id} {Outcome}", id, outcome);
+                notify?.HuntCommandFailed(instance, outcome == CommandOutcome.Failed ? "failed" : "timed out",
+                    string.Join(", ", history.Select(h => h.DisplayName))); // NOTIFY-04
+            }
             else log.LogDebug("Search command {Id} {Outcome}", id, outcome);
         }
         return true;
