@@ -192,6 +192,32 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
     /// <summary>ENC-03: one file. Sets the job's outcome; throws <see cref="EncodeException"/> for a failure.</summary>
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getuid")] private static extern uint GetUid();
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getgid")] private static extern uint GetGid();
+    private static EncodeException NotWritable(string dir, string owner) => new($"RnHuntarr{Uid()} can't write to {dir}. " +
+        $"Set PUID/PGID to {owner} (on Unraid usually 99/100) or let that user write to it.");
+
+    /// <summary>ENC-04: creates the backup folder, each new level with the original's folder mode (not the entrypoint's umask 077),
+    /// and checks RnHuntarr can write there.</summary>
+    private static void BackupFolder(string dir, string like)
+    {
+        try
+        {
+            var missing = new Stack<string>();
+            for (var d = dir; !Directory.Exists(d); d = Path.GetDirectoryName(d)!) missing.Push(d);
+            foreach (var d in missing)
+            {
+                Directory.CreateDirectory(d);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(d, File.GetUnixFileMode(like));
+            }
+            var probe = Path.Combine(dir, ".rnh-write-test");
+            File.Create(probe).Dispose();
+            File.Delete(probe);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw NotWritable(dir, "the backup folder's owner");
+        }
+    }
+
     private static string Uid() => OperatingSystem.IsWindows() ? "" : $" (uid {GetUid()}, gid {GetGid()})";
 
     internal async Task Process(EncodeJob job, GeneralSettings settings, CancellationToken ct)
@@ -214,7 +240,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         {
             backup = paths.BackupFor(source);
             if (File.Exists(backup)) throw new EncodeException($"A backup already exists at {backup}.");
-            Directory.CreateDirectory(Path.GetDirectoryName(backup)!); // fails early, before encoding, when /backup isn't writable
+            BackupFolder(Path.GetDirectoryName(backup)!, Path.GetDirectoryName(source)!); // fails early, before encoding
         }
 
         var temp = Path.Combine(Path.GetDirectoryName(source)!, $".{Path.GetFileNameWithoutExtension(source)}.rnh-encoding{format.Extension}");
@@ -226,8 +252,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
             }
             catch (UnauthorizedAccessException)
             {
-                throw new EncodeException($"RnHuntarr{Uid()} can't write to {Path.GetDirectoryName(source)}. " +
-                    "Set PUID/PGID to the music folder's owner (on Unraid usually 99/100) or let that user write to it.");
+                throw NotWritable(Path.GetDirectoryName(source)!, "the music folder's owner");
             }
             job.SizeBefore = new FileInfo(source).Length;
             await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality), ct);

@@ -169,6 +169,23 @@ public sealed class EncodingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_backup_folder_it_cannot_write_to_fails_before_encoding()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+        var folder = Path.GetDirectoryName(Backup("01 One.flac"))!;
+        Directory.CreateDirectory(Path.Combine(folder, ".rnh-write-test")); // a directory at the probe path: creating the file is refused
+        _trackFiles = TrackFiles(["01 One.flac"]);
+
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var job = (await Idle())["recent"]![0]!;
+
+        Assert.Equal("failed", job["status"]!.GetValue<string>());
+        Assert.Contains($"can't write to {folder}", job["message"]!.GetValue<string>());
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
+        Assert.False(File.Exists(Music("01 One.mp3")));
+    }
+
+    [Fact]
     public async Task Refuses_to_queue_while_encoding_is_off_and_validates_the_format()
     {
         var id = await Lidarr(new { });
