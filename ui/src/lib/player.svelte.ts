@@ -5,6 +5,9 @@ export interface QueueItem {
   key: string; // unique per queue entry: the same track can be queued twice
   instanceId: string;
   trackFileId: number;
+  trackId?: number; // Lidarr's track id, for likes (LIKE-01); absent in queues saved before likes
+  artistId?: number;
+  albumId?: number;
   title: string;
   artist: string;
   album: string;

@@ -7,7 +7,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports.</summary>
+/// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports; PLAY-03/04 track lists; LIKE-01 likes.</summary>
 public sealed class TrackStreamTests : IAsyncDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
@@ -33,6 +33,11 @@ public sealed class TrackStreamTests : IAsyncDisposable
                  {"id": 3, "albumId": 20, "mediumNumber": 1, "absoluteTrackNumber": 1, "title": "A", "hasFile": true, "trackFileId": 11},
                  {"id": 4, "albumId": 10, "mediumNumber": 2, "absoluteTrackNumber": 1, "title": "C", "hasFile": true, "trackFileId": 13}]
                 """),
+            "artist" => Json("""
+                [{"id": 7, "artistName": "Seven", "statistics": {"trackFileCount": 3}},
+                 {"id": 8, "artistName": "Empty", "statistics": {"trackFileCount": 0}}]
+                """),
+            "album?artistId=7" => Json("""[{"id": 10, "title": "Ten"}, {"id": 20, "title": "Twenty", "images": [{"coverType": "cover", "url": "/MediaCover/Albums/20/cover.jpg"}]}]"""),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -85,6 +90,48 @@ public sealed class TrackStreamTests : IAsyncDisposable
         Assert.Equal(["C", "A", "B"], tracks.Select(t => t!["title"]!.GetValue<string>()));
         Assert.Equal([10, 20, 20], tracks.Select(t => t!["album_id"]!.GetValue<int>()));
         Assert.Equal(13, tracks[0]!["track_file_id"]!.GetValue<int>());
+    }
+
+    [Fact] // PLAY-04
+    public async Task Shuffle_draws_downloaded_tracks_from_artists_with_files()
+    {
+        var id = await Create("lidarr");
+        var three = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count=3"))!.AsArray();
+        Assert.Equal(["A", "B", "C"], three.Select(t => t!["title"]!.GetValue<string>()).Order());
+        Assert.All(three, t => Assert.Equal("Seven", t!["artist_name"]!.GetValue<string>()));
+        var b = three.Single(t => t!["title"]!.GetValue<string>() == "B")!;
+        Assert.Equal((1, 12, 20, "Twenty"), (b["track_id"]!.GetValue<int>(), b["track_file_id"]!.GetValue<int>(), b["album_id"]!.GetValue<int>(),
+            b["album_title"]!.GetValue<string>()));
+        Assert.Equal("cover", b["album_images"]![0]!["cover_type"]!.GetValue<string>());
+
+        // More than the library has: each track once. Fewer: that many, distinct.
+        Assert.Equal(3, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count=50"))!.AsArray().Count);
+        var one = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count=1"))!.AsArray();
+        Assert.Single(one);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/shuffle")).StatusCode);
+    }
+
+    [Fact] // LIKE-01
+    public async Task Likes_are_saved_listed_and_removed()
+    {
+        var id = await Create("lidarr");
+        var like = new { title = " Song ", artist = "Seven", album = "Twenty", artist_id = 7, album_id = 20 };
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/likes/1", like)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/likes/1", like)).StatusCode); // idempotent
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/likes/3", like with { title = "Other" })).StatusCode);
+
+        var likes = JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray();
+        Assert.Equal(2, likes.Count);
+        var song = likes.Single(l => l!["track_id"]!.GetValue<int>() == 1)!;
+        Assert.Equal((id, "Song", "Seven", "Twenty", 7, 20), (song["instance_id"]!.GetValue<string>(), song["title"]!.GetValue<string>(),
+            song["artist"]!.GetValue<string>(), song["album"]!.GetValue<string>(), song["artist_id"]!.GetValue<int>(), song["album_id"]!.GetValue<int>()));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}/likes/1")).StatusCode);
+        Assert.Equal([3], JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray().Select(l => l!["track_id"]!.GetValue<int>()));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/likes/1", like)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}")).StatusCode);
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray()); // a deleted instance's likes are hidden
     }
 
     [Fact]

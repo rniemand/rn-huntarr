@@ -25,7 +25,7 @@
   });
   // PLAY-03: Play all / Queue all: the artist's downloaded tracks, oldest album first (the album list's order), each album
   // by disc and number. Fetched on click, so a big artist doesn't slow the page down.
-  interface Track { title: string | null; track_file_id: number; album_id: number }
+  interface Track { id: number; title: string | null; track_file_id: number; album_id: number }
   let loadingTracks = $state(false);
   let note = $state<{ ok: boolean; text: string } | null>(null);
 
@@ -38,7 +38,7 @@
       .map(({ t }) => {
         const album = albums?.find((a) => a.id === t.album_id);
         return entry({
-          instanceId: id, trackFileId: t.track_file_id, title: t.title ?? 'Track', artist: artist?.artist_name ?? '',
+          instanceId: id, trackFileId: t.track_file_id, trackId: t.id, artistId: Number(artistId), albumId: t.album_id, title: t.title ?? 'Track', artist: artist?.artist_name ?? '',
           album: album?.title ?? '', albumUrl: `/lidarr/${id}/${artistId}/${t.album_id}`, cover: album ? cover(id, album.images, 'cover') : null,
         });
       });

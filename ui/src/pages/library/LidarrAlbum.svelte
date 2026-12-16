@@ -8,6 +8,7 @@
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
+  import LikeButton from '../../components/LikeButton.svelte';
 
   // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
@@ -74,7 +75,7 @@
 
   const playable = $derived(tracks?.filter((t) => t.has_file && t.track_file_id > 0) ?? []);
   const toItem = (t: Track) => entry({
-    instanceId: id, trackFileId: t.track_file_id, title: t.title ?? 'Track', artist: artistName, album: album?.title ?? '',
+    instanceId: id, trackFileId: t.track_file_id, trackId: t.id, artistId: Number(artistId), albumId: Number(albumId), title: t.title ?? 'Track', artist: artistName, album: album?.title ?? '',
     albumUrl: `/lidarr/${id}/${artistId}/${albumId}`, cover: album ? cover(id, album.images, 'cover') : null,
   });
   // The track the player is on, if it's one of this album's.
@@ -135,6 +136,7 @@
                   <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`} onclick={() => play(t)} />
                   <IconButton plain icon={icons.add} label={`Add ${t.title ?? 'this track'} to the queue`}
                     onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
+                  <LikeButton item={toItem(t)} onerror={(text) => (note = { ok: false, text })} />
                 </span>
               {/if}
             </td>

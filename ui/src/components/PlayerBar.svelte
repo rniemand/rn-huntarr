@@ -2,6 +2,7 @@
   import { player, current, save, next, previous, playAt, remove, move, clear } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
+  import LikeButton from './LikeButton.svelte';
 
   // PLAY-02: the app-wide player, docked at the bottom of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
@@ -70,6 +71,7 @@
         <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
       </div>
       <div class="controls">
+        <LikeButton item={track} onerror={(text) => (player.error = text)} />
         <IconButton icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
         <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
@@ -92,7 +94,7 @@
   .now img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; }
   .what { display: grid; min-width: 8rem; flex: 1; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .controls { display: flex; gap: 0.25rem; }
+  .controls { display: flex; align-items: center; gap: 0.25rem; }
   audio { flex: 2 1 16rem; min-width: 12rem; height: 2.25rem; }
   .queue { max-height: 40vh; overflow-y: auto; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
   .queue-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem; }

@@ -397,6 +397,56 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("stats", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.LikedTrack", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Album")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("album");
+
+                    b.Property<int>("AlbumId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("album_id");
+
+                    b.Property<string>("Artist")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("artist");
+
+                    b.Property<int>("ArtistId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("artist_id");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("LikedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("liked_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("track_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "TrackId")
+                        .IsUnique();
+
+                    b.ToTable("liked_tracks", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.ProfilarrSettings", b =>
                 {
                     b.Property<int>("Id")

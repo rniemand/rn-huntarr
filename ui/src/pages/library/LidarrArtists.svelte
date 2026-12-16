@@ -11,6 +11,7 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import { entry, enqueue } from '../../lib/player.svelte';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
   interface Artist { id: number; artist_name: string; monitored: boolean; statistics: LidarrStats | null; images: ArrImage[] | null }
@@ -30,6 +31,35 @@
   });
   const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter)));
   const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
+
+  // PLAY-04: Shuffle adds this many random downloaded tracks, from random artists, to the queue. The count is remembered.
+  interface ShuffleTrack { track_id: number; track_file_id: number; title: string | null; artist_id: number; artist_name: string;
+    album_id: number; album_title: string | null; album_images: ArrImage[] | null }
+  const countKey = 'rn-huntarr.shuffle-count';
+  let count = $state(Number(localStorage.getItem(countKey)) || 25);
+  let shuffling = $state(false);
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+
+  async function shuffle() {
+    const n = Math.min(200, Math.max(1, Math.round(count) || 25));
+    [count, shuffling, note] = [n, true, null];
+    localStorage.setItem(countKey, String(n));
+    try {
+      const tracks = await get<ShuffleTrack[]>(`/api/instances/${id}/shuffle?count=${n}`);
+      enqueue(tracks.map((t) => entry({
+        instanceId: id, trackFileId: t.track_file_id, trackId: t.track_id, artistId: t.artist_id, albumId: t.album_id,
+        title: t.title ?? 'Track', artist: t.artist_name, album: t.album_title ?? '', albumUrl: `/lidarr/${id}/${t.artist_id}/${t.album_id}`,
+        cover: cover(id, t.album_images, 'cover'),
+      })));
+      note = tracks.length
+        ? { ok: true, text: `Added ${tracks.length} random ${tracks.length === 1 ? 'track' : 'tracks'} to the queue.` }
+        : { ok: false, text: 'No downloaded tracks to shuffle.' };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      shuffling = false;
+    }
+  }
 </script>
 
 <div class="page-head">
@@ -48,6 +78,15 @@
 {:else if artists === null}
   <p class="muted">Loading…</p>
 {:else}
+  {#if artists.some((a) => a.statistics?.track_file_count)}
+    <form class="shuffle" onsubmit={(e) => { e.preventDefault(); shuffle(); }}>
+      <label class="small" for="shuffle-count">Shuffle</label>
+      <input id="shuffle-count" type="number" min="1" max="200" bind:value={count} aria-describedby="shuffle-hint" />
+      <span id="shuffle-hint" class="muted small">random songs</span>
+      <IconButton icon={icons.shuffle} text="Shuffle" label={`Add ${count} random songs from random artists to the queue`} busy={shuffling} onclick={shuffle} />
+      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
+    </form>
+  {/if}
   <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
   <div class="gallery">
     {#each shown as a (a.id)}
@@ -58,3 +97,8 @@
   </div>
   {#if !shown.length}<p class="muted">No artists match.</p>{/if}
 {/if}
+
+<style>
+  .shuffle { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin-bottom: 0.75rem; }
+  .shuffle input { width: 5rem; }
+</style>

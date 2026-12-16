@@ -102,6 +102,8 @@ public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTi
 public sealed record LidarrTrackFile(int Id, string? Path = null);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile, int TrackFileId = 0, int AlbumId = 0);
+public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
+    List<ArrImage>? AlbumImages);
 
 /// <summary>LIB-17/19/21: one release from a Sonarr, Radarr or Lidarr interactive search, as the *arr ranks it (all three use this shape).</summary>
 public sealed record ArrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
@@ -242,6 +244,33 @@ public static partial class LibraryEndpoints
                 Results.Ok((await client.Get<List<LidarrTrack>>($"track?artistId={artistId}", ct))
                     .Where(t => t.HasFile && t.TrackFileId > 0)
                     .OrderBy(t => t.AlbumId).ThenBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
+
+        // PLAY-04: random downloaded tracks from random artists, for Shuffle on the library page. Artists are drawn in a shuffled
+        // cycle (each once before any twice), then distinct random tracks from each; a small library can give fewer than asked.
+        app.MapGet("/api/instances/{id:guid}/shuffle", (Guid id, int? count, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var n = Math.Clamp(count ?? 25, 1, MaxShuffle);
+                var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0).ToArray();
+                Random.Shared.Shuffle(artists);
+                var picks = Enumerable.Range(0, Math.Min(n, artists.Length))
+                    .Select(i => (Artist: artists[i], Want: n / artists.Length + (i < n % artists.Length ? 1 : 0)));
+                var tracks = new System.Collections.Concurrent.ConcurrentBag<ShuffleTrack>();
+                // Two Lidarr calls per artist, a few artists at a time.
+                await Parallel.ForEachAsync(picks, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (p, ct) =>
+                {
+                    var files = (await client.Get<List<LidarrTrack>>($"track?artistId={p.Artist.Id}", ct)).Where(t => t.HasFile && t.TrackFileId > 0).ToArray();
+                    if (files.Length == 0) return;
+                    var albums = (await client.Get<List<LidarrAlbum>>($"album?artistId={p.Artist.Id}", ct)).ToDictionary(a => a.Id);
+                    Random.Shared.Shuffle(files);
+                    foreach (var t in files.Take(p.Want))
+                        tracks.Add(new ShuffleTrack(t.Id, t.TrackFileId, t.Title, p.Artist.Id, p.Artist.ArtistName, t.AlbumId,
+                            albums.GetValueOrDefault(t.AlbumId)?.Title, albums.GetValueOrDefault(t.AlbumId)?.Images));
+                });
+                var result = tracks.ToArray();
+                Random.Shared.Shuffle(result);
+                return Results.Ok(result);
+            }));
 
         // LIB-08: monitored toggles. Each reads the item from the *arr and puts it back with the flag changed, so every other
         // field is sent back as the *arr gave it.
@@ -625,6 +654,7 @@ public static partial class LibraryEndpoints
     }
 
     private const int DiscoverSeeds = 10;
+    private const int MaxShuffle = 200;
 
     /// <summary>PLAY-01: the audio files the player serves, by extension; anything else Lidarr lists is refused.</summary>
     private static readonly Dictionary<string, string> AudioTypes = new(StringComparer.OrdinalIgnoreCase)
