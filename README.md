@@ -253,7 +253,7 @@ What you need:
   (usually the same as Lidarr's; on Unraid `PUID=99`, `PGID=100`).
 - **For backups, a backup folder** mounted at `/backup` (`/path/to/backup:/backup`). An original at
   `/music/Artist/Album/01.flac` is kept at `/backup/music/Artist/Album/01.flac`. Backups stay until you restore them
-  (from the Encoder page or the album's **Restore** button) or delete them yourself.
+  (from the Encoder page, the album's **Restore** button or the original's row under each encoded track, which can also download it) or delete them yourself.
 - **A Lidarr quality profile that accepts the new format.** If an album's profile wants FLAC and you encode it to MP3,
   Lidarr (and RnHuntarr's upgrade search) will treat the MP3 as below the cutoff and download the FLAC again.
 

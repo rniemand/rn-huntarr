@@ -18,7 +18,8 @@
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
   // tracks and the whole album can also be added to the end of the queue.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean;
-    track_file_id: number; size: number | null; bitrate: string | null; quality: string | null }
+    track_file_id: number; size: number | null; bitrate: string | null; quality: string | null;
+    backup: { job_id: number; name: string; size: number | null } | null } // ENC-17: the original of an encoded file
 
   let { id, artistId, albumId }: { id: string; artistId: string; albumId: string } = $props();
   let artistName = $state('');
@@ -76,6 +77,23 @@
       note = { ok: false, text: message(err) };
     } finally {
       encodingBusy = false;
+      loadEncodeInfo();
+    }
+  }
+
+  // ENC-17: put back one track's original, from its row under the encoded track.
+  let restoringJob = $state(0);
+  async function restoreOne(t: Track) {
+    if (!t.backup) return;
+    restoringJob = t.backup.job_id;
+    try {
+      await post(`/api/encoding/jobs/${t.backup.job_id}/restore`);
+      note = { ok: true, text: `Restored the original of ${t.title ?? 'the track'}. Lidarr is rescanning the folder.` };
+      await load();
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      restoringJob = 0;
       loadEncodeInfo();
     }
   }
@@ -199,6 +217,24 @@
             <td class="muted">{t.size ? bytes(t.size) : '—'}</td>
             <td><span class="badge {t.has_file ? 'good' : 'bad'}">{t.has_file ? 'Downloaded' : 'Missing'}</span></td>
           </tr>
+          {#if t.backup}
+            <tr class="backup">
+              <td class="play">
+                <span class="track-actions">
+                  <IconButton plain icon={icons.restore} label={`Restore the original of ${t.title ?? 'this track'}`} busy={restoringJob === t.backup.job_id}
+                    disabled={restoringJob !== 0 || encodingBusy} onclick={() => restoreOne(t)} />
+                  <IconButton plain icon={icons.saveFile} label={`Download the original of ${t.title ?? 'this track'}`} href={`/api/encoding/jobs/${t.backup.job_id}/backup`} />
+                </span>
+              </td>
+              <td></td>
+              <td class="muted">↳ {t.backup.name}</td>
+              <td></td>
+              <td class="muted">{t.backup.name.split('.').pop()?.toUpperCase()}</td>
+              <td></td>
+              <td class="muted">{t.backup.size ? bytes(t.backup.size) : '—'}</td>
+              <td><span class="badge">Original</span></td>
+            </tr>
+          {/if}
         {:else}
           <tr><td colspan="8" class="muted">No tracks.</td></tr>
         {/each}
@@ -236,4 +272,5 @@
   .play { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
   tr.current td { font-weight: 600; }
+  tr.backup td { border-top: none; font-size: 0.9em; }
 </style>
