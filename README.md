@@ -137,16 +137,27 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 
 ![Prowlarr search](docs/images/prowlarr.png)
 
-**Encoding (Lidarr)**
+**Encoding**
 
 - Re-encode lossless track files (FLAC, ALAC, WAV, AIFF, APE, WavPack) to FLAC, MP3, AAC, Opus or Ogg Vorbis with
   ffmpeg (included in the image), from an album's page or automatically as Lidarr imports new tracks.
 - Optionally keeps each original in a backup folder, so an album or a single file can be restored.
-- An Encoder page shows the queue, with pause, resume and cancel. See [Encoding](#encoding).
+- Encode Sonarr episodes and Radarr movies with HandBrake to a separate folder, leaving the originals untouched.
+- An Encoder page shows the queue, with pause, resume, cancel and reordering, and the file encoding now with its
+  progress and time left. See [Encoding](#encoding).
+
+**Music player**
+
+- Play your downloaded Lidarr music in the browser: an album, an artist, a shuffle of random songs or your liked
+  songs. The player stays at the top of every page while you browse, keeps its queue across reloads and works with
+  your keyboard's media keys.
+- Continuous play keeps adding random songs so the music never runs out. Save and load queues.
+- Close the player (×) to stop the music and clear the queue; it comes back when you play something.
 
 **Everything else**
 
-- **Library browser:** browse your shows, films and artists, and view each app's release calendar.
+- **Library browser:** browse your shows, films and artists, and view each app's release calendar. A movie's page
+  lists its file and any encoded copy in a table (quality, resolution, codecs, size), each with download and delete.
 - **Scheduling:** pause, resume or change the API limit at set times, for everything, one app or one instance.
 - **History and logs:** a searchable record of every item searched, and live, filterable logs.
 - **System load:** a small meter in the sidebar shows the server's CPU and memory use (and the encoder's while it
@@ -264,10 +275,12 @@ What you need:
 
 Queue an episode, a whole season (from the show page or the season page) or a movie with its **Encode** button. An
 episode or movie with an encoded copy shows an **Encoded** badge, with buttons to download the original or the
-encoded file and to delete the encoded copy. To encode a file again, delete its encoded copy first.
+encoded file and to delete the encoded copy. A movie's page shows both files in a table, with each one's quality,
+resolution, codecs and size. To encode a file again, delete its encoded copy first.
 
-On the **Encoder** page, any waiting file can be held (skipped until you resume it) and the queue can be reordered by
-dragging rows or with the move-to-top and move-to-bottom buttons. Holding the file that's encoding stops it; it starts
+On the **Encoder** page, the file encoding now shows its progress and an estimate of the time left. The queue and the
+finished files are listed 10 to a page. Any waiting file can be held (skipped until you resume it) and the queue can be
+reordered by dragging rows or with the move-to-top and move-to-bottom buttons. Holding the file that's encoding stops it; it starts
 again from the beginning when resumed.
 
 HandBrake runs at low priority (`nice`), so the server stays responsive, and a file isn't started without at least its
