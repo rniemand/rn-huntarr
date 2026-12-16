@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, get, post, message } from '../../lib/api';
+  import { api, post, message } from '../../lib/api';
+  import { Cached } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { bySeason, cover, gb, type ArrImage } from '../../lib/library';
   import { navigate } from '../../lib/router.svelte';
@@ -25,8 +27,10 @@
   let error = $state('');
 
   $effect(() => {
-    get<Series>(`/api/instances/${id}/series/${seriesId}`).then((s) => (series = s)).catch((e) => (error = message(e)));
+    data.load().catch((e) => (error = message(e)));
   });
+  // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
+  const data = new Cached<Series>(() => `/api/instances/${id}/series/${seriesId}`, (s) => (series = s));
   const seasons = $derived(bySeason(series?.seasons));
 
   const whatGoes = $derived.by(() => {
@@ -75,7 +79,9 @@
   <p class="muted">Loading…</p>
 {:else}
   {@const poster = cover(id, series.images, 'poster')}
-  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster} link={['Sonarr', series.link]}>
+  <CacheNotice meta={data.meta} app="Sonarr" />
+  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster} link={['Sonarr', series.link]}
+    reload={{ run: () => data.load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>
       {#if series.status}<span class="badge muted">{series.status}</span>{/if}

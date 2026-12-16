@@ -43,7 +43,7 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body.error ?? first ?? body.title ?? `Request failed (${res.status}).`, fields, body);
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const unsafe = method !== 'GET' && method !== 'HEAD';
   // The token is bound to the signed-in user and changes on login/logout, so read the cookie every time.
   if (unsafe && !cookie(CSRF_COOKIE)) await fetch('/api/auth/mode', { credentials: 'same-origin' });
@@ -60,11 +60,48 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   });
   if (res.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
   if (!res.ok) throw await toError(res);
+  return res;
+}
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
+/** CACHE-02/06: where a cached library read came from (the X-Cache headers); age in seconds. */
+export interface CacheMeta { state: 'live' | 'fresh' | 'stale' | 'offline' | null; age: number; error: string | null }
+
+function metaOf(res: Response): CacheMeta {
+  const error = res.headers.get('X-Cache-Error');
+  return {
+    state: res.headers.get('X-Cache') as CacheMeta['state'],
+    age: Number(res.headers.get('X-Cache-Age') ?? 0),
+    error: error ? decodeURIComponent(error) : null,
+  };
+}
+
+/**
+ * CACHE-02: a cached library read. `apply` gets the answer at once; when it is stale, again with the *arr's answer
+ * (`?refresh=true`). `refresh` skips the cache from the start (the reload button).
+ */
+export async function getCached<T>(path: string, apply: (data: T, meta: CacheMeta) => void, refresh = false): Promise<void> {
+  const url = (live: boolean) => (live ? `${path}${path.includes('?') ? '&' : '?'}refresh=true` : path);
+  const res = await send('GET', url(refresh));
+  const meta = metaOf(res);
+  apply((await res.json()) as T, meta);
+  if (meta.state !== 'stale') return;
+  const fresh = await send('GET', url(true));
+  apply((await fresh.json()) as T, metaOf(fresh));
+}
+
 export const get = <T>(path: string) => api<T>('GET', path);
+/** CACHE-02 for one-shot loaders (calendars, Discover): the cached answer, or the *arr's when that was stale. */
+export async function getLatest<T>(path: string): Promise<T> {
+  let latest!: T;
+  await getCached<T>(path, (data) => (latest = data));
+  return latest;
+}
 export const post = <T>(path: string, body?: unknown) => api<T>('POST', path, body);
 export const put = <T>(path: string, body?: unknown) => api<T>('PUT', path, body);
 

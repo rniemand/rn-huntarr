@@ -11,8 +11,14 @@
     src = null,
     square = false,
     link = null,
+    reload = null,
     children,
-  }: { crumbs: [string, string][]; title: string; src?: string | null; square?: boolean; link?: [string, string | null | undefined] | null; children?: Snippet } = $props();
+  }: {
+    crumbs: [string, string][]; title: string; src?: string | null; square?: boolean; link?: [string, string | null | undefined] | null;
+    /** CACHE-09: reload the page from the *arr (named by link[0]), skipping the cache. */
+    reload?: { run: () => void; busy: boolean } | null;
+    children?: Snippet;
+  } = $props();
 
   let failed = $state(false);
 </script>
@@ -22,8 +28,11 @@
     {#each crumbs as [label, href] (href)}<a {href}>{label}</a><span class="sep muted" aria-hidden="true">›</span>{/each}
     <span aria-current="page">{title}</span>
   </nav>
-  <!-- LIB-25: the instance's calendar from every library page; crumbs[0] is the library gallery -->
-  <IconButton icon={icons.calendar} label="Calendar" href={`${crumbs[0][1]}/calendar`} sameTab />
+  <div class="tools">
+    {#if reload}<IconButton icon={icons.refresh} label={`Reload from ${link?.[0] ?? 'the app'}`} busy={reload.busy} onclick={reload.run} />{/if}
+    <!-- LIB-25: the instance's calendar from every library page; crumbs[0] is the library gallery -->
+    <IconButton icon={icons.calendar} label="Calendar" href={`${crumbs[0][1]}/calendar`} sameTab />
+  </div>
 </div>
 <div class="detail">
   {#if src && !failed}
@@ -41,6 +50,7 @@
 <style>
   .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
   .sep { margin: 0 0.4rem; }
+  .tools { display: flex; gap: 0.5rem; }
   .detail { display: flex; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; }
   .art { width: 180px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); flex: none; }
   .art.square { aspect-ratio: 1; }

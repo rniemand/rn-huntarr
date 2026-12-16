@@ -9,13 +9,15 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, message } from '../../lib/api';
+  import { message } from '../../lib/api';
   import { cover, gb, instanceName, matches, setFavorite, type ArrImage, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import { Cached } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
@@ -65,8 +67,11 @@
 
   $effect(() => {
     instanceName(id, 'Radarr').then((n) => (name = n)).catch(() => {});
-    get<Movie[]>(`/api/instances/${id}/movies`).then((m) => (movies = m)).catch((e) => (error = message(e)));
+    data.load().catch((e) => (error = message(e)));
   });
+  // CACHE-02: painted from RnHuntarr's cache, then from Radarr when that was stale.
+  const data = new Cached<Movie[]>(() => `/api/instances/${id}/movies`, (m) => (movies = m));
+  const reload = () => data.load(true).catch((e) => (error = message(e)));
 
   // Downloaded is the usual case, so only the others get a badge on the poster.
   function badge(m: Movie): [string, Tone] | null {
@@ -100,9 +105,11 @@
       <IconButton icon={libraryPrefs.radarrTable ? icons.posters : icons.table} label={libraryPrefs.radarrTable ? 'Show as posters' : 'Show as a table'}
         onclick={() => (libraryPrefs.radarrTable = !libraryPrefs.radarrTable)} />
     {/if}
+    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading} onclick={reload} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
   </div>
 </div>
+<CacheNotice meta={data.meta} app="Radarr" />
 
 {#if error}
   <p class="error">{error}</p>

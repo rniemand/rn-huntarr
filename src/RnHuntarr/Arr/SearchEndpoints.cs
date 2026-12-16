@@ -17,10 +17,16 @@ public sealed record SearchTrack(int AlbumId, string? Title);
 /// because Sonarr and Lidarr list episodes and tracks only per show / artist.</summary>
 public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogger<SearchIndex> log)
 {
-    // shortcut: a whole-library snapshot refreshed every 10 minutes; changes made meanwhile show up late.
+    // A whole-library snapshot refreshed every 10 minutes, and dropped whenever the library cache invalidates a list (CACHE-12).
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FailedTtl = TimeSpan.FromMinutes(1); // an instance that is down is not asked again on every keystroke
     private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, Task<List<SearchHit>> Hits)> _cache = new();
+
+    /// <summary>CACHE-12: the next search rebuilds this instance's snapshot (every instance's when null).</summary>
+    public void Drop(Guid? instanceId)
+    {
+        if (instanceId is { } id) _cache.TryRemove(id, out _); else _cache.Clear();
+    }
 
     public Task<List<SearchHit>> For(Instance instance, GeneralSettings general)
     {

@@ -17,7 +17,7 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
-    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null,
+    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
@@ -44,6 +44,8 @@ public sealed record LidarrCalendarAlbum(int Id, int ArtistId, string? ArtistNam
 }
 public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality, int SeriesId = 0, int SeasonNumber = 0,
     string? Path = null); // same quality shape as Radarr's
+/// <summary>CACHE-01: a show's episodes and episode files, cached together as <c>episodes/{seriesId}</c>.</summary>
+public sealed record SonarrEpisodesIn(List<SonarrEpisode> Episodes, List<SonarrEpisodeFile> Files);
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
@@ -129,6 +131,8 @@ public sealed record LidarrMediaInfo(JsonElement? AudioBitrate = null)
         _ => null,
     };
 }
+/// <summary>CACHE-01: an album's tracks and track files, cached together as <c>tracks/{albumId}</c>.</summary>
+public sealed record LidarrTracksIn(List<LidarrTrack> Tracks, List<LidarrTrackFile> Files);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
     bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null, string? Bitrate = null, string? Quality = null);
 public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
@@ -170,29 +174,42 @@ public static partial class LibraryEndpoints
     public static void MapLibraryEndpoints(this IEndpointRouteBuilder app)
     {
         // shortcut: whole lists in one response, filtered in the browser; page them here if huge libraries make it slow.
-        app.MapGet("/api/instances/{id:guid}/series", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<SonarrSeries>>("series", ct))
-                    .OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList())));
-
-        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+        // CACHE-01: the shows, a show and its episodes from the cache; ?refresh=true asks Sonarr (CACHE-02).
+        app.MapGet("/api/instances/{id:guid}/series", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
-                var series = await client.Get<SonarrSeries>($"series/{seriesId}", ct);
+                var cached = await cache.Get(instance, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+                cached.Describe(response);
+                return Results.Ok(cached.Value.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
+
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, bool? refresh, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var cached = await cache.Get(instance, $"series/{seriesId}", refresh == true, t => client.Get<SonarrSeries>($"series/{seriesId}", t), ct);
+                cached.Describe(response);
+                var series = cached.Value;
                 return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug) });
             }));
 
-        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                Transcode.EncodePaths paths, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, bool? refresh, HttpResponse response,
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
                 // LIB-14: each episode's file quality and size, from the series' episode files. VENC-05: and whether it's encoded.
-                var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct);
-                var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).ToDictionary(f => f.Id);
+                var cached = await cache.Get(instance, $"episodes/{seriesId}", refresh == true, async t =>
+                {
+                    var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", t);
+                    var files = client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", t);
+                    return new SonarrEpisodesIn(await episodes, await files);
+                }, ct);
+                cached.Describe(response);
+                var files = cached.Value.Files.ToDictionary(f => f.Id);
                 var jobs = await EncodeJobs(db, id, ct);
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                return Results.Ok((await episodes)
+                return Results.Ok(cached.Value.Episodes
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
                         Quality = f.Quality?.Quality?.Name, Size = f.Size,
@@ -203,31 +220,50 @@ public static partial class LibraryEndpoints
 
         // LIB-22/23/24: the episodes airing (Sonarr), movies (Radarr) or albums (Lidarr) released between two instants (the browser sends its local
         // month grid), unmonitored included.
-        app.MapGet("/api/instances/{id:guid}/calendar", (Guid id, DateTimeOffset? start, DateTimeOffset? end, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) =>
+        // CACHE-09: Settings → General → Clear library cache: every instance's entries; the next visits ask the *arrs.
+        app.MapDelete("/api/library-cache", async (ArrCache cache) =>
+        {
+            await cache.Drop(null);
+            return Results.NoContent();
+        });
+
+        // CACHE-01: each month grid's range is its own entry; any monitored flip or file change invalidates calendar/*.
+        app.MapGet("/api/instances/{id:guid}/calendar", (Guid id, DateTimeOffset? start, DateTimeOffset? end, bool? refresh, HttpResponse response,
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (start is not { } from || end is not { } to || to <= from || to - from > TimeSpan.FromDays(62))
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["end"] = ["start and end are required; end must be after start and at most 62 days later."] }));
             var range = $"calendar?start={from.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}&end={to.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}&unmonitored=true";
+            var key = $"calendar/{from.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}/{to.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}";
+            async Task<List<T>> Cached<T>(Instance instance, ArrClient client, string path)
+            {
+                var cached = await cache.Get(instance, key, refresh == true, t => client.Get<List<T>>(path, t), ct);
+                cached.Describe(response);
+                return cached.Value;
+            }
             return With(null, id, db, arr, ct, async (client, instance) => instance.App switch
             {
-                ArrApp.Sonarr => Results.Ok((await client.Get<List<SonarrCalendarIn>>($"{range}&includeSeries=true", ct))
+                ArrApp.Sonarr => Results.Ok((await Cached<SonarrCalendarIn>(instance, client, $"{range}&includeSeries=true"))
                     .Select(SonarrCalendarEpisode.From)
                     .OrderBy(e => e.AirDateUtc).ThenBy(e => e.SeriesTitle, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.EpisodeNumber).ToList()),
-                ArrApp.Radarr => Results.Ok((await client.Get<List<RadarrCalendarMovie>>(range, ct))
+                ArrApp.Radarr => Results.Ok((await Cached<RadarrCalendarMovie>(instance, client, range))
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList()),
-                ArrApp.Lidarr => Results.Ok((await client.Get<List<LidarrCalendarIn>>($"{range}&includeArtist=true", ct))
+                ArrApp.Lidarr => Results.Ok((await Cached<LidarrCalendarIn>(instance, client, $"{range}&includeArtist=true"))
                     .Select(LidarrCalendarAlbum.From)
                     .OrderBy(a => a.ReleaseDate).ThenBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList()),
                 _ => Results.NotFound(), // Readarr (dropped)
             });
         });
 
-        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, Transcode.EncodePaths paths, CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+        // CACHE-01: the movie list and a movie from the cache; ?refresh=true asks Radarr (CACHE-02).
+        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var movies = await client.Get<List<RadarrMovieIn>>("movie", ct);
+                var cached = await cache.Get(instance, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+                cached.Describe(response);
+                var movies = cached.Value;
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var favorites = (await db.FavoriteMovies.AsNoTracking().Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)).ToHashSet();
@@ -238,11 +274,13 @@ public static partial class LibraryEndpoints
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
-        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                Transcode.EncodePaths paths, Transcode.Ffmpeg ffmpeg, CancellationToken ct) =>
+        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, bool? refresh, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, Transcode.EncodePaths paths, Transcode.Ffmpeg ffmpeg, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
+                var cached = await cache.Get(instance, $"movie/{movieId}", refresh == true, t => client.Get<RadarrMovieIn>($"movie/{movieId}", t), ct);
+                cached.Describe(response);
+                var movie = cached.Value;
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = new List<MovieFileRow>();
                 if (movie.MovieFile is { } mf)
@@ -264,60 +302,81 @@ public static partial class LibraryEndpoints
                 });
             }));
 
-        app.MapGet("/api/instances/{id:guid}/artists", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<LidarrArtist>>("artist", ct))
-                    .OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ToList())));
+        // CACHE-01: the artists, an artist, its albums and track files, and an album's tracks from the cache; ?refresh=true asks Lidarr.
+        app.MapGet("/api/instances/{id:guid}/artists", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var cached = await Artists(cache, instance, client, refresh == true, ct);
+                cached.Describe(response);
+                return Results.Ok(cached.Value.OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
 
         // ENC-14: for each artist with files, whether every track file is in the encoding format. Lidarr lists files per artist
         // (or album) only, so this is one call per artist, a few at a time; the gallery asks for it after it has shown.
-        app.MapGet("/api/instances/{id:guid}/artists/formats", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+        app.MapGet("/api/instances/{id:guid}/artists/formats", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 var ext = await FormatExtension(db, ct);
-                var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0).ToList();
+                var list = await Artists(cache, instance, client, refresh == true, ct);
+                var artists = list.Value.Where(a => a.Statistics?.TrackFileCount > 0).ToList();
                 var result = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
+                var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { list };
                 await Parallel.ForEachAsync(artists, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (a, token) =>
-                    result[a.Id] = (await client.Get<List<LidarrTrackFile>>($"trackfile?artistId={a.Id}", token))
-                        .Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext)));
+                {
+                    var files = await ArtistFiles(cache, instance, client, a.Id, refresh == true, token);
+                    reads.Add(files);
+                    result[a.Id] = files.Value.Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext));
+                });
+                ArrCache.Describe(response, [.. reads]);
                 return Results.Ok(result.OrderBy(r => r.Key).ToDictionary(r => r.Key.ToString(), r => r.Value));
             }));
 
-        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, bool? refresh, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
-                var artist = await client.Get<LidarrArtist>($"artist/{artistId}", ct);
+                var cached = await cache.Get(instance, $"artist/{artistId}", refresh == true, t => client.Get<LidarrArtist>($"artist/{artistId}", t), ct);
+                cached.Describe(response);
+                var artist = cached.Value;
                 return Results.Ok(artist with { Link = Link(instance, "artist", artist.ForeignArtistId) });
             }));
 
-        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, bool? refresh, HttpResponse response,
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
-                var albums = client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", ct);
-                var files = client.Get<List<LidarrTrackFile>>($"trackfile?artistId={artistId}", ct);
+                var albums = cache.Get(instance, $"albums/{artistId}", refresh == true, t => client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", t), ct);
+                var files = ArtistFiles(cache, instance, client, artistId, refresh == true, ct);
                 await Task.WhenAll(albums, files);
+                ArrCache.Describe(response, albums.Result, files.Result);
                 // ENC-08: each album's track file qualities ("FLAC", "MP3-320"), so the artist page can show what to re-encode.
-                var qualities = files.Result.Where(f => f.Quality?.Quality?.Name is not null).GroupBy(f => f.AlbumId)
+                var qualities = files.Result.Value.Where(f => f.Quality?.Quality?.Name is not null).GroupBy(f => f.AlbumId)
                     .ToDictionary(g => g.Key, g => g.Select(f => f.Quality!.Quality!.Name!).Distinct().Order().ToList());
                 var ext = await FormatExtension(db, ct);
-                var inFormat = files.Result.Where(f => f.Path is not null).GroupBy(f => f.AlbumId)
+                var inFormat = files.Result.Value.Where(f => f.Path is not null).GroupBy(f => f.AlbumId)
                     .ToDictionary(g => g.Key, g => g.All(f => InFormat(f.Path!, ext)));
-                return Results.Ok(albums.Result
+                return Results.Ok(albums.Result.Value
                     .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId), Qualities = qualities.GetValueOrDefault(a.Id),
                         InFormat = inFormat.TryGetValue(a.Id, out var all) ? all : null })
                     .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
-        app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/tracks", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+        app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/tracks", (Guid id, int albumId, bool? refresh, HttpResponse response,
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 // Each track's file size, quality and bitrate (LIB-29), from the album's track files.
-                var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct);
-                var files = (await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct)).ToDictionary(f => f.Id);
-                return Results.Ok((await tracks)
+                var cached = await cache.Get(instance, $"tracks/{albumId}", refresh == true, async t =>
+                {
+                    var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", t);
+                    var files = client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", t);
+                    return new LidarrTracksIn(await tracks, await files);
+                }, ct);
+                cached.Describe(response);
+                var files = cached.Value.Files.ToDictionary(f => f.Id);
+                return Results.Ok(cached.Value.Tracks
                     .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate, Quality = f.Quality?.Quality?.Name } : t)
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
             }));
@@ -376,12 +435,17 @@ public static partial class LibraryEndpoints
             }));
 
         // PLAY-03: an artist's downloaded tracks, for Play all on the artist page (which orders them by its album list).
-        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/tracks", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<LidarrTrack>>($"track?artistId={artistId}", ct))
+        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/tracks", (Guid id, int artistId, bool? refresh, HttpResponse response,
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var cached = await cache.Get(instance, $"tracks/artist/{artistId}", refresh == true,
+                    t => client.Get<List<LidarrTrack>>($"track?artistId={artistId}", t), ct);
+                cached.Describe(response);
+                return Results.Ok(cached.Value
                     .Where(t => t.HasFile && t.TrackFileId > 0)
-                    .OrderBy(t => t.AlbumId).ThenBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
+                    .OrderBy(t => t.AlbumId).ThenBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
+            }));
 
         // PLAY-04: random downloaded tracks from random artists, for Shuffle on the library page. Artists are drawn in a shuffled
         // cycle (each once before any twice), then distinct random tracks from each; a small library can give fewer than asked.
@@ -413,51 +477,60 @@ public static partial class LibraryEndpoints
         // LIB-08: monitored toggles. Each reads the item from the *arr and puts it back with the flag changed, so every other
         // field is sent back as the *arr gave it.
         app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/monitored", (Guid id, int seriesId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
+                changed: _ => SeriesChanged(cache, id, seriesId)));
 
+        // Sonarr sets the season's episodes to match, so they are invalidated too.
         app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/monitored", (Guid id, int seriesId, int season,
-                MonitoredBody body, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+                MonitoredBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             SetMonitored(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
-                series => series["seasons"]?.AsArray().FirstOrDefault(s => (int?)s?["seasonNumber"] == season) as JsonObject));
+                series => series["seasons"]?.AsArray().FirstOrDefault(s => (int?)s?["seasonNumber"] == season) as JsonObject,
+                changed: _ => SeriesChanged(cache, id, seriesId, episodes: true)));
 
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/monitored", (Guid id, int movieId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct,
+                changed: _ => MovieChanged(cache, id, movieId)));
 
         app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/monitored", (Guid id, int artistId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct,
+                changed: _ => ArtistChanged(cache, id, artistId)));
 
         app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct,
+                changed: album => ArtistChanged(cache, id, (int?)album["artistId"] ?? 0)));
 
         // LIB-11: per-episode actions on the season page.
         app.MapPut("/api/instances/{id:guid}/episodes/{episodeId:int}/monitored", (Guid id, int episodeId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => body.Monitored is not { } monitored
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => body.Monitored is not { } monitored
             ? Task.FromResult(MonitoredRequired())
             : With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.Put("episode/monitor", new { episodeIds = new[] { episodeId }, monitored }, ct);
+                try { await client.Put("episode/monitor", new { episodeIds = new[] { episodeId }, monitored }, ct); }
+                finally { await EpisodeChanged(cache, client, id, episodeId); }
                 return Results.NoContent();
             }));
 
         // Deletes the episode's file from disk (Sonarr keeps the episode itself). The file id is read from Sonarr, not taken
         // from the browser, so only the file of this episode can go.
         app.MapDelete("/api/instances/{id:guid}/episodes/{episodeId:int}/file", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
                 var episode = await client.Get<SonarrEpisode>($"episode/{episodeId}", ct);
                 if (!episode.HasFile || episode.EpisodeFileId <= 0) return Results.NotFound();
-                await client.Delete($"episodefile/{episode.EpisodeFileId}", ct);
+                try { await client.Delete($"episodefile/{episode.EpisodeFileId}", ct); }
+                finally { await SeriesChanged(cache, id, episode.SeriesId, episodes: true); }
                 return Results.NoContent();
             }));
 
         // LIB-27: removes the show from Sonarr and deletes its folder and files from disk. No import list exclusion, so a list
         // can add it again. The UI asks first.
         app.MapDelete("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct);
+                try { await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct); }
+                finally { await SeriesChanged(cache, id, seriesId, gone: true); }
                 return Results.NoContent();
             }));
 
@@ -508,44 +581,53 @@ public static partial class LibraryEndpoints
 
         // LIB-12: the same search and file delete for a Radarr movie (its monitored toggle is LIB-08).
         app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}/file", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
                 if (!movie.HasFile || movie.MovieFile is not { Id: > 0 } file) return Results.NotFound();
-                await client.Delete($"moviefile/{file.Id}", ct);
+                try { await client.Delete($"moviefile/{file.Id}", ct); }
+                finally { await MovieChanged(cache, id, movieId); }
                 return Results.NoContent();
             }));
 
         // LIB-28: removes the movie from Radarr and deletes its folder and files from disk, like LIB-27 for a Sonarr show.
         app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct);
+                try { await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct); }
+                finally { await MovieChanged(cache, id, movieId, gone: true); }
                 await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDeleteAsync(ct); // LIB-34
                 return Results.NoContent();
             }));
 
         // DISC-01: Radarr's Discover list (its import lists plus TMDB recommendations, trending and popular), without the
         // movies already in Radarr or excluded, plus the quality profiles and root folders to add one with.
-        app.MapGet("/api/instances/{id:guid}/discover", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+        // CACHE-01: the Discover lists are cached for an hour (DiscoverFor), since they lean on outside services.
+        app.MapGet("/api/instances/{id:guid}/discover", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var movies = client.Get<List<RadarrDiscoverIn>>(
-                    "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true", ct);
-                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
-                var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
-                await Task.WhenAll(movies, profiles, folders);
-                return Results.Ok(new Discover(
-                    movies.Result.Where(m => !m.IsExisting && !m.IsExcluded && m.TmdbId > 0).Select(DiscoverMovie.From).ToList(),
-                    profiles.Result, folders.Result.Select(f => f.Path).ToList()));
+                var cached = await cache.Get(instance, "discover", refresh == true, async t =>
+                {
+                    var movies = client.Get<List<RadarrDiscoverIn>>(
+                        "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true", t);
+                    var profiles = client.Get<List<RadarrProfile>>("qualityprofile", t);
+                    var folders = client.Get<List<RadarrRootFolder>>("rootfolder", t);
+                    await Task.WhenAll(movies, profiles, folders);
+                    return new Discover(
+                        movies.Result.Where(m => !m.IsExisting && !m.IsExcluded && m.TmdbId > 0).Select(DiscoverMovie.From).ToList(),
+                        profiles.Result, folders.Result.Select(f => f.Path).ToList());
+                }, ct, DiscoverFor);
+                cached.Describe(response);
+                return Results.Ok(cached.Value);
             }));
 
         // DISC-02: adds a discovered movie to Radarr with the chosen quality profile (and root folder, else Radarr's first),
         // monitored, and searches for it. Radarr's own lookup fills in the movie, as its Discover page does.
         app.MapPost("/api/instances/{id:guid}/discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) =>
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
@@ -561,61 +643,51 @@ public static partial class LibraryEndpoints
                 movie["monitored"] = true;
                 movie["minimumAvailability"] = "released";
                 movie["addOptions"] = new JsonObject { ["searchForMovie"] = true, ["monitor"] = "movieOnly" };
-                await client.Post("movie", movie, ct);
+                try { await client.Post("movie", movie, ct); }
+                finally
+                {
+                    await cache.Invalidate(id, "movies", "discover"); // CACHE-04
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }
                 return Results.NoContent();
             });
         });
 
         // DISC-03: ignores a discovered movie: a Radarr import list exclusion, so Discover and the import lists skip it.
         app.MapPost("/api/instances/{id:guid}/discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 var movie = await client.Get<RadarrDiscoverIn>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
-                await client.Post("exclusions", new { tmdbId, movieTitle = movie.Title, movieYear = movie.Year }, ct);
+                try { await client.Post("exclusions", new { tmdbId, movieTitle = movie.Title, movieYear = movie.Year }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
 
         // LDISC-01: Lidarr's Discover list: ListenBrainz's artists similar to the most recently added ones, without those
         // already in Lidarr or excluded. ListenBrainz works by MusicBrainz id, as Lidarr does, and needs no key.
-        app.MapGet("/api/instances/{id:guid}/artist-discover", (Guid id, HuntarrDb db, ArrClientFactory arr, IHttpClientFactory http,
-                TimeProvider clock, CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+        app.MapGet("/api/instances/{id:guid}/artist-discover", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var artists = client.Get<List<LidarrSeed>>("artist", ct);
-                var exclusions = client.Get<List<LidarrExclusionIn>>("importlistexclusion", ct);
-                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
-                var folders = client.Get<List<LidarrRootFolder>>("rootfolder", ct);
-                await Task.WhenAll(artists, exclusions, profiles, folders);
-
-                // shortcut: ListenBrainz is asked afresh on every load (10 calls); cache the answers if its rate limit bites.
-                var seeds = artists.Result.Where(a => Guid.TryParse(a.ForeignArtistId, out Guid _))
-                    .OrderByDescending(a => a.Added).Take(DiscoverSeeds).ToList();
-                var answers = await Task.WhenAll(seeds.Select(async seed =>
+                try
                 {
-                    try { return (Seed: seed.ArtistName, Similar: await ListenBrainz.GetSimilar(http, Guid.Parse(seed.ForeignArtistId!), 20, general, clock, ct), Error: (Exception?)null); }
-                    catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed.ArtistName, Similar: new List<ListenBrainz.Similar>(), Error: e); }
-                }));
-                // One seed failing still leaves a list; all failing means ListenBrainz is down or has changed.
-                if (answers.Length > 0 && answers.All(a => a.Error is not null))
-                    return Results.Json(new { error = ListenBrainz.Describe(answers[0].Error!) }, statusCode: StatusCodes.Status502BadGateway);
-
-                var known = artists.Result.Select(a => a.ForeignArtistId).Concat(exclusions.Result.Select(e => e.ForeignId))
-                    .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var found = answers.SelectMany(a => a.Similar.Select(s => (a.Seed, s)))
-                    .Where(x => !known.Contains(x.s.Mbid))
-                    .GroupBy(x => x.s.Mbid)
-                    .Select(g => new DiscoverArtist(g.Key, g.First().s.Name, g.First().s.Comment is { Length: > 0 } c ? c : null,
-                        Math.Round(g.Sum(x => x.s.Score), 3), g.Select(x => x.Seed).Distinct().ToList(), $"https://musicbrainz.org/artist/{g.Key}"))
-                    .OrderByDescending(a => a.Score).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
-                return Results.Ok(new ArtistDiscover(found, profiles.Result, folders.Result.Select(f => f.Path).ToList()));
+                    var cached = await cache.Get(instance, "discover", refresh == true, t => ArtistDiscover(client, http, general, clock, t), ct, DiscoverFor);
+                    cached.Describe(response);
+                    return Results.Ok(cached.Value);
+                }
+                catch (DiscoverUnavailable e)
+                {
+                    return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status502BadGateway);
+                }
             }));
+
 
         // LDISC-02: adds a discovered artist to Lidarr with the chosen quality profile, the root folder's default metadata
         // profile, all albums monitored, and searches for the missing ones. Lidarr's own lookup fills in the artist.
         app.MapPost("/api/instances/{id:guid}/artist-discover/{mbid:guid}/add", (Guid id, Guid mbid, DiscoverAdd body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) =>
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
@@ -633,73 +705,52 @@ public static partial class LibraryEndpoints
                 artist["rootFolderPath"] = folder.Path;
                 artist["monitored"] = true;
                 artist["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingAlbums"] = true };
-                await client.Post("artist", artist, ct);
+                try { await client.Post("artist", artist, ct); }
+                finally
+                {
+                    await cache.Invalidate(id, "artists", "discover"); // CACHE-04
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }
                 return Results.NoContent();
             });
         });
 
         // LDISC-03: ignores a discovered artist: a Lidarr import list exclusion, so Discover and the import lists skip it.
         app.MapPost("/api/instances/{id:guid}/artist-discover/{mbid:guid}/ignore", (Guid id, Guid mbid, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
                 if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
-                await client.Post("importlistexclusion", new { foreignId = mbid.ToString(), artistName = artist["artistName"]?.ToString() }, ct);
+                try { await client.Post("importlistexclusion", new { foreignId = mbid.ToString(), artistName = artist["artistName"]?.ToString() }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
 
         // SDISC-01: Sonarr's Discover list: TMDB's recommendations for the shows most recently added to Sonarr, without those
         // already in Sonarr or excluded; configured = false (and no TMDB call) until a TMDB API key is saved.
-        app.MapGet("/api/instances/{id:guid}/series-discover", (Guid id, HuntarrDb db, ArrClientFactory arr, IHttpClientFactory http,
-                TimeProvider clock, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+        app.MapGet("/api/instances/{id:guid}/series-discover", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
                 var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var series = client.Get<List<SonarrSeed>>("series", ct);
-                var exclusions = client.Get<List<SonarrExclusionIn>>("importlistexclusion", ct);
-                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
-                var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
-                await Task.WhenAll(series, exclusions, profiles, folders);
-                var paths = folders.Result.Select(f => f.Path).ToList();
-                if (!general.HasTmdbApiKey) return Results.Ok(new SeriesDiscover(false, [], profiles.Result, paths));
-
-                // shortcut: TMDB is asked afresh on every load (11 calls); cache the answers if its rate limit bites.
-                var seeds = series.Result.Where(s => s.TmdbId > 0).OrderByDescending(s => s.Added).Take(DiscoverSeeds).ToList();
-                var genres = Tmdb.GetGenres(http, general.TmdbApiKey, general, clock, ct);
-                var answers = await Task.WhenAll(seeds.Select(async seed =>
+                // Without a TMDB key nothing is cached, so saving one shows the list at once.
+                if (!general.HasTmdbApiKey) return Results.Ok(await SeriesDiscover(client, http, general, clock, ct));
+                try
                 {
-                    try { return (Seed: seed.Title, Shows: await Tmdb.GetRecommendations(http, general.TmdbApiKey, seed.TmdbId, general, clock, ct), Error: (Exception?)null); }
-                    catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed.Title, Shows: new List<Tmdb.Show>(), Error: e); }
-                }));
-                if (answers.Length > 0 && answers.All(a => a.Error is not null))
-                    return Results.Json(new { error = Tmdb.Describe(answers[0].Error!) }, statusCode: StatusCodes.Status502BadGateway);
-                Dictionary<int, string> names;
-                try { names = await genres; } catch (Exception) when (!ct.IsCancellationRequested) { names = []; } // genres are a nicety
-
-                // shortcut: Sonarr's exclusions carry TVDB ids, TMDB's answers TMDB ids, so exclusions are matched by title.
-                var excluded = exclusions.Result.Select(e => e.Title).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var owned = series.Result.Select(s => s.TmdbId).ToHashSet();
-                // Shows more seeds recommend first, then by how high TMDB ranked them.
-                var found = answers.SelectMany(a => a.Shows.Select((s, rank) => (a.Seed, s, rank)))
-                    .Where(x => !owned.Contains(x.s.Id) && !excluded.Contains(x.s.Name))
-                    .GroupBy(x => x.s.Id)
-                    .OrderByDescending(g => g.Count()).ThenBy(g => g.Min(x => x.rank))
-                    .Select(g =>
-                    {
-                        var s = g.First().s;
-                        return new DiscoverShow(s.Id, s.Name, s.Year, s.Overview,
-                            s.GenreIds.Select(names.GetValueOrDefault).OfType<string>().ToList(), g.Select(x => x.Seed).Distinct().ToList(),
-                            $"https://www.themoviedb.org/tv/{s.Id}",
-                            TmdbPosterPath().IsMatch(s.PosterPath) ? $"https://image.tmdb.org/t/p/w92{s.PosterPath}" : null);
-                    })
-                    .ToList();
-                return Results.Ok(new SeriesDiscover(true, found, profiles.Result, paths));
+                    var cached = await cache.Get(instance, "discover", refresh == true, t => SeriesDiscover(client, http, general, clock, t), ct, DiscoverFor);
+                    cached.Describe(response);
+                    return Results.Ok(cached.Value);
+                }
+                catch (DiscoverUnavailable e)
+                {
+                    return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status502BadGateway);
+                }
             }));
 
         // SDISC-02: adds a discovered show to Sonarr with the chosen quality profile and root folder, all seasons monitored,
         // and searches for the missing episodes. TMDB gives its TVDB id; Sonarr's own lookup fills in the show.
         app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
-                ArrClientFactory arr, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+                ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
@@ -716,19 +767,25 @@ public static partial class LibraryEndpoints
                 show["monitored"] = true;
                 show["seasonFolder"] = true;
                 show["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
-                await client.Post("series", show, ct);
+                try { await client.Post("series", show, ct); }
+                finally
+                {
+                    await cache.Invalidate(id, "series", "discover"); // CACHE-04
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }
                 return Results.NoContent();
             });
         });
 
         // SDISC-03: ignores a discovered show: a Sonarr import list exclusion, so Discover and the import lists skip it.
         app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
-                IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+                ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
                 var (show, tvdbId, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
                 if (error is not null) return error;
-                await client.Post("importlistexclusion", new { tvdbId, title = show!["title"]?.ToString() }, ct);
+                try { await client.Post("importlistexclusion", new { tvdbId, title = show!["title"]?.ToString() }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
 
@@ -741,12 +798,13 @@ public static partial class LibraryEndpoints
 
         // LIB-13: the same for a Lidarr album: delete all its track files (the album stays), and search for it.
         app.MapDelete("/api/instances/{id:guid}/albums/{albumId:int}/files", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
                 var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct);
                 if (files.Count == 0) return Results.NotFound();
-                foreach (var file in files) await client.Delete($"trackfile/{file.Id}", ct);
+                try { foreach (var file in files) await client.Delete($"trackfile/{file.Id}", ct); }
+                finally { await ArtistChanged(cache, id, files[0].ArtistId, albumId, files: true); }
                 return Results.NoContent();
             }));
 
@@ -790,6 +848,93 @@ public static partial class LibraryEndpoints
                 return Results.File(file.Bytes, file.ContentType, lastModified: null, entityTag: null);
             }, cache: true);
         });
+    }
+
+    private static Task<CacheResult<List<LidarrArtist>>> Artists(ArrCache cache, Instance instance, ArrClient client, bool refresh,
+        CancellationToken ct) => cache.Get(instance, "artists", refresh, t => client.Get<List<LidarrArtist>>("artist", t), ct);
+
+    private static Task<CacheResult<List<LidarrTrackFile>>> ArtistFiles(ArrCache cache, Instance instance, ArrClient client, int artistId,
+        bool refresh, CancellationToken ct) =>
+        cache.Get(instance, $"trackfiles/artist/{artistId}", refresh, t => client.Get<List<LidarrTrackFile>>($"trackfile?artistId={artistId}", t), ct);
+
+    /// <summary>The Discover lists' fresh window (CACHE-01): they lean on TMDB and ListenBrainz, so an hour, not a minute.</summary>
+    public static readonly TimeSpan DiscoverFor = TimeSpan.FromHours(1);
+
+    /// <summary>TMDB or ListenBrainz couldn't answer for any seed: a 502, and nothing is cached.</summary>
+    private sealed class DiscoverUnavailable(string message) : Exception(message);
+
+    /// <summary>SDISC-01: TMDB's recommendations for the shows most recently added to Sonarr.</summary>
+    private static async Task<SeriesDiscover> SeriesDiscover(ArrClient client, IHttpClientFactory http, GeneralSettings general, TimeProvider clock,
+        CancellationToken ct)
+    {
+        var series = client.Get<List<SonarrSeed>>("series", ct);
+        var exclusions = client.Get<List<SonarrExclusionIn>>("importlistexclusion", ct);
+        var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
+        var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+        await Task.WhenAll(series, exclusions, profiles, folders);
+        var paths = folders.Result.Select(f => f.Path).ToList();
+        if (!general.HasTmdbApiKey) return new SeriesDiscover(false, [], profiles.Result, paths);
+
+        var seeds = series.Result.Where(s => s.TmdbId > 0).OrderByDescending(s => s.Added).Take(DiscoverSeeds).ToList();
+        var genres = Tmdb.GetGenres(http, general.TmdbApiKey, general, clock, ct);
+        var answers = await Task.WhenAll(seeds.Select(async seed =>
+        {
+            try { return (Seed: seed.Title, Shows: await Tmdb.GetRecommendations(http, general.TmdbApiKey, seed.TmdbId, general, clock, ct), Error: (Exception?)null); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed.Title, Shows: new List<Tmdb.Show>(), Error: e); }
+        }));
+        if (answers.Length > 0 && answers.All(a => a.Error is not null)) throw new DiscoverUnavailable(Tmdb.Describe(answers[0].Error!));
+        Dictionary<int, string> names;
+        try { names = await genres; } catch (Exception) when (!ct.IsCancellationRequested) { names = []; } // genres are a nicety
+
+        // shortcut: Sonarr's exclusions carry TVDB ids, TMDB's answers TMDB ids, so exclusions are matched by title.
+        var excluded = exclusions.Result.Select(e => e.Title).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var owned = series.Result.Select(s => s.TmdbId).ToHashSet();
+        // Shows more seeds recommend first, then by how high TMDB ranked them.
+        var found = answers.SelectMany(a => a.Shows.Select((s, rank) => (a.Seed, s, rank)))
+            .Where(x => !owned.Contains(x.s.Id) && !excluded.Contains(x.s.Name))
+            .GroupBy(x => x.s.Id)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Min(x => x.rank))
+            .Select(g =>
+            {
+                var s = g.First().s;
+                return new DiscoverShow(s.Id, s.Name, s.Year, s.Overview,
+                    s.GenreIds.Select(names.GetValueOrDefault).OfType<string>().ToList(), g.Select(x => x.Seed).Distinct().ToList(),
+                    $"https://www.themoviedb.org/tv/{s.Id}",
+                    TmdbPosterPath().IsMatch(s.PosterPath) ? $"https://image.tmdb.org/t/p/w92{s.PosterPath}" : null);
+            })
+            .ToList();
+        return new SeriesDiscover(true, found, profiles.Result, paths);
+    }
+
+    /// <summary>LDISC-01: ListenBrainz's artists similar to the ones most recently added to Lidarr.</summary>
+    private static async Task<ArtistDiscover> ArtistDiscover(ArrClient client, IHttpClientFactory http, GeneralSettings general, TimeProvider clock,
+        CancellationToken ct)
+    {
+        var artists = client.Get<List<LidarrSeed>>("artist", ct);
+        var exclusions = client.Get<List<LidarrExclusionIn>>("importlistexclusion", ct);
+        var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
+        var folders = client.Get<List<LidarrRootFolder>>("rootfolder", ct);
+        await Task.WhenAll(artists, exclusions, profiles, folders);
+
+        var seeds = artists.Result.Where(a => Guid.TryParse(a.ForeignArtistId, out Guid _))
+            .OrderByDescending(a => a.Added).Take(DiscoverSeeds).ToList();
+        var answers = await Task.WhenAll(seeds.Select(async seed =>
+        {
+            try { return (Seed: seed.ArtistName, Similar: await ListenBrainz.GetSimilar(http, Guid.Parse(seed.ForeignArtistId!), 20, general, clock, ct), Error: (Exception?)null); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed.ArtistName, Similar: new List<ListenBrainz.Similar>(), Error: e); }
+        }));
+        // One seed failing still leaves a list; all failing means ListenBrainz is down or has changed.
+        if (answers.Length > 0 && answers.All(a => a.Error is not null)) throw new DiscoverUnavailable(ListenBrainz.Describe(answers[0].Error!));
+
+        var known = artists.Result.Select(a => a.ForeignArtistId).Concat(exclusions.Result.Select(e => e.ForeignId))
+            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var found = answers.SelectMany(a => a.Similar.Select(s => (a.Seed, s)))
+            .Where(x => !known.Contains(x.s.Mbid))
+            .GroupBy(x => x.s.Mbid)
+            .Select(g => new DiscoverArtist(g.Key, g.First().s.Name, g.First().s.Comment is { Length: > 0 } c ? c : null,
+                Math.Round(g.Sum(x => x.s.Score), 3), g.Select(x => x.Seed).Distinct().ToList(), $"https://musicbrainz.org/artist/{g.Key}"))
+            .OrderByDescending(a => a.Score).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return new ArtistDiscover(found, profiles.Result, folders.Result.Select(f => f.Path).ToList());
     }
 
     private const int DiscoverSeeds = 10;
@@ -844,7 +989,7 @@ public static partial class LibraryEndpoints
         Results.ValidationProblem(new Dictionary<string, string[]> { ["monitored"] = ["Required."] });
 
     private static Task<IResult> SetMonitored(ArrApp kind, Guid id, string path, MonitoredBody body, HuntarrDb db, ArrClientFactory arr,
-        CancellationToken ct, Func<JsonObject, JsonObject?>? part = null)
+        CancellationToken ct, Func<JsonObject, JsonObject?>? part = null, Func<JsonObject, Task>? changed = null)
     {
         if (body.Monitored is not { } monitored) return Task.FromResult(MonitoredRequired());
         return With(kind, id, db, arr, ct, async (client, _) =>
@@ -852,9 +997,75 @@ public static partial class LibraryEndpoints
             var item = await client.Get<JsonObject>(path, ct);
             if ((part is null ? item : part(item)) is not { } target) return Results.NotFound();
             target["monitored"] = monitored;
-            await client.Put(path, item, ct);
+            try { await client.Put(path, item, ct); }
+            finally { if (changed is not null) await changed(item); } // CACHE-04, even if the answer was lost on the way back
             return Results.NoContent();
         });
+    }
+
+    /// <summary>CACHE-04: a Lidarr artist changed (monitored, an album's monitored flag). <paramref name="files"/>: its track
+    /// files too (deleted, encoded, restored), and with <paramref name="albumId"/> that album's tracks. The calendar shows
+    /// monitored flags and file counts, so it goes too.</summary>
+    internal static async Task ArtistChanged(ArrCache cache, Guid id, int artistId, int? albumId = null, bool files = false)
+    {
+        if (artistId <= 0)
+        {
+            // Lidarr didn't say which artist: every artist's.
+            foreach (var prefix in new[] { "artist", "albums/", "tracks/", "trackfiles/", "calendar/" }) await cache.InvalidatePrefix(id, prefix);
+            return;
+        }
+        List<string> keys = ["artists", $"artist/{artistId}", $"albums/{artistId}"];
+        if (files) keys.AddRange([$"trackfiles/artist/{artistId}", $"tracks/artist/{artistId}"]);
+        if (albumId is { } album) keys.Add($"tracks/{album}");
+        await cache.Invalidate(id, [.. keys]);
+        await cache.InvalidatePrefix(id, "calendar/");
+    }
+
+    private sealed record LidarrAlbumRef(int ArtistId);
+
+    /// <summary>CACHE-04: an album changed, by id only (ignored on Upgrades/Missing; encoded or restored): its artist is read from Lidarr.</summary>
+    internal static async Task AlbumChanged(ArrCache cache, ArrClient client, Guid id, int albumId, bool files = false)
+    {
+        var artistId = 0;
+        try { artistId = (await client.Get<LidarrAlbumRef>($"album/{albumId}", CancellationToken.None)).ArtistId; }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException or JsonException) { } // then every artist's
+        await ArtistChanged(cache, id, artistId, albumId, files);
+    }
+
+    /// <summary>CACHE-04: a Sonarr show changed (monitored). <paramref name="episodes"/>: its episodes too (a season's or an
+    /// episode's monitored flag, a file deleted), which the calendar shows; <paramref name="gone"/>: it left the library.</summary>
+    internal static async Task SeriesChanged(ArrCache cache, Guid id, int seriesId, bool episodes = false, bool gone = false)
+    {
+        if (seriesId <= 0)
+        {
+            // Sonarr didn't say which show: every show's.
+            await cache.InvalidatePrefix(id, "series");
+            await cache.InvalidatePrefix(id, "episodes/");
+            await cache.InvalidatePrefix(id, "calendar/");
+            return;
+        }
+        List<string> keys = ["series", $"series/{seriesId}"];
+        if (episodes || gone) keys.Add($"episodes/{seriesId}");
+        if (gone) keys.Add("discover");
+        await cache.Invalidate(id, [.. keys]);
+        if (episodes || gone) await cache.InvalidatePrefix(id, "calendar/");
+    }
+
+    /// <summary>CACHE-04: an episode changed (monitored, ignored), by id only: its show is read from Sonarr.</summary>
+    internal static async Task EpisodeChanged(ArrCache cache, ArrClient client, Guid id, int episodeId)
+    {
+        var seriesId = 0;
+        try { seriesId = (await client.Get<SonarrEpisode>($"episode/{episodeId}", CancellationToken.None)).SeriesId; }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException or JsonException) { } // then every show's
+        await SeriesChanged(cache, id, seriesId, episodes: true);
+    }
+
+    /// <summary>CACHE-04: a Radarr movie changed (monitored, file deleted): its page and the list; with <paramref name="gone"/>, the movie
+    /// left the library, so Discover may offer it again.</summary>
+    internal static async Task MovieChanged(ArrCache cache, Guid id, int movieId, bool gone = false)
+    {
+        await cache.Invalidate(id, gone ? ["movies", $"movie/{movieId}", "discover"] : ["movies", $"movie/{movieId}"]);
+        await cache.InvalidatePrefix(id, "calendar/");
     }
 
     // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner

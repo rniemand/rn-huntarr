@@ -158,6 +158,8 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 
 - **Library browser:** browse your shows, films and artists, and view each app's release calendar. A movie's page
   lists its file and any encoded copy in a table (quality, resolution, codecs, size), each with download and delete.
+  Pages open at once from RnHuntarr's own cache of what each app last said, then check for changes; your own actions
+  and new imports show up straight away, and if an app is down you still see its last data, with a notice.
 - **Scheduling:** pause, resume or change the API limit at set times, for everything, one app or one instance.
 - **History and logs:** a searchable record of every item searched, and live, filterable logs.
 - **System load:** a small meter in the sidebar shows the server's CPU and memory use (and the encoder's while it
@@ -216,6 +218,9 @@ Each instance has these settings. **App defaults** holds the values new instance
 | Verify SSL certificates | on | Turn off for apps with self-signed certificates. |
 | Trusted proxy IPs/CIDRs | empty | Reverse proxies allowed to pass on the real client address. |
 | Enable verbose logging | off | More detailed logs, switched on live. |
+
+**Clear library cache** (General tab) forgets the cached Sonarr, Radarr and Lidarr data, so every library page asks the
+apps afresh. Library pages also have their own reload button.
 
 ### Encoding
 

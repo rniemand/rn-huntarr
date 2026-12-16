@@ -11,6 +11,8 @@
   import LikeButton from '../../components/LikeButton.svelte';
   import { bytes } from '../../lib/sabnzbd';
   import { encoding, loadEncoding } from '../../lib/encoding.svelte';
+  import { Cached, worst } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
 
   // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
@@ -26,18 +28,17 @@
   let note = $state<{ ok: boolean; text: string } | null>(null);
   let picking = $state<ReleaseSearch | null>(null);
 
-  const load = () =>
-    Promise.all([
-      get<{ artist_name: string }>(`/api/instances/${id}/artists/${artistId}`),
-      get<Album[]>(`/api/instances/${id}/artists/${artistId}/albums`),
-      get<Track[]>(`/api/instances/${id}/albums/${albumId}/tracks`),
-    ])
-      .then(([a, list, t]) => {
-        artistName = a.artist_name;
-        album = list.find((x) => x.id === Number(albumId)) ?? null;
-        tracks = t;
-        if (!album) error = 'This album is not in Lidarr.';
-      });
+  // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale. After an action the server has
+  // invalidated what it touched, so load() is live (CACHE-04).
+  const reads = [
+    new Cached<{ artist_name: string }>(() => `/api/instances/${id}/artists/${artistId}`, (a) => (artistName = a.artist_name)),
+    new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (list) => {
+      album = list.find((x) => x.id === Number(albumId)) ?? null;
+      error = album ? '' : 'This album is not in Lidarr.';
+    }),
+    new Cached<Track[]>(() => `/api/instances/${id}/albums/${albumId}/tracks`, (t) => (tracks = t)),
+  ] as const;
+  const load = (refresh = false) => Promise.all(reads.map((r) => r.load(refresh)));
   $effect(() => {
     load().catch((e) => (error = message(e)));
   });
@@ -139,8 +140,10 @@
   <p class="muted">Loading…</p>
 {:else}
   {@const [label, tone] = albumState(album)}
+  <CacheNotice meta={worst(...reads.map((r) => r.meta))} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`], [artistName, `/lidarr/${id}/${artistId}`]]} title={album.title}
-    src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]}>
+    src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]}
+    reload={{ run: () => load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: reads.some((r) => r.reloading) }}>
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>

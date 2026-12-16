@@ -80,19 +80,21 @@ public static class SettingsEndpoints
 
         app.MapGet("/api/instances/{id:guid}", (Guid id, HuntarrDb db) =>
             Find(db, id) is { } i ? Results.Ok(i) : Results.NotFound());
-        app.MapPut("/api/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json, SettingsChanged changed) =>
+        app.MapPut("/api/instances/{id:guid}", async (Guid id, JsonObject body, HuntarrDb db, Json json, SettingsChanged changed, Arr.ArrCache cache) =>
         {
             if (Find(db, id) is not { } current) return Results.NotFound();
             var errors = Merge(current, body, json, out var merged, m => Protect(m, current));
             if (errors.Count == 0) errors = CheckUnique(merged, Live(db, current.App).Where(i => i.Id != id).ToList());
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
+            var other = merged.ApiUrl != current.ApiUrl || merged.ApiKey != current.ApiKey; // CACHE-08: maybe another *arr now
             db.Entry(current).CurrentValues.SetValues(merged); // CFG-05: same id, so history/state/stats follow a rename
             db.SaveChanges();
+            if (other) await cache.Drop(id);
             changed.Publish(id);
             return Results.Ok(current);
         });
-        app.MapDelete("/api/instances/{id:guid}", (Guid id, HuntarrDb db, TimeProvider clock, SettingsChanged changed) =>
+        app.MapDelete("/api/instances/{id:guid}", async (Guid id, HuntarrDb db, TimeProvider clock, SettingsChanged changed, Arr.ArrCache cache) =>
         {
             if (Find(db, id) is not { } current) return Results.NotFound();
             // CFG-07 / STATE-08: soft delete keeps the row (and history) for history names; state, stats and caps go.
@@ -108,6 +110,7 @@ public static class SettingsEndpoints
                 if (Live(db, current.App).Where(i => i.Id != id).OrderBy(i => i.Name).FirstOrDefault() is { } next) next.Primary = true;
             }
             db.SaveChanges();
+            await cache.Drop(id); // CACHE-08
             changed.Publish(id);
             return Results.NoContent();
         });

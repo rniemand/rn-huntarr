@@ -10,6 +10,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import { entry, playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
+  import { Cached, worst } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
   interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null }
@@ -20,10 +22,12 @@
   let error = $state('');
 
   $effect(() => {
-    Promise.all([get<Artist>(`/api/instances/${id}/artists/${artistId}`), get<Album[]>(`/api/instances/${id}/artists/${artistId}/albums`)])
-      .then(([a, list]) => ([artist, albums] = [a, list]))
-      .catch((e) => (error = message(e)));
+    loadAll().catch((e) => (error = message(e)));
   });
+  // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale.
+  const one = new Cached<Artist>(() => `/api/instances/${id}/artists/${artistId}`, (a) => (artist = a));
+  const list = new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (a) => (albums = a));
+  const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
   // PLAY-03: Play all / Queue all: the artist's downloaded tracks, oldest album first (the album list's order), each album
   // by disc and number. Fetched on click, so a big artist doesn't slow the page down.
   interface Track { id: number; title: string | null; track_file_id: number; album_id: number }
@@ -91,7 +95,9 @@
 {:else if artist === null || albums === null}
   <p class="muted">Loading…</p>
 {:else}
-  <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square link={['Lidarr', artist.link]}>
+  <CacheNotice meta={worst(one.meta, list.meta)} app="Lidarr" />
+  <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square link={['Lidarr', artist.link]}
+    reload={{ run: () => loadAll(true).catch((e) => (note = { ok: false, text: message(e) })), busy: one.reloading || list.reloading }}>
     <div class="facts">
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
       <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />

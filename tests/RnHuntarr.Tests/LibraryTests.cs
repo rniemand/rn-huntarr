@@ -229,8 +229,9 @@ public sealed class LibraryTests : IAsyncDisposable
         var inner = _app.Arr.Respond; // every file MP3 now
         _app.Arr.Respond = (path, ct) => path == "trackfile?artistId=2"
             ? Task.FromResult(Json("""[{"id": 302, "albumId": 20, "path": "/music/Portishead/Dummy/02.MP3"}]""")) : inner(path, ct);
-        Assert.True((await Get($"/api/instances/{id}/artists/2/albums")).Item2![0]!["in_format"]!.GetValue<bool>());
-        Assert.Equal("""{"2":true}""", (await Get($"/api/instances/{id}/artists/formats")).Item2!.ToJsonString());
+        // Changed in Lidarr behind RnHuntarr's back: the cache answers until a refresh (CACHE-02).
+        Assert.True((await Get($"/api/instances/{id}/artists/2/albums?refresh=true")).Item2![0]!["in_format"]!.GetValue<bool>());
+        Assert.Equal("""{"2":true}""", (await Get($"/api/instances/{id}/artists/formats?refresh=true")).Item2!.ToJsonString());
     }
 
     [Fact]

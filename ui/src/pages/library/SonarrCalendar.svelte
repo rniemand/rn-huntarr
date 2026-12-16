@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { get } from '../../lib/api';
+  import { getLatest } from '../../lib/api';
   import { episodeState } from '../../lib/library';
   import ReleaseCalendar, { type CalendarEntry } from '../../components/ReleaseCalendar.svelte';
 
@@ -14,7 +14,7 @@
   const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
   const load = async (query: string): Promise<CalendarEntry[]> =>
-    (await get<Episode[]>(`/api/instances/${id}/calendar?${query}`)).flatMap((e) => {
+    (await getLatest<Episode[]>(`/api/instances/${id}/calendar?${query}`)).flatMap((e) => {
       if (!e.air_date_utc) return [];
       const [state, tone] = episodeState(e);
       const show = e.series_title ?? 'Unknown show';

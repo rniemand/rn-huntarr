@@ -699,3 +699,21 @@ Every option is off until the user turns it on.
 
 - **SYS-01** The sidebar footer has a small Rainmeter-style meter (*System load*): CPU, RAM (used / total), RnHuntarr's own CPU and memory, and the encoder's CPU while ffmpeg, ffprobe or HandBrakeCLI runs, each with a thin bar (accent; warning from 80 %, error from 95 %). It polls `GET /api/system/load` every 3 s (every second on the Performance page): `{cores, samples}`, up to 60 one-second samples (`cpu`, `memory_used`, `memory_total`, `app_cpu`, `app_memory`, `encoder_cpu`, `encoder_memory`, `encoder_processes`). CPU and memory are the whole machine's, read from `/proc/stat` and `/proc/meminfo` (in Docker that is the host); without `/proc` (not Linux) they are null and hidden. Percentages are of all cores. The server samples only while the endpoint was read in the last 15 s (OPS-04), and starts a fresh history after a pause.
 - **SYS-02** Clicking the meter opens **Performance** (`/performance`), modelled on Windows Task Manager: a list of CPU, Memory, RnHuntarr and Encoder, each with a sparkline and its figures; the selected one gets a large chart of the last 60 seconds (newest on the right) and its details (utilization, cores; in use, available, total; memory, processes). On a phone the list sits above the chart.
+
+## 24. Library cache — `CACHE` (at the user's request)
+
+Sonarr, Radarr and Lidarr library reads answer from a SQLite table (`arr_cache`) and are kept current by invalidation.
+Design, key list and the full invalidation matrix: `docs/CACHE.md`.
+
+- **CACHE-01** The cached reads (shows, a show, its episodes; movies, a movie; artists, an artist, its albums, an album's tracks, an artist's tracks, artist formats; each instance's calendar ranges and Discover list) answer from the database when an entry exists, without waiting for the *arr. Discover's fresh window is 1 h.
+- **CACHE-02** An entry older than the fresh window (60 s) is served and marked stale (`X-Cache: stale`); the UI then asks again with `?refresh=true`, which asks the *arr, stores the answer and returns it. Responses carry `X-Cache` (`live`, `fresh`, `stale`, `offline`), `X-Cache-Age` (seconds) and, when offline, `X-Cache-Error`.
+- **CACHE-03** `?refresh=true` always asks the *arr; concurrent fetches of one entry share one call.
+- **CACHE-04** Every RnHuntarr action that changes *arr data (monitored flags, deletes, Discover add and ignore, Upgrades/Missing ignore, audio encode and restore once Lidarr has rescanned) invalidates the entries it touched, even when the action fails part-way, so the follow-up read is live.
+- **CACHE-05** Changes made in the *arr itself are picked up within about a minute from its history (imports, file deletes, renames, retags); after a restart the watcher catches up from the oldest cached entry (up to 24 h; older → all of the instance's entries are invalidated). Auto-encode (ENC-06, VENC-12) reads the same history.
+- **CACHE-06** If the *arr can't be reached (timeout, connection error, 5xx) and an entry exists, it is served with a notice on the page ("Radarr is unreachable, so this is the data from 2 h ago"); a 4xx is not hidden.
+- **CACHE-07** Encoded state, encode jobs, favourites, likes, `in_format`, local paths and links are computed per request; none is stored in the cache.
+- **CACHE-08** Changing an instance's URL or API key, or deleting it, drops its entries; entries from an older cache shape are never read and are pruned.
+- **CACHE-09** Settings → General → **Clear library cache** drops every entry; library pages have a reload button (`?refresh=true`).
+- **CACHE-10** The daily prune deletes entries unread for 30 days (calendar ranges after 2 days).
+- **CACHE-11** The cache holds only the trimmed records RnHuntarr already reads, never API keys.
+- **CACHE-12** Invalidating an instance's show, movie or artist list drops global search's snapshot of it (LIB-26), so it rebuilds at the next search.

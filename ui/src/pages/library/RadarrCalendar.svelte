@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { get } from '../../lib/api';
+  import { getLatest } from '../../lib/api';
   import { dateOf, type Tone } from '../../lib/library';
   import ReleaseCalendar, { type CalendarEntry } from '../../components/ReleaseCalendar.svelte';
 
@@ -19,7 +19,7 @@
   }
 
   const load = async (query: string): Promise<CalendarEntry[]> =>
-    (await get<Movie[]>(`/api/instances/${id}/calendar?${query}`)).flatMap((m) =>
+    (await getLatest<Movie[]>(`/api/instances/${id}/calendar?${query}`)).flatMap((m) =>
       ([[m.in_cinemas, 'In cinemas'], [m.digital_release, 'Digital'], [m.physical_release, 'Physical']] as const).flatMap(([iso, kind]) => {
         if (!iso) return [];
         const day = dateOf(iso);

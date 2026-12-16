@@ -36,13 +36,21 @@ public class Ffmpeg(IConfiguration config)
     }
 
     /// <summary>LIB-35: an encoded copy's resolution ("1920x1080") and first video and audio codecs; nulls when ffprobe can't tell.</summary>
+    // CACHE (§8): the movie page probes its encoded copy on every view; a file that hasn't changed answers the same.
+    // shortcut: never trimmed; one small entry per encoded copy viewed since start-up.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Path, long Size, DateTime Modified), (string?, string?, string?)> _videoInfo = new();
+
     public virtual async Task<(string? Resolution, string? Video, string? Audio)> VideoInfo(string path, CancellationToken ct)
     {
         try
         {
+            var file = new FileInfo(path);
+            var key = (path, file.Exists ? file.Length : -1, file.Exists ? file.LastWriteTimeUtc : default);
+            if (_videoInfo.TryGetValue(key, out var known)) return known;
             var (code, output, _) = await Run(FfprobeExe,
                 ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height", "-of", "json", path], ct);
-            return code == 0 ? ParseVideoInfo(output) : default;
+            if (code != 0) return default; // not remembered: the file may be mid-write
+            return _videoInfo[key] = ParseVideoInfo(output);
         }
         catch (Exception e) when (e is Win32Exception or System.Text.Json.JsonException)
         {
