@@ -53,7 +53,7 @@
   const links = $derived([
     ['/liked', 'Liked songs', playlist], // LIKE-02
     ['/queues', 'Saved queues', savedQueues], // QUEUE-01
-    ...(encoding.enabled ? [['/encoder', 'Encoder', encoder]] : []),
+    ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],

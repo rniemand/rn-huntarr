@@ -2,16 +2,24 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RnHuntarr.Data;
 
-public enum EncodeStatus { Queued, Running, Done, Skipped, Failed, Cancelled, Restored }
+/// <summary>Held (VENC-07): kept in the queue but skipped until resumed.</summary>
+public enum EncodeStatus { Queued, Running, Done, Skipped, Failed, Cancelled, Restored, Held }
 
-/// <summary>ENC-02: one Lidarr track file to re-encode, and what became of it. A done job with a backup can be restored (ENC-05).</summary>
+/// <summary>
+/// ENC-02: one Lidarr track file to re-encode, and what became of it. A done job with a backup can be restored (ENC-05).
+/// VENC-02: or one Sonarr episode file or Radarr movie file to encode to the video folder; for those ArtistId is the show or
+/// movie, AlbumId the season (0 for a movie), TrackFileId the episode or movie file, Format the container and Quality the preset.
+/// </summary>
 public sealed class EncodeJob
 {
     public long Id { get; set; }
     public Guid InstanceId { get; set; }
+    public ArrApp App { get; set; } = ArrApp.Lidarr;
     public int ArtistId { get; set; }
     public int AlbumId { get; set; }
     public int TrackFileId { get; set; }
+    /// <summary>VENC-08: the queue order, after the running file; null sorts by Id (new files go last).</summary>
+    public long? Position { get; set; }
     /// <summary>The original file, as Lidarr (and RnHuntarr) see it.</summary>
     public string SourcePath { get; set; } = "";
     public string? OutputPath { get; set; }

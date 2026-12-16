@@ -64,6 +64,13 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>ENC-06: queue newly imported Lidarr tracks automatically.</summary>
     public bool EncodingAuto { get; set; }
 
+    // VENC-01: encoding Sonarr and Radarr files to the video folder with HandBrake, each with its own preset (VENC-03).
+    public bool VideoEncodingSonarr { get; set; }
+    [StringLength(200)] public string VideoPresetSonarr { get; set; } = DefaultVideoPreset;
+    public bool VideoEncodingRadarr { get; set; }
+    [StringLength(200)] public string VideoPresetRadarr { get; set; } = DefaultVideoPreset;
+    public const string DefaultVideoPreset = "Fast 1080p30";
+
     internal const string RangeMsg = "Must be between {1} and {2}.";
     internal const string MinMsg = "Must be at least {1}.";
 
@@ -75,6 +82,8 @@ public sealed class GeneralSettings : IValidatableObject
             yield return new($"Must be one of: {string.Join(", ", Transcode.EncodeFormats.All.Keys)}.", [nameof(EncodingFormat)]);
         else if (!format.Qualities.ContainsKey(EncodingQuality))
             yield return new($"Must be one of: {string.Join(", ", format.Qualities.Keys)}.", [nameof(EncodingQuality)]);
+        if (string.IsNullOrWhiteSpace(VideoPresetSonarr)) yield return new("Pick a preset.", [nameof(VideoPresetSonarr)]);
+        if (string.IsNullOrWhiteSpace(VideoPresetRadarr)) yield return new("Pick a preset.", [nameof(VideoPresetRadarr)]);
     }
 }
 

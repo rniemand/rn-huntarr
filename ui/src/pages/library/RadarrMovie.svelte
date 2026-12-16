@@ -8,11 +8,13 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
+  import { encoding } from '../../lib/encoding.svelte';
 
   // LIB-04: one movie: its poster and details. LIB-12: search for it, and delete its file. LIB-19: an interactive search, picking the release to grab.
   interface Movie {
     id: number; title: string; year: number; status: string | null; studio: string | null; monitored: boolean; has_file: boolean;
     is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
+    movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
   }
 
   let { id, movieId }: { id: string; movieId: string } = $props();
@@ -43,6 +45,38 @@
       note = { ok: false, text: message(err) };
     } finally {
       searching = false;
+    }
+  }
+
+  // VENC-02: encode the movie to the video folder; VENC-05/06: download either file, delete the encoded one.
+  const fileUrl = $derived(`/api/instances/${id}/videofiles/${movie?.movie_file_id ?? 0}`);
+  const encodeLabel: Record<string, string> = { queued: 'Queued to encode', running: 'Encoding', held: 'Encode held' };
+  let encodingBusy = $state(false);
+  async function encode() {
+    encodingBusy = true;
+    try {
+      const r = await post<{ queued: number }>(`${fileUrl}/encode`);
+      note = { ok: true, text: r.queued ? 'Queued to encode.' : 'Nothing to encode: already encoded or queued.' };
+      await load();
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      encodingBusy = false;
+    }
+  }
+  let removingEncoded = $state(false);
+  async function confirmRemoveEncoded(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    try {
+      await api('DELETE', `${fileUrl}/encoded`);
+      note = { ok: true, text: 'Deleted the encoded copy.' };
+      removingEncoded = false;
+      await load();
+    } catch (err) {
+      deleteError = message(err);
+    } finally {
+      busy = false;
     }
   }
 
@@ -91,6 +125,7 @@
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
+      {#if movie.encoded}<span class="badge good">Encoded</span>{:else if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
       <MonitorToggle bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
       <IconButton icon={icons.trash} tone="danger" text="Delete" label={`Delete ${movie.title} from Radarr, with its files`}
         onclick={() => { deleteError = ''; removing = true; }} />
@@ -102,6 +137,17 @@
         onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
       <IconButton plain icon={icons.trash} text="Delete file" label={`Delete the file for ${movie.title}`} tone="danger" disabled={!movie.has_file}
         onclick={() => { deleteError = ''; deleting = true; }} />
+      {#if movie.has_file}
+        <IconButton plain icon={icons.saveFile} text="Download" label={`Download the file for ${movie.title}`} href={`${fileUrl}/download`} />
+        {#if encoding.radarr && !movie.encoded && !movie.encoding}
+          <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode ${movie.title}`} busy={encodingBusy} onclick={encode} />
+        {/if}
+        {#if movie.encoded}
+          <IconButton plain icon={icons.download} text="Encoded" label={`Download the encoded copy of ${movie.title}`} href={`${fileUrl}/download?encoded=true`} />
+          <IconButton plain icon={icons.trash} text="Delete encoded" label={`Delete the encoded copy of ${movie.title}`} tone="danger"
+            onclick={() => { deleteError = ''; removingEncoded = true; }} />
+        {/if}
+      {/if}
       {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </div>
     {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}
@@ -118,6 +164,18 @@
     <div class="actions">
       <button type="button" onclick={() => (deleting = false)}>Cancel</button>
       <button class="danger" disabled={busy}>Delete</button>
+    </div>
+  </form>
+</Modal>
+
+<Modal bind:open={removingEncoded} title="Delete encoded copy">
+  <form onsubmit={confirmRemoveEncoded}>
+    <p>Delete the encoded copy of <strong>{movie?.title}{movie?.year ? ` (${movie.year})` : ''}</strong>?</p>
+    <p class="muted small">Only the encoded file in the video folder is deleted; the original stays in Radarr. This can't be undone.</p>
+    {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (removingEncoded = false)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete encoded copy</button>
     </div>
   </form>
 </Modal>

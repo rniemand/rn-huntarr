@@ -79,6 +79,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("album_id");
 
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("app");
+
                     b.Property<int>("ArtistId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("artist_id");
@@ -111,6 +116,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<string>("OutputPath")
                         .HasColumnType("TEXT")
                         .HasColumnName("output_path");
+
+                    b.Property<long?>("Position")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("position");
 
                     b.Property<string>("Quality")
                         .IsRequired()
@@ -286,6 +295,26 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("trusted_proxies");
+
+                    b.Property<bool>("VideoEncodingRadarr")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_encoding_radarr");
+
+                    b.Property<bool>("VideoEncodingSonarr")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_encoding_sonarr");
+
+                    b.Property<string>("VideoPresetRadarr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("video_preset_radarr");
+
+                    b.Property<string>("VideoPresetSonarr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("video_preset_sonarr");
 
                     b.HasKey("Id");
 

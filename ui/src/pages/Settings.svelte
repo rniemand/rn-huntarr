@@ -30,10 +30,16 @@
     encoding_quality: string;
     encoding_backup: boolean;
     encoding_auto: boolean;
+    video_encoding_sonarr: boolean;
+    video_preset_sonarr: string;
+    video_encoding_radarr: boolean;
+    video_preset_radarr: string;
   }
   interface EncodingStatus {
     ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
     formats: { key: string; label: string; extension: string; qualities: { key: string; label: string }[] }[];
+    hand_brake: string | null; video_dir: string; video_writable: boolean;
+    presets: { category: string; name: string; description: string; container: string }[];
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
@@ -98,7 +104,8 @@
   const tabOf: Record<string, Tab> = Object.fromEntries([
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ['tmdb_api_key', 'discover'],
-    ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto'].map((k) => [k, 'encoding']),
+    ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'video_encoding_sonarr', 'video_preset_sonarr',
+      'video_encoding_radarr', 'video_preset_radarr'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -125,6 +132,22 @@
       help: 'The quality preset for the chosen format.',
       options: formatOf(draft?.encoding_format)?.qualities.map((q) => [q.key, q.label] as [string, string]) ?? [[draft?.encoding_quality ?? '', draft?.encoding_quality ?? '']] },
   ]);
+  // VENC-01/03: per app, on or off and one of HandBrake's presets (the list comes from the HandBrakeCLI RnHuntarr runs).
+  const presetOf = (name: string | undefined) => encodingStatus?.presets.find((p) => p.name === name);
+  const presetOptions = (current: string | undefined): [string, string][] => {
+    const list = (encodingStatus?.presets ?? []).map((p) => [p.name, `${p.category}: ${p.name}`] as [string, string]);
+    return current && !list.some(([v]) => v === current) ? [[current, current], ...list] : list;
+  };
+  const videoFields = (app: 'sonarr' | 'radarr', what: string): Field<Key>[] => [
+    { key: `video_encoding_${app}`, label: `Encode ${what}`, type: 'bool',
+      help: `Lets you encode ${what} with HandBrake to the video folder, from the library pages, and shows the Encoder queue in the menu. The originals are left as they are.` },
+    { key: `video_preset_${app}`, label: 'Preset', type: 'select',
+      help: presetOf(draft?.[`video_preset_${app}`])?.description || 'The HandBrake preset files are encoded with.',
+      options: presetOptions(draft?.[`video_preset_${app}`]) },
+  ];
+  const sonarrVideo = $derived(videoFields('sonarr', 'Sonarr episodes'));
+  const radarrVideo = $derived(videoFields('radarr', 'Radarr movies'));
+
   // A new format starts at its first (default) quality.
   $effect(() => {
     const format = formatOf(draft?.encoding_format);
@@ -302,6 +325,23 @@
     <fieldset class="card">
       <legend>Automatic</legend>
       <SearchFields fields={encodingAuto} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+    <fieldset class="card">
+      <legend>Video (Sonarr, Radarr)</legend>
+      <p class="muted small">Encode Sonarr episodes and Radarr movies with HandBrake to the video folder, keeping each file's place below
+        its show or movie folder. The originals are only read: mount Sonarr's and Radarr's folders at the same paths they use (read-only is enough).</p>
+      {#if encodingStatus && !encodingStatus.hand_brake}
+        <p class="warning">HandBrakeCLI isn't installed, so episodes and movies can't be encoded. The Docker image includes it; elsewhere, install it or set HANDBRAKE_PATH.</p>
+      {:else if encodingStatus}
+        <p class="muted small">{encodingStatus.hand_brake}</p>
+      {/if}
+      {#if encodingStatus}
+        <p class="small" class:muted={encodingStatus.video_writable} class:warning={!encodingStatus.video_writable}>
+          Video folder: {encodingStatus.video_dir}{encodingStatus.video_writable ? '' : ' (not writable: mount a folder there, read-write)'}
+        </p>
+      {/if}
+      <SearchFields fields={sonarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     </div>
 

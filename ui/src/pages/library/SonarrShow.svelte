@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, get, message } from '../../lib/api';
+  import { api, get, post, message } from '../../lib/api';
+  import { encoding } from '../../lib/encoding.svelte';
   import { bySeason, cover, gb, type ArrImage } from '../../lib/library';
   import { navigate } from '../../lib/router.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -33,6 +34,22 @@
     if (!st) return "The show's folder and every file in it";
     return `${st.episode_file_count} episode files${st.size_on_disk ? ` (${gb(st.size_on_disk)})` : ''} and the show's folder`;
   });
+
+  // VENC-02: encode every downloaded episode of a season, from its tile.
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  let encodingSeason = $state<number | null>(null);
+  async function encodeSeason(s: Season) {
+    const what = s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`;
+    encodingSeason = s.season_number;
+    try {
+      const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/seasons/${s.season_number}/encode`);
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.` };
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      encodingSeason = null;
+    }
+  }
 
   // LIB-27: remove the show from Sonarr and delete its files from disk, after a confirmation; then back to the library.
   let deleting = $state(false);
@@ -69,12 +86,22 @@
     {#if series.overview}<p class="overview">{series.overview}</p>{/if}
   </LibraryHead>
   <div class="section-head"><h2>Seasons</h2><UnmonitoredToggle /></div>
+  {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="gallery small-tiles">
     {#each visible(seasons) as s (s.season_number)}
-      <PosterTile href={`/sonarr/${id}/${series.id}/${s.season_number}`} src={cover(id, s.images, 'poster') ?? poster}
-        title={s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`}
-        subtitle={s.statistics ? `${s.statistics.episode_file_count} / ${s.statistics.total_episode_count} episodes` : ''}
-        badge={s.monitored ? null : ['Unmonitored', 'warn']} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
+      {@const name = s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`}
+      <div class="season">
+        <PosterTile href={`/sonarr/${id}/${series.id}/${s.season_number}`} src={cover(id, s.images, 'poster') ?? poster}
+          title={name}
+          subtitle={s.statistics ? `${s.statistics.episode_file_count} / ${s.statistics.total_episode_count} episodes` : ''}
+          badge={s.monitored ? null : ['Unmonitored', 'warn']} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
+        {#if encoding.sonarr && s.statistics?.episode_file_count}
+          <div class="icon-row tight">
+            <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode every downloaded episode of ${name}`}
+              busy={encodingSeason === s.season_number} onclick={() => encodeSeason(s)} />
+          </div>
+        {/if}
+      </div>
     {/each}
   </div>
 {/if}
@@ -90,3 +117,7 @@
     </div>
   </form>
 </Modal>
+
+<style>
+  .season { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+</style>

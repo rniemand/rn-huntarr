@@ -40,6 +40,9 @@ dashboard. It runs as a single small Docker container.
          # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
          #                              # (drop :ro to re-encode tracks, see Encoding below)
          # - /path/to/backup:/backup    # optional: originals kept before encoding, when backups are on
+         # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders, at the paths they use,
+         # - /path/to/movies:/movies:ro #   to download episodes and movies and encode them (see Video encoding)
+         # - /path/to/encoded:/video    # optional: where encoded episodes and movies go (tv/ and movies/ inside)
        environment:
          - TZ=Europe/London   # your time zone: logs, hourly caps and schedules use it
          - PUID=1000          # owner of ./config; the app never runs as root
@@ -166,6 +169,7 @@ Everything is configured in the UI and saved in `./config`; there are no config 
 | `PUID` / `PGID` | `1000` | User and group that own `./config`. The app never runs as root. |
 | `PORT` | `9705` | Port the app listens on inside the container. |
 | `BACKUP_DIR` | `/backup` | Where originals are kept before encoding, when backups are on. Mount a folder there. |
+| `VIDEO_DIR` | `/video` | Where encoded Sonarr and Radarr files go, in its `tv` and `movies` folders. Mount a folder there. |
 
 Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as `./config` is already writable by
 that user. The image has a `/ping` health check.
@@ -227,6 +231,33 @@ is the original moved to the backup (or deleted) and the new file put in its pla
 asked to rescan its folder so it picks up the new files. Queue an album with the **Encode** button on its page.
 Opus and Ogg files don't keep embedded cover art, and AAC (.m4a) files lose MusicBrainz ID tags (Lidarr then
 matches them by name and track number).
+
+#### Video encoding (Sonarr, Radarr)
+
+Sonarr and Radarr files are encoded with [HandBrake](https://handbrake.fr/) (HandBrakeCLI, in the Docker image) to a
+separate output folder. The originals are only read, never changed, and Sonarr and Radarr don't see the encoded copies.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Encode Sonarr episodes / Encode Radarr movies | off | Allows encoding that app's files and shows the **Encoder** queue in the menu. |
+| Preset | Fast 1080p30 | One of HandBrake's built-in presets, set for each app. The list comes from the HandBrakeCLI in the image. |
+
+What you need:
+
+- **Sonarr's and Radarr's media folders mounted**, at the same paths those apps use (read-only is enough), e.g.
+  `/path/to/tv:/tv:ro` if Sonarr sees `/tv/Show/Season 1/…`.
+- **An output folder** mounted at `/video` (`/path/to/encoded:/video`), writable by `PUID`/`PGID`. RnHuntarr makes
+  `tv` and `movies` folders in it and keeps each file's place below its show or movie folder:
+  `/tv/Show/Season 1/Show - S01E01.mkv` is encoded to `/video/tv/Show/Season 1/Show - S01E01.mp4`
+  (`.mkv` for HandBrake's Matroska and Production presets).
+
+Queue an episode, a whole season (from the show page or the season page) or a movie with its **Encode** button. An
+episode or movie with an encoded copy shows an **Encoded** badge, with buttons to download the original or the
+encoded file and to delete the encoded copy. To encode a file again, delete its encoded copy first.
+
+On the **Encoder** page, any waiting file can be held (skipped until you resume it) and the queue can be reordered by
+dragging rows or with the move-to-top and move-to-bottom buttons. Holding the file that's encoding stops it; it starts
+again from the beginning when resumed.
 
 ### Refresh intervals
 

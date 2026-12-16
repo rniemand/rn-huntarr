@@ -7,11 +7,13 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
+  import { encoding } from '../../lib/encoding.svelte';
 
   // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size. LIB-17: an interactive search, picking the release to grab.
   interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
   interface Series { id: number; title: string; seasons: Season[] | null; images: ArrImage[] | null; link: string | null }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean; quality: string | null; size: number | null }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; air_date_utc: string | null; has_file: boolean; monitored: boolean; quality: string | null; size: number | null;
+    episode_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null } // VENC-05
 
   let { id, seriesId, season }: { id: string; seriesId: string; season: string } = $props();
   let series = $state<Series | null>(null);
@@ -45,6 +47,40 @@
 
   let picking = $state<ReleaseSearch | null>(null);
 
+  // VENC-02: encode one episode or the whole season to the video folder; VENC-05/06: download either file, delete the encoded one.
+  let encodingBusy = $state<Record<string, boolean>>({});
+  async function encode(key: string, url: string, what: string) {
+    encodingBusy[key] = true;
+    try {
+      const r = await post<{ queued: number }>(url);
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.` };
+      await loadEpisodes();
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      delete encodingBusy[key];
+    }
+  }
+  const fileUrl = (e: Episode) => `/api/instances/${id}/videofiles/${e.episode_file_id}`;
+  const encodeLabel: Record<string, string> = { queued: 'Queued to encode', running: 'Encoding', held: 'Encode held' };
+
+  let removingEncoded = $state<Episode | null>(null);
+  async function confirmRemoveEncoded(event: SubmitEvent) {
+    event.preventDefault();
+    if (!removingEncoded) return;
+    busy = true;
+    try {
+      await api('DELETE', `${fileUrl(removingEncoded)}/encoded`);
+      note = { ok: true, text: `Deleted the encoded copy of ${code(removingEncoded)}.` };
+      removingEncoded = null;
+      await loadEpisodes();
+    } catch (err) {
+      deleteError = message(err);
+    } finally {
+      busy = false;
+    }
+  }
+
   let deleting = $state<Episode | null>(null);
   let deleteError = $state('');
   let busy = $state(false);
@@ -77,6 +113,10 @@
     <div class="facts">
       <span class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</span>
       {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}
+      {#if encoding.sonarr && episodes.some((e) => e.has_file && !e.encoded && !e.encoding)}
+        <IconButton icon={icons.encodeVideo} text="Encode season" label={`Encode every downloaded episode of ${title}`} busy={encodingBusy.season}
+          onclick={() => encode('season', `/api/instances/${id}/series/${seriesId}/seasons/${season}/encode`, title)} />
+      {/if}
     </div>
   </LibraryHead>
   {@const others = bySeason(series.seasons)}
@@ -101,7 +141,8 @@
             <td class="primary">{e.title ?? ''}</td>
             <td class="muted">{date(e.air_date_utc)}</td>
             <td><span class="badge {tone}">{label}</span></td>
-            <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}</td>
+            <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}
+              {#if e.encoded}<span class="badge good">Encoded</span>{:else if e.encoding}<span class="badge warn">{encodeLabel[e.encoding]}</span>{/if}</td>
             <td class="full">
               <div class="icon-row tight">
                 <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
@@ -109,6 +150,18 @@
                 <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${code(e)}: pick the release`} onclick={() => (picking = { url: `/api/instances/${id}/episodes/${e.id}/releases`, title: `${series?.title ?? ''} ${code(e)}`, what: code(e) })} />
                 <IconButton plain icon={icons.trash} text="Delete" label={`Delete the file for ${code(e)}`} tone="danger" disabled={!e.has_file}
                   onclick={() => { deleteError = ''; deleting = e; }} />
+                {#if e.has_file}
+                  <IconButton plain icon={icons.saveFile} text="Download" label={`Download the file for ${code(e)}`} href={`${fileUrl(e)}/download`} />
+                  {#if encoding.sonarr && !e.encoded && !e.encoding}
+                    <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode ${code(e)}`} busy={encodingBusy[e.id]}
+                      onclick={() => encode(String(e.id), `${fileUrl(e)}/encode`, code(e))} />
+                  {/if}
+                  {#if e.encoded}
+                    <IconButton plain icon={icons.download} text="Encoded" label={`Download the encoded copy of ${code(e)}`} href={`${fileUrl(e)}/download?encoded=true`} />
+                    <IconButton plain icon={icons.trash} text="Delete encoded" label={`Delete the encoded copy of ${code(e)}`} tone="danger"
+                      onclick={() => { deleteError = ''; removingEncoded = e; }} />
+                  {/if}
+                {/if}
               </div>
             </td>
           </tr>
@@ -130,6 +183,18 @@
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
       <button class="danger" disabled={busy}>Delete</button>
+    </div>
+  </form>
+</Modal>
+
+<Modal bind:open={() => removingEncoded !== null, (v) => { if (!v) removingEncoded = null; }} title="Delete encoded copy">
+  <form onsubmit={confirmRemoveEncoded}>
+    <p>Delete the encoded copy of <strong>{series?.title} {removingEncoded ? code(removingEncoded) : ''}</strong>?</p>
+    <p class="muted small">Only the encoded file in the video folder is deleted; the original stays in Sonarr. This can't be undone.</p>
+    {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (removingEncoded = null)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete encoded copy</button>
     </div>
   </form>
 </Modal>

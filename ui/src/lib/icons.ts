@@ -55,3 +55,7 @@ export { default as add } from 'bootstrap-icons/icons/plus-lg.svg?url';
 export { default as encoder } from 'bootstrap-icons/icons/cpu.svg?url';
 export { default as encode } from 'bootstrap-icons/icons/file-earmark-music.svg?url';
 export { default as restore } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';
+export { default as encodeVideo } from 'bootstrap-icons/icons/file-earmark-play.svg?url'; // VENC-02
+export { default as moveTop } from 'bootstrap-icons/icons/chevron-bar-up.svg?url'; // VENC-08
+export { default as moveBottom } from 'bootstrap-icons/icons/chevron-bar-down.svg?url';
+export { default as grip } from 'bootstrap-icons/icons/grip-vertical.svg?url';

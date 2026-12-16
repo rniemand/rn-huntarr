@@ -29,8 +29,10 @@ builder.Services.AddSerilog(lc => Logging.Configure(lc, Path.Combine(configDir, 
 
 builder.Services.AddSingleton(new AppPaths(configDir));
 // ENC-04: originals are moved here before encoding when backups are on; a mount of its own in Docker.
+// VENC-04: Sonarr and Radarr files are encoded to VIDEO_DIR's tv and movies folders.
 builder.Services.AddSingleton(new RnHuntarr.Transcode.EncodePaths(Path.GetFullPath(builder.Configuration["BACKUP_DIR"]
-    ?? (builder.Environment.IsDevelopment() ? Path.Combine(configDir, "backup") : "/backup"))));
+    ?? (builder.Environment.IsDevelopment() ? Path.Combine(configDir, "backup") : "/backup")),
+    Path.GetFullPath(builder.Configuration["VIDEO_DIR"] ?? (builder.Environment.IsDevelopment() ? Path.Combine(configDir, "video") : "/video"))));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
 builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
@@ -51,6 +53,7 @@ builder.Services.AddHostedService<DailyPruner>();
 builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Engine.Scheduler>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
+builder.Services.AddSingleton<RnHuntarr.Transcode.HandBrake>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
 builder.Services.AddHostedService<RnHuntarr.Transcode.EncodeWatcher>();
@@ -105,6 +108,7 @@ app.MapSabnzbdEndpoints();
 app.MapProfilarrEndpoints();
 app.MapProwlarrEndpoints();
 app.MapEncodingEndpoints();
+app.MapVideoEndpoints();
 app.MapPages();
 
 app.Run();

@@ -13,11 +13,16 @@ public static class EncodingEndpoints
     public static void MapEncodingEndpoints(this IEndpointRouteBuilder app)
     {
         // What the Encoding settings tab shows: the formats, whether ffmpeg is there and whether the backup folder is writable.
-        app.MapGet("/api/encoding/status", async (Ffmpeg ffmpeg, EncodePaths paths, CancellationToken ct) => new
+        // VENC-03/04: and for video, HandBrake's version and presets and whether the video folder is writable.
+        app.MapGet("/api/encoding/status", async (Ffmpeg ffmpeg, HandBrake handBrake, EncodePaths paths, CancellationToken ct) => new
         {
             Ffmpeg = await ffmpeg.Version(ct),
             BackupDir = paths.BackupDir,
             BackupWritable = Writable(paths.BackupDir),
+            HandBrake = await handBrake.Version(ct),
+            Presets = (await handBrake.Presets(ct)).Select(p => new { p.Category, p.Name, p.Description, p.Container }),
+            VideoDir = paths.VideoDir,
+            VideoWritable = Directory.Exists(paths.VideoDir) && Writable(paths.VideoDir),
             Formats = EncodeFormats.All.Select(f => new
             {
                 Key = f.Key, f.Value.Label, f.Value.Extension,
@@ -32,19 +37,23 @@ public static class EncodingEndpoints
             var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
             var counts = await db.EncodeJobs.GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
             var take = Math.Clamp(limit ?? 200, 0, 1000);
-            var active = await db.EncodeJobs.AsNoTracking().Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running)
-                .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Id).Skip(Skip(activePage, take)).Take(take).ToListAsync(ct);
+            var active = await db.EncodeJobs.AsNoTracking()
+                .Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held)
+                .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).Skip(Skip(activePage, take)).Take(take).ToListAsync(ct);
             var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
                 .OrderByDescending(j => j.FinishedAt).ThenByDescending(j => j.Id).Skip(Skip(recentPage, take)).Take(take).ToListAsync(ct);
             foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped)) j.Command = EncodeFormats.Command(j); // ENC-09
             return new
             {
                 Enabled = settings.EncodingEnabled,
+                Sonarr = settings.VideoEncodingSonarr, // VENC-01
+                Radarr = settings.VideoEncodingRadarr,
                 Format = settings.EncodingFormat, // ENC-11: the artist page offers Encode for albums not in it
                 encoder.Paused,
                 encoder.Progress, // ENC-10
                 Queued = counts.GetValueOrDefault(EncodeStatus.Queued),
                 Running = counts.GetValueOrDefault(EncodeStatus.Running),
+                Held = counts.GetValueOrDefault(EncodeStatus.Held), // VENC-07
                 Finished = Finished.Sum(s => counts.GetValueOrDefault(s)),
                 Active = active,
                 Recent = done,

@@ -17,7 +17,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
-    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null);
+    bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null,
+    bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, SonarrSeriesTitle? Series);
@@ -41,19 +42,22 @@ public sealed record LidarrCalendarAlbum(int Id, int ArtistId, string? ArtistNam
     public static LidarrCalendarAlbum From(LidarrCalendarIn a) =>
         new(a.Id, a.ArtistId, a.Artist?.ArtistName, a.Title, a.AlbumType, a.ReleaseDate, a.Monitored, a.Statistics);
 }
-public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality); // same quality shape as Radarr's
+public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality, int SeriesId = 0, int SeasonNumber = 0, string? Path = null,
+    string? RelativePath = null); // same quality shape as Radarr's
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
-public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality);
+public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null, string? RelativePath = null);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null);
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
-    bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null)
+    bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
+    int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null) // VENC-05
 {
-    public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status, m.Studio, m.Monitored, m.HasFile,
-        m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images);
+    public static RadarrMovie From(RadarrMovieIn m, Transcode.EncodePaths paths) => new(m.Id, m.Title, m.Year, m.Status, m.Studio, m.Monitored,
+        m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
+        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && paths.EncodedFor(ArrApp.Radarr, f.Path, f.RelativePath) is not null);
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -163,14 +167,19 @@ public static partial class LibraryEndpoints
             }));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                // LIB-14: each episode's file quality and size, from the series' episode files.
+                // LIB-14: each episode's file quality and size, from the series' episode files. VENC-05: and whether it's encoded.
                 var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct);
                 var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).ToDictionary(f => f.Id);
+                var jobs = await EncodeJobs(db, id, ct);
                 return Results.Ok((await episodes)
-                    .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with { Quality = f.Quality?.Quality?.Name, Size = f.Size } : e)
+                    .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
+                    {
+                        Quality = f.Quality?.Quality?.Name, Size = f.Size,
+                        Encoded = paths.EncodedFor(ArrApp.Sonarr, f.Path, f.RelativePath) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
+                    } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
             }));
 
@@ -197,17 +206,21 @@ public static partial class LibraryEndpoints
             });
         });
 
-        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<RadarrMovieIn>>("movie", ct)).Select(RadarrMovie.From)
+                Results.Ok((await client.Get<List<RadarrMovieIn>>("movie", ct)).Select(m => RadarrMovie.From(m, paths))
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList())));
 
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
                 var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
-                return Results.Ok(RadarrMovie.From(movie) with { Link = Link(instance, "movie", movie.TitleSlug) });
+                return Results.Ok(RadarrMovie.From(movie, paths) with
+                {
+                    Link = Link(instance, "movie", movie.TitleSlug),
+                    Encoding = movie.MovieFile is { } f ? (await EncodeJobs(db, id, ct)).GetValueOrDefault(f.Id) : null,
+                });
             }));
 
         app.MapGet("/api/instances/{id:guid}/artists", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
@@ -790,6 +803,13 @@ public static partial class LibraryEndpoints
         await client.WaitForCommand(await client.PostCommand(command, ct), 1, 180, ct) == CommandOutcome.Failed
             ? Results.Json(new { error = "The search failed; see the *arr's logs." }, statusCode: StatusCodes.Status502BadGateway)
             : Results.NoContent();
+
+    /// <summary>VENC-05: the instance's files waiting or encoding now, by file id.</summary>
+    private static async Task<Dictionary<int, EncodeStatus?>> EncodeJobs(HuntarrDb db, Guid id, CancellationToken ct) =>
+        (await db.EncodeJobs.AsNoTracking()
+            .Where(j => j.InstanceId == id && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
+            .Select(j => new { j.TrackFileId, j.Status }).ToListAsync(ct))
+        .DistinctBy(j => j.TrackFileId).ToDictionary(j => j.TrackFileId, j => (EncodeStatus?)j.Status); // a file is queued once (EnqueueVideo)
 
     internal static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
         Func<ArrClient, Instance, Task<IResult>> action, bool cache = false)

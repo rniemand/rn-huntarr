@@ -25,7 +25,7 @@
   const load = () => loadEncoding(PAGE_SIZE, activePage, recentPage).then((q) => {
     queue = q;
     error = '';
-    activePage = Math.min(activePage, pagesOf(q.queued + q.running));
+    activePage = Math.min(activePage, pagesOf(q.queued + q.running + q.held));
     recentPage = Math.min(recentPage, pagesOf(q.finished));
   }).catch((e) => (error = message(e)));
   $effect(() => { activePage; recentPage; load(); }); // a page change loads at once
@@ -55,8 +55,23 @@
   const file = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const folder = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? '';
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
-  const tone: Record<EncodeJob['status'], string> = { queued: 'muted', running: 'warn', done: 'good', skipped: 'muted', failed: 'bad', cancelled: 'muted', restored: 'muted' };
-  const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored' };
+  const tone: Record<EncodeJob['status'], string> = { queued: 'muted', running: 'warn', done: 'good', skipped: 'muted', failed: 'bad', cancelled: 'muted', restored: 'muted', held: 'warn' };
+  const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored', held: 'Held' };
+  // The library page a file came from: its Lidarr album, Sonarr season (VENC-02: album_id is the season) or Radarr movie.
+  const pageOf = (j: EncodeJob) => j.app === 'radarr' ? `/radarr/${j.instance_id}/${j.artist_id}` : `/${j.app}/${j.instance_id}/${j.artist_id}/${j.album_id}`;
+  const toLabel = (j: EncodeJob) => (j.app === 'lidarr' ? `${j.format.toUpperCase()} ${j.quality}` : `${j.quality} (${j.format.toUpperCase()})`);
+
+  // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
+  const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
+  const waitingIndex = (j: EncodeJob) => (activePage - 1) * PAGE_SIZE + (queue?.active.indexOf(j) ?? 0) - (queue?.running ?? 0);
+  const move = (j: EncodeJob, index: number) => act(() => post(`/api/encoding/jobs/${j.id}/move`, { index }));
+  let dragging = $state<EncodeJob | null>(null);
+  let over = $state<number | null>(null);
+  function drop(target: EncodeJob) {
+    const from = dragging;
+    (dragging = null), (over = null);
+    if (from && from.id !== target.id) move(from, waitingIndex(target));
+  }
   const sizes = (j: EncodeJob) => (j.size_before && j.size_after ? `${bytes(j.size_before)} → ${bytes(j.size_after)}` : '');
 </script>
 
@@ -74,14 +89,14 @@
 {:else if !queue}
   <p class="muted">Loading…</p>
 {:else}
-  {#if !queue.enabled}
+  {#if !queue.enabled && !queue.sonarr && !queue.radarr}
     <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings">Settings → Encoding</a>.</p>
   {/if}
   <section class="card">
     <div class="head">
       <h2>Queue</h2>
       <span class="muted small" role="status">
-        {queue.queued + queue.running} to encode{queue.paused ? ' · paused' : ''}
+        {total} to encode{queue.held ? ` (${queue.held} held)` : ''}{queue.paused ? ' · paused' : ''}
       </span>
       <div class="actions">
         {#if queue.paused}
@@ -89,23 +104,32 @@
         {:else}
           <button type="button" disabled={busy} onclick={() => act(() => post('/api/encoding/pause'))}>Pause</button>
         {/if}
-        <button type="button" class="danger" disabled={busy || queue.queued + queue.running === 0} onclick={() => (cancelling = true)}>Cancel all</button>
+        <button type="button" class="danger" disabled={busy || total === 0} onclick={() => (cancelling = true)}>Cancel all</button>
       </div>
     </div>
     {#if queue.paused}<p class="muted small">Paused: the file encoding now finishes, the rest wait until you resume.</p>{/if}
     {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
     {#if queue.active.length === 0}
-      <p class="muted small">Nothing to encode. Queue an album from its page in the Lidarr library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}.</p>
+      <p class="muted small">Nothing to encode. Queue an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}.</p>
     {:else}
       <div class="table-wrap">
         <table class="small stack">
-          <thead><tr><th>File</th><th>Album folder</th><th>To</th><th>Status</th></tr></thead>
+          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>File</th><th>Folder</th><th>To</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
           <tbody>
             {#each queue.active as j (j.id)}
-              <tr>
+              {@const waiting = j.status !== 'running'}
+              {@const index = waiting ? waitingIndex(j) : -1}
+              <!-- VENC-08: waiting rows drag to a new place; the buttons do the same from the keyboard and on phones. -->
+              <tr draggable={waiting && !busy} class:drop-target={over === j.id && dragging?.id !== j.id} class:dragged={dragging?.id === j.id}
+                ondragstart={(e) => { dragging = j; e.dataTransfer?.setData('text/plain', String(j.id)); }}
+                ondragover={(e) => { if (dragging && waiting) { e.preventDefault(); over = j.id; } }}
+                ondragleave={() => { if (over === j.id) over = null; }}
+                ondrop={(e) => { e.preventDefault(); if (waiting) drop(j); }}
+                ondragend={() => { dragging = null; over = null; }}>
+                <td class="act grip" aria-hidden="true">{#if waiting}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
                 <td class="primary">{file(j.source_path)}{@render command(j)}</td>
-                <td data-label="Folder" class="muted">{folder(j.source_path)}</td>
-                <td data-label="To">{j.format.toUpperCase()} {j.quality}</td>
+                <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
+                <td data-label="To">{toLabel(j)}</td>
                 <td>
                   {#if j.status === 'running' && queue.progress !== null}
                     {@const pct = Math.round(queue.progress * 100)}
@@ -119,12 +143,28 @@
                     <span class="badge {tone[j.status]}">{label[j.status]}</span>
                   {/if}
                 </td>
+                <td class="act">
+                  <div class="icon-row tight">
+                    {#if j.status === 'held'}
+                      <IconButton plain icon={icons.play} text="Resume" label={`Resume ${file(j.source_path)}`} disabled={busy}
+                        onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/release`))} />
+                    {:else}
+                      <IconButton plain icon={icons.pause} text="Hold" label={j.status === 'running' ? `Stop and hold ${file(j.source_path)} (it starts again from the beginning)` : `Hold ${file(j.source_path)}`}
+                        disabled={busy} onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/hold`))} />
+                    {/if}
+                    {#if waiting}
+                      <IconButton plain icon={icons.moveTop} text="Top" label={`Move ${file(j.source_path)} to the top`} disabled={busy || index === 0} onclick={() => move(j, 0)} />
+                      <IconButton plain icon={icons.moveBottom} text="Bottom" label={`Move ${file(j.source_path)} to the bottom`}
+                        disabled={busy || index === queue.queued + queue.held - 1} onclick={() => move(j, queue!.queued + queue!.held - 1)} />
+                    {/if}
+                  </div>
+                </td>
               </tr>
             {/each}
           </tbody>
         </table>
       </div>
-      {#if queue.queued + queue.running > PAGE_SIZE}<Pager bind:page={activePage} pages={pagesOf(queue.queued + queue.running)} />{/if}
+      {#if total > PAGE_SIZE}<Pager bind:page={activePage} pages={pagesOf(total)} />{/if}
     {/if}
   </section>
 
@@ -146,8 +186,7 @@
           <tbody>
             {#each queue.recent as j (j.id)}
               <tr>
-                <td class="primary">{file(j.output_path ?? j.source_path)}<a class="muted block" href={`/lidarr/${j.instance_id}/${j.artist_id}/${j.album_id}`}
-                  title="Open the album in the Lidarr library">{folder(j.source_path)}</a>{@render command(j)}</td>
+                <td class="primary">{file(j.output_path ?? j.source_path)}<a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
                 <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
                 <td data-label="Size">{sizes(j)}</td>
                 <td class="muted">{when(j.finished_at)}</td>
@@ -191,4 +230,8 @@
     white-space: pre-wrap; word-break: break-all; user-select: all; }
   .progress { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 9rem; }
   .progress .bar { flex: 1; margin: 0; }
+  .grip { cursor: grab; color: var(--muted); }
+  tr[draggable='true'] { cursor: grab; }
+  tr.dragged { opacity: 0.5; }
+  tr.drop-target td { box-shadow: inset 0 2px 0 var(--accent); }
 </style>

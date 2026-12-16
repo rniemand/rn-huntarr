@@ -6,13 +6,39 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Transcode;
 
 /// <summary>ENC-04: where originals are kept: the same path below the backup folder (BACKUP_DIR, /backup in Docker).</summary>
-public sealed record EncodePaths(string BackupDir)
+/// <summary>VENC-04: and where Sonarr and Radarr files are encoded to (VIDEO_DIR, /video in Docker): its tv and movies folders.</summary>
+public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 {
+    public static readonly string[] Containers = ["mp4", "mkv"];
+
     public string BackupFor(string source)
     {
         var full = Path.GetFullPath(source);
         return Path.Combine(BackupDir, Path.GetRelativePath(Path.GetPathRoot(full)!, full));
     }
+
+    public string VideoRoot(ArrApp app) => Path.Combine(VideoDir, app == ArrApp.Sonarr ? "tv" : "movies");
+
+    /// <summary>
+    /// VENC-04: where a file's encoded copy goes, without its extension: the show's or movie's folder name, then the file's path
+    /// below that folder as the *arr gives it (<paramref name="relativePath"/>, "Season 1/Show - S01E01.mkv"). Null when it would land outside.
+    /// </summary>
+    public string? VideoBase(ArrApp app, string? path, string? relativePath)
+    {
+        if (string.IsNullOrEmpty(path) || VideoDir.Length == 0) return null;
+        var full = path.Replace('\\', '/');
+        var rel = (relativePath ?? "").Replace('\\', '/').TrimStart('/');
+        if (rel.Length == 0 || !full.EndsWith("/" + rel, StringComparison.Ordinal)) rel = Path.GetFileName(full);
+        var folder = Path.GetFileName(full[..^rel.Length].TrimEnd('/'));
+        if (folder.Length == 0) return null;
+        var root = Path.GetFullPath(VideoRoot(app));
+        var target = Path.GetFullPath(Path.Combine(root, folder, Path.ChangeExtension(rel, null)));
+        return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? target : null;
+    }
+
+    /// <summary>VENC-05: the encoded copy of a file, if there is one (in any container a preset writes).</summary>
+    public string? EncodedFor(ArrApp app, string? path, string? relativePath) =>
+        VideoBase(app, path, relativePath) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(File.Exists) : null;
 }
 
 /// <summary>
@@ -20,12 +46,14 @@ public sealed record EncodePaths(string BackupDir)
 /// Each file is encoded to a hidden temp file beside it; only once that succeeded is the original moved to the backup
 /// folder (or deleted) and the temp file put in its place. When an album has nothing left queued, Lidarr rescans its folders.
 /// </summary>
-public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
+public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
     ILogger<Encoder> log) : BackgroundService
 {
     private readonly SemaphoreSlim _wake = new(0);
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
     private CancellationTokenSource? _current;
+    private long _currentId;
+    private bool _holdCurrent;
 
     /// <summary>ENC-10: how far the file encoding now is, 0–1; null when nothing is encoding or its length is unknown.</summary>
     public double? Progress { get; private set; }
@@ -50,7 +78,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
     public async Task<int> CancelAll(HuntarrDb db, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var n = await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued).ExecuteUpdateAsync(s => s
+        var n = await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.Status, EncodeStatus.Cancelled).SetProperty(j => j.Message, "Cancelled.").SetProperty(j => j.FinishedAt, now), ct);
         _current?.Cancel();
         return n;
@@ -69,7 +97,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         var filePaths = candidates.Select(f => f.Path).ToList();
         var skip = (await db.EncodeJobs.AsNoTracking()
             .Where(j => j.InstanceId == instanceId
-                && (((j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running) && ids.Contains(j.TrackFileId))
+                && (((j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held) && ids.Contains(j.TrackFileId))
                     || (j.Status == EncodeStatus.Done && filePaths.Contains(j.OutputPath))
                     || (j.Status == EncodeStatus.Skipped && j.Format == s.EncodingFormat && filePaths.Contains(j.SourcePath))))
             .Select(j => new { j.Status, j.TrackFileId, j.SourcePath, j.OutputPath }).ToListAsync(ct))
@@ -85,6 +113,78 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         await db.SaveChangesAsync(ct);
         if (jobs.Count > 0) Wake();
         return jobs.Count;
+    }
+
+    /// <summary>
+    /// VENC-02: queues Sonarr episode files or Radarr movie files to encode with <paramref name="preset"/>, skipping files already
+    /// in the queue and files already encoded. Returns how many were queued.
+    /// </summary>
+    public async Task<int> EnqueueVideo(HuntarrDb db, Guid instanceId, ArrApp app, IEnumerable<VideoFile> files, HandBrakePreset preset,
+        CancellationToken ct)
+    {
+        var list = files.Where(f => !string.IsNullOrEmpty(f.Path)).ToList();
+        var ids = list.Select(f => f.Id).ToList();
+        var active = (await db.EncodeJobs.AsNoTracking()
+            .Where(j => j.InstanceId == instanceId && ids.Contains(j.TrackFileId)
+                && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
+            .Select(j => j.TrackFileId).ToListAsync(ct)).ToHashSet();
+        var now = clock.GetUtcNow().UtcDateTime;
+        var jobs = list.Where(f => !active.Contains(f.Id) && paths.EncodedFor(app, f.Path, f.RelativePath) is null)
+            .Select(f => (File: f, Base: paths.VideoBase(app, f.Path, f.RelativePath)))
+            .Where(f => f.Base is not null)
+            .Select(f => new EncodeJob
+            {
+                InstanceId = instanceId, App = app, ArtistId = f.File.MediaId, AlbumId = f.File.Season, TrackFileId = f.File.Id,
+                SourcePath = f.File.Path!, OutputPath = $"{f.Base}.{preset.Container}", Format = preset.Container, Quality = preset.Name,
+                Status = EncodeStatus.Queued, CreatedAt = now,
+            }).ToList();
+        db.EncodeJobs.AddRange(jobs);
+        await db.SaveChangesAsync(ct);
+        if (jobs.Count > 0) Wake();
+        return jobs.Count;
+    }
+
+    /// <summary>VENC-07: holds a queued file, or stops the one encoding now and holds it (to start again from scratch). False when it can't be held.</summary>
+    public async Task<bool> Hold(HuntarrDb db, EncodeJob job, CancellationToken ct)
+    {
+        if (job.Status == EncodeStatus.Queued)
+        {
+            job.Status = EncodeStatus.Held;
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        if (job.Status != EncodeStatus.Running || _currentId != job.Id || _current is not { } current) return false;
+        _holdCurrent = true;
+        current.Cancel();
+        return true;
+    }
+
+    /// <summary>VENC-07: puts a held file back in the queue, where it was.</summary>
+    public async Task<bool> Release(HuntarrDb db, EncodeJob job, CancellationToken ct)
+    {
+        if (job.Status != EncodeStatus.Held) return false;
+        job.Status = EncodeStatus.Queued;
+        await db.SaveChangesAsync(ct);
+        Wake();
+        return true;
+    }
+
+    /// <summary>
+    /// VENC-08: moves a waiting (queued or held) file to <paramref name="index"/> among the waiting files, 0 first. The waiting files
+    /// swap their existing sort keys, so files queued later still go last. False when the file isn't waiting.
+    /// </summary>
+    public static async Task<bool> Move(HuntarrDb db, long jobId, int index, CancellationToken ct)
+    {
+        var waiting = await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held)
+            .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).ToListAsync(ct);
+        var job = waiting.Find(j => j.Id == jobId);
+        if (job is null) return false;
+        var keys = waiting.Select(j => j.Position ?? j.Id).ToList();
+        waiting.Remove(job);
+        waiting.Insert(Math.Clamp(index, 0, waiting.Count), job);
+        for (var i = 0; i < waiting.Count; i++) waiting[i].Position = keys[i];
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <summary>ENC-05: puts the original back in place of the encoded file, then has Lidarr rescan. Returns an error, or null.</summary>
@@ -110,6 +210,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        VideoFolders();
         using (var scope = scopes.CreateScope())
         {
             // A file being encoded when RnHuntarr stopped starts again (its original was never touched).
@@ -141,8 +242,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-        var job = settings.EncodingEnabled && !Paused
-            ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued).OrderBy(j => j.Id).FirstOrDefaultAsync(ct)
+        List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled), (ArrApp.Sonarr, settings.VideoEncodingSonarr),
+            (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => a.Item2).Select(a => a.Item1)];
+        var job = apps.Count > 0 && !Paused
+            ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App))
+                .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
             : null;
         if (job is null)
         {
@@ -153,16 +257,21 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         job.Status = EncodeStatus.Running;
         await db.SaveChangesAsync(ct);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _current = cts;
+        (_current, _currentId, _holdCurrent) = (cts, job.Id, false);
         try
         {
-            await Process(job, settings, cts.Token);
+            if (job.App == ArrApp.Lidarr) await Process(job, settings, cts.Token);
+            else await ProcessVideo(job, cts.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             job.Status = EncodeStatus.Queued; // shutting down: encode it again next start
             await db.SaveChangesAsync(CancellationToken.None);
             throw;
+        }
+        catch (OperationCanceledException) when (_holdCurrent)
+        {
+            (job.Status, job.Message) = (EncodeStatus.Held, null); // VENC-07: back in the queue, held
         }
         catch (OperationCanceledException)
         {
@@ -174,16 +283,17 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            (job.Status, job.Message) = (EncodeStatus.Failed, $"{e.Message} Are the music and backup folders mounted read-write?");
+            (job.Status, job.Message) = (EncodeStatus.Failed, job.App == ArrApp.Lidarr
+                ? $"{e.Message} Are the music and backup folders mounted read-write?" : $"{e.Message} Is the video folder mounted read-write?");
         }
         finally
         {
-            (_current, Progress) = (null, null);
+            (_current, _currentId, _holdCurrent, Progress) = (null, 0, false, null);
         }
-        job.FinishedAt = clock.GetUtcNow().UtcDateTime;
+        if (job.Status != EncodeStatus.Held) job.FinishedAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(CancellationToken.None);
         if (job.Status == EncodeStatus.Failed) log.LogWarning("Encoding {Path} failed: {Message}", job.SourcePath, job.Message);
-        if (job.Status == EncodeStatus.Done)
+        if (job.Status == EncodeStatus.Done && job.App == ArrApp.Lidarr)
         {
             log.LogInformation("Encoded {Path} to {Output}", job.SourcePath, job.OutputPath);
             _rescan.GetOrAdd((job.InstanceId, job.AlbumId), _ => new())[Path.GetDirectoryName(job.OutputPath)!] = 0;
@@ -200,7 +310,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
 
     /// <summary>ENC-04: creates the backup folder, each new level with the original's folder mode (not the entrypoint's umask 077),
     /// and checks RnHuntarr can write there.</summary>
-    private static void BackupFolder(string dir, string like)
+    private static void MakeFolder(string dir, string like, string owner = "the backup folder's owner")
     {
         try
         {
@@ -217,7 +327,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         }
         catch (UnauthorizedAccessException)
         {
-            throw NotWritable(dir, "the backup folder's owner");
+            throw NotWritable(dir, owner);
         }
     }
 
@@ -243,7 +353,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         {
             backup = paths.BackupFor(source);
             if (File.Exists(backup)) throw new EncodeException($"A backup already exists at {backup}.");
-            BackupFolder(Path.GetDirectoryName(backup)!, Path.GetDirectoryName(source)!); // fails early, before encoding
+            MakeFolder(Path.GetDirectoryName(backup)!, Path.GetDirectoryName(source)!); // fails early, before encoding
         }
 
         var temp = EncodeFormats.TempFor(source, format);
@@ -283,6 +393,50 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         finally
         {
             if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    /// <summary>
+    /// VENC-02: one Sonarr or Radarr file. HandBrake writes a hidden temp file in the output folder, renamed into place once done;
+    /// the original is only read. Throws <see cref="EncodeException"/> for a failure.
+    /// </summary>
+    internal async Task ProcessVideo(EncodeJob job, CancellationToken ct)
+    {
+        var source = job.SourcePath;
+        var (what, app) = job.App == ArrApp.Sonarr ? ("TV", "Sonarr") : ("movies", "Radarr");
+        if (!File.Exists(source))
+            throw new EncodeException($"RnHuntarr can't find {source}. Mount your {what} folder at the same path {app} uses (read-only is enough).");
+        var output = job.OutputPath ?? throw new EncodeException("This file has no output path.");
+        if (File.Exists(output)) throw new EncodeException($"{Path.GetFileName(output)} is already encoded. Delete the encoded file to encode it again.");
+        var dir = Path.GetDirectoryName(output)!;
+        MakeFolder(dir, Directory.Exists(paths.VideoDir) ? paths.VideoDir : Path.GetDirectoryName(source)!, "the video folder's owner");
+        var temp = Path.Combine(dir, $".{Path.GetFileNameWithoutExtension(output)}.rnh-encoding{Path.GetExtension(output)}");
+        try
+        {
+            job.SizeBefore = new FileInfo(source).Length;
+            Progress = 0;
+            await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format), p => Progress = p, ct);
+            var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
+            if (size == 0) throw new EncodeException("HandBrake wrote no video.");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, output);
+            (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, size, null);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    /// <summary>VENC-04: the video folder's tv and movies folders, made at start with the video folder's own mode, when it's mounted.</summary>
+    private void VideoFolders()
+    {
+        if (paths.VideoDir.Length == 0 || !Directory.Exists(paths.VideoDir)) return;
+        foreach (var app in new[] { ArrApp.Sonarr, ArrApp.Radarr })
+        {
+            try { MakeFolder(paths.VideoRoot(app), paths.VideoDir, "the video folder's owner"); }
+            catch (Exception e) when (e is EncodeException or IOException) { log.LogWarning("Can't make {Dir}: {Error}", paths.VideoRoot(app), e.Message); }
         }
     }
 

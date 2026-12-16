@@ -15,7 +15,7 @@
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
     id: number; title: string; year: number; monitored: boolean; has_file: boolean; is_available: boolean; images: ArrImage[] | null;
-    quality: string | null; size_on_disk: number;
+    quality: string | null; size_on_disk: number; encoded: boolean; // VENC-05
   }
 
   let { id }: { id: string } = $props();
@@ -60,7 +60,7 @@
   <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>
   <div class="gallery">
     {#each shown as m (m.id)}
-      <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={[m.year || null, ...(m.has_file ? [m.quality ?? 'Unknown quality', gb(m.size_on_disk)] : [])].filter(Boolean).join(' · ')} badge={badge(m)} />
+      <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={[m.year || null, ...(m.has_file ? [m.quality ?? 'Unknown quality', gb(m.size_on_disk)] : [])].filter(Boolean).join(' · ')} badge={badge(m)} corner={m.encoded ? 'Encoded' : ''} />
     {/each}
   </div>
   {#if !shown.length}<p class="muted">No movies match.</p>{/if}
