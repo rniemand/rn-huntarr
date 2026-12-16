@@ -55,9 +55,10 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null) // VENC-05
 {
-    public static RadarrMovie From(RadarrMovieIn m, Transcode.EncodePaths paths) => new(m.Id, m.Title, m.Year, m.Status, m.Studio, m.Monitored,
-        m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
-        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && paths.EncodedFor(ArrApp.Radarr, f.Path) is not null);
+    /// <param name="encoded">VENC-05: whether the movie file at a path has an encoded copy.</param>
+    public static RadarrMovie From(RadarrMovieIn m, Func<string?, bool> encoded) => new(m.Id, m.Title, m.Year, m.Status,
+        m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
+        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && encoded(f.Path));
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -208,15 +209,19 @@ public static partial class LibraryEndpoints
 
         app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<RadarrMovieIn>>("movie", ct)).Select(m => RadarrMovie.From(m, paths))
-                    .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList())));
+            {
+                var movies = await client.Get<List<RadarrMovieIn>>("movie", ct);
+                var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
+                return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => paths.VideoBase(ArrApp.Radarr, p) is { } b && copies.Contains(b)))
+                    .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
 
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
                 var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
-                return Results.Ok(RadarrMovie.From(movie, paths) with
+                return Results.Ok(RadarrMovie.From(movie, p => paths.EncodedFor(ArrApp.Radarr, p) is not null) with
                 {
                     Link = Link(instance, "movie", movie.TitleSlug),
                     Encoding = movie.MovieFile is { } f ? (await EncodeJobs(db, id, ct)).GetValueOrDefault(f.Id) : null,

@@ -131,8 +131,8 @@
                 <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
                 <td data-label="To">{toLabel(j)}</td>
                 <td>
-                  {#if j.status === 'running' && queue.progress !== null}
-                    {@const pct = Math.round(queue.progress * 100)}
+                  {#if j.status === 'running' && j.progress !== null}
+                    {@const pct = Math.round(j.progress * 100)}
                     <span class="progress">
                       <span class="bar" role="progressbar" aria-label={`Encoding ${file(j.source_path)}`} aria-valuemin="0" aria-valuemax="100"
                         aria-valuenow={pct}><span style:width={`${pct}%`}></span></span>

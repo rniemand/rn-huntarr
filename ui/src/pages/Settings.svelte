@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { get, post, put, message, ApiError } from '../lib/api';
+  import { api, get, post, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
   import { refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
@@ -36,12 +36,15 @@
     video_preset_radarr: string;
     video_all_audio: boolean;
     video_all_subtitles: boolean;
+    video_keep_smaller: boolean;
+    video_auto_sonarr: boolean;
+    video_auto_radarr: boolean;
   }
   interface EncodingStatus {
     ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
     formats: { key: string; label: string; extension: string; qualities: { key: string; label: string }[] }[];
     hand_brake: string | null; video_dir: string; video_writable: boolean;
-    presets: { category: string; name: string; description: string; container: string }[];
+    presets: { category: string; name: string; description: string; container: string; available: boolean }[];
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
@@ -107,7 +110,8 @@
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ['tmdb_api_key', 'discover'],
     ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'video_encoding_sonarr', 'video_preset_sonarr',
-      'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles'].map((k) => [k, 'encoding']),
+      'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
+      'video_keep_smaller', 'video_auto_sonarr', 'video_auto_radarr'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -136,8 +140,10 @@
   ]);
   // VENC-01/03: per app, on or off and one of HandBrake's presets (the list comes from the HandBrakeCLI RnHuntarr runs).
   const presetOf = (name: string | undefined) => encodingStatus?.presets.find((p) => p.name === name);
+  // VENC-13: hardware presets show only when HandBrake found that GPU encoder (the chosen one stays listed, marked).
   const presetOptions = (current: string | undefined): [string, string][] => {
-    const list = (encodingStatus?.presets ?? []).map((p) => [p.name, `${p.category}: ${p.name}`] as [string, string]);
+    const list = (encodingStatus?.presets ?? []).filter((p) => p.available || p.name === current)
+      .map((p) => [p.name, `${p.category}: ${p.name}${p.available ? '' : ' (no GPU found)'}`] as [string, string]);
     return current && !list.some(([v]) => v === current) ? [[current, current], ...list] : list;
   };
   const videoFields = (app: 'sonarr' | 'radarr', what: string): Field<Key>[] => [
@@ -146,6 +152,8 @@
     { key: `video_preset_${app}`, label: 'Preset', type: 'select',
       help: presetOf(draft?.[`video_preset_${app}`])?.description || 'The HandBrake preset files are encoded with.',
       options: presetOptions(draft?.[`video_preset_${app}`]) },
+    { key: `video_auto_${app}`, label: 'Encode new imports automatically', type: 'bool',
+      help: `Every minute, queue the files ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} imported since the last check. Your existing library is not queued.` },
   ];
   // VENC-09: HandBrake's presets keep one audio track and no subtitles; these keep them all.
   const videoTracks: Field<Key>[] = [
@@ -153,7 +161,40 @@
       help: 'Encode all audio tracks (other languages, commentary), not only the first.' },
     { key: 'video_all_subtitles', label: 'Keep subtitles', type: 'bool',
       help: 'Keep every subtitle track, never burned into the picture. MP4 can\'t hold picture subtitles (Blu-ray PGS): use an MKV preset to keep those.' },
+    { key: 'video_keep_smaller', label: 'Keep only if smaller', type: 'bool',
+      help: 'Discard an encode that comes out no smaller than the original (the file is marked Skipped, and isn\'t queued again with the same preset).' },
   ];
+
+  // VENC-14: encoded copies whose original is gone (upgraded, renamed or deleted in Sonarr or Radarr).
+  let leftovers = $state<{ files: { path: string; size: number }[]; size: number } | null>(null);
+  let leftoverNote = $state<{ ok: boolean; text: string } | null>(null);
+  let leftoverBusy = $state(false);
+  let leftoverConfirm = $state(false);
+  async function findLeftovers() {
+    leftoverBusy = true;
+    try {
+      leftovers = await get('/api/encoding/leftovers');
+      leftoverNote = leftovers!.files.length ? null : { ok: true, text: 'No leftover copies: every encoded file still has its original.' };
+    } catch (e) {
+      leftoverNote = { ok: false, text: message(e) };
+    } finally {
+      leftoverBusy = false;
+    }
+  }
+  async function deleteLeftovers(e: SubmitEvent) {
+    e.preventDefault();
+    leftoverBusy = true;
+    try {
+      const r = await api<{ deleted: number; freed: number }>('DELETE', '/api/encoding/leftovers');
+      leftoverNote = { ok: true, text: `Deleted ${r.deleted} leftover ${r.deleted === 1 ? 'copy' : 'copies'}, freeing ${bytes(r.freed)}.` };
+      leftoverConfirm = false;
+      leftovers = null;
+    } catch (err) {
+      leftoverNote = { ok: false, text: message(err) };
+    } finally {
+      leftoverBusy = false;
+    }
+  }
   const sonarrVideo = $derived(videoFields('sonarr', 'Sonarr episodes'));
   const radarrVideo = $derived(videoFields('radarr', 'Radarr movies'));
 
@@ -352,6 +393,26 @@
       <SearchFields fields={sonarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <SearchFields fields={videoTracks} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <p class="muted small">For a GPU (NVIDIA NVENC or Intel Quick Sync), pass it to the container: HandBrake's hardware presets show up once it finds one.</p>
+    </fieldset>
+    <fieldset class="card">
+      <legend>Leftover copies</legend>
+      <p class="muted small">When Sonarr or Radarr upgrades, renames or deletes a file, its encoded copy stays in the video folder. Find the copies
+        whose original is gone, and delete them (with any folders that leaves empty).</p>
+      <div class="actions">
+        <button type="button" disabled={leftoverBusy} onclick={findLeftovers}>Find leftover copies</button>
+        {#if leftovers?.files.length}
+          <button type="button" class="danger" disabled={leftoverBusy} onclick={() => (leftoverConfirm = true)}>Delete {leftovers.files.length}</button>
+        {/if}
+      </div>
+      {#if leftovers?.files.length}
+        <p class="small">{leftovers.files.length} {leftovers.files.length === 1 ? 'copy' : 'copies'} ({bytes(leftovers.size)}) without an original:</p>
+        <ul class="small muted leftovers">
+          {#each leftovers.files.slice(0, 50) as f (f.path)}<li>{f.path} · {bytes(f.size)}</li>{/each}
+          {#if leftovers.files.length > 50}<li>… and {leftovers.files.length - 50} more</li>{/if}
+        </ul>
+      {/if}
+      {#if leftoverNote}<p class="small" class:error={!leftoverNote.ok} class:ok={leftoverNote.ok} role="status">{leftoverNote.text}</p>{/if}
     </fieldset>
     </div>
 
@@ -430,7 +491,19 @@
   </form>
 </Modal>
 
+<Modal bind:open={leftoverConfirm} title="Delete leftover copies">
+  <form onsubmit={deleteLeftovers}>
+    <p>Delete {leftovers?.files.length ?? 0} encoded {leftovers?.files.length === 1 ? 'copy' : 'copies'} ({bytes(leftovers?.size ?? 0)}) whose original is gone?</p>
+    <p class="muted small">Only copies in the video folder are deleted, never a Sonarr or Radarr file. This can't be undone.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (leftoverConfirm = false)}>Cancel</button>
+      <button class="danger" disabled={leftoverBusy}>Delete copies</button>
+    </div>
+  </form>
+</Modal>
+
 <style>
+  .leftovers { max-height: 14rem; overflow: auto; padding-left: 1.2rem; word-break: break-all; }
   .settings { gap: 1rem; max-width: 60rem; }
   .panel:not([hidden]) { display: grid; gap: 1rem; }
   .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom)); /* MOB-20 */ border-top: 1px solid var(--border); }

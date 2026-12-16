@@ -20,7 +20,11 @@ public static class EncodingEndpoints
             BackupDir = paths.BackupDir,
             BackupWritable = Writable(paths.BackupDir),
             HandBrake = await handBrake.Version(ct),
-            Presets = (await handBrake.Presets(ct)).Select(p => new { p.Category, p.Name, p.Description, p.Container }),
+            // VENC-13: a hardware preset is available only when HandBrake found that encoder (GPU passed to the container)
+            Presets = await handBrake.HardwareEncoders(ct) is var hardware
+                ? (await handBrake.Presets(ct)).Select(p => new { p.Category, p.Name, p.Description, p.Container,
+                    Available = p.Hardware is null || hardware.Contains(p.Hardware) })
+                : null,
             VideoDir = paths.VideoDir,
             VideoWritable = Directory.Exists(paths.VideoDir) && Writable(paths.VideoDir),
             Formats = EncodeFormats.All.Select(f => new
@@ -42,7 +46,8 @@ public static class EncodingEndpoints
                 .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).Skip(Skip(activePage, take)).Take(take).ToListAsync(ct);
             var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
                 .OrderByDescending(j => j.FinishedAt).ThenByDescending(j => j.Id).Skip(Skip(recentPage, take)).Take(take).ToListAsync(ct);
-            foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped)) j.Command = EncodeFormats.Command(j); // ENC-09
+            foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped || j.App != ArrApp.Lidarr)) j.Command = EncodeFormats.Command(j); // ENC-09
+            foreach (var j in active.Where(j => j.Status == EncodeStatus.Running)) j.Progress = encoder.ProgressOf(j.Id); // VENC-10
             return new
             {
                 Enabled = settings.EncodingEnabled,

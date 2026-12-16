@@ -73,6 +73,11 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>VENC-09: keep every audio track and every subtitle track (HandBrake's presets keep one audio track and no subtitles).</summary>
     public bool VideoAllAudio { get; set; } = true;
     public bool VideoAllSubtitles { get; set; } = true;
+    /// <summary>VENC-11: discard an encode that came out no smaller than its original.</summary>
+    public bool VideoKeepSmaller { get; set; } = true;
+    /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>
+    public bool VideoAutoSonarr { get; set; }
+    public bool VideoAutoRadarr { get; set; }
 
     internal const string RangeMsg = "Must be between {1} and {2}.";
     internal const string MinMsg = "Must be at least {1}.";

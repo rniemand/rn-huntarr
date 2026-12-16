@@ -38,4 +38,6 @@ public sealed class EncodeJob
     public DateTime? FinishedAt { get; set; }
     /// <summary>ENC-09: the ffmpeg command line, filled in for the queue API (not stored).</summary>
     [NotMapped] public string? Command { get; set; }
+    /// <summary>VENC-10: how far it is, 0–1, while it encodes (audio and video encode side by side), for the queue API.</summary>
+    [NotMapped] public double? Progress { get; set; }
 }

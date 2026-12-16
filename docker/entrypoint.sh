@@ -11,6 +11,12 @@ if [ "$(id -u)" = "0" ]; then
     mkdir -p /config
     chown -R "$PUID:$PGID" /config
     chmod -R go-rwx /config
+    # VENC-13: keep the groups of GPU devices passed in (/dev/dri for Intel Quick Sync), so the app can still open them.
+    # Never root's group (0), whatever the devices' owner.
+    GPU_GROUPS=$(stat -c %g /dev/dri/card* /dev/dri/renderD* 2>/dev/null | grep -vx 0 | sort -un | paste -sd, -)
+    if [ -n "$GPU_GROUPS" ]; then
+        exec setpriv --reuid="$PUID" --regid="$PGID" --groups="$GPU_GROUPS" "$@"
+    fi
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
 fi
 

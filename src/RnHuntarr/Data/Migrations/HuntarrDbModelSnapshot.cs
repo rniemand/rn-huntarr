@@ -308,6 +308,14 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_all_subtitles");
 
+                    b.Property<bool>("VideoAutoRadarr")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_auto_radarr");
+
+                    b.Property<bool>("VideoAutoSonarr")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_auto_sonarr");
+
                     b.Property<bool>("VideoEncodingRadarr")
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_encoding_radarr");
@@ -315,6 +323,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("VideoEncodingSonarr")
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_encoding_sonarr");
+
+                    b.Property<bool>("VideoKeepSmaller")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_keep_smaller");
 
                     b.Property<string>("VideoPresetRadarr")
                         .IsRequired()

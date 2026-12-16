@@ -36,13 +36,16 @@ public static class VideoEndpoints
                 ArrClientFactory arr, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                if (await File(client, instance.App, fileId, ct) is not { Path: { } source } file) return Results.NotFound();
+                if (await File(client, instance.App, fileId, ct) is not { Path: { } source }) return Results.NotFound();
+                if (!EncodePaths.VideoExtensions.Contains(Path.GetExtension(source))) // VENC-05: only video files, whatever the *arr says
+                    return Results.Json(new { error = "Not a video file." }, statusCode: StatusCodes.Status415UnsupportedMediaType);
                 var path = encoded == true ? paths.EncodedFor(instance.App, source) : Path.GetFullPath(source);
                 if (path is null) return Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound);
                 if (!System.IO.File.Exists(path))
                     return Results.Json(new { error = $"RnHuntarr can't find {path}. Mount your media folder in RnHuntarr at the same path {instance.App} uses." },
                         statusCode: StatusCodes.Status404NotFound);
-                return TypedResults.PhysicalFile(path, VideoType(path), Path.GetFileName(path), enableRangeProcessing: true);
+                return TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
+                    Path.GetFileName(path), enableRangeProcessing: true);
             }));
 
         // VENC-06: deletes a file's encoded copy (the original is untouched). The UI asks first.
@@ -56,6 +59,7 @@ public static class VideoEndpoints
                 try
                 {
                     System.IO.File.Delete(path);
+                    paths.PruneEmpty(instance.App, Path.GetDirectoryName(path)); // VENC-14: no empty folders left behind
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -64,6 +68,35 @@ public static class VideoEndpoints
                 }
                 return Results.NoContent();
             }));
+
+        // VENC-14: copies whose original is gone: list them (with their size), then delete them and the folders that empties.
+        app.MapGet("/api/encoding/leftovers", (EncodePaths paths) =>
+        {
+            var files = paths.Leftovers().Select(f => new { Path = f, Size = new FileInfo(f).Length }).ToList();
+            return Results.Ok(new { Files = files, Size = files.Sum(f => f.Size) });
+        });
+        app.MapDelete("/api/encoding/leftovers", (EncodePaths paths, ILogger<Encoder> log) =>
+        {
+            var (deleted, freed, errors) = (0, 0L, new List<string>());
+            foreach (var f in paths.Leftovers())
+            {
+                try
+                {
+                    var size = new FileInfo(f).Length;
+                    System.IO.File.Delete(f);
+                    (deleted, freed) = (deleted + 1, freed + size);
+                    paths.PruneEmpty(f.StartsWith(Path.GetFullPath(paths.VideoRoot(ArrApp.Sonarr)), StringComparison.Ordinal) ? ArrApp.Sonarr : ArrApp.Radarr,
+                        Path.GetDirectoryName(f));
+                    log.LogInformation("Deleted leftover copy {Path}", f);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{Path.GetFileName(f)}: {e.Message}");
+                }
+            }
+            return errors.Count == 0 ? Results.Ok(new { Deleted = deleted, Freed = freed })
+                : Results.Json(new { error = string.Join(" ", errors.Take(5)), deleted, freed }, statusCode: StatusCodes.Status409Conflict);
+        });
 
         // VENC-07: hold a waiting or encoding file, or put a held one back in the queue.
         app.MapPost("/api/encoding/jobs/{jobId:long}/hold", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
@@ -98,25 +131,33 @@ public static class VideoEndpoints
         Encoder encoder, EncodePaths paths, CancellationToken ct)
     {
         var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        var (preset, error) = await Preset(s, app, handBrake, paths, ct);
+        return preset is null ? Conflict(error!) : Results.Ok(new { Queued = await encoder.EnqueueVideo(db, id, app, files, preset, HandBrake.Options(s), ct) });
+    }
+
+    /// <summary>The app's preset, when its files can be encoded now; else why not.</summary>
+    public static async Task<(HandBrakePreset? Preset, string? Error)> Preset(GeneralSettings s, ArrApp app, HandBrake handBrake, EncodePaths paths,
+        CancellationToken ct)
+    {
         var (on, name) = app == ArrApp.Sonarr ? (s.VideoEncodingSonarr, s.VideoPresetSonarr) : (s.VideoEncodingRadarr, s.VideoPresetRadarr);
-        if (!on) return Conflict($"Turn on {app} encoding in Settings → Encoding first.");
+        if (!on) return (null, $"Turn on {app} encoding in Settings → Encoding first.");
         // VENC-04: not into the container's own disk, where the copies would be lost
         if (!Directory.Exists(paths.VideoDir) || !EncodingEndpoints.Writable(paths.VideoDir))
-            return Conflict($"The video folder {paths.VideoDir} isn't mounted or isn't writable: mount a folder there, read-write (VIDEO_DIR).");
+            return (null, $"The video folder {paths.VideoDir} isn't mounted or isn't writable: mount a folder there, read-write (VIDEO_DIR).");
         var presets = await handBrake.Presets(ct);
-        if (presets.Count == 0) return Conflict("HandBrakeCLI isn't installed, so files can't be encoded.");
-        if (presets.FirstOrDefault(p => p.Name == name) is not { } preset) return Conflict($"HandBrake has no preset called {name}: pick another in Settings → Encoding.");
-        return Results.Ok(new { Queued = await encoder.EnqueueVideo(db, id, app, files, preset, HandBrake.Options(s), ct) });
+        if (presets.Count == 0) return (null, "HandBrakeCLI isn't installed, so files can't be encoded.");
+        if (presets.FirstOrDefault(p => p.Name == name) is not { } preset) return (null, $"HandBrake has no preset called {name}: pick another in Settings → Encoding.");
+        if (preset.Hardware is { } hw && !(await handBrake.HardwareEncoders(ct)).Contains(hw))
+            return (null, $"{name} needs a {hw.ToUpperInvariant()} hardware encoder, and HandBrake found none: pass the GPU to the container, or pick another preset.");
+        return (preset, null);
     }
 
     private static IResult Conflict(string error) => Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
 
-    private static string VideoType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    private static readonly Dictionary<string, string> VideoTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mp4" or ".m4v" => "video/mp4",
-        ".mkv" => "video/x-matroska",
-        ".webm" => "video/webm",
-        ".avi" => "video/x-msvideo",
-        _ => "application/octet-stream",
+        [".mkv"] = "video/x-matroska", [".mp4"] = "video/mp4", [".m4v"] = "video/mp4", [".avi"] = "video/x-msvideo", [".webm"] = "video/webm",
+        [".mov"] = "video/quicktime", [".ts"] = "video/mp2t", [".m2ts"] = "video/mp2t", [".wmv"] = "video/x-ms-wmv", [".mpg"] = "video/mpeg",
+        [".mpeg"] = "video/mpeg", [".flv"] = "video/x-flv", [".ogm"] = "video/ogg", [".divx"] = "video/x-msvideo",
     };
 }

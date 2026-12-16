@@ -243,6 +243,8 @@ separate output folder. The originals are only read, never changed, and Sonarr a
 | Preset | Fast 1080p30 | One of HandBrake's built-in presets, set for each app. The list comes from the HandBrakeCLI in the image. |
 | Keep every audio track | on | Encode all audio tracks, not only the first (HandBrake's presets keep one). |
 | Keep subtitles | on | Keep every subtitle track, never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
+| Keep only if smaller | on | Discard an encode that comes out no smaller than its original (marked Skipped, not queued again with that preset). |
+| Encode new imports automatically | off | Per app: every minute, queue the files Sonarr or Radarr imported since the last check. Your existing library is not queued. |
 
 What you need:
 
@@ -263,7 +265,20 @@ again from the beginning when resumed.
 
 HandBrake runs at low priority (`nice`), so the server stays responsive, and a file isn't started without at least its
 own size free in the video folder. A file already encoded in another format (after changing presets) isn't encoded
-twice.
+twice. Audio (Lidarr) and video (Sonarr, Radarr) encode side by side, so a long movie doesn't hold up your albums.
+
+When Sonarr or Radarr upgrades, renames or deletes a file, its old copy stays in the video folder. **Settings → Encoding
+→ Leftover copies** finds the copies whose original is gone and deletes them, with any folders that leaves empty.
+Copies are never counted as leftovers while their media folder (`/tv`, `/movies`) isn't mounted.
+
+**Hardware encoding.** HandBrake's *Hardware* presets (NVENC, QSV) appear in the preset list once HandBrake finds that
+GPU; without one they're hidden. Pass the GPU to the container:
+
+- **NVIDIA:** install the NVIDIA Container Toolkit on the host and run the container with the NVIDIA runtime
+  (`runtime: nvidia`, or on Unraid `--runtime=nvidia` with `NVIDIA_VISIBLE_DEVICES=all`). The image already sets
+  `NVIDIA_DRIVER_CAPABILITIES`.
+- **Intel Quick Sync** (amd64 images): pass the render device, `devices: ["/dev/dri:/dev/dri"]`. RnHuntarr keeps the
+  device's group when it drops to `PUID`/`PGID`, so no `group_add` is needed.
 
 ### Refresh intervals
 

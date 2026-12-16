@@ -36,6 +36,72 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     /// <summary>VENC-05: the encoded copy of a file, if there is one (in any container a preset writes).</summary>
     public string? EncodedFor(ArrApp app, string? path) =>
         VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(File.Exists) : null;
+
+    /// <summary>
+    /// VENC-14: encoded copies whose original is gone (Sonarr or Radarr upgraded, renamed or deleted it): no video file of the
+    /// same name is left in the original's folder. A copy is never counted while the top folder its original lived in
+    /// (<c>/tv</c>, <c>/movies</c>) is missing or empty: that's a mount that's down, not a library that's gone.
+    /// </summary>
+    public List<string> Leftovers()
+    {
+        var leftovers = new List<string>();
+        if (VideoDir.Length == 0) return leftovers;
+        var fsRoot = Path.GetPathRoot(Path.GetFullPath(VideoDir))!;
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        foreach (var app in new[] { ArrApp.Sonarr, ArrApp.Radarr })
+        {
+            var root = Path.GetFullPath(VideoRoot(app));
+            if (!Directory.Exists(root)) continue;
+            foreach (var copy in Directory.EnumerateFiles(root, "*", options))
+            {
+                if (Path.GetFileName(copy).StartsWith('.') || !Containers.Any(c => copy.EndsWith("." + c, StringComparison.OrdinalIgnoreCase))) continue;
+                var rel = Path.GetRelativePath(root, copy);
+                var top = Path.Combine(fsRoot, rel.Split(Path.DirectorySeparatorChar)[0]);
+                if (!Directory.Exists(top) || !Directory.EnumerateFileSystemEntries(top).Any()) continue; // not mounted
+                var dir = Path.Combine(fsRoot, Path.GetDirectoryName(rel)!);
+                var stem = Path.GetFileNameWithoutExtension(copy);
+                var original = Directory.Exists(dir) && Directory.EnumerateFiles(dir, stem + ".*")
+                    .Any(f => Path.GetFileNameWithoutExtension(f) == stem && VideoExtensions.Contains(Path.GetExtension(f)));
+                if (!original) leftovers.Add(copy);
+            }
+        }
+        return leftovers;
+    }
+
+    /// <summary>Removes <paramref name="dir"/> and its parents while they're empty, up to (not including) the app's folder.</summary>
+    public void PruneEmpty(ArrApp app, string? dir)
+    {
+        var root = Path.GetFullPath(VideoRoot(app));
+        try
+        {
+            for (var d = dir is null ? null : Path.GetFullPath(dir);
+                 d is not null && d.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) && Directory.Exists(d)
+                 && !Directory.EnumerateFileSystemEntries(d).Any();
+                 d = Path.GetDirectoryName(d))
+                Directory.Delete(d);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* left for next time */ }
+    }
+
+    /// <summary>The extensions Sonarr and Radarr files have.</summary>
+    public static readonly HashSet<string> VideoExtensions = new([".mkv", ".mp4", ".m4v", ".avi", ".webm", ".mov", ".ts", ".m2ts", ".wmv",
+        ".mpg", ".mpeg", ".flv", ".ogm", ".divx"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// VENC-05: every encoded copy of an app, as <see cref="VideoBase"/> paths, read in one pass of its folder: for a whole library
+    /// (the movie list) instead of looking up each file.
+    /// </summary>
+    public HashSet<string> EncodedCopies(ArrApp app)
+    {
+        var copies = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var root = VideoRoot(app);
+        if (VideoDir.Length == 0 || !Directory.Exists(root)) return copies;
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        foreach (var file in Directory.EnumerateFiles(Path.GetFullPath(root), "*", options))
+            if (Containers.Any(c => file.EndsWith("." + c, StringComparison.OrdinalIgnoreCase)) && !Path.GetFileName(file).StartsWith('.'))
+                copies.Add(Path.ChangeExtension(file, null));
+        return copies;
+    }
 }
 
 /// <summary>
@@ -46,21 +112,45 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
     ILogger<Encoder> log) : BackgroundService
 {
-    private readonly SemaphoreSlim _wake = new(0);
-    private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
-    private CancellationTokenSource? _current;
-    private long _currentId;
-    private bool _holdCurrent;
+    /// <summary>
+    /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
+    /// albums. Its current file is read and changed from request threads (hold, cancel), so under <see cref="Gate"/>.
+    /// </summary>
+    private sealed class Lane(ArrApp[] apps)
+    {
+        public readonly ArrApp[] Apps = apps;
+        public readonly SemaphoreSlim Wake = new(0);
+        public readonly Lock Gate = new();
+        private CancellationTokenSource? _current;
+        private long _jobId;
+        private bool _hold;
+        private double? _progress;
 
-    /// <summary>ENC-10: how far the file encoding now is, 0–1; null when nothing is encoding or its length is unknown.</summary>
-    public double? Progress { get; private set; }
+        public void Start(CancellationTokenSource cts, long jobId) { lock (Gate) (_current, _jobId, _hold, _progress) = (cts, jobId, false, null); }
+        public bool Finish() { lock (Gate) { var hold = _hold; (_current, _jobId, _hold, _progress) = (null, 0, false, null); return hold; } }
+        public void Cancel() { lock (Gate) _current?.Cancel(); }
+        public bool HoldIf(long jobId) { lock (Gate) { if (_jobId != jobId || _current is null) return false; _hold = true; _current.Cancel(); return true; } }
+        public double? Progress { get { lock (Gate) return _progress; } set { lock (Gate) _progress = value; } }
+        public double? ProgressOf(long jobId) { lock (Gate) return _jobId == jobId ? _progress : null; }
+    }
+
+    private readonly Lane _audio = new([ArrApp.Lidarr]), _video = new([ArrApp.Sonarr, ArrApp.Radarr]);
+    private Lane[] Lanes => [_audio, _video];
+    private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
+
+    /// <summary>ENC-10: how far a file encoding now is, 0–1 (the audio one first); null when nothing is encoding or its length is unknown.</summary>
+    public double? Progress => _audio.Progress ?? _video.Progress;
+
+    /// <summary>ENC-10 / VENC-10: how far this file is, when it's encoding now.</summary>
+    public double? ProgressOf(long jobId) => _audio.ProgressOf(jobId) ?? _video.ProgressOf(jobId);
 
     /// <summary>In memory: a restart resumes the queue.</summary>
     public bool Paused { get; private set; }
 
     public void Wake()
     {
-        if (_wake.CurrentCount == 0) _wake.Release();
+        foreach (var lane in Lanes)
+            if (lane.Wake.CurrentCount == 0) lane.Wake.Release();
     }
 
     public void Pause() => Paused = true;
@@ -77,7 +167,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var now = clock.GetUtcNow().UtcDateTime;
         var n = await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.Status, EncodeStatus.Cancelled).SetProperty(j => j.Message, "Cancelled.").SetProperty(j => j.FinishedAt, now), ct);
-        _current?.Cancel();
+        foreach (var lane in Lanes) lane.Cancel();
         return n;
     }
 
@@ -121,9 +211,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     {
         var list = files.Where(f => !string.IsNullOrEmpty(f.Path)).ToList();
         var ids = list.Select(f => f.Id).ToList();
+        // Files in the queue, and files this preset already made bigger (VENC-11: it would only do so again).
         var active = (await db.EncodeJobs.AsNoTracking()
             .Where(j => j.InstanceId == instanceId && ids.Contains(j.TrackFileId)
-                && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
+                && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held
+                    || (j.Status == EncodeStatus.Skipped && j.Quality == preset.Name)))
             .Select(j => j.TrackFileId).ToListAsync(ct)).ToHashSet();
         var now = clock.GetUtcNow().UtcDateTime;
         var jobs = list.Where(f => !active.Contains(f.Id) && paths.EncodedFor(app, f.Path) is null)
@@ -150,10 +242,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             await db.SaveChangesAsync(ct);
             return true;
         }
-        if (job.Status != EncodeStatus.Running || _currentId != job.Id || _current is not { } current) return false;
-        _holdCurrent = true;
-        current.Cancel();
-        return true;
+        return job.Status == EncodeStatus.Running && Lanes.Any(l => l.HoldIf(job.Id));
     }
 
     /// <summary>VENC-07: puts a held file back in the queue, where it was.</summary>
@@ -214,11 +303,16 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             await scope.ServiceProvider.GetRequiredService<HuntarrDb>().EncodeJobs.Where(j => j.Status == EncodeStatus.Running)
                 .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, EncodeStatus.Queued), ct);
         }
+        await Task.WhenAll(Lanes.Select(lane => Task.Run(() => Work(lane, ct), ct)));
+    }
+
+    private async Task Work(Lane lane, CancellationToken ct)
+    {
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                if (!await RunNext(ct)) await _wake.WaitAsync(TimeSpan.FromSeconds(30), ct);
+                if (!await RunNext(lane, ct)) await lane.Wake.WaitAsync(TimeSpan.FromSeconds(30), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -233,32 +327,33 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
     }
 
-    /// <summary>Encodes the next queued file; false when there was nothing to do.</summary>
-    internal async Task<bool> RunNext(CancellationToken ct)
+    /// <summary>Encodes the lane's next queued file; false when there was nothing to do.</summary>
+    private async Task<bool> RunNext(Lane lane, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled), (ArrApp.Sonarr, settings.VideoEncodingSonarr),
-            (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => a.Item2).Select(a => a.Item1)];
+            (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => a.Item2 && lane.Apps.Contains(a.Item1)).Select(a => a.Item1)];
         var job = apps.Count > 0 && !Paused
             ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App))
                 .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
             : null;
         if (job is null)
         {
-            await FlushRescans(db, ct);
+            if (lane == _audio) await FlushRescans(db, ct);
             return false;
         }
 
         job.Status = EncodeStatus.Running;
         await db.SaveChangesAsync(ct);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        (_current, _currentId, _holdCurrent) = (cts, job.Id, false);
+        lane.Start(cts, job.Id);
+        var held = false;
         try
         {
-            if (job.App == ArrApp.Lidarr) await Process(job, settings, cts.Token);
-            else await ProcessVideo(job, cts.Token);
+            if (job.App == ArrApp.Lidarr) await Process(job, settings, p => lane.Progress = p, cts.Token);
+            else await ProcessVideo(job, settings, p => lane.Progress = p, cts.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -266,13 +361,10 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             await db.SaveChangesAsync(CancellationToken.None);
             throw;
         }
-        catch (OperationCanceledException) when (_holdCurrent)
-        {
-            (job.Status, job.Message) = (EncodeStatus.Held, null); // VENC-07: back in the queue, held
-        }
         catch (OperationCanceledException)
         {
-            (job.Status, job.Message) = (EncodeStatus.Cancelled, "Cancelled.");
+            held = lane.Finish(); // VENC-07: held: back in the queue
+            (job.Status, job.Message) = held ? (EncodeStatus.Held, null) : (EncodeStatus.Cancelled, "Cancelled.");
         }
         catch (EncodeException e)
         {
@@ -285,7 +377,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
         finally
         {
-            (_current, _currentId, _holdCurrent, Progress) = (null, 0, false, null);
+            if (!held) lane.Finish();
         }
         if (job.Status != EncodeStatus.Held) job.FinishedAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(CancellationToken.None);
@@ -295,7 +387,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             log.LogInformation("Encoded {Path} to {Output}", job.SourcePath, job.OutputPath);
             _rescan.GetOrAdd((job.InstanceId, job.AlbumId), _ => new())[Path.GetDirectoryName(job.OutputPath)!] = 0;
         }
-        await FlushRescans(db, ct);
+        if (lane == _audio) await FlushRescans(db, ct);
         return true;
     }
 
@@ -330,7 +422,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
 
     private static string Uid() => OperatingSystem.IsWindows() ? "" : $" (uid {GetUid()}, gid {GetGid()})";
 
-    internal async Task Process(EncodeJob job, GeneralSettings settings, CancellationToken ct)
+    private async Task Process(EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
     {
         var format = EncodeFormats.All[job.Format];
         var quality = format.Qualities[job.Quality];
@@ -366,9 +458,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             }
             job.SizeBefore = new FileInfo(source).Length;
             var duration = await ffmpeg.Duration(source, ct);
-            Progress = duration is null ? null : 0;
+            progress(duration is null ? null : 0);
             await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality),
-                duration is { } d ? t => Progress = Math.Clamp(t / d, 0, 1) : null, ct);
+                duration is { } d ? t => progress(Math.Clamp(t / d, 0, 1)) : null, ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("ffmpeg wrote no audio.");
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
@@ -397,7 +489,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// VENC-02: one Sonarr or Radarr file. HandBrake writes a hidden temp file in the output folder, renamed into place once done;
     /// the original is only read. Throws <see cref="EncodeException"/> for a failure.
     /// </summary>
-    internal async Task ProcessVideo(EncodeJob job, CancellationToken ct)
+    private async Task ProcessVideo(EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
     {
         var source = job.SourcePath;
         var (what, app) = job.App == ArrApp.Sonarr ? ("TV", "Sonarr") : ("movies", "Radarr");
@@ -416,10 +508,16 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         try
         {
             job.SizeBefore = new FileInfo(source).Length;
-            Progress = 0;
-            await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format, job.Options), p => Progress = p, ct);
+            progress(0);
+            await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format, job.Options), p => progress(p), ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("HandBrake wrote no video.");
+            if (settings.VideoKeepSmaller && size >= need) // VENC-11: no point keeping a copy bigger than the original
+            {
+                (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Skipped, size,
+                    $"The encoded file was no smaller than the original ({size / 1048576} MB vs {need / 1048576} MB), so it was discarded.");
+                return;
+            }
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
             ct.ThrowIfCancellationRequested();
             File.Move(temp, output);

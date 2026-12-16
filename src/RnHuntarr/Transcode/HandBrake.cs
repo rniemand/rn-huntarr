@@ -11,6 +11,17 @@ public sealed record HandBrakePreset(string Category, string Name, string Descri
     // shortcut: guessed from the category and name, not read from the preset; read the preset's FileFormat if a preset is ever mislabelled.
     public string Container => Category is "Matroska" or "Production" || Name.Contains("MKV", StringComparison.OrdinalIgnoreCase)
         || Name.Contains("WebM", StringComparison.OrdinalIgnoreCase) ? "mkv" : "mp4";
+
+    /// <summary>VENC-13: the hardware encoder family a preset needs (from its name: NVENC, QSV, VCN, MF, VideoToolbox), or null for software.</summary>
+    public string? Hardware => Name.Split(' ') switch
+    {
+        var w when w.Contains("NVENC") => "nvenc",
+        var w when w.Contains("QSV") => "qsv",
+        var w when w.Contains("VCN") => "vce",
+        var w when w.Contains("MF") => "mf",
+        var w when w.Contains("VideoToolbox") => "vt",
+        _ => null,
+    };
 }
 
 /// <summary>VENC-02: runs HandBrakeCLI (HANDBRAKE_PATH, else from PATH) to encode Sonarr and Radarr files. Virtual so tests can stand in for it.</summary>
@@ -18,20 +29,52 @@ public partial class HandBrake(IConfiguration config)
 {
     private string Exe => config["HANDBRAKE_PATH"] ?? "HandBrakeCLI";
     private IReadOnlyList<HandBrakePreset>? _presets;
+    private string? _version;
 
-    /// <summary>HandBrake's version line ("HandBrake 1.7.2"), or null when it isn't installed.</summary>
+    /// <summary>HandBrake's version line ("HandBrake 1.7.2"), read once (HandBrakeCLI starts slowly); null when it isn't installed.</summary>
     public virtual async Task<string?> Version(CancellationToken ct)
     {
+        if (_version is not null) return _version;
         try
         {
-            var (code, output, _) = await Ffmpeg.Run(Exe, ["--version"], ct);
-            return code == 0 ? output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("HandBrake", StringComparison.Ordinal)) : null;
+            var (code, output, error) = await Ffmpeg.Run(Exe, ["--version"], ct);
+            // "HandBrake has exited." comes first; the version line is "HandBrake 1.7.2"
+            return _version = code == 0 ? VersionLine().Match(output + "\n" + error) is { Success: true } m ? m.Value.Trim() : null : null;
         }
         catch (Win32Exception)
         {
             return null;
         }
     }
+
+    [GeneratedRegex(@"^HandBrake \d[^\r\n]*", RegexOptions.Multiline)]
+    private static partial Regex VersionLine();
+
+    /// <summary>
+    /// VENC-13: the hardware encoder families HandBrake can use here (nvenc, qsv, vce, mf, vt), from <c>--help</c>, which lists only the
+    /// encoders it found at start; read once.
+    /// </summary>
+    public virtual async Task<IReadOnlySet<string>> HardwareEncoders(CancellationToken ct)
+    {
+        if (_hardware is not null) return _hardware;
+        try
+        {
+            var (_, output, error) = await Ffmpeg.Run(Exe, ["--help"], ct);
+            return _hardware = HardwareIn(output + "\n" + error);
+        }
+        catch (Win32Exception)
+        {
+            return new HashSet<string>();
+        }
+    }
+
+    private IReadOnlySet<string>? _hardware;
+
+    public static IReadOnlySet<string> HardwareIn(string help) =>
+        EncoderName().Matches(help).Select(m => m.Groups[1].Value.ToLowerInvariant()).ToHashSet();
+
+    [GeneratedRegex(@"^\s+(nvenc|qsv|vce|mf|vt)_\w+\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    private static partial Regex EncoderName();
 
     /// <summary>VENC-03: HandBrake's own presets, read once; empty when HandBrakeCLI isn't installed.</summary>
     public virtual async Task<IReadOnlyList<HandBrakePreset>> Presets(CancellationToken ct)
@@ -67,13 +110,17 @@ public partial class HandBrake(IConfiguration config)
     public static string ErrorFrom(string log)
     {
         var lines = log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(l => Timestamp().Replace(l, "")).Where(l => l.Length > 0).ToList();
+            .Select(l => Timestamp().Replace(l, "")).Where(l => l.Length > 0 && !Noise().IsMatch(l)).ToList();
         var errors = lines.Where(l => ErrorLine().IsMatch(l)).Distinct().TakeLast(3).ToList();
         return errors.Count > 0 ? string.Join(" ", errors) : lines.LastOrDefault() ?? "no details";
     }
 
     [GeneratedRegex(@"^\[\d{2}:\d{2}:\d{2}\]\s*")]
     private static partial Regex Timestamp();
+
+    // Logged on every run: a missing NVIDIA library, and each decoder's (usually zero) error count.
+    [GeneratedRegex(@"^Cannot load lib|\b0 decoder errors|not available on this system")]
+    private static partial Regex Noise();
 
     [GeneratedRegex(@"error|invalid|fail|no title found|unable|cannot|not found", RegexOptions.IgnoreCase)]
     private static partial Regex ErrorLine();
