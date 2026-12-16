@@ -102,9 +102,9 @@ public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTi
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
-public sealed record LidarrTrackFile(int Id, string? Path = null);
+public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
-    bool HasFile, int TrackFileId = 0, int AlbumId = 0);
+    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null);
 public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
     List<ArrImage>? AlbumImages);
 
@@ -221,8 +221,14 @@ public static partial class LibraryEndpoints
         app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/tracks", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
-                Results.Ok((await client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct))
-                    .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
+            {
+                // Each track's file size, from the album's track files.
+                var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct);
+                var files = (await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct)).ToDictionary(f => f.Id);
+                return Results.Ok((await tracks)
+                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size } : t)
+                    .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
+            }));
 
         // PLAY-01: a Lidarr track file, streamed to the browser's audio player (with ranges, for seeking). The path comes from
         // Lidarr, never the request, and only audio files are served. RnHuntarr must see the music folder at the path Lidarr does.
@@ -765,7 +771,7 @@ public static partial class LibraryEndpoints
             ? Results.Json(new { error = "The search failed; see the *arr's logs." }, statusCode: StatusCodes.Status502BadGateway)
             : Results.NoContent();
 
-    private static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
+    internal static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
         Func<ArrClient, Instance, Task<IResult>> action, bool cache = false)
     {
         if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.DeletedAt == null && (kind == null || i.App == kind), ct)

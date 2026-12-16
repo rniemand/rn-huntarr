@@ -1,0 +1,200 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using RnHuntarr.Transcode;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>ENC-01..07: queuing an album, encoding with backups or without, skipping, failing safely, restoring, pausing and cancelling.</summary>
+public sealed class EncodingTests : IAsyncDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+
+    /// <summary>Stands in for ffmpeg: a file's content is its codec; encoding writes "encoded", and fails for "broken" files.</summary>
+    private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
+    {
+        public override Task<string?> Version(CancellationToken ct) => Task.FromResult<string?>("ffmpeg version test");
+        public override Task<string> Codec(string path, CancellationToken ct) => Task.FromResult(File.ReadAllText(path).Split('-')[0]);
+        public override Task Encode(IReadOnlyList<string> args, CancellationToken ct)
+        {
+            if (File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]).Contains("broken")) throw new EncodeException("ffmpeg failed: broken file");
+            File.WriteAllText(args[^1], "encoded");
+            return Task.CompletedTask;
+        }
+    }
+
+    private readonly string _music = Directory.CreateTempSubdirectory("rnh-music-").FullName;
+    private readonly string _backup = Directory.CreateTempSubdirectory("rnh-backup-").FullName;
+    private readonly TestApp _app;
+    private readonly HttpClient _http;
+    private string _trackFiles = "[]"; // what Lidarr's trackfile?albumId=20 answers
+
+    public EncodingTests()
+    {
+        _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(new FakeFfmpeg())), settings: new() { ["BACKUP_DIR"] = _backup });
+        _http = _app.Api();
+        string[][] files = [["01 One.flac", "flac"], ["02 Two.flac", "flac"], ["03 Three.mp3", "mp3"], ["04 Four.m4a", "aac"],
+            ["05 Five.m4a", "alac"], ["06 Six.flac", "flac-broken"]];
+        foreach (var f in files) File.WriteAllText(Path.Combine(_music, f[0]), f[1]);
+        _trackFiles = TrackFiles(files.Select(f => f[0]));
+        _app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "trackfile?albumId=20" => Json(_trackFiles),
+            "command" => Json("""{"id": 1}"""),
+            _ when path.StartsWith("history/since?", StringComparison.Ordinal) => Json("""[{"albumId": 20, "artistId": 2}]"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.DisposeAsync();
+        Directory.Delete(_music, recursive: true);
+        Directory.Delete(_backup, recursive: true);
+    }
+
+    private string TrackFiles(IEnumerable<string> names) =>
+        JsonSerializer.Serialize(names.Select((n, i) => new { id = i + 1, path = Music(n), albumId = 20, artistId = 2 }));
+
+    private string Music(string name) => Path.Combine(_music, name);
+    private string Backup(string name) => new EncodePaths(_backup).BackupFor(Music(name));
+
+    private async Task<string> Lidarr(object settings)
+    {
+        using var put = await _http.PutAsync("/api/settings/general", JsonContent.Create(settings));
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        using var res = await _http.PostAsync("/api/apps/lidarr/instances", JsonContent.Create(new { api_url = "http://lidarr:8686", api_key = Key }));
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+    }
+
+    private async Task<JsonNode> Post(string url, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        using var res = await _http.PostAsync(url, null);
+        Assert.Equal(expected, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync() is { Length: > 0 } body ? body : "{}")!;
+    }
+
+    private async Task<JsonNode> Queue() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/queue"))!;
+
+    private async Task<JsonNode> Idle()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var q = await Queue();
+            if (q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0) return q;
+            await Task.Delay(100);
+        }
+        throw new TimeoutException("The encoder didn't finish.");
+    }
+
+    /// <summary>Each file's latest outcome (the list is newest first).</summary>
+    private static Dictionary<string, string> Outcomes(JsonNode q) => q["recent"]!.AsArray()
+        .GroupBy(j => Path.GetFileName(j!["source_path"]!.GetValue<string>()))
+        .ToDictionary(g => g.Key, g => g.First()!["status"]!.GetValue<string>());
+
+    [Fact]
+    public async Task Encodes_lossless_files_moving_originals_to_the_backup_folder_and_restores_them()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+
+        Assert.Equal(5, (await Post($"/api/instances/{id}/albums/20/encode"))["queued"]!.GetValue<int>()); // not the .mp3
+        var q = await Idle();
+
+        Assert.Equal(new Dictionary<string, string>
+        {
+            ["01 One.flac"] = "done", ["02 Two.flac"] = "done", ["04 Four.m4a"] = "skipped", ["05 Five.m4a"] = "done", ["06 Six.flac"] = "failed",
+        }, Outcomes(q));
+        Assert.Equal("encoded", File.ReadAllText(Music("01 One.mp3")));
+        Assert.False(File.Exists(Music("01 One.flac")));
+        Assert.Equal("flac", File.ReadAllText(Backup("01 One.flac")));
+        Assert.Equal("alac", File.ReadAllText(Backup("05 Five.m4a")));
+        Assert.Equal("aac", File.ReadAllText(Music("04 Four.m4a"))); // lossy: left alone
+        Assert.Equal("flac-broken", File.ReadAllText(Music("06 Six.flac"))); // failed: the original stays
+        Assert.False(File.Exists(Backup("06 Six.flac")));
+        Assert.DoesNotContain(Directory.GetFiles(_music, "*", SearchOption.AllDirectories), f => f.Contains("rnh-encoding"));
+        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Post && r.Body!.Contains("RescanFolders")
+            && r.Body.Contains(JsonSerializer.Serialize(_music)[1..^1]));
+
+        // After Lidarr's rescan, queuing the album again finds only the failed file: the .mp3s are the encoder's own output
+        // and the AAC file was already skipped.
+        _trackFiles = TrackFiles(["01 One.mp3", "02 Two.mp3", "03 Three.mp3", "04 Four.m4a", "05 Five.mp3", "06 Six.flac"]);
+        Assert.Equal(1, (await Post($"/api/instances/{id}/albums/20/encode"))["queued"]!.GetValue<int>());
+        await Idle();
+
+        Assert.Equal(3, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
+        Assert.Equal(3, (await Post($"/api/instances/{id}/albums/20/restore"))["restored"]!.GetValue<int>());
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
+        Assert.Equal("alac", File.ReadAllText(Music("05 Five.m4a")));
+        Assert.False(File.Exists(Music("01 One.mp3")));
+        Assert.False(File.Exists(Backup("01 One.flac")));
+        Assert.Equal("restored", Outcomes(await Queue())["01 One.flac"]);
+    }
+
+    [Fact]
+    public async Task Without_backups_the_original_is_replaced_even_at_the_same_path()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_format = "aac", encoding_quality = "256" });
+
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var q = await Idle();
+
+        Assert.Equal("encoded", File.ReadAllText(Music("01 One.m4a")));
+        Assert.False(File.Exists(Music("01 One.flac")));
+        Assert.Equal("encoded", File.ReadAllText(Music("05 Five.m4a"))); // ALAC to AAC: same name, replaced
+        Assert.Equal("skipped", Outcomes(q)["04 Four.m4a"]); // already AAC
+        Assert.Empty(Directory.GetFiles(_backup, "*", SearchOption.AllDirectories));
+        Assert.Equal(0, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Refuses_to_queue_while_encoding_is_off_and_validates_the_format()
+    {
+        var id = await Lidarr(new { });
+        Assert.Contains("Settings", (await Post($"/api/instances/{id}/albums/20/encode", HttpStatusCode.Conflict))["error"]!.GetValue<string>());
+
+        using var bad = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_format = "mp3", encoding_quality = "q8" }));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Contains("encoding_quality", await bad.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_paused_queue_waits_and_cancel_empties_it_without_touching_files()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true });
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Task.Delay(300);
+
+        var q = await Queue();
+        Assert.True(q["paused"]!.GetValue<bool>());
+        Assert.Equal(5, q["queued"]!.GetValue<int>());
+        Assert.Equal(5, (await Post("/api/encoding/cancel"))["cancelled"]!.GetValue<int>());
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+
+        Assert.All(Outcomes(await Idle()).Values, s => Assert.Equal("cancelled", s));
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
+        using var clear = await _http.DeleteAsync("/api/encoding/finished");
+        Assert.Equal(5, JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Auto_encode_queues_albums_lidarr_imported_since_it_was_turned_on()
+    {
+        await Lidarr(new { encoding_enabled = true, encoding_auto = true });
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        var watcher = _app.Services.GetServices<IHostedService>().OfType<EncodeWatcher>().Single();
+
+        await watcher.Check(CancellationToken.None); // the first look only notes the time: the back catalogue isn't queued
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("history/since"));
+        await watcher.Check(CancellationToken.None);
+
+        Assert.Contains(_app.Arr.Requests, r => r.Url.Contains("history/since") && r.Url.Contains("eventType=trackFileImported"));
+        Assert.Equal(5, (await Queue())["queued"]!.GetValue<int>());
+    }
+}

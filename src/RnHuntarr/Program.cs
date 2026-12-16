@@ -8,6 +8,7 @@ using RnHuntarr.Engine;
 using RnHuntarr.Profilarr;
 using RnHuntarr.Prowlarr;
 using RnHuntarr.Sabnzbd;
+using RnHuntarr.Transcode;
 using Serilog;
 using Serilog.Core;
 
@@ -27,6 +28,9 @@ builder.Services.AddSingleton(levelSwitch);
 builder.Services.AddSerilog(lc => Logging.Configure(lc, Path.Combine(configDir, "logs"), levelSwitch), preserveStaticLogger: true);
 
 builder.Services.AddSingleton(new AppPaths(configDir));
+// ENC-04: originals are moved here before encoding when backups are on; a mount of its own in Docker.
+builder.Services.AddSingleton(new RnHuntarr.Transcode.EncodePaths(Path.GetFullPath(builder.Configuration["BACKUP_DIR"]
+    ?? (builder.Environment.IsDevelopment() ? Path.Combine(configDir, "backup") : "/backup"))));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
 builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
@@ -46,6 +50,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddHostedService<DailyPruner>();
 builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Engine.Scheduler>());
+builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
+builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
+builder.Services.AddHostedService<RnHuntarr.Transcode.EncodeWatcher>();
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -96,6 +104,7 @@ app.MapScheduleEndpoints();
 app.MapSabnzbdEndpoints();
 app.MapProfilarrEndpoints();
 app.MapProwlarrEndpoints();
+app.MapEncodingEndpoints();
 app.MapPages();
 
 app.Run();

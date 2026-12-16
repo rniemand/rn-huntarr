@@ -4,7 +4,9 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, savedQueues } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, savedQueues, encoder } from './lib/icons';
+  import { encoding, loadEncoding } from './lib/encoding.svelte';
+  import { poller } from './lib/poll';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
@@ -42,9 +44,16 @@
     ['https://github.com/rniemand/rn-huntarr', 'GitHub', github],
     ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
   ];
+  // ENC-07: the encoder queue's link and count, only while encoding is on
+  const encoderPoll = poller(() => loadEncoding(), 15000);
+  encoderPoll.run();
+  $effect(() => encoderPoll.start());
+  const encoderCount = $derived(encoding.queued + encoding.running);
+
   const links = $derived([
     ['/liked', 'Liked songs', playlist], // LIKE-02
     ['/queues', 'Saved queues', savedQueues], // QUEUE-01
+    ...(encoding.enabled ? [['/encoder', 'Encoder', encoder]] : []),
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
@@ -104,7 +113,7 @@
       {/if}
     {/each}
     {#each links as [href, label, icon] (href)}
-      <a class="item" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+      <a class="item" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
       <!-- UI-10: project links, opened in a new tab. -->

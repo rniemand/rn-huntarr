@@ -55,6 +55,15 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(5, 3600, ErrorMessage = RangeMsg)] public int ProwlarrSentRefresh { get; set; } = 30;
     [Range(5, 3600, ErrorMessage = RangeMsg)] public int ProfilarrStatusRefresh { get; set; } = 30;
 
+    // ENC-01: re-encoding Lidarr track files with ffmpeg; every option is off until the user opts in.
+    public bool EncodingEnabled { get; set; }
+    public string EncodingFormat { get; set; } = "mp3";
+    public string EncodingQuality { get; set; } = "v0";
+    /// <summary>ENC-04: move each original to the backup folder instead of deleting it.</summary>
+    public bool EncodingBackup { get; set; }
+    /// <summary>ENC-06: queue newly imported Lidarr tracks automatically.</summary>
+    public bool EncodingAuto { get; set; }
+
     internal const string RangeMsg = "Must be between {1} and {2}.";
     internal const string MinMsg = "Must be at least {1}.";
 
@@ -62,6 +71,10 @@ public sealed class GeneralSettings : IValidatableObject
     {
         foreach (var p in TrustedProxies.Where(p => !IPAddress.TryParse(p, out _) && !IPNetwork.TryParse(p, out _)))
             yield return new($"'{p}' is not an IP address or CIDR.", [nameof(TrustedProxies)]);
+        if (!Transcode.EncodeFormats.All.TryGetValue(EncodingFormat, out var format))
+            yield return new($"Must be one of: {string.Join(", ", Transcode.EncodeFormats.All.Keys)}.", [nameof(EncodingFormat)]);
+        else if (!format.Qualities.ContainsKey(EncodingQuality))
+            yield return new($"Must be one of: {string.Join(", ", format.Qualities.Keys)}.", [nameof(EncodingQuality)]);
     }
 }
 

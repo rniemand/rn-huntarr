@@ -171,6 +171,7 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar a.active { background: var(--panel-2); color: var(--accent); }
 .sidebar a.sub { padding-left: 1.4rem; display: flex; align-items: center; gap: 0.5rem; }
 .sidebar a.item { display: flex; align-items: center; gap: 0.5rem; }
+.sidebar a.item .count { margin-left: auto; color: var(--accent); } /* ENC-07: the encoder queue count */
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */
 .sidebar .nav-search { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; min-height: 0; padding: 0.4rem 0.6rem; background: none; border: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .nav-search:hover { background: var(--panel-2); } }

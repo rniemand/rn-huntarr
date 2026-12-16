@@ -1,0 +1,120 @@
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Transcode;
+
+/// <summary>ENC-01..07: encoder status, the queue (pause, resume, cancel), queuing an album and restoring originals.</summary>
+public static class EncodingEndpoints
+{
+    private static readonly EncodeStatus[] Finished = [EncodeStatus.Done, EncodeStatus.Skipped, EncodeStatus.Failed, EncodeStatus.Cancelled, EncodeStatus.Restored];
+
+    public static void MapEncodingEndpoints(this IEndpointRouteBuilder app)
+    {
+        // What the Encoding settings tab shows: the formats, whether ffmpeg is there and whether the backup folder is writable.
+        app.MapGet("/api/encoding/status", async (Ffmpeg ffmpeg, EncodePaths paths, CancellationToken ct) => new
+        {
+            Ffmpeg = await ffmpeg.Version(ct),
+            BackupDir = paths.BackupDir,
+            BackupWritable = Writable(paths.BackupDir),
+            Formats = EncodeFormats.All.Select(f => new
+            {
+                Key = f.Key, f.Value.Label, f.Value.Extension,
+                Qualities = f.Value.Qualities.Select(q => new { Key = q.Key, q.Value.Label }),
+            }),
+        });
+
+        // ENC-07: the queue: counts, then queued and running files first, then the latest finished ones.
+        app.MapGet("/api/encoding/queue", async (int? limit, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        {
+            var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var counts = await db.EncodeJobs.GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+            var take = Math.Clamp(limit ?? 200, 0, 1000);
+            var active = await db.EncodeJobs.AsNoTracking().Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running)
+                .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Id).Take(take).ToListAsync(ct);
+            var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
+                .OrderByDescending(j => j.FinishedAt).Take(take).ToListAsync(ct);
+            return new
+            {
+                Enabled = settings.EncodingEnabled,
+                encoder.Paused,
+                Queued = counts.GetValueOrDefault(EncodeStatus.Queued),
+                Running = counts.GetValueOrDefault(EncodeStatus.Running),
+                Finished = Finished.Sum(s => counts.GetValueOrDefault(s)),
+                Active = active,
+                Recent = done,
+            };
+        });
+
+        app.MapPost("/api/encoding/pause", (Encoder encoder) => { encoder.Pause(); return Results.NoContent(); });
+        app.MapPost("/api/encoding/resume", (Encoder encoder) => { encoder.Resume(); return Results.NoContent(); });
+        app.MapPost("/api/encoding/cancel", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+            Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct) }));
+
+        // Clears finished files from the list, except encoded ones whose original can still be restored.
+        app.MapDelete("/api/encoding/finished", async (HuntarrDb db, CancellationToken ct) => Results.Ok(new
+        {
+            Deleted = await db.EncodeJobs.Where(j => Finished.Contains(j.Status) && !(j.Status == EncodeStatus.Done && j.BackupPath != null))
+                .ExecuteDeleteAsync(ct),
+        }));
+
+        app.MapPost("/api/encoding/jobs/{jobId:long}/restore", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+            await db.EncodeJobs.FindAsync([jobId], ct) is not { } job ? Results.NotFound()
+                : await encoder.Restore(db, job, ct) is { } error ? Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict)
+                : Results.NoContent());
+
+        // ENC-02: queue an album's files with the current default format and quality.
+        app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/encode", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
+                Encoder encoder, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                if (!settings.EncodingEnabled)
+                    return Results.Json(new { error = "Turn on encoding in Settings → Encoding first." }, statusCode: StatusCodes.Status409Conflict);
+                var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct);
+                return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files, settings, ct) });
+            }));
+
+        // What the album page needs: how many of its files are queued, and how many originals can be restored.
+        app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/encoding", async (Guid id, int albumId, HuntarrDb db, CancellationToken ct) =>
+        {
+            var jobs = db.EncodeJobs.Where(j => j.InstanceId == id && j.AlbumId == albumId);
+            return new
+            {
+                Queued = await jobs.CountAsync(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running, ct),
+                Restorable = await jobs.CountAsync(j => j.Status == EncodeStatus.Done && j.BackupPath != null, ct),
+            };
+        });
+
+        // ENC-05: put back every original of an album that has a backup.
+        app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/restore", async (Guid id, int albumId, HuntarrDb db, Encoder encoder,
+            CancellationToken ct) =>
+        {
+            var jobs = await db.EncodeJobs.Where(j => j.InstanceId == id && j.AlbumId == albumId && j.Status == EncodeStatus.Done && j.BackupPath != null)
+                .ToListAsync(ct);
+            var errors = new List<string>();
+            foreach (var job in jobs)
+                if (await encoder.Restore(db, job, ct, rescan: false) is { } error) errors.Add(error);
+            if (jobs.Count > errors.Count)
+                await encoder.Rescan(db, id, jobs.Select(j => Path.GetDirectoryName(j.SourcePath)!).Distinct(), ct);
+            return errors.Count == 0 ? Results.Ok(new { Restored = jobs.Count })
+                : Results.Json(new { error = string.Join(" ", errors), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
+        });
+    }
+
+    private static bool Writable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, ".rnh-write-test");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}

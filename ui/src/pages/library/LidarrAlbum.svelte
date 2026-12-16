@@ -9,12 +9,14 @@
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
+  import { bytes } from '../../lib/sabnzbd';
+  import { encoding, loadEncoding } from '../../lib/encoding.svelte';
 
   // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
   // tracks and the whole album can also be added to the end of the queue.
   interface Track { id: number; track_number: string | null; medium_number: number; title: string | null; duration: number; has_file: boolean;
-    track_file_id: number }
+    track_file_id: number; size: number | null }
 
   let { id, artistId, albumId }: { id: string; artistId: string; albumId: string } = $props();
   let artistName = $state('');
@@ -39,6 +41,43 @@
   $effect(() => {
     load().catch((e) => (error = message(e)));
   });
+
+  // ENC-02 / ENC-05: queue the album to encode, or put back the originals of its encoded files.
+  let encodeInfo = $state<{ queued: number; restorable: number } | null>(null);
+  const loadEncodeInfo = () => get<{ queued: number; restorable: number }>(`/api/instances/${id}/albums/${albumId}/encoding`)
+    .then((e) => (encodeInfo = e)).catch(() => {});
+  loadEncodeInfo();
+  let encodingBusy = $state(false);
+  let restoring = $state(false);
+
+  async function encodeAlbum() {
+    encodingBusy = true;
+    try {
+      const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${albumId}/encode`);
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: no lossless tracks that aren\'t queued or encoded already.' };
+      loadEncoding().catch(() => {});
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      encodingBusy = false;
+      loadEncodeInfo();
+    }
+  }
+
+  async function confirmRestore(event: SubmitEvent) {
+    event.preventDefault();
+    restoring = false;
+    encodingBusy = true;
+    try {
+      const r = await post<{ restored: number }>(`/api/instances/${id}/albums/${albumId}/restore`);
+      note = { ok: true, text: `Restored ${r.restored} original ${r.restored === 1 ? 'file' : 'files'}. Lidarr is rescanning the folder.` };
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      encodingBusy = false;
+      loadEncodeInfo();
+    }
+  }
 
   let searching = $state(false);
 
@@ -107,13 +146,20 @@
       <span class="badge {tone}">{label}</span>
       <MonitorToggle bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
     </div>
-    <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded</p>
+    <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded{album.statistics?.size_on_disk ? ` · ${bytes(album.statistics.size_on_disk)}` : ''}</p>
     <div class="icon-row tight">
       {#if playable.length}
         <IconButton plain icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
         <IconButton plain icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
           onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
         <IconButton plain icon={icons.saveFile} text="Download" label={`Download ${album.title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
+      {/if}
+      {#if encoding.enabled && playable.length}
+        <IconButton plain icon={icons.encode} text="Encode" label={`Encode ${album.title}${encodeInfo?.queued ? ` (${encodeInfo.queued} queued)` : ''}`} busy={encodingBusy} onclick={encodeAlbum} />
+      {/if}
+      {#if encodeInfo?.restorable}
+        <IconButton plain icon={icons.restore} text="Restore" label={`Restore the ${encodeInfo.restorable} original files of ${album.title}`} disabled={encodingBusy}
+          onclick={() => (restoring = true)} />
       {/if}
       <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
       <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
@@ -125,7 +171,7 @@
   </LibraryHead>
   <div class="card table-wrap">
     <table>
-      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Length</th><th>Status</th></tr></thead>
+      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Length</th><th>Size</th><th>Status</th></tr></thead>
       <tbody>
         {#each tracks as t (t.id)}
           {@const here = playingHere(t)}
@@ -145,10 +191,11 @@
             <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
             <td>{t.title ?? ''}</td>
             <td class="muted">{length(t.duration)}</td>
+            <td class="muted">{t.size ? bytes(t.size) : '—'}</td>
             <td><span class="badge {t.has_file ? 'good' : 'bad'}">{t.has_file ? 'Downloaded' : 'Missing'}</span></td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="muted">No tracks.</td></tr>
+          <tr><td colspan="6" class="muted">No tracks.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -156,6 +203,17 @@
 {/if}
 
 <ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+
+<Modal bind:open={restoring} title="Restore original files">
+  <form onsubmit={confirmRestore}>
+    <p>Put back the {encodeInfo?.restorable ?? 0} original files of <strong>{artistName} – {album?.title}</strong> from the backup folder?</p>
+    <p class="muted small">The encoded files are deleted, and Lidarr rescans the album's folder.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (restoring = false)}>Cancel</button>
+      <button class="danger">Restore</button>
+    </div>
+  </form>
+</Modal>
 
 <Modal bind:open={deleting} title="Delete album files">
   <form onsubmit={confirmDelete}>

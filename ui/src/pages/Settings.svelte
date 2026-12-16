@@ -9,6 +9,7 @@
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
+  import { loadEncoding } from '../lib/encoding.svelte';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
   interface General {
@@ -24,6 +25,15 @@
     history_retention_days: number;
     daily_download_limit_gb: number;
     has_tmdb_api_key: boolean;
+    encoding_enabled: boolean;
+    encoding_format: string;
+    encoding_quality: string;
+    encoding_backup: boolean;
+    encoding_auto: boolean;
+  }
+  interface EncodingStatus {
+    ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
+    formats: { key: string; label: string; extension: string; qualities: { key: string; label: string }[] }[];
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
@@ -63,16 +73,32 @@
     { key: 'daily_download_limit_gb', label: 'Daily download limit (GB)', type: 'int', min: 0, max: 100000,
       help: 'Stop searching for the rest of the day once your SABnzbd instances have downloaded this much today (SABnzbd\'s own "today" total). Searching resumes at midnight. 0 turns the limit off.' },
   ];
+  // ENC-01: re-encoding Lidarr files; every option starts off.
+  const encodingOn: Field<Key>[] = [
+    { key: 'encoding_enabled', label: 'Enable encoding', type: 'bool',
+      help: 'Lets you re-encode Lidarr track files with ffmpeg, from an album page or automatically, and shows the Encoder queue in the menu.' },
+  ];
+  const encodingBackup: Field<Key>[] = [
+    { key: 'encoding_backup', label: 'Back up originals', type: 'bool',
+      help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Encoder page or the album page.' },
+  ];
+  const encodingAuto: Field<Key>[] = [
+    { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',
+      help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
+  ];
+  get<EncodingStatus>('/api/encoding/status').then((s) => (encodingStatus = s)).catch(() => {});
+
   const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads];
 
   // UI-07: one form split into tabs; Save covers every tab, and a tab with an error is marked.
-  type Tab = 'general' | 'state' | 'discover' | 'security' | 'advanced';
-  const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['security', 'Security'],
+  type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'security' | 'advanced';
+  const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'], ['security', 'Security'],
     ['advanced', 'Advanced']] as const;
   let tab = $state<Tab>('general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ['tmdb_api_key', 'discover'],
+    ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -89,6 +115,21 @@
   let stateNote = $state('');
   let busy = $state(false);
   let limit = $state<DailyLimit | null>(null);
+  let encodingStatus = $state<EncodingStatus | null>(null);
+  const formatOf = (key: string | undefined) => encodingStatus?.formats.find((f) => f.key === key);
+  const encodingFormat = $derived<Field<Key>[]>([
+    { key: 'encoding_format', label: 'Format', type: 'select',
+      help: 'The format files are encoded to. Only lossless files (FLAC, ALAC, WAV, AIFF, APE, WavPack) are encoded; lossy files and files already in this format are skipped.',
+      options: encodingStatus ? encodingStatus.formats.map((f) => [f.key, f.label] as [string, string]) : [[draft?.encoding_format ?? '', draft?.encoding_format ?? '']] },
+    { key: 'encoding_quality', label: 'Quality', type: 'select',
+      help: 'The quality preset for the chosen format.',
+      options: formatOf(draft?.encoding_format)?.qualities.map((q) => [q.key, q.label] as [string, string]) ?? [[draft?.encoding_quality ?? '', draft?.encoding_quality ?? '']] },
+  ]);
+  // A new format starts at its first (default) quality.
+  $effect(() => {
+    const format = formatOf(draft?.encoding_format);
+    if (draft && format && !format.qualities.some((q) => q.key === draft!.encoding_quality)) draft.encoding_quality = format.qualities[0].key;
+  });
 
   const proxyList = (text: string) => text.split(/[\s,]+/).map((p) => p.trim()).filter(Boolean);
   const current = $derived(draft ? normalise({ ...draft, trusted_proxies: proxyList(proxies) }) : null);
@@ -139,6 +180,7 @@
       await refreshSession(); // a new sign-in mode applies at once (user menu, sign-in page, setup wizard)
       loadSummary(); // the cool-down length may have changed
       loadLimit();
+      loadEncoding().catch(() => {}); // the Encoder menu link follows the switch at once
     } catch (e) {
       status = message(e);
       if (e instanceof ApiError) errors = e.fields;
@@ -227,6 +269,39 @@
       </label>
       {#if fieldErrors.tmdb_api_key}<p class="error small">{fieldErrors.tmdb_api_key[0]}</p>{/if}
       <p class="muted small">Lidarr's Discover tab needs no key: its suggestions come from ListenBrainz.</p>
+    </fieldset>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-encoding" aria-labelledby="tab-encoding" hidden={tab !== 'encoding'}>
+    <fieldset class="card">
+      <legend>Encoding</legend>
+      <p class="muted small">Re-encode Lidarr track files to another format with ffmpeg. RnHuntarr must see your music folder
+        <strong>read-write</strong>, at the same path Lidarr uses. Once a file is encoded, Lidarr rescans its folder to pick it up.</p>
+      {#if encodingStatus && !encodingStatus.ffmpeg}
+        <p class="warning">ffmpeg isn't installed, so files can't be encoded. The Docker image includes it; elsewhere, install ffmpeg or set FFMPEG_PATH and FFPROBE_PATH.</p>
+      {:else if encodingStatus}
+        <p class="muted small">{encodingStatus.ffmpeg}</p>
+      {/if}
+      <SearchFields fields={encodingOn} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <SearchFields fields={encodingFormat} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <p class="warning small">If an album's quality profile in Lidarr doesn't accept {formatOf(draft.encoding_format)?.label ?? 'the new format'},
+        Lidarr (and RnHuntarr's upgrade search) will see the encoded files as below the cutoff and download the album again.
+        Use a profile that accepts the format you encode to.</p>
+    </fieldset>
+    <fieldset class="card">
+      <legend>Backups</legend>
+      <SearchFields fields={encodingBackup} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      {#if encodingStatus}
+        <p class="small" class:muted={encodingStatus.backup_writable} class:warning={!encodingStatus.backup_writable}>
+          Backup folder: {encodingStatus.backup_dir}{encodingStatus.backup_writable ? '' : ' (not writable: mount a folder there, read-write)'}
+        </p>
+      {/if}
+      <p class="muted small">Without backups the original is deleted once its encoded file is in place. Backups are kept until you restore
+        or delete them yourself.</p>
+    </fieldset>
+    <fieldset class="card">
+      <legend>Automatic</legend>
+      <SearchFields fields={encodingAuto} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     </div>
 

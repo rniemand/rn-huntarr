@@ -38,6 +38,8 @@ dashboard. It runs as a single small Docker container.
        volumes:
          - ./config:/config
          # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
+         #                              # (drop :ro to re-encode tracks, see Encoding below)
+         # - /path/to/backup:/backup    # optional: originals kept before encoding, when backups are on
        environment:
          - TZ=Europe/London   # your time zone: logs, hourly caps and schedules use it
          - PUID=1000          # owner of ./config; the app never runs as root
@@ -57,6 +59,7 @@ Everything RnHuntarr stores (database, settings, logs) lives in `./config`.
 
 To play Lidarr tracks on an album's page, RnHuntarr needs to read your music files. Mount the music folder read-only,
 at the same path Lidarr's container uses for it: if Lidarr sees `/music/Artist/Album/01.flac`, mount it at `/music`.
+To [re-encode tracks](#encoding), mount it read-write instead.
 
 ## First run
 
@@ -131,6 +134,13 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 
 ![Prowlarr search](docs/images/prowlarr.png)
 
+**Encoding (Lidarr)**
+
+- Re-encode lossless track files (FLAC, ALAC, WAV, AIFF, APE, WavPack) to FLAC, MP3, AAC, Opus or Ogg Vorbis with
+  ffmpeg (included in the image), from an album's page or automatically as Lidarr imports new tracks.
+- Optionally keeps each original in a backup folder, so an album or a single file can be restored.
+- An Encoder page shows the queue, with pause, resume and cancel. See [Encoding](#encoding).
+
 **Everything else**
 
 - **Library browser:** browse your shows, films and artists, and view each app's release calendar.
@@ -155,6 +165,7 @@ Everything is configured in the UI and saved in `./config`; there are no config 
 | `TZ` | `UTC` | Time zone for logs, hourly caps, schedules and the daily download limit. |
 | `PUID` / `PGID` | `1000` | User and group that own `./config`. The app never runs as root. |
 | `PORT` | `9705` | Port the app listens on inside the container. |
+| `BACKUP_DIR` | `/backup` | Where originals are kept before encoding, when backups are on. Mount a folder there. |
 
 Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as `./config` is already writable by
 that user. The image has a `/ping` health check.
@@ -187,6 +198,34 @@ Each instance has these settings. **App defaults** holds the values new instance
 | Verify SSL certificates | on | Turn off for apps with self-signed certificates. |
 | Trusted proxy IPs/CIDRs | empty | Reverse proxies allowed to pass on the real client address. |
 | Enable verbose logging | off | More detailed logs, switched on live. |
+
+### Encoding
+
+Settings → **Encoding** re-encodes Lidarr track files. Everything is off until you turn it on.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Enable encoding | off | Allows encoding and shows the **Encoder** queue in the menu. |
+| Format / Quality | MP3, VBR V0 | FLAC (level 8/5), MP3 (V0, 320/256/192 kbps), AAC .m4a (256/192 kbps), Opus (192/160/128 kbps) or Ogg Vorbis (q8/q7/q6). |
+| Back up originals | off | Move each original to the backup folder instead of deleting it, so it can be restored. |
+| Encode new tracks automatically | off | Every minute, queue the tracks Lidarr imported since the last check. Your existing library is not queued. |
+
+What you need:
+
+- **The music folder mounted read-write**, at the same path Lidarr uses (`/path/to/music:/music`, no `:ro`).
+  RnHuntarr runs as `PUID`/`PGID`, so that user needs write access to the album folders.
+- **For backups, a backup folder** mounted at `/backup` (`/path/to/backup:/backup`). An original at
+  `/music/Artist/Album/01.flac` is kept at `/backup/music/Artist/Album/01.flac`. Backups stay until you restore them
+  (from the Encoder page or the album's **Restore** button) or delete them yourself.
+- **A Lidarr quality profile that accepts the new format.** If an album's profile wants FLAC and you encode it to MP3,
+  Lidarr (and RnHuntarr's upgrade search) will treat the MP3 as below the cutoff and download the FLAC again.
+
+How it works: only lossless files are encoded; lossy files and files already in the target format are skipped, so
+nothing loses quality twice. Each file is encoded to a hidden temp file next to the original, and only once that worked
+is the original moved to the backup (or deleted) and the new file put in its place. When an album is done, Lidarr is
+asked to rescan its folder so it picks up the new files. Queue an album with the **Encode** button on its page.
+Opus and Ogg files don't keep embedded cover art, and AAC (.m4a) files lose MusicBrainz ID tags (Lidarr then
+matches them by name and track number).
 
 ### Refresh intervals
 

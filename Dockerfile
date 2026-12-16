@@ -18,6 +18,10 @@ RUN dotnet publish src/RnHuntarr -c Release -a $TARGETARCH --no-restore -o /app
 
 # The aspnet image ships tzdata and ICU; setpriv (util-linux) drops privileges in the entrypoint.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+# ENC-01: ffmpeg/ffprobe re-encode Lidarr track files (Ubuntu's build has LAME, Opus, Vorbis, FLAC and AAC).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 ENV PORT=9705 \
     CONFIG_DIR=/config \
     ASPNETCORE_HTTP_PORTS= \

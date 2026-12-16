@@ -23,7 +23,7 @@ public sealed class LibraryTests : IAsyncDisposable
         """;
 
     private const string Tracks = """
-        [{"id": 2, "trackNumber": "2", "absoluteTrackNumber": 2, "mediumNumber": 1, "title": "Sour Times", "duration": 254000, "hasFile": true},
+        [{"id": 2, "trackNumber": "2", "absoluteTrackNumber": 2, "mediumNumber": 1, "title": "Sour Times", "duration": 254000, "hasFile": true, "trackFileId": 301},
          {"id": 1, "trackNumber": "1", "absoluteTrackNumber": 1, "mediumNumber": 1, "title": "Mysterons", "duration": 302000, "hasFile": true}]
         """;
 
@@ -61,7 +61,7 @@ public sealed class LibraryTests : IAsyncDisposable
             : path == "episode/102" ? Json("""{"id": 102, "seasonNumber": 1, "episodeNumber": 2, "hasFile": false, "monitored": true, "episodeFileId": 0}""")
             : path is "episode/monitor" or "episodefile/55" or "series/7?deleteFiles=true&addImportListExclusion=false"
                 or "movie/2?deleteFiles=true&addImportExclusion=false" or "moviefile/1" or "trackfile/301" or "trackfile/302" ? Json("[]")
-            : path == "trackfile?albumId=20" ? Json("""[{"id": 301}, {"id": 302}]""")
+            : path == "trackfile?albumId=20" ? Json("""[{"id": 301, "size": 5242880}, {"id": 302}]""")
             : path == "trackfile?albumId=21" ? Json("[]")
             : path == "movie/2" ? Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString())
             : path == "calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true&includeSeries=true" ? Json("""
@@ -200,6 +200,7 @@ public sealed class LibraryTests : IAsyncDisposable
         var albums = (await Get($"/api/instances/{lidarr}/artists/2/albums")).Item2!.AsArray();
         Assert.Equal(["http://lidarr:8989/album/76df3287-6cda-33eb-8e9a-044b5e15ffdd", null], albums.Select(a => a!["link"]?.GetValue<string>()));
         Assert.Equal(["Mysterons", "Sour Times"], tracks.Select(t => t!["title"]!.GetValue<string>()));
+        Assert.Equal([null, 5242880L], tracks.Select(t => t!["size"]?.GetValue<long>()));
     }
 
     [Fact]

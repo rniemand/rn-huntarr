@@ -68,6 +68,85 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("app_defaults", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.EncodeJob", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AlbumId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("album_id");
+
+                    b.Property<int>("ArtistId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("artist_id");
+
+                    b.Property<string>("BackupPath")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("backup_path");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("format");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("message");
+
+                    b.Property<string>("OutputPath")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("output_path");
+
+                    b.Property<string>("Quality")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quality");
+
+                    b.Property<long?>("SizeAfter")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("size_after");
+
+                    b.Property<long?>("SizeBefore")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("size_before");
+
+                    b.Property<string>("SourcePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_path");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TrackFileId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("track_file_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("InstanceId", "AlbumId");
+
+                    b.ToTable("encode_jobs", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.GeneralSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -98,6 +177,28 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("DebugMode")
                         .HasColumnType("INTEGER")
                         .HasColumnName("debug_mode");
+
+                    b.Property<bool>("EncodingAuto")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_auto");
+
+                    b.Property<bool>("EncodingBackup")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_backup");
+
+                    b.Property<bool>("EncodingEnabled")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_enabled");
+
+                    b.Property<string>("EncodingFormat")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("encoding_format");
+
+                    b.Property<string>("EncodingQuality")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("encoding_quality");
 
                     b.Property<int>("HistoryRetentionDays")
                         .HasColumnType("INTEGER")
