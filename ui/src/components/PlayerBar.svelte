@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, clear } from '../lib/player.svelte';
+  import { onMount } from 'svelte';
+  import { player, current, save, next, previous, playAt, remove, move, clear, dockPlayer } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -8,6 +9,9 @@
   // so navigating doesn't stop the music.
   let audio = $state<HTMLAudioElement>();
   let showQueue = $state(false);
+  let home: HTMLElement;
+  let box: HTMLElement;
+  onMount(() => dockPlayer(box, home));
   let savedAt = 0;
   const track = $derived(current());
   // Other bars docked at the bottom (Settings' save bar) sit above the player: --player-height is its height, or 0.
@@ -40,6 +44,8 @@
   }
 </script>
 
+<div class="player-home" bind:this={home}></div>
+<div class="player-box" bind:this={box}>
 {#if track}
   <div class="card player" role="region" aria-label="Player" bind:offsetHeight={height}>
     {#if showQueue}
@@ -87,8 +93,11 @@
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
   </div>
 {/if}
+</div>
 
 <style>
+  /* On the dashboard (PLAY-05) the player is a card at the top, not docked at the bottom. */
+  :global(.player-slot) .player { position: static; margin: 0 0 1rem; box-shadow: none; }
   .player { position: sticky; bottom: 0; z-index: 5; margin-top: 1rem; display: grid; gap: 0.5rem;
     padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.15); }
   .now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
