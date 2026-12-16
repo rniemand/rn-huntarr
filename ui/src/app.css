@@ -179,6 +179,13 @@ tbody tr:last-child td { border-bottom: none; }
 .icon { display: inline-block; flex: none; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; }
 .sidebar .brand { font-weight: 700; font-size: 1.1rem; margin-bottom: 0.75rem; }
 .sidebar .group { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 0.6rem 0.6rem 0.1rem; }
+/* UI-16: the Apps heading as a fold toggle (desktop), looking like the plain heading plus a chevron */
+.sidebar button.group-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 0; margin: 0; border: none;
+  border-radius: var(--radius-sm); background: none; font-weight: 400; text-align: left; cursor: pointer; }
+.sidebar button.group-toggle:hover { color: var(--text); }
+.sidebar .group-toggle .chev { width: 0.45rem; height: 0.45rem; margin-right: 0.2rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg); transition: transform var(--ease); }
+.sidebar .group-toggle[aria-expanded='false'] .chev { transform: rotate(-45deg); }
 .sidebar .project-links { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem; margin: 0 -0.6rem 0.4rem; }
 /* The version sits on the GitHub link's row, to the right. */
 .sidebar .project-links .version { grid-column: 2; grid-row: 1; align-self: center; padding-right: 0.6rem; }

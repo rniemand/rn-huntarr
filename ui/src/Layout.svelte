@@ -14,6 +14,13 @@
   let menuOpen = $state(false);
   // MOB-19: below 768 px the sidebar is a slide-in menu; while it's closed it is only moved off-screen, so it's made inert
   const narrow = new MediaQuery('max-width: 768px');
+  // UI-16: on desktop the Apps group folds away, remembered in this browser; the phone menu always lists them.
+  const appsKey = 'rn-huntarr.sidebar.apps-collapsed';
+  let appsCollapsed = $state(localStorage.getItem(appsKey) === 'true');
+  function toggleApps() {
+    appsCollapsed = !appsCollapsed;
+    localStorage.setItem(appsKey, String(appsCollapsed));
+  }
   let menuButton: HTMLButtonElement;
   let sidebar: HTMLElement;
   let globalSearch: GlobalSearch;
@@ -84,9 +91,16 @@
     <button type="button" class="nav-search" onclick={() => { menuOpen = false; globalSearch.show(); }}>
       <span class="icon" aria-hidden="true" style:mask-image={`url("${search}")`}></span>Search<kbd class="muted small">Ctrl Space</kbd>
     </button>
-    <span class="group">Apps</span>
+    {#if narrow.current}
+      <span class="group">Apps</span>
+    {:else}
+      <button type="button" class="group group-toggle" aria-expanded={!appsCollapsed} onclick={toggleApps}>Apps<span class="chev" aria-hidden="true"></span></button>
+    {/if}
     {#each apps as [href, label, icon] (href)}
-      <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+      <!-- collapsed: the app you're on still shows -->
+      {#if narrow.current || !appsCollapsed || route.path === href}
+        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+      {/if}
     {/each}
     {#each links as [href, label, icon] (href)}
       <a class="item" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
