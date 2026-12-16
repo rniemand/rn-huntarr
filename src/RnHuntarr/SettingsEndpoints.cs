@@ -30,7 +30,10 @@ public static class SettingsEndpoints
         app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed) =>
         {
             var current = db.GeneralSettings.Single();
-            if (Merge(current, body, json, out var merged) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
+            // LDISC-01: lastfm_api_key is write-only like api_key: absent or null keeps it, "" clears it.
+            if (Merge(current, body, json, out var merged, m => m.LastfmApiKey =
+                    body["lastfm_api_key"] is JsonValue v && v.TryGetValue<string>(out var key) ? key.Trim() : current.LastfmApiKey)
+                is { Count: > 0 } errors) return Results.ValidationProblem(errors);
             db.Entry(current).CurrentValues.SetValues(merged);
             db.SaveChanges();
             level.ApplyDebugMode(current.DebugMode); // CFG-10

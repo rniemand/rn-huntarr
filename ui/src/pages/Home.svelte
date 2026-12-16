@@ -11,6 +11,7 @@
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrWanted from '../components/ArrWanted.svelte';
   import RadarrDiscover from '../components/RadarrDiscover.svelte';
+  import LidarrDiscover from '../components/LidarrDiscover.svelte';
   import ArrQueue from '../components/ArrQueue.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
@@ -128,7 +129,8 @@
   const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'],
     ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01
   type CardTab = (typeof cardTabs)[number][0];
-  const tabsFor = (a: AppName) => (a === 'radarr' ? cardTabs : cardTabs.filter(([t]) => t !== 'discover')); // Discover: Radarr only
+  // Discover: Radarr and Lidarr (LDISC-01)
+  const tabsFor = (a: AppName) => (a === 'radarr' || a === 'lidarr' ? cardTabs : cardTabs.filter(([t]) => t !== 'discover'));
   // Each card's open tab, kept in this browser; an unknown saved tab falls back to Overview.
   const cardTabKey = 'rn-huntarr.home.card-tabs';
   let cardTab = $state<Record<AppName, CardTab>>((() => {
@@ -473,7 +475,7 @@
             </div>
           {:else if cardTab[app] === 'discover'}
             <div role="tabpanel" id={`${app}-panel-discover`} aria-labelledby={`${app}-tab-discover`}>
-              {#key i.instance_id}<RadarrDiscover instance={i} />{/key}
+              {#key i.instance_id}{#if app === 'lidarr'}<LidarrDiscover instance={i} />{:else}<RadarrDiscover instance={i} />{/if}{/key}
             </div>
           {:else if cardTab[app] === 'logs'}
             <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>

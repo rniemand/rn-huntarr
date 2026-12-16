@@ -23,6 +23,7 @@
     debug_mode: boolean;
     history_retention_days: number;
     daily_download_limit_gb: number;
+    has_lastfm_api_key: boolean;
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
@@ -69,7 +70,7 @@
   const tabs = [['general', 'General'], ['state', 'Search state'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
   let tab = $state<Tab>('general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
-    ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
+    ...[...[...system, ...retention, ...downloads].map((f) => f.key), 'lastfm_api_key'].map((k) => [k, 'general']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -90,7 +91,8 @@
   const proxyList = (text: string) => text.split(/[\s,]+/).map((p) => p.trim()).filter(Boolean);
   const current = $derived(draft ? normalise({ ...draft, trusted_proxies: proxyList(proxies) }) : null);
   const local = $derived(draft ? checkFields(allFields, draft) : {});
-  const dirty = $derived(!!current && !!saved && !same(current, saved));
+  let lastfmKey = $state(''); // LDISC-01: write-only; empty keeps the saved key
+  const dirty = $derived(!!current && !!saved && (!same(current, saved) || lastfmKey.trim() !== ''));
   $effect(() => setDirty('settings', dirty));
   onDestroy(() => setDirty('settings', false));
 
@@ -98,6 +100,7 @@
     saved = general;
     draft = structuredClone(general);
     proxies = general.trusted_proxies.join('\n');
+    lastfmKey = '';
   }
 
   function loadLimit() {
@@ -127,7 +130,7 @@
     errors = {};
     status = '';
     try {
-      take(await put<General>('/api/settings/general', current));
+      take(await put<General>('/api/settings/general', { ...current, ...(lastfmKey.trim() ? { lastfm_api_key: lastfmKey.trim() } : {}) }));
       status = 'Saved.';
       await refreshSession(); // a new sign-in mode applies at once (user menu, sign-in page, setup wizard)
       loadSummary(); // the cool-down length may have changed
@@ -201,6 +204,16 @@
           {/if}
         </p>
       {/if}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>Last.fm</legend>
+      <label class="field" for="settings-lastfm_api_key">
+        <span>Last.fm API key <Help text="Lidarr's Discover tab suggests artists like the ones you added last, from Last.fm. Get a free key at last.fm/api/account/create." /></span>
+        <input id="settings-lastfm_api_key" type="password" autocomplete="off" bind:value={lastfmKey}
+          placeholder={draft.has_lastfm_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
+      </label>
+      {#if fieldErrors.lastfm_api_key}<p class="error small">{fieldErrors.lastfm_api_key[0]}</p>{/if}
     </fieldset>
 
     <fieldset class="card">

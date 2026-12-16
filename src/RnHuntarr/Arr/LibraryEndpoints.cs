@@ -77,6 +77,14 @@ public sealed record RadarrRootFolder(string Path);
 public sealed record Discover(List<DiscoverMovie> Movies, List<RadarrProfile> Profiles, List<string> RootFolders);
 public sealed record DiscoverAdd(int? QualityProfileId, string? RootFolder);
 
+/// <summary>LDISC-01: a Lidarr artist as a Last.fm seed, an import list exclusion, and a root folder with its default metadata profile.</summary>
+public sealed record LidarrSeed(string ArtistName, string? ForeignArtistId, DateTimeOffset? Added);
+public sealed record LidarrExclusionIn(string? ForeignId);
+public sealed record LidarrRootFolder(string Path, int DefaultMetadataProfileId);
+/// <summary>LDISC-01: an artist Last.fm finds similar to <paramref name="SimilarTo"/>; <paramref name="Score"/> sums the matches.</summary>
+public sealed record DiscoverArtist(string Mbid, string Name, double Score, List<string> SimilarTo, string Link);
+public sealed record ArtistDiscover(bool Configured, List<DiscoverArtist> Artists, List<RadarrProfile> Profiles, List<string> RootFolders);
+
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
@@ -367,6 +375,80 @@ public static partial class LibraryEndpoints
                 return Results.NoContent();
             }));
 
+        // LDISC-01: Lidarr's Discover list: Last.fm's artists similar to the most recently added ones, without those already in
+        // Lidarr or excluded; configured = false (and no Last.fm call) until a Last.fm API key is saved.
+        app.MapGet("/api/instances/{id:guid}/artist-discover", (Guid id, HuntarrDb db, ArrClientFactory arr, IHttpClientFactory http,
+                TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var artists = client.Get<List<LidarrSeed>>("artist", ct);
+                var exclusions = client.Get<List<LidarrExclusionIn>>("importlistexclusion", ct);
+                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
+                var folders = client.Get<List<LidarrRootFolder>>("rootfolder", ct);
+                await Task.WhenAll(artists, exclusions, profiles, folders);
+                var paths = folders.Result.Select(f => f.Path).ToList();
+                if (!general.HasLastfmApiKey) return Results.Ok(new ArtistDiscover(false, [], profiles.Result, paths));
+
+                // shortcut: Last.fm is asked afresh on every load (10 calls); cache the answers if its rate limit bites.
+                var seeds = artists.Result.OrderByDescending(a => a.Added).Take(ArtistDiscoverSeeds).Select(a => a.ArtistName).ToList();
+                var answers = await Task.WhenAll(seeds.Select(async seed =>
+                {
+                    try { return (Seed: seed, Similar: await LastFm.GetSimilar(http, general.LastfmApiKey, seed, 20, general, clock, ct), Error: (Exception?)null); }
+                    catch (Exception e) when (!ct.IsCancellationRequested) { return (Seed: seed, Similar: new List<LastFm.Similar>(), Error: e); }
+                }));
+                // One seed failing (an odd name) still leaves a list; all failing is Last.fm's problem (a bad key, say).
+                if (answers.Length > 0 && answers.All(a => a.Error is not null))
+                    return Results.Json(new { error = LastFm.Describe(answers[0].Error!) }, statusCode: StatusCodes.Status502BadGateway);
+
+                var known = artists.Result.Select(a => a.ForeignArtistId).Concat(exclusions.Result.Select(e => e.ForeignId))
+                    .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // Only artists with a MusicBrainz id: that is how Lidarr adds and excludes them.
+                var found = answers.SelectMany(a => a.Similar.Select(s => (a.Seed, s)))
+                    .Where(x => Guid.TryParse(x.s.Mbid, out Guid _) && !known.Contains(x.s.Mbid))
+                    .GroupBy(x => x.s.Mbid.ToLowerInvariant())
+                    .Select(g => new DiscoverArtist(g.Key, g.First().s.Name, Math.Round(g.Sum(x => x.s.Match), 3),
+                        g.Select(x => x.Seed).Distinct().ToList(), $"https://musicbrainz.org/artist/{g.Key}"))
+                    .OrderByDescending(a => a.Score).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                return Results.Ok(new ArtistDiscover(true, found, profiles.Result, paths));
+            }));
+
+        // LDISC-02: adds a discovered artist to Lidarr with the chosen quality profile, the root folder's default metadata
+        // profile, all albums monitored, and searches for the missing ones. Lidarr's own lookup fills in the artist.
+        app.MapPost("/api/instances/{id:guid}/artist-discover/{mbid:guid}/add", (Guid id, Guid mbid, DiscoverAdd body, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) =>
+        {
+            if (body.QualityProfileId is not > 0)
+                return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
+            return With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var folders = await client.Get<List<LidarrRootFolder>>("rootfolder", ct);
+                var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r) : folders.FirstOrDefault();
+                if (folder is null)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Lidarr's root folders."] });
+                if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
+                var metadata = folder.DefaultMetadataProfileId > 0 ? folder.DefaultMetadataProfileId
+                    : (await client.Get<List<RadarrProfile>>("metadataprofile", ct)).FirstOrDefault()?.Id ?? 1;
+                artist["qualityProfileId"] = body.QualityProfileId;
+                artist["metadataProfileId"] = metadata;
+                artist["rootFolderPath"] = folder.Path;
+                artist["monitored"] = true;
+                artist["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingAlbums"] = true };
+                await client.Post("artist", artist, ct);
+                return Results.NoContent();
+            });
+        });
+
+        // LDISC-03: ignores a discovered artist: a Lidarr import list exclusion, so Discover and the import lists skip it.
+        app.MapPost("/api/instances/{id:guid}/artist-discover/{mbid:guid}/ignore", (Guid id, Guid mbid, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
+                await client.Post("importlistexclusion", new { foreignId = mbid.ToString(), artistName = artist["artistName"]?.ToString() }, ct);
+                return Results.NoContent();
+            }));
+
         app.MapPost("/api/instances/{id:guid}/movies/{movieId:int}/search", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
@@ -426,6 +508,13 @@ public static partial class LibraryEndpoints
             }, cache: true);
         });
     }
+
+    private const int ArtistDiscoverSeeds = 10;
+
+    /// <summary>LDISC-02/03: Lidarr's metadata for a MusicBrainz artist id, or null when it has none.</summary>
+    private static async Task<JsonObject?> LookUpArtist(ArrClient client, Guid mbid, CancellationToken ct) =>
+        (await client.Get<List<JsonObject>>($"artist/lookup?term=lidarr:{mbid}", ct))
+            .FirstOrDefault(a => string.Equals(a["foreignArtistId"]?.ToString(), mbid.ToString(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>LIB-09: the item's page in the *arr's own UI (the same paths History links to, HIST-07).</summary>
     private static string? Link(Instance instance, string page, string? key) =>

@@ -1,0 +1,149 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { get, post, message } from '../lib/api';
+  import type { InstanceStatus } from '../lib/settings';
+  import IconButton from './IconButton.svelte';
+  import * as icons from '../lib/icons';
+
+  // LDISC-01/02/03: the Discover tab of the Lidarr card: Last.fm's artists similar to the ones last added to Lidarr; add one
+  // with the chosen quality profile, or ignore it (a Lidarr import list exclusion).
+  let { instance }: { instance: InstanceStatus } = $props();
+
+  interface Artist { mbid: string; name: string; score: number; similar_to: string[]; link: string }
+  interface Profile { id: number; name: string }
+  const PAGE_SIZE = 10;
+
+  const id = untrack(() => instance.instance_id);
+  let configured = $state(true);
+  let artists = $state<Artist[] | null>(null);
+  let profiles = $state<Profile[]>([]);
+  let folders = $state<string[]>([]);
+  let error = $state('');
+  // The chosen profile and folder, kept in this browser per instance; one Lidarr no longer has falls back to its first.
+  const prefKey = `rn-huntarr.home.discover.${id}`;
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(prefKey) ?? 'null') ?? {}; } catch { return {}; } })();
+  let profile = $state<number>(Number(saved.profile) || 0);
+  let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
+  $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder })));
+
+  get<{ configured: boolean; artists: Artist[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/artist-discover`)
+    .then((d) => {
+      [configured, artists, profiles, folders] = [d.configured, d.artists, d.profiles, d.root_folders];
+      if (!profiles.some((p) => p.id === profile)) profile = profiles[0]?.id ?? 0;
+      if (!folders.includes(folder)) folder = folders[0] ?? '';
+    })
+    .catch((e) => (error = message(e)));
+
+  let search = $state('');
+  let page = $state(1);
+  const shown = $derived.by(() => {
+    const q = search.trim().toLowerCase();
+    return (artists ?? []).filter((a) => !q || a.name.toLowerCase().includes(q) || a.similar_to.some((s) => s.toLowerCase().includes(q)));
+  });
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
+  const current = $derived(Math.min(page, pages));
+  const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
+
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  let working = $state<Record<string, string>>({});
+
+  async function act(a: Artist, what: 'add' | 'ignore') {
+    working[a.mbid] = what === 'add' ? 'Adding…' : 'Ignoring…';
+    try {
+      await post(`/api/instances/${id}/artist-discover/${a.mbid}/${what}`,
+        what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined);
+      artists = artists?.filter((x) => x.mbid !== a.mbid) ?? null;
+      note = { ok: true, text: what === 'add'
+        ? `Added ${a.name} as ${profiles.find((p) => p.id === profile)?.name}; Lidarr is searching for the albums.`
+        : `Ignored ${a.name}: Lidarr won't suggest it again.` };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      delete working[a.mbid];
+    }
+  }
+
+  const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'artist' : 'artists'}`;
+  const because = (a: Artist) => `Similar to ${a.similar_to.slice(0, 3).join(', ')}${a.similar_to.length > 3 ? ` and ${a.similar_to.length - 3} more` : ''}`;
+</script>
+
+{#if error}
+  <p class="error small">{error}</p>
+{:else if !artists}
+  <p class="muted small">Loading…</p>
+{:else if !configured}
+  <p class="muted small">Discover suggests artists like the ones you added last, from Last.fm. Add a Last.fm API key in <a href="/settings">Settings</a> to turn it on.</p>
+{:else if artists.length === 0}
+  <p class="muted small">No suggestions: Last.fm found nothing like your latest artists that isn't in Lidarr or ignored already.</p>
+{:else}
+  <div class="opts small">
+    <label>Quality profile
+      <select bind:value={profile} disabled={!profiles.length}>
+        {#each profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+      </select>
+    </label>
+    {#if folders.length > 1}
+      <label>Root folder
+        <select bind:value={folder}>
+          {#each folders as f (f)}<option value={f}>{f}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    <input type="search" bind:value={search} oninput={() => (page = 1)} placeholder="Search" aria-label="Search suggestions" />
+  </div>
+  {#if shown.length === 0}
+    <p class="muted small">No suggestion matches this search.</p>
+  {:else}
+    <div class="table-wrap">
+      <table class="small disc">
+        <thead><tr><th>Artist</th><th></th></tr></thead>
+        <tbody>
+          {#each pageItems as a (a.mbid)}
+            <tr aria-busy={a.mbid in working}>
+              <td class="name">
+                <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open on MusicBrainz">{a.name}</a>
+                <p class="muted because">{because(a)}</p>
+              </td>
+              <td class="row-action">
+                {#if working[a.mbid]}<span class="spinner" role="status" aria-label={`${working[a.mbid]} ${a.name}`}></span>{/if}
+                <IconButton icon={icons.download} text="Download" disabled={!profile || a.mbid in working}
+                  label={`Add ${a.name} to Lidarr with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for the albums`}
+                  onclick={() => act(a, 'add')} />
+                <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={a.mbid in working}
+                  label={`Ignore ${a.name}: add it to Lidarr's import list exclusions`} onclick={() => act(a, 'ignore')} />
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+  <div class="pager small">
+    <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
+    <span class="muted">Page {current} of {pages}</span>
+    <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />
+    <span class="spacer"></span>
+    <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(artists.length)}` : plural(artists.length)}</span>
+  </div>
+{/if}
+{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
+
+<style>
+  .opts { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: end; margin-bottom: 0.5rem; }
+  .opts label { display: flex; flex-direction: column; gap: 0.15rem; }
+  .opts input { flex: 1; min-width: 10rem; padding-block: 0.2rem; }
+  .disc td { padding-block: 0.15rem; }
+  .because { margin: 0.1rem 0 0; }
+  .row-action { width: 1%; text-align: right; white-space: nowrap; }
+  .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
+  /* MOB-05: on narrow screens the actions go on their own line */
+  @media (max-width: 600px) {
+    .disc thead { display: none; }
+    .disc tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
+    .disc td { border: none; }
+    .disc .name { flex: 1; }
+    .disc .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
+  }
+  .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
+  .spacer { flex: 1; }
+</style>

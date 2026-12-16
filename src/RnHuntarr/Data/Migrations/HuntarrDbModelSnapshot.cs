@@ -103,6 +103,12 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("history_retention_days");
 
+                    b.Property<string>("LastfmApiKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("lastfm_api_key");
+
                     b.Property<int>("LidarrQueueRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("lidarr_queue_refresh");
