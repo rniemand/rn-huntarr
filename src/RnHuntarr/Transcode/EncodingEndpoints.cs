@@ -34,10 +34,13 @@ public static class EncodingEndpoints
                 .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Id).Take(take).ToListAsync(ct);
             var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
                 .OrderByDescending(j => j.FinishedAt).Take(take).ToListAsync(ct);
+            foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped)) j.Command = EncodeFormats.Command(j); // ENC-09
             return new
             {
                 Enabled = settings.EncodingEnabled,
+                Format = settings.EncodingFormat, // ENC-11: the artist page offers Encode for albums not in it
                 encoder.Paused,
+                encoder.Progress, // ENC-10
                 Queued = counts.GetValueOrDefault(EncodeStatus.Queued),
                 Running = counts.GetValueOrDefault(EncodeStatus.Running),
                 Finished = Finished.Sum(s => counts.GetValueOrDefault(s)),

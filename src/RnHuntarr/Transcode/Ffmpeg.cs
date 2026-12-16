@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 
 namespace RnHuntarr.Transcode;
 
@@ -34,22 +35,52 @@ public class Ffmpeg(IConfiguration config)
         return code == 0 && codec.Length > 0 ? codec : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
-    public virtual async Task Encode(IReadOnlyList<string> args, CancellationToken ct)
+    /// <summary>ENC-10: the file's length, for the progress bar; null when ffprobe can't tell.</summary>
+    public virtual async Task<TimeSpan?> Duration(string path, CancellationToken ct)
     {
-        var (code, _, error) = await Run(FfmpegExe, args, ct);
+        try
+        {
+            var (code, output, _) = await Run(FfprobeExe, ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path], ct);
+            return code == 0 && double.TryParse(output.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s > 0
+                ? TimeSpan.FromSeconds(s) : null;
+        }
+        catch (Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Runs ffmpeg; with <paramref name="progress"/>, reports how far it got (ffmpeg's <c>-progress</c> output).</summary>
+    public virtual async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+    {
+        var (code, _, error) = progress is null
+            ? await Run(FfmpegExe, args, ct)
+            : await Run(FfmpegExe, ["-progress", "pipe:1", "-nostats", .. args], ct, line => { if (Progress(line) is { } t) progress(t); });
         if (code != 0) throw new EncodeException($"ffmpeg failed: {LastLine(error)}");
+    }
+
+    /// <summary>The time encoded so far, from one line of ffmpeg's <c>-progress</c> output (<c>out_time_us=…</c>).</summary>
+    public static TimeSpan? Progress(string line) =>
+        line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var us) && us >= 0
+            ? TimeSpan.FromMicroseconds(us) : null;
+
+    private static async Task<string> Lines(StreamReader reader, Action<string> onLine)
+    {
+        while (await reader.ReadLineAsync(CancellationToken.None) is { } line) onLine(line);
+        return "";
     }
 
     private static string LastLine(string text) =>
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "no details";
 
     /// <summary>Runs a tool to the end; cancelling kills it.</summary>
-    private static async Task<(int Code, string Output, string Error)> Run(string exe, IEnumerable<string> args, CancellationToken ct)
+    private static async Task<(int Code, string Output, string Error)> Run(string exe, IEnumerable<string> args, CancellationToken ct,
+        Action<string>? onLine = null)
     {
         var start = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) start.ArgumentList.Add(a);
         using var p = Process.Start(start) ?? throw new Win32Exception($"Can't start {exe}.");
-        var output = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var output = onLine is null ? p.StandardOutput.ReadToEndAsync(CancellationToken.None) : Lines(p.StandardOutput, onLine);
         var error = p.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {

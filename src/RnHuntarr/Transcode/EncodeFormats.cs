@@ -59,6 +59,19 @@ public static class EncodeFormats
     }
 
     /// <summary>The first audio stream, its tags and (where the container allows) the first cover picture.</summary>
+    /// <summary>ENC-03: the hidden temp file beside the original that ffmpeg writes to.</summary>
+    public static string TempFor(string source, EncodeFormat format) =>
+        Path.Combine(Path.GetDirectoryName(source)!, $".{Path.GetFileNameWithoutExtension(source)}.rnh-encoding{format.Extension}");
+
+    /// <summary>ENC-09: a job's ffmpeg command line, quoted for a POSIX shell; null when its format or quality is unknown.</summary>
+    public static string? Command(Data.EncodeJob job) =>
+        All.TryGetValue(job.Format, out var f) && f.Qualities.TryGetValue(job.Quality, out var q)
+            ? "ffmpeg " + string.Join(' ', FfmpegArgs(job.SourcePath, TempFor(job.SourcePath, f), f, q).Select(Quote))
+            : null;
+
+    private static string Quote(string a) =>
+        a.Length > 0 && a.All(c => char.IsAsciiLetterOrDigit(c) || "-_.:/=?,+@%".Contains(c)) ? a : $"'{a.Replace("'", "'\\''")}'";
+
     public static List<string> FfmpegArgs(string source, string output, EncodeFormat format, EncodeQuality quality)
     {
         List<string> args = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", source, "-map", "0:a:0", "-map_metadata", "0"];

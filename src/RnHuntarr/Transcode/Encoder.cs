@@ -27,6 +27,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
     private CancellationTokenSource? _current;
 
+    /// <summary>ENC-10: how far the file encoding now is, 0–1; null when nothing is encoding or its length is unknown.</summary>
+    public double? Progress { get; private set; }
+
     /// <summary>In memory: a restart resumes the queue.</summary>
     public bool Paused { get; private set; }
 
@@ -175,7 +178,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
         }
         finally
         {
-            _current = null;
+            (_current, Progress) = (null, null);
         }
         job.FinishedAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(CancellationToken.None);
@@ -243,7 +246,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
             BackupFolder(Path.GetDirectoryName(backup)!, Path.GetDirectoryName(source)!); // fails early, before encoding
         }
 
-        var temp = Path.Combine(Path.GetDirectoryName(source)!, $".{Path.GetFileNameWithoutExtension(source)}.rnh-encoding{format.Extension}");
+        var temp = EncodeFormats.TempFor(source, format);
         try
         {
             try
@@ -255,7 +258,10 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, ArrClien
                 throw NotWritable(Path.GetDirectoryName(source)!, "the music folder's owner");
             }
             job.SizeBefore = new FileInfo(source).Length;
-            await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality), ct);
+            var duration = await ffmpeg.Duration(source, ct);
+            Progress = duration is null ? null : 0;
+            await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality),
+                duration is { } d ? t => Progress = Math.Clamp(t / d, 0, 1) : null, ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("ffmpeg wrote no audio.");
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077

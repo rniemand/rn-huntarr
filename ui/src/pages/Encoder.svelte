@@ -17,7 +17,7 @@
   let cancelling = $state(false);
 
   const load = () => loadEncoding(200).then((q) => { queue = q; error = ''; }).catch((e) => (error = message(e)));
-  const poll = poller(load, 3000);
+  const poll = poller(load, () => (queue?.running ? 1000 : 3000)); // ENC-10: quicker while a file encodes, for its progress bar
   poll.run();
   onDestroy(poll.start());
 
@@ -47,6 +47,13 @@
   const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored' };
   const sizes = (j: EncodeJob) => (j.size_before && j.size_after ? `${bytes(j.size_before)} → ${bytes(j.size_after)}` : '');
 </script>
+
+<!-- ENC-09: the ffmpeg command line, folded away under the file name. -->
+{#snippet command(j: EncodeJob)}
+  {#if j.command}
+    <details class="cmd"><summary class="muted">ffmpeg command</summary><code>{j.command}</code></details>
+  {/if}
+{/snippet}
 
 <h1>Encoder</h1>
 
@@ -84,12 +91,21 @@
           <tbody>
             {#each queue.active as j (j.id)}
               <tr>
-                <td class="primary">{file(j.source_path)}</td>
+                <td class="primary">{file(j.source_path)}{@render command(j)}</td>
                 <td data-label="Folder" class="muted">{folder(j.source_path)}</td>
                 <td data-label="To">{j.format.toUpperCase()} {j.quality}</td>
                 <td>
-                  {#if j.status === 'running'}<span class="spinner" aria-hidden="true"></span>{/if}
-                  <span class="badge {tone[j.status]}">{label[j.status]}</span>
+                  {#if j.status === 'running' && queue.progress !== null}
+                    {@const pct = Math.round(queue.progress * 100)}
+                    <span class="progress">
+                      <span class="bar" role="progressbar" aria-label={`Encoding ${file(j.source_path)}`} aria-valuemin="0" aria-valuemax="100"
+                        aria-valuenow={pct}><span style:width={`${pct}%`}></span></span>
+                      <span class="muted">{pct}%</span>
+                    </span>
+                  {:else}
+                    {#if j.status === 'running'}<span class="spinner" aria-hidden="true"></span>{/if}
+                    <span class="badge {tone[j.status]}">{label[j.status]}</span>
+                  {/if}
                 </td>
               </tr>
             {/each}
@@ -120,7 +136,7 @@
           <tbody>
             {#each queue.recent as j (j.id)}
               <tr>
-                <td class="primary">{file(j.output_path ?? j.source_path)}<span class="muted block">{folder(j.source_path)}</span></td>
+                <td class="primary">{file(j.output_path ?? j.source_path)}<span class="muted block">{folder(j.source_path)}</span>{@render command(j)}</td>
                 <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
                 <td data-label="Size">{sizes(j)}</td>
                 <td class="muted">{when(j.finished_at)}</td>
@@ -157,4 +173,10 @@
   .head .actions { margin-left: auto; }
   .block { display: block; font-weight: 400; }
   .act { width: 1%; white-space: nowrap; }
+  .cmd { font-weight: 400; margin-top: 0.2rem; }
+  .cmd summary { cursor: pointer; font-size: 0.8rem; }
+  .cmd code { display: block; margin-top: 0.25rem; padding: 0.4rem 0.5rem; border-radius: var(--radius-sm); background: var(--panel-2);
+    white-space: pre-wrap; word-break: break-all; user-select: all; }
+  .progress { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 9rem; }
+  .progress .bar { flex: 1; margin: 0; }
 </style>

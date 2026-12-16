@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace RnHuntarr.Data;
 
 public enum EncodeStatus { Queued, Running, Done, Skipped, Failed, Cancelled, Restored }
@@ -24,4 +26,6 @@ public sealed class EncodeJob
     public long? SizeAfter { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
+    /// <summary>ENC-09: the ffmpeg command line, filled in for the queue API (not stored).</summary>
+    [NotMapped] public string? Command { get; set; }
 }

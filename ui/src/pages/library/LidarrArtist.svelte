@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { get, message } from '../../lib/api';
+  import { get, post, message } from '../../lib/api';
+  import { encoding } from '../../lib/encoding.svelte';
   import { cover, albumState, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
@@ -63,6 +64,24 @@
 
   // Downloaded is the usual case, so only the others get a badge on the cover.
   const badge = (a: Album) => (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
+  // ENC-11: Encode is offered while encoding is on for an album with lossless files (Lidarr's quality name) not already in the
+  // target format; lossy files are never re-encoded (ENC-03), so other albums would have nothing to queue.
+  const lossless = /^(FLAC|ALAC|WAV|APE|WavPack)/i;
+  const encodable = (a: Album) => encoding.enabled
+    && !!a.qualities?.some((q) => lossless.test(q) && !(encoding.format === 'flac' && /^FLAC/i.test(q)));
+  let encodingId = $state<number | null>(null);
+  async function encodeAlbum(a: Album) {
+    encodingId = a.id;
+    try {
+      const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${a.id}/encode`);
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.` : `Nothing to encode in ${a.title}: its lossless tracks are queued or encoded already.` };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      encodingId = null;
+    }
+  }
+
   // ENC-08: the files' format in the corner, to spot albums worth re-encoding.
   const format = (a: Album) => (!a.qualities?.length ? '' : a.qualities.length === 1 ? a.qualities[0] : 'Mixed');
 </script>
@@ -92,9 +111,23 @@
   <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
   <div class="gallery small-tiles">
     {#each visible(albums) as a (a.id)}
-      <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
-        subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} corner={format(a)} />
+      <div class="album">
+        <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
+          subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} corner={format(a)} />
+        <!-- ENC-11: per-album actions -->
+        <div class="icon-row tight">
+          <MonitorToggle bind:monitored={a.monitored} url={`/api/instances/${id}/albums/${a.id}/monitored`} item={a.title} />
+          {#if encodable(a)}
+            <IconButton plain icon={icons.encode} label={`Encode ${a.title} to ${encoding.format.toUpperCase()}`} busy={encodingId === a.id}
+              disabled={encodingId !== null && encodingId !== a.id} onclick={() => encodeAlbum(a)} />
+          {/if}
+        </div>
+      </div>
     {/each}
   </div>
   {#if !visible(albums).length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}
 {/if}
+
+<style>
+  .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+</style>

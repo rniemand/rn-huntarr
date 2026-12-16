@@ -21,8 +21,10 @@ public sealed class EncodingTests : IAsyncDisposable
     {
         public override Task<string?> Version(CancellationToken ct) => Task.FromResult<string?>("ffmpeg version test");
         public override Task<string> Codec(string path, CancellationToken ct) => Task.FromResult(File.ReadAllText(path).Split('-')[0]);
-        public override Task Encode(IReadOnlyList<string> args, CancellationToken ct)
+        public override Task<TimeSpan?> Duration(string path, CancellationToken ct) => Task.FromResult<TimeSpan?>(TimeSpan.FromSeconds(10));
+        public override Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
         {
+            progress?.Invoke(TimeSpan.FromSeconds(5));
             if (File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]).Contains("broken")) throw new EncodeException("ffmpeg failed: broken file");
             File.WriteAllText(args[^1], "encoded");
             return Task.CompletedTask;
@@ -150,7 +152,22 @@ public sealed class EncodingTests : IAsyncDisposable
         Assert.Equal("skipped", Outcomes(q)["04 Four.m4a"]); // already AAC
         Assert.Empty(Directory.GetFiles(_backup, "*", SearchOption.AllDirectories));
         Assert.Equal(0, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
+
+        // ENC-09: the ffmpeg command each file ran with, quoted; none for a skipped file.
+        var one = q["recent"]!.AsArray().Single(j => j!["source_path"]!.GetValue<string>() == Music("01 One.flac"))!;
+        Assert.StartsWith($"ffmpeg -hide_banner -nostdin -loglevel error -y -i '{Music("01 One.flac")}' ", one["command"]!.GetValue<string>());
+        Assert.EndsWith($" -c:a aac -b:a 256k '{Music(".01 One.rnh-encoding.m4a")}'", one["command"]!.GetValue<string>());
+        Assert.Null(q["recent"]!.AsArray().Single(j => j!["status"]!.GetValue<string>() == "skipped")!["command"]);
+        Assert.Null(q["progress"]); // ENC-10: nothing encoding
+        Assert.Equal("aac", q["format"]!.GetValue<string>()); // ENC-11
     }
+
+    [Theory]
+    [InlineData("out_time_us=2500000", 2.5)]
+    [InlineData("out_time_us=N/A", null)]
+    [InlineData("progress=continue", null)]
+    public void Reads_ffmpeg_progress_lines(string line, double? seconds) =>
+        Assert.Equal(seconds, Ffmpeg.Progress(line)?.TotalSeconds);
 
     [Fact]
     public async Task A_folder_it_cannot_write_to_fails_with_a_clear_reason_and_keeps_the_original()
