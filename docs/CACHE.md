@@ -1,8 +1,7 @@
 # Library cache — specification (`CACHE`)
 
-Status: **done** (C1–C6), awaiting merge. Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
-`main` only on the user's OK). §3's requirements are in `docs/SPEC.md` §24; on merge, delete this
-file's §9 progress table.
+Status: **done**, merged to `main`. Requirements are in `docs/SPEC.md` §24; this file keeps the design and the
+invalidation matrix.
 
 ## 1. Goal
 
@@ -273,19 +272,11 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
-## 9. Delivery phases (on `feature/arr-cache`)
+## 9. Delivery
 
-Each phase ends green (`dotnet build` no warnings, `dotnet test`, `npm run build` in `ui/`) and is committed on the
-branch citing CACHE IDs.
-
-| Phase | Scope | Status |
-|-------|-------|--------|
-| C1 | `ArrCacheEntries` table + migration; `ArrCache` service (get / invalidate / drop / single flight / generations / offline); unit tests with fake clock | done |
-| C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | done |
-| C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | done |
-| C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | done |
-| C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | done |
-| C6 | Calendar + discover caching; Clear cache button; pruner (CACHE-10); ffprobe memo; README + SPEC §24; manual end-to-end check against real *arrs | done (end-to-end against real *arrs: open, see §8) |
+Delivered in six phases (C1 service, C2 Radarr, C3 Sonarr, C4 Lidarr, C5 history watcher, C6 calendar, Discover and
+upkeep) on `feature/arr-cache`, merged to `main`; each phase's decisions are in §8. Still open: a manual end-to-end check
+against real Sonarr, Radarr and Lidarr.
 
 ### Test plan (minimum)
 
