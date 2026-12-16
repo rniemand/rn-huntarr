@@ -166,4 +166,36 @@ public sealed class NotifyTests : IAsyncDisposable
         await Task.Delay(50);
         Assert.Equal(7, Sent()); // no fifth try, and no notification about the failure
     }
+
+    [Fact] // NOTIFY-10
+    public async Task Quiet_hours_hold_all_but_errors_and_send_one_summary_when_they_end()
+    {
+        // the fake clock's local zone is UTC and it is 10:00
+        var t = await Add(new { name = "Quiet", kind = "webhook", url = "https://hooks.example/in", quiet_start = "09:30:00", quiet_end = "11:00:00" });
+        Assert.Equal("09:30:00", t["quiet_start"]!.GetValue<string>());
+        using (var bad = await _http.PostAsJsonAsync("/api/notifications/targets", new { name = "Half", kind = "webhook", url = "https://hooks.example/in", quiet_start = "09:30:00" }))
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        var notifier = _app.Services.GetRequiredService<Notifier>();
+        List<JsonNode> Sent() => [.. _app.Arr.Requests.Select(r => JsonNode.Parse(r.Body!)!)];
+
+        notifier.Raise(Message(NotifyLevel.Warning) with { Title = "First" });
+        notifier.Raise(Message(NotifyLevel.Info) with { Title = "Second" });
+        notifier.Raise(Message(NotifyLevel.Error) with { Title = "Urgent" });
+        for (var i = 0; i < 100 && Sent().Count == 0; i++) await Task.Delay(10);
+        await Task.Delay(100);
+        Assert.Equal("Urgent", Assert.Single(Sent())["title"]!.GetValue<string>());
+
+        for (var i = 0; i < 70 && Sent().Count < 2; i++) { _clock.Advance(TimeSpan.FromMinutes(1)); await Task.Delay(20); }
+        var summary = Sent()[1];
+        Assert.Equal(("quiet_summary", "warning", "2 notifications during quiet hours"),
+            (summary["event"]!.GetValue<string>(), summary["level"]!.GetValue<string>(), summary["title"]!.GetValue<string>()));
+        Assert.Equal(["10:00 First", "10:00 Second"], summary["body"]!.GetValue<string>().Split('\n').Order());
+        Assert.True(_clock.GetUtcNow() >= new DateTimeOffset(2026, 12, 16, 11, 0, 0, TimeSpan.Zero));
+
+        // a window across midnight
+        var night = new NotificationTarget { QuietStart = new(22, 0), QuietEnd = new(7, 0) };
+        Assert.Equal(TimeSpan.FromHours(8), night.QuietLeft(new DateTime(2026, 12, 16, 23, 0, 0)));
+        Assert.Equal(TimeSpan.FromHours(1), night.QuietLeft(new DateTime(2026, 12, 16, 6, 0, 0)));
+        Assert.Null(night.QuietLeft(new DateTime(2026, 12, 16, 7, 0, 0)));
+    }
 }

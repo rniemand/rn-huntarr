@@ -29,6 +29,16 @@ public sealed class NotificationTarget : IValidatableObject
     public string? LastError { get; set; }
     public DateTime? LastErrorAt { get; set; }
 
+    /// <summary>NOTIFY-10: how long until the quiet window ends, or null outside it (or with none). A window may cross midnight.</summary>
+    public TimeSpan? QuietLeft(DateTime local)
+    {
+        if (QuietStart is not { } start || QuietEnd is not { } end || start == end) return null;
+        var now = TimeOnly.FromDateTime(local);
+        if (!(start < end ? now >= start && now < end : now >= start || now < end)) return null;
+        var left = end.ToTimeSpan() - now.ToTimeSpan();
+        return left > TimeSpan.Zero ? left : left + TimeSpan.FromDays(1);
+    }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (Url.Length == 0) yield return new("Required.", [nameof(Url)]);
@@ -36,5 +46,7 @@ public sealed class NotificationTarget : IValidatableObject
         if (Events.FirstOrDefault(e => !NotifyEvents.All.Contains(e)) is { } unknown)
             yield return new($"Unknown event: {unknown}.", [nameof(Events)]);
         if (!Enum.IsDefined(Kind)) yield return new("Unknown kind.", [nameof(Kind)]);
+        if (QuietStart.HasValue != QuietEnd.HasValue) yield return new("Set both the start and the end, or neither.", [nameof(QuietEnd)]);
+        else if (QuietStart == QuietEnd && QuietStart.HasValue) yield return new("The end must differ from the start.", [nameof(QuietEnd)]);
     }
 }

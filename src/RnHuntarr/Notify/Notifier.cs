@@ -11,7 +11,7 @@ public static class NotifyEvents
 {
     public const string EncodeFailed = "encode_failed", EncodeFinished = "encode_finished", DownloadLimit = "download_limit",
         AppOffline = "app_offline", AppOnline = "app_online", HealthIssue = "health_issue", SignInFailed = "sign_in_failed",
-        HuntCommandFailed = "hunt_command_failed", Test = "test";
+        HuntCommandFailed = "hunt_command_failed", Test = "test", QuietSummary = "quiet_summary";
     /// <summary>What a target can pick; <c>app_online</c> rides on <c>app_offline</c>.</summary>
     public static readonly string[] All = [EncodeFailed, EncodeFinished, DownloadLimit, AppOffline, HealthIssue, SignInFailed, HuntCommandFailed];
     public static readonly string[] Defaults = [.. All.Except([HuntCommandFailed])];
@@ -41,6 +41,8 @@ public sealed class Notifier(IServiceScopeFactory scopes, IHttpClientFactory htt
 
     private readonly Channel<NotifyMessage> _queue = Channel.CreateUnbounded<NotifyMessage>(new() { SingleReader = true });
     private readonly ConcurrentQueue<SentNotification> _recent = new();
+    private readonly Dictionary<Guid, List<NotifyMessage>> _held = []; // NOTIFY-10: per target, until its quiet hours end
+    private const int HeldListed = 10;
 
     internal ChannelReader<NotifyMessage> Queue => _queue.Reader;
 
@@ -59,7 +61,33 @@ public sealed class Notifier(IServiceScopeFactory scopes, IHttpClientFactory htt
             var setting = NotifyEvents.Setting(message.Event);
             targets = [.. (await db.NotificationTargets.AsNoTracking().Where(t => t.Enabled).ToListAsync(ct)).Where(t => t.Events.Contains(setting))];
         }
-        await Task.WhenAll(targets.Select(t => SendWithRetries(t, message, ct)));
+        var local = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone).DateTime;
+        await Task.WhenAll(targets.Select(t =>
+            message.Level < NotifyLevel.Error && t.QuietLeft(local) is { } left ? Hold(t, message, left, ct) : SendWithRetries(t, message, ct)));
+    }
+
+    /// <summary>NOTIFY-10: kept until the window ends, then sent as one summary (errors are never held).</summary>
+    private async Task Hold(NotificationTarget target, NotifyMessage message, TimeSpan left, CancellationToken ct)
+    {
+        lock (_held)
+        {
+            var first = !_held.TryGetValue(target.Id, out var list);
+            (_held[target.Id] = list ?? []).Add(message);
+            if (!first) return;
+        }
+        try { await Task.Delay(left, clock, ct); }
+        catch (OperationCanceledException) { return; }
+        List<NotifyMessage> held;
+        lock (_held) { _held.Remove(target.Id, out var l); held = l ?? []; }
+        NotificationTarget? now;
+        using (var scope = scopes.CreateScope())
+            now = await scope.ServiceProvider.GetRequiredService<HuntarrDb>().NotificationTargets.AsNoTracking().SingleOrDefaultAsync(t => t.Id == target.Id, ct);
+        if (now is not { Enabled: true } || held.Count == 0) return; // removed or turned off meanwhile
+        held = [.. held.OrderBy(m => m.At)]; // each message is fanned out on its own task, so they can arrive out of order
+        var lines = held.Take(HeldListed).Select(m => $"{m.At.ToOffset(clock.LocalTimeZone.GetUtcOffset(m.At)):HH:mm} {m.Title}").ToList();
+        if (held.Count > HeldListed) lines.Add($"and {held.Count - HeldListed} more");
+        await SendWithRetries(now, held.Count == 1 ? held[0] : new(NotifyEvents.QuietSummary, held.Max(m => m.Level),
+            $"{held.Count} notifications during quiet hours", string.Join("\n", lines), null, null, clock.GetUtcNow()), ct);
     }
 
     private async Task SendWithRetries(NotificationTarget target, NotifyMessage message, CancellationToken ct)

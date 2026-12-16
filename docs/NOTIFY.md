@@ -1,6 +1,6 @@
 # Notifications — specification (`NOTIFY`)
 
-Status: **in progress** (N1–N2 done). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
+Status: **in progress** (N1–N3 done). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
 (`feature/notify`) after `docs/HEALTH.md`, whose `HealthChanged` event it uses. When it ships, fold §3 into
 `docs/SPEC.md` as §26, mark D-8 superseded, and drop notifications from §2.2's out-of-scope list.
 
@@ -98,6 +98,15 @@ Connect settings, and doubling them is noise.
   encoding at least one file, with that run's counts and the space saved. A wrong two-factor code counts as a failed
   sign-in too. Tests cover grouping, sign-ins, outages and issue confirmation through the rules; the one-line calls
   in Encoder, DailyDownloadLimit, HuntContext and Auth are not exercised end to end.
+- **N3 decisions.** Quiet hours are applied in `Notifier.Fan` per target: a message below `error` inside the window is
+  held; the first one held starts a timer to the window's end, which sends one `quiet_summary` (up to 10 titles with
+  their times, highest level of those held), or the message itself when only one was held; nothing if the target was
+  removed or turned off meanwhile. Windows use the server's local time and may cross midnight; start and end are set
+  together or not at all. The Notifications tab holds the target cards (each its own form, outside the settings
+  form), the recent list (refreshed every 15 s and after Send test) and an "All targets" fieldset with Public URL and
+  Offline delay, saved with the page's Save. The token can be removed with a checkbox (sends `token: ""`). The
+  `notify_offline_minutes` migration gives existing installs 10, not 0. Checked in the browser: add a webhook target,
+  URL kept write-only, Send test shows the sanitised error.
 
 ## 6. Delivery phases
 
@@ -105,7 +114,7 @@ Connect settings, and doubling them is noise.
 |-------|-------|--------|
 | N1 | Table + migration, target endpoints (secrets write-only), `Notifier`/`NotifyWorker` with retries, the four senders, Send test; tests with a fake HTTP handler per kind | done |
 | N2 | Event sources wired: encode failed/finished, download limit, sign-in failures, hunt command failed, health (`HealthChanged`); debounce and grouping (NOTIFY-05) with `FakeTimeProvider` tests | done |
-| N3 | UI: Settings → Notifications (targets, events, test, last error, recent list), `public_url` and offline-delay settings; quiet hours | todo |
+| N3 | UI: Settings → Notifications (targets, events, test, last error, recent list), `public_url` and offline-delay settings; quiet hours | done |
 | N4 | README, SPEC §26 (and D-8, §2.2), manual check against a real Discord webhook and ntfy topic | todo |
 
 ### Test plan (minimum)

@@ -15,7 +15,7 @@ namespace RnHuntarr.Data.Migrations
                 table: "general_settings",
                 type: "INTEGER",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: 10); // NOTIFY-05: existing installs get the default, not 0
 
             migrationBuilder.AddColumn<string>(
                 name: "public_url",
