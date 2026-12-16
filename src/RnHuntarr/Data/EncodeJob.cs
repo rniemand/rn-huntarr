@@ -36,6 +36,8 @@ public sealed class EncodeJob
     public long? SizeAfter { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
+    /// <summary>ENC-16: an encoded music file cleared from the Finished list is hidden, not deleted, so the Music Compression report keeps it.</summary>
+    public DateTime? ClearedAt { get; set; }
     /// <summary>ENC-09: the ffmpeg command line, filled in for the queue API (not stored).</summary>
     [NotMapped] public string? Command { get; set; }
     /// <summary>VENC-10: how far it is, 0–1, while it encodes (audio and video encode side by side), for the queue API.</summary>

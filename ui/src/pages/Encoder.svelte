@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { api, post, message } from '../lib/api';
+  import { api, get, post, message } from '../lib/api';
   import { loadEncoding, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
   import { bytes } from '../lib/sabnzbd';
@@ -8,6 +8,22 @@
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
   import Pager from '../components/Pager.svelte';
+  import Tabs from '../components/Tabs.svelte';
+
+  // ENC-16: Queue (the default), History (the finished files) and Reporting tabs.
+  const tabs = [['queue', 'Queue'], ['history', 'History'], ['reporting', 'Reporting']] as const;
+  let tab = $state<(typeof tabs)[number][0]>('queue');
+
+  // ENC-16: Music Compression: space saved by encoding music, from the sizes logged for each encoded file. Loaded each time
+  // the tab opens.
+  let report = $state<{ files: number; size_before: number; size_after: number; saved: number } | null>(null);
+  let reportError = $state('');
+  $effect(() => {
+    if (tab !== 'reporting') return;
+    get<NonNullable<typeof report>>('/api/encoding/reports/music-compression').then((r) => ([report, reportError] = [r, '']))
+      .catch((e) => (reportError = message(e)));
+  });
+  const percent = (r: NonNullable<typeof report>) => (r.size_before ? Math.round((r.saved / r.size_before) * 1000) / 10 : 0);
 
   // ENC-07: the encode queue: what's encoding and waiting (pause, resume, cancel all), then the latest finished files,
   // where an encoded file with a backup can be restored (ENC-05).
@@ -94,9 +110,13 @@
   {#if !queue.enabled && !queue.sonarr && !queue.radarr}
     <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings">Settings → Encoding</a>.</p>
   {/if}
+  <Tabs {tabs} bind:active={tab} label="Encoder" prefix="enc-" counts={{ queue: total, history: queue.finished }} />
+  {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
+
+  <div role="tabpanel" id={`enc-panel-${tab}`} aria-labelledby={`enc-tab-${tab}`}>
+  {#if tab === 'queue'}
   <section class="card">
     <div class="head">
-      <h2>Queue</h2>
       <span class="muted small" role="status">
         {total} to encode{queue.held ? ` (${queue.held} held)` : ''}{queue.paused ? ' · paused' : ''}
       </span>
@@ -110,7 +130,6 @@
       </div>
     </div>
     {#if queue.paused}<p class="muted small">Paused: the file encoding now finishes, the rest wait until you resume.</p>{/if}
-    {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
     {#if queue.active.length === 0}
       <p class="muted small">Nothing to encode. Queue an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}.</p>
     {:else}
@@ -170,10 +189,10 @@
     {/if}
   </section>
 
+  {:else if tab === 'history'}
   <section class="card">
     <div class="head">
-      <h2>Finished</h2>
-      <span class="muted small">{queue.finished}</span>
+      <span class="muted small">{queue.finished} finished</span>
       <div class="actions">
         <button type="button" disabled={busy || queue.finished === 0}
           onclick={() => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${r.deleted} from the list. Files with a backup stay, so they can be restored.`)}>Clear</button>
@@ -206,6 +225,24 @@
       {#if queue.finished > PAGE_SIZE}<Pager bind:page={recentPage} pages={pagesOf(queue.finished)} />{/if}
     {/if}
   </section>
+  {:else}
+  <section class="card">
+    <h2>Music Compression</h2>
+    {#if reportError}
+      <p class="error small">{reportError}</p>
+    {:else if !report}
+      <p class="muted small">Loading…</p>
+    {:else if report.files === 0}
+      <p class="muted small">No music encoded yet.</p>
+    {:else}
+      <p class="saved"><strong>{report.saved < 0 ? `${bytes(-report.saved)} more` : `${bytes(report.saved)} saved`}</strong>
+        <span class="muted">({percent(report)}% {report.saved < 0 ? 'bigger' : 'smaller'})</span></p>
+      <p class="small">{report.files} {report.files === 1 ? 'file' : 'files'} encoded: {bytes(report.size_before)} → {bytes(report.size_after)}</p>
+      <p class="muted small">From the sizes logged as each file was encoded; restored files don't count. Originals kept as backups still use space until they're removed.</p>
+    {/if}
+  </section>
+  {/if}
+  </div>
 {/if}
 
 <Modal bind:open={cancelling} title="Cancel encoding">
@@ -221,8 +258,9 @@
 
 <style>
   section { margin-bottom: 1rem; }
+  section > h2 { margin: 0 0 0.5rem; }
+  .saved { font-size: 1.5rem; margin: 0 0 0.25rem; }
   .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
-  .head h2 { margin: 0; }
   .head .actions { margin-left: auto; }
   .block { display: block; font-weight: 400; }
   .act { width: 1%; white-space: nowrap; }

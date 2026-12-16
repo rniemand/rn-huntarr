@@ -177,6 +177,18 @@ public sealed class EncodingTests : IAsyncDisposable
         Assert.Null(q["recent"]!.AsArray().Single(j => j!["status"]!.GetValue<string>() == "skipped")!["command"]);
         Assert.Null(q["progress"]); // ENC-10: nothing encoding
         Assert.Equal("aac", q["format"]!.GetValue<string>()); // ENC-11
+
+        // ENC-16: the report adds up the encoded files' logged sizes ("flac"/"alac", 4 bytes, to "encoded", 7), and keeps them
+        // after Clear, which hides them from the list.
+        async Task<JsonNode> Report() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/reports/music-compression"))!;
+        var report = await Report();
+        Assert.Equal((3, 12L, 21L, -9L), (report["files"]!.GetValue<int>(), report["size_before"]!.GetValue<long>(),
+            report["size_after"]!.GetValue<long>(), report["saved"]!.GetValue<long>()));
+        using var clear = await _http.DeleteAsync("/api/encoding/finished");
+        Assert.Equal(q["finished"]!.GetValue<int>(), JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
+        Assert.Empty((await Queue())["recent"]!.AsArray());
+        Assert.Equal(0, (await Queue())["finished"]!.GetValue<int>());
+        Assert.Equal(report.ToJsonString(), (await Report()).ToJsonString());
     }
 
     [Theory]
