@@ -34,6 +34,7 @@
     encoding_quality: string;
     encoding_backup: boolean;
     encoding_auto: boolean;
+    encoding_parallel: number;
     video_encoding_sonarr: boolean;
     video_preset_sonarr: string;
     video_encoding_radarr: boolean;
@@ -113,6 +114,9 @@
   const encodingAuto: Field<Key>[] = [
     { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',
       help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
+    // ENC-15
+    { key: 'encoding_parallel', label: 'Parallel audio encoders', type: 'int', min: 1, max: 8,
+      help: 'How many music files are encoded at the same time (1–8). Each one uses about one CPU core. Video encoding still runs one file at a time.' },
   ];
   get<EncodingStatus>('/api/encoding/status').then((s) => (encodingStatus = s)).catch(() => {});
 
@@ -126,7 +130,7 @@
   const tabOf: Record<string, Tab> = Object.fromEntries([
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ['tmdb_api_key', 'discover'],
-    ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'video_encoding_sonarr', 'video_preset_sonarr',
+    ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'video_encoding_sonarr', 'video_preset_sonarr',
       'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
       'video_keep_smaller', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
       'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),

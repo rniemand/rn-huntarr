@@ -158,13 +158,14 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
     /// albums. Its current file is read and changed from request threads (hold, cancel), so under <see cref="Gate"/>.
     /// </summary>
-    private sealed class Lane(ArrApp[] apps)
+    private sealed class Lane(ArrApp[] apps, Tally tally, int index = 0)
     {
         public readonly ArrApp[] Apps = apps;
+        /// <summary>Shared by the lanes of one kind (ENC-15: several audio lanes).</summary>
+        public readonly Tally Tally = tally;
+        /// <summary>ENC-15: this audio lane runs only while the setting allows at least <c>Index + 1</c> at once.</summary>
+        public readonly int Index = index;
         public readonly SemaphoreSlim Wake = new(0);
-        /// <summary>NOTIFY-04: since the lane last ran dry, for encode_finished.</summary>
-        public int Encoded, Failed;
-        public long Saved;
         public readonly Lock Gate = new();
         private CancellationTokenSource? _current;
         private long _jobId;
@@ -189,18 +190,24 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
     }
 
-    private readonly Lane _audio = new([ArrApp.Lidarr]), _video = new([ArrApp.Sonarr, ArrApp.Radarr]);
-    private Lane[] Lanes => [_audio, _video];
+    /// <summary>NOTIFY-04: since the lanes of one kind last ran dry, for encode_finished; under its own lock.</summary>
+    private sealed class Tally { public int Encoded, Failed; public long Saved; }
+
+    /// <summary>ENC-15: one audio lane per allowed parallel encode (Settings caps it at 8); video stays one lane.</summary>
+    private readonly Lane[] _audio = AudioLanes(new Tally());
+    private static Lane[] AudioLanes(Tally tally) => [.. Enumerable.Range(0, 8).Select(i => new Lane([ArrApp.Lidarr], tally, i))];
+    private readonly Lane _video = new([ArrApp.Sonarr, ArrApp.Radarr], new Tally());
+    private Lane[] Lanes => [.. _audio, _video];
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
 
     /// <summary>ENC-10: how far a file encoding now is, 0–1 (the audio one first); null when nothing is encoding or its length is unknown.</summary>
-    public double? Progress => _audio.Progress ?? _video.Progress;
+    public double? Progress => _audio.Select(l => l.Progress).FirstOrDefault(p => p is not null) ?? _video.Progress;
 
     /// <summary>ENC-10 / VENC-10: how far this file is, when it's encoding now.</summary>
-    public double? ProgressOf(long jobId) => _audio.ProgressOf(jobId) ?? _video.ProgressOf(jobId);
+    public double? ProgressOf(long jobId) => Lanes.Select(l => l.ProgressOf(jobId)).FirstOrDefault(p => p is not null);
 
     /// <summary>ENC-13: seconds left for this file, when it's encoding now and has progressed far enough to tell.</summary>
-    public int? EtaOf(long jobId) => _audio.EtaOf(jobId) ?? _video.EtaOf(jobId);
+    public int? EtaOf(long jobId) => Lanes.Select(l => l.EtaOf(jobId)).FirstOrDefault(e => e is not null);
 
     /// <summary>
     /// ENC-13: seconds left at the average rate since progress was first reported (so ffprobe/HandBrake's scan doesn't count);
@@ -399,6 +406,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        if (lane.Index >= settings.EncodingParallel) return false; // ENC-15: a spare audio lane
         List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled), (ArrApp.Sonarr, settings.VideoEncodingSonarr),
             (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => a.Item2 && lane.Apps.Contains(a.Item1)).Select(a => a.Item1)];
         var job = apps.Count > 0 && !Paused
@@ -407,14 +415,25 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             : null;
         if (job is null)
         {
-            if (lane == _audio) await FlushRescans(db, ct);
-            if (lane.Encoded > 0) notify?.EncodeFinished(lane.Encoded, lane.Failed, lane.Saved);
-            (lane.Encoded, lane.Failed, lane.Saved) = (0, 0, 0);
+            if (lane.Apps.Contains(ArrApp.Lidarr)) await FlushRescans(db, ct);
+            // The kind's last lane to run dry reports for all of them: nothing of its apps is queued or running.
+            if (await db.EncodeJobs.AnyAsync(j => j.Status == EncodeStatus.Running && lane.Apps.Contains(j.App), ct)) return false;
+            int encoded, failed;
+            long saved;
+            lock (lane.Tally)
+            {
+                (encoded, failed, saved) = (lane.Tally.Encoded, lane.Tally.Failed, lane.Tally.Saved);
+                (lane.Tally.Encoded, lane.Tally.Failed, lane.Tally.Saved) = (0, 0, 0);
+            }
+            if (encoded > 0) notify?.EncodeFinished(encoded, failed, saved);
             return false;
         }
 
+        // ENC-15: claimed in one statement, so two audio lanes never take the same file; lost it → look again.
+        if (await db.EncodeJobs.Where(j => j.Id == job.Id && j.Status == EncodeStatus.Queued)
+                .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running), ct) == 0)
+            return true;
         job.Status = EncodeStatus.Running;
-        await db.SaveChangesAsync(ct);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         lane.Start(cts, job.Id);
         var held = false;
@@ -453,19 +472,20 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         {
             log.LogWarning("Encoding {Path} failed: {Message}", job.SourcePath, job.Message);
             notify?.EncodeFailed(job.SourcePath, job.Message); // NOTIFY-04
-            lane.Failed++;
+            lock (lane.Tally) lane.Tally.Failed++;
         }
         if (job.Status == EncodeStatus.Done)
-        {
-            lane.Encoded++;
-            lane.Saved += Math.Max(0, (job.SizeBefore ?? 0) - (job.SizeAfter ?? job.SizeBefore ?? 0));
-        }
+            lock (lane.Tally)
+            {
+                lane.Tally.Encoded++;
+                lane.Tally.Saved += Math.Max(0, (job.SizeBefore ?? 0) - (job.SizeAfter ?? job.SizeBefore ?? 0));
+            }
         if (job.Status == EncodeStatus.Done && job.App == ArrApp.Lidarr)
         {
             log.LogInformation("Encoded {Path} to {Output}", job.SourcePath, job.OutputPath);
             _rescan.GetOrAdd((job.InstanceId, job.AlbumId), _ => new())[Path.GetDirectoryName(job.OutputPath)!] = 0;
         }
-        if (lane == _audio) await FlushRescans(db, ct);
+        if (lane.Apps.Contains(ArrApp.Lidarr)) await FlushRescans(db, ct);
         return true;
     }
 
