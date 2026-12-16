@@ -99,9 +99,9 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
-public sealed record LidarrTrackFile(int Id);
+public sealed record LidarrTrackFile(int Id, string? Path = null);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
-    bool HasFile);
+    bool HasFile, int TrackFileId = 0);
 
 /// <summary>LIB-17/19/21: one release from a Sonarr, Radarr or Lidarr interactive search, as the *arr ranks it (all three use this shape).</summary>
 public sealed record ArrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
@@ -218,6 +218,22 @@ public static partial class LibraryEndpoints
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<LidarrTrack>>($"track?albumId={albumId}", ct))
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
+
+        // PLAY-01: a Lidarr track file, streamed to the browser's audio player (with ranges, for seeking). The path comes from
+        // Lidarr, never the request, and only audio files are served. RnHuntarr must see the music folder at the path Lidarr does.
+        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var path = (await client.Get<LidarrTrackFile>($"trackfile/{fileId}", ct)).Path;
+                if (path is null || !AudioTypes.TryGetValue(System.IO.Path.GetExtension(path), out var type))
+                    return Results.Json(new { error = "Not an audio file RnHuntarr can play." }, statusCode: StatusCodes.Status415UnsupportedMediaType);
+                path = System.IO.Path.GetFullPath(path);
+                if (!File.Exists(path))
+                    return Results.Json(new { error = $"RnHuntarr can't find {path}. Mount your music folder in RnHuntarr at the same path Lidarr uses." },
+                        statusCode: StatusCodes.Status404NotFound);
+                return TypedResults.PhysicalFile(path, type, enableRangeProcessing: true);
+            }));
 
         // LIB-08: monitored toggles. Each reads the item from the *arr and puts it back with the flag changed, so every other
         // field is sent back as the *arr gave it.
@@ -601,6 +617,13 @@ public static partial class LibraryEndpoints
     }
 
     private const int DiscoverSeeds = 10;
+
+    /// <summary>PLAY-01: the audio files the player serves, by extension; anything else Lidarr lists is refused.</summary>
+    private static readonly Dictionary<string, string> AudioTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".mp3"] = "audio/mpeg", [".flac"] = "audio/flac", [".m4a"] = "audio/mp4", [".aac"] = "audio/aac",
+        [".ogg"] = "audio/ogg", [".oga"] = "audio/ogg", [".opus"] = "audio/ogg", [".wav"] = "audio/wav",
+    };
 
     // SDISC-01: a TMDB poster path ("/x.jpg"), so only TMDB's image host ends up in an <img>.
     [GeneratedRegex(@"^/[\w-]+\.(?:jpg|jpeg|png)$")]

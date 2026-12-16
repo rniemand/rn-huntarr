@@ -7,6 +7,7 @@ services:
       - "9705:9705"
     volumes:
       - ./config:/config
+      # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
     environment:
       - TZ=Europe/Amsterdam
       - PUID=1000

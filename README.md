@@ -37,6 +37,7 @@ dashboard. It runs as a single small Docker container.
          - "9705:9705"
        volumes:
          - ./config:/config
+         # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
        environment:
          - TZ=Europe/London   # your time zone: logs, hourly caps and schedules use it
          - PUID=1000          # owner of ./config; the app never runs as root
@@ -53,6 +54,9 @@ dashboard. It runs as a single small Docker container.
 3. Open <http://localhost:9705> (or `http://<your-server>:9705`) and follow [First run](#first-run).
 
 Everything RnHuntarr stores (database, settings, logs) lives in `./config`.
+
+To play Lidarr tracks on an album's page, RnHuntarr needs to read your music files. Mount the music folder read-only,
+at the same path Lidarr's container uses for it: if Lidarr sees `/music/Artist/Album/01.flac`, mount it at `/music`.
 
 ## First run
 
