@@ -717,3 +717,18 @@ Design, key list and the full invalidation matrix: `docs/CACHE.md`.
 - **CACHE-10** The daily prune deletes entries unread for 30 days (calendar ranges after 2 days).
 - **CACHE-11** The cache holds only the trimmed records RnHuntarr already reads, never API keys.
 - **CACHE-12** Invalidating an instance's show, movie or artist list drops global search's snapshot of it (LIB-26), so it rebuilds at the next search.
+
+## 25. Health overview — `HEALTH` (at the user's request)
+
+Each app's own list of problems, shown in RnHuntarr. Design and phase notes: `docs/HEALTH.md`.
+
+- **HEALTH-01** A background `HealthMonitor` asks every enabled, configured Sonarr, Radarr, Lidarr, Prowlarr and SABnzbd instance (paused or not) for its health every 5 minutes, at most 4 at once, and at once when an instance is added or changed. Results are kept in memory. `HEALTH_BACKGROUND=false` turns the loop off (the test host sets it).
+- **HEALTH-02** An issue is `{source, level, message, link}`; `level` is `error`, `warning` or `notice` (SABnzbd: `error` → error, else warning; both of its warning shapes are read); `ok` entries are dropped; `link` is kept only when it is http(s). Issues are ordered worst first, then by message.
+- **HEALTH-03** `GET /api/health` returns `[{instance_id, app, name, url, online, checked_at, error, issues, hidden, hidden_issues}]`. `POST /api/health/check` asks every instance now, at most once per 30 s ("Check now" calls only), and returns the same body.
+- **HEALTH-04** Home cards, the app pages' instance cards and the SABnzbd cards show a badge with the count of shown issues, coloured by the worst, with the worst message as its tooltip; none while offline. It opens a dialog: the issues with Help links, "Check now" and "Open {App}".
+- **HEALTH-05** The sidebar shows a red or amber dot next to an app with any instance reporting errors or warnings.
+- **HEALTH-06** Notices ("a new version is available") are left out unless Settings → General → **Show notices in health** is on (filtered on the server).
+- **HEALTH-07** "Hide this issue" stores it in `health_hidden` (instance + SHA-256 of source and message); hidden issues don't count toward badges or dots and are listed under "Show N hidden issues", where "Show again" undoes it. When a hidden issue is no longer reported, its row is dropped, so it shows if it comes back; a changed message is a new issue. The daily prune drops rows of deleted instances.
+- **HEALTH-08** A health check newer than the hunt loop's last look decides the card's Online/Offline; `/api/status` is unchanged.
+- **HEALTH-09** Health calls use each app's normal client (SSL verification, timeout, no redirects) and never send or log API keys; an unreachable app is `online: false` with a sanitised error, logged once per outage.
+- **HEALTH-10** Changes (an issue appears or clears, an app goes offline or comes back) raise an in-process `HealthChanged` event; nothing for the first result after start-up, and nothing appears or clears while an app is down.

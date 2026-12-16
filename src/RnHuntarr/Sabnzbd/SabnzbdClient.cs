@@ -124,6 +124,19 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
             : $"{complete}{sep}{c.Dir.TrimStart('/', '\\')}")).ToList();
     }
 
+    /// <summary>HEALTH-02: SABnzbd's warnings: <c>{warnings: [{text, type, time}]}</c>, or a list of strings from older versions.</summary>
+    public async Task<List<(string Text, string? Type)>> GetWarnings(CancellationToken ct)
+    {
+        var json = await Call("mode=warnings", ct);
+        if (!json.TryGetProperty("warnings", out var list) || list.ValueKind != JsonValueKind.Array) return [];
+        return [.. list.EnumerateArray().Select(w => w.ValueKind switch
+            {
+                JsonValueKind.String => (w.GetString() ?? "", (string?)null),
+                JsonValueKind.Object => (Str(w, "text"), w.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null),
+                _ => ("", null),
+            })];
+    }
+
     /// <summary>PSRCH-03: SABnzbd's categories; "*" is its default category.</summary>
     public async Task<List<string>> GetCategories(CancellationToken ct)
     {

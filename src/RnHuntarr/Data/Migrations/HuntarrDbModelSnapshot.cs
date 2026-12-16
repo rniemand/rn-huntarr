@@ -276,6 +276,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("encoding_quality");
 
+                    b.Property<bool>("HealthNotices")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("health_notices");
+
                     b.Property<int>("HistoryRetentionDays")
                         .HasColumnType("INTEGER")
                         .HasColumnName("history_retention_days");
@@ -430,6 +434,25 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("general_settings", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.HealthHidden", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime>("HiddenAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("hidden_at");
+
+                    b.HasKey("InstanceId", "Key");
+
+                    b.ToTable("health_hidden", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>

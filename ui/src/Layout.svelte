@@ -6,6 +6,8 @@
   import { session, logout } from './lib/session.svelte';
   import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, savedQueues, encoder } from './lib/icons';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
+  import { appLevel, loadHealth } from './lib/health.svelte';
+  import HealthDialog from './components/HealthDialog.svelte';
   import { poller } from './lib/poll';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
@@ -50,6 +52,10 @@
   encoderPoll.run();
   $effect(() => encoderPoll.start());
   const encoderCount = $derived(encoding.queued + encoding.running);
+  // HEALTH-05: the apps' own problems; the server checks every 5 minutes, so a minute here is plenty.
+  const healthPoll = poller(() => loadHealth(), 60000);
+  healthPoll.run();
+  $effect(() => healthPoll.start());
 
   const links = $derived([
     ['/liked', 'Liked songs', playlist], // LIKE-02
@@ -110,7 +116,9 @@
     {#each apps as [href, label, icon] (href)}
       <!-- collapsed: the app you're on still shows -->
       {#if narrow.current || !appsCollapsed || route.path === href}
-        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+        {@const level = appLevel(href.slice('/apps/'.length))}
+        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if level}<span
+          class="health-dot {level}" role="img" aria-label={level === 'error' ? 'has errors' : 'has warnings'} title={`${label} reports ${level === 'error' ? 'errors' : 'warnings'}`}></span>{/if}</a>
       {/if}
     {/each}
     {#each links as [href, label, icon] (href)}
@@ -143,6 +151,7 @@
   {/if}
 
   <GlobalSearch bind:this={globalSearch} />
+  <HealthDialog />
 
   <main class="content" inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
     <PlayerBar />

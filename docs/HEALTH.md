@@ -1,7 +1,7 @@
 # Health overview — specification (`HEALTH`)
 
-Status: **proposed**. To build on its own branch (`feature/health`), before `docs/NOTIFY.md`, which uses its issues
-as one of its events. When it ships, fold §3 into `docs/SPEC.md` as §25.
+Status: **built** (H1–H3) on `feature/health`, before `docs/NOTIFY.md`, which uses its issues as one of its events.
+§3 is folded into `docs/SPEC.md` as §25.
 
 ## 1. Goal
 
@@ -76,13 +76,36 @@ The *arrs' health APIs:
   *arr does; NOTIFY handles debouncing for messages.
 - **Not in scope:** fixing issues from RnHuntarr (e.g. "test all indexers"); history of past issues.
 
+- **H1 decisions.** `Health/HealthMonitor.cs` holds the loop, the sources (as static mappers `ArrIssues`/`SabIssues`
+  plus `SabnzbdClient.GetWarnings`) and `HealthChanged`; `Health/HealthEndpoints.cs` the two endpoints. Only
+  **enabled** instances are checked (paused ones are). The 30 s throttle applies to "Check now" calls only, so a check
+  right after the scheduled one (or right after adding an instance) still asks the apps. While an instance is down its
+  issues are empty and nothing appears or clears; when it is back, issues are compared with the last ones seen online.
+  The loop is woken by `SettingsChanged` with an instance id (*arr add, edit, pause) and by the SABnzbd and Prowlarr
+  save endpoints. Prowlarr's results use the fixed id `HealthMonitor.ProwlarrId`. Setting `HEALTH_BACKGROUND=false`
+  turns the loop off (only "Check now" asks); the test host sets it, since the loop's calls would land among each
+  test's own fake-app requests. The once-per-outage log line has no test (the test host doesn't capture logs).
+- **H2 decisions.** Notices are filtered on the server (`GET /api/health` and `check` leave them out unless
+  `health_notices` is on), so the UI never needs the setting; `HealthChanged` still carries them, and NOTIFY ignores
+  notices anyway. Results gained `url` (the app's own address, already shown on Home) for the dialog's Open button.
+  Home shows one card per app (its primary instance), so its badge is that instance's; the sidebar dot covers every
+  instance of the app, and each instance's card on the app page (and SABnzbd's) has its own badge. The UI store is
+  `lib/health.svelte.ts`, polled by the layout every minute; one `HealthDialog` in the layout serves every badge.
+  Checked in the browser against a fake Sonarr: badge, sidebar dot, dialog with Help links, and a paused instance
+  showing Online from the health check.
+- **H3 decisions.** "Shown again when it disappears and comes back" is done by dropping a hidden row as soon as a
+  check of the reachable instance no longer reports that issue, so there is no "gone for 30 days" timer; the daily
+  prune only drops rows of deleted instances (SABnzbd rows go when the SABnzbd instance is deleted; Prowlarr's never
+  do). Results carry `hidden_issues` beside the `hidden` count, so the dialog can list them and offer "Show again"
+  (`DELETE /api/health/hide`). `HealthChanged` still reports hidden issues; NOTIFY decides whether hidden ones notify.
+
 ## 6. Delivery phases
 
-| Phase | Scope |
-|-------|-------|
-| H1 | `HealthMonitor`, the three sources, `GET /api/health`, `POST /api/health/check`, `HealthChanged`; tests with fake *arr/SAB/Prowlarr answers (both SAB shapes, unreachable, `ok` dropped, ordering, check-now throttle, once-per-outage log) |
-| H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting |
-| H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 |
+| Phase | Scope | Status |
+|-------|-------|--------|
+| H1 | `HealthMonitor`, the three sources, `GET /api/health`, `POST /api/health/check`, `HealthChanged`; tests with fake *arr/SAB/Prowlarr answers (both SAB shapes, unreachable, `ok` dropped, ordering, check-now throttle, once-per-outage log) | done |
+| H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting | done |
+| H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 | done |
 
 ### Test plan (minimum)
 

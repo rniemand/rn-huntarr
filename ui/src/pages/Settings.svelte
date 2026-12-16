@@ -22,6 +22,7 @@
     command_wait_attempts: number;
     max_download_queue_size: number;
     debug_mode: boolean;
+    health_notices: boolean;
     history_retention_days: number;
     daily_download_limit_gb: number;
     has_tmdb_api_key: boolean;
@@ -58,6 +59,8 @@
   const system: Field<Key>[] = [
     { key: 'debug_mode', label: 'Enable verbose logging', type: 'bool',
       help: 'Log at DEBUG level instead of INFO. Takes effect as soon as you save.' },
+    { key: 'health_notices', label: 'Show notices in health', type: 'bool',
+      help: 'Also list the apps\' notices (such as "a new version is available") with their errors and warnings on Home.' },
   ];
   const stateful: Field<Key>[] = [
     { key: 'research_after_hours', label: 'Search an item again after (hours)', type: 'int', min: 1, max: 8760,

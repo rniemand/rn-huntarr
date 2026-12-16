@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HealthBadge from './HealthBadge.svelte';
   import { untrack } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
@@ -147,6 +148,7 @@
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
     <span class="status small" class:error={result?.online === false && instance.enabled}>{statusLine}</span>
+    {#if instance.id}<HealthBadge id={instance.id} />{/if}
     <span class="spacer"></span>
     <div class="icon-row" use:scrollFade>
       {#if queue}

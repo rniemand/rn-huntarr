@@ -16,6 +16,8 @@
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
+  import HealthBadge from '../components/HealthBadge.svelte';
+  import { onlineOf, PROWLARR_ID } from '../lib/health.svelte';
   import { poller, onscreen, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
 
@@ -242,8 +244,9 @@
   function connection(i: InstanceStatus): [string, string] {
     if (!i.enabled) return ['Disabled', 'muted'];
     if (i.paused) return ['Paused', 'warn'];
-    if (i.online === false) return ['Offline', 'bad'];
-    if (i.online) return ['Online', 'good'];
+    const online = onlineOf(i.instance_id, i.online, i.last_cycle_at); // HEALTH-08
+    if (online === false) return ['Offline', 'bad'];
+    if (online) return ['Online', 'good'];
     return ['Not checked yet', 'muted'];
   }
 
@@ -353,6 +356,7 @@
           {#if prowlarr.online}
             <span class="badge good">Online</span>
             {#if prowlarr.version}<span class="muted small">v{prowlarr.version}</span>{/if}
+            <HealthBadge id={PROWLARR_ID} />
           {:else}
             <span class="badge bad" title={prowlarr.error ?? ''}>Offline</span>
           {/if}
@@ -391,6 +395,7 @@
             <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
             {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
             <span class="badge {tone}">{label}</span>
+            <HealthBadge id={i.instance_id} />
             {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
             <span class="muted small sep" aria-hidden="true">·</span>
             <span class="muted small counts">{counts.hunted} hunted · {counts.upgraded} upgraded

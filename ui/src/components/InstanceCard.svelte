@@ -12,6 +12,8 @@
   import IconButton from './IconButton.svelte';
   import * as icons from '../lib/icons';
   import Modal from './Modal.svelte';
+  import HealthBadge from './HealthBadge.svelte';
+  import { onlineOf } from '../lib/health.svelte';
 
   let {
     app,
@@ -152,11 +154,12 @@
     return iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   }
 
+  const online = $derived(status && base.id ? onlineOf(base.id, status.online, status.last_cycle_at) : status?.online ?? null); // HEALTH-08
   const statusLine = $derived.by(() => {
     if (isNew) return 'Not saved yet.';
     if (!base.enabled) return 'Disabled.';
     if (!status) return 'Starting…';
-    const parts = [status.online === false ? 'Offline' : status.online ? `Online${status.version ? ` (v${status.version})` : ''}` : 'Not checked yet'];
+    const parts = [online === false ? 'Offline' : online ? `Online${status.version ? ` (v${status.version})` : ''}` : 'Not checked yet'];
     if (status.paused) parts.push('paused');
     else if (status.state === 'running') parts.push('hunting now');
     else if (status.next_cycle_at) parts.push(`next cycle ${when(status.next_cycle_at)}`);
@@ -173,7 +176,8 @@
     {:else if !isNew}
       <button type="button" class="link small" disabled={busy} onclick={makePrimary}>Make primary</button>
     {/if}
-    <span class="status small" class:error={status?.online === false}>{statusLine}</span>
+    <span class="status small" class:error={online === false}>{statusLine}</span>
+    {#if base.id}<HealthBadge id={base.id} />{/if}
     {#if !isNew && base.api_url && base.has_api_key}
       <!-- LIB-08, and the release calendar (LIB-22) -->
       <div class="icon-row browse">

@@ -21,8 +21,10 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
                 using var scope = scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
                 var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
-                if (history + state + cache > 0)
-                    log.LogInformation("Pruned {History} history entries, {State} searched-item rows and {Cache} library cache entries", history, state, cache);
+                var hidden = await Health.HealthMonitor.PruneHidden(db, ct);
+                if (history + state + cache + hidden > 0)
+                    log.LogInformation("Pruned {History} history entries, {State} searched-item rows, {Cache} library cache entries and {Hidden} hidden health issues",
+                        history, state, cache, hidden);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
