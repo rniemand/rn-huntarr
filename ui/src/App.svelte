@@ -17,6 +17,7 @@
   import Sabnzbd from './pages/Sabnzbd.svelte';
   import Profilarr from './pages/Profilarr.svelte';
   import Prowlarr from './pages/Prowlarr.svelte';
+  import LikedSongs from './pages/LikedSongs.svelte';
   import SonarrShows from './pages/library/SonarrShows.svelte';
   import SonarrShow from './pages/library/SonarrShow.svelte';
   import SonarrSeason from './pages/library/SonarrSeason.svelte';
@@ -110,6 +111,8 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
+    {:else if route.path === '/liked'}
+      <LikedSongs />
     {:else if route.path === '/scheduling'}
       <Scheduling />
     {:else if route.path === '/settings'}

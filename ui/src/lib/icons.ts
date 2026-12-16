@@ -22,6 +22,7 @@ export { default as queue } from 'bootstrap-icons/icons/music-note-list.svg?url'
 export { default as shuffle } from 'bootstrap-icons/icons/shuffle.svg?url';
 export { default as like } from 'bootstrap-icons/icons/heart.svg?url';
 export { default as liked } from 'bootstrap-icons/icons/heart-fill.svg?url';
+export { default as playlist } from 'bootstrap-icons/icons/collection-play.svg?url';
 export { default as refresh } from 'bootstrap-icons/icons/arrow-repeat.svg?url';
 export { default as reset } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';
 export { default as importFolder } from 'bootstrap-icons/icons/box-arrow-in-down.svg?url';

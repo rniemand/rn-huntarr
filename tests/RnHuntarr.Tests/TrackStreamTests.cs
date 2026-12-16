@@ -38,6 +38,11 @@ public sealed class TrackStreamTests : IAsyncDisposable
                  {"id": 8, "artistName": "Empty", "statistics": {"trackFileCount": 0}}]
                 """),
             "album?artistId=7" => Json("""[{"id": 10, "title": "Ten"}, {"id": 20, "title": "Twenty", "images": [{"coverType": "cover", "url": "/MediaCover/Albums/20/cover.jpg"}]}]"""),
+            "track?trackIds=2&trackIds=1" => Json("""
+                [{"id": 1, "albumId": 20, "title": "B (remaster)", "hasFile": true, "trackFileId": 12},
+                 {"id": 2, "albumId": 10, "title": "Missing", "hasFile": false, "trackFileId": 0}]
+                """),
+            "album?albumIds=10&albumIds=20" => Json("""[{"id": 10, "title": "Ten"}, {"id": 20, "title": "Twenty", "images": [{"coverType": "cover", "url": "/MediaCover/Albums/20/cover.jpg"}]}]"""),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -132,6 +137,31 @@ public sealed class TrackStreamTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/likes/1", like)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}")).StatusCode);
         Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray()); // a deleted instance's likes are hidden
+    }
+
+    [Fact] // LIKE-02
+    public async Task Liked_songs_come_with_their_current_track_file_newest_first()
+    {
+        var id = await Create("lidarr");
+        await _http.PutAsJsonAsync($"/api/instances/{id}/likes/1", new { title = "B", artist = "Seven", album = "Old name", artist_id = 7, album_id = 20 });
+        await _http.PutAsJsonAsync($"/api/instances/{id}/likes/2", new { title = "Missing", artist = "Seven", album = "Ten", artist_id = 7, album_id = 10 });
+
+        var list = JsonNode.Parse(await _http.GetStringAsync("/api/likes/tracks"))!;
+        Assert.Empty(list["errors"]!.AsArray());
+        var tracks = list["tracks"]!.AsArray();
+        Assert.Equal([2, 1], tracks.Select(t => t!["track_id"]!.GetValue<int>()));
+        Assert.Equal(0, tracks[0]!["track_file_id"]!.GetValue<int>()); // no file: listed, not playable
+        var b = tracks[1]!;
+        Assert.Equal((12, "B (remaster)", "Twenty", "Seven", id), (b["track_file_id"]!.GetValue<int>(), b["title"]!.GetValue<string>(),
+            b["album"]!.GetValue<string>(), b["artist"]!.GetValue<string>(), b["instance_id"]!.GetValue<string>()));
+        Assert.Equal("cover", b["album_images"]![0]!["cover_type"]!.GetValue<string>());
+
+        // Lidarr not answering: the likes are still listed, unplayable, with the instance's error.
+        _app.Arr.Respond = (_, _) => Task.FromResult(Status(HttpStatusCode.InternalServerError));
+        list = JsonNode.Parse(await _http.GetStringAsync("/api/likes/tracks"))!;
+        Assert.Single(list["errors"]!.AsArray());
+        Assert.All(list["tracks"]!.AsArray(), t => Assert.Equal(0, t!["track_file_id"]!.GetValue<int>()));
+        Assert.Equal("Old name", list["tracks"]![1]!["album"]!.GetValue<string>());
     }
 
     [Fact]
