@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.2.15</Version>
+    <Version>0.2.16</Version>
   </PropertyGroup>
 </Project>
