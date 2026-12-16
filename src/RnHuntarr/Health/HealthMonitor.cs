@@ -14,7 +14,7 @@ public enum HealthLevel { Error, Warning, Notice }
 public sealed record HealthIssue(string Source, HealthLevel Level, string Message, string? Link);
 
 /// <summary>HEALTH-01: an instance's last health check. <paramref name="App"/>: sonarr, radarr, lidarr, prowlarr or sabnzbd.</summary>
-public sealed record InstanceHealth(Guid InstanceId, string App, string Name, bool Online, DateTimeOffset CheckedAt, string? Error,
+public sealed record InstanceHealth(Guid InstanceId, string App, string Name, string Url, bool Online, DateTimeOffset CheckedAt, string? Error,
     List<HealthIssue> Issues);
 
 /// <summary>HEALTH-10: what changed at a check. <paramref name="Online"/>: the new state when it changed, else null.</summary>
@@ -40,7 +40,7 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
     /// <summary>Prowlarr is a single settings row, not an instance; this is its id in health results.</summary>
     public static readonly Guid ProwlarrId = new("00000000-0000-0000-0000-00000000b001");
 
-    private sealed record Target(Guid Id, string App, string Name, Func<CancellationToken, Task<List<HealthIssue>>> Fetch);
+    private sealed record Target(Guid Id, string App, string Name, string Url, Func<CancellationToken, Task<List<HealthIssue>>> Fetch);
 
     private readonly ConcurrentDictionary<Guid, InstanceHealth> _results = new();
     private readonly ConcurrentDictionary<Guid, List<HealthIssue>> _known = new(); // the last issues seen while online, for diffs
@@ -114,12 +114,12 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
         try
         {
             var issues = (await target.Fetch(ct)).OrderBy(i => i.Level).ThenBy(i => i.Message, StringComparer.OrdinalIgnoreCase).ToList();
-            return new(target.Id, target.App, target.Name, true, clock.GetUtcNow(), null, issues);
+            return new(target.Id, target.App, target.Name, target.Url, true, clock.GetUtcNow(), null, issues);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             var error = e is SabnzbdException ? e.Message : ArrErrors.Describe(e, Title(target.App)); // HEALTH-09: sanitised
-            return new(target.Id, target.App, target.Name, false, clock.GetUtcNow(), error, []);
+            return new(target.Id, target.App, target.Name, target.Url, false, clock.GetUtcNow(), error, []);
         }
     }
 
@@ -165,16 +165,16 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
                          && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr || i.App == ArrApp.Lidarr)).ToListAsync(ct))
         {
             var client = arr.Create(i, general);
-            targets.Add(new(i.Id, i.App.ToString().ToLowerInvariant(), i.Name,
+            targets.Add(new(i.Id, i.App.ToString().ToLowerInvariant(), i.Name, i.ApiUrl,
                 async t => ArrIssues(await client.Get<JsonElement>("health", t))));
         }
         if (await db.ProwlarrSettings.AsNoTracking().SingleOrDefaultAsync(ct) is { Enabled: true, ApiUrl.Length: > 0, ApiKey.Length: > 0 } p)
-            targets.Add(new(ProwlarrId, "prowlarr", "Prowlarr",
+            targets.Add(new(ProwlarrId, "prowlarr", "Prowlarr", p.ApiUrl,
                 async t => ArrIssues(await KeyedApi.GetJson(http, $"{p.ApiUrl}/api/v1/health", p.ApiKey, general, clock, t, JsonValueKind.Array))));
         foreach (var s in await db.SabnzbdInstances.AsNoTracking().Where(s => s.Enabled && s.ApiUrl != "" && s.ApiKey != "").ToListAsync(ct))
         {
             var client = SabnzbdClient.Create(http, s, general, clock);
-            targets.Add(new(s.Id, "sabnzbd", s.Name, async t => SabIssues(await client.GetWarnings(t))));
+            targets.Add(new(s.Id, "sabnzbd", s.Name, s.ApiUrl, async t => SabIssues(await client.GetWarnings(t))));
         }
         return targets;
     }

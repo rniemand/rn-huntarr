@@ -276,6 +276,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("encoding_quality");
 
+                    b.Property<bool>("HealthNotices")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("health_notices");
+
                     b.Property<int>("HistoryRetentionDays")
                         .HasColumnType("INTEGER")
                         .HasColumnName("history_retention_days");

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HealthBadge from './HealthBadge.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { api, post, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
@@ -105,6 +106,7 @@
 <section class="card instance sab">
   <header>
     <h2>{base.name || 'New SABnzbd'}</h2>
+    {#if base.id}<HealthBadge id={base.id} />{/if}
     {#if instance.primary}
       <span class="badge good" title="Its queue is shown on Home">Primary</span>
     {:else if !isNew}

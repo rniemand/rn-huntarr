@@ -1,0 +1,38 @@
+import { get, post } from './api';
+
+// HEALTH-03/04: each app's own problems, as RnHuntarr last checked them (every 5 minutes on the server).
+export type HealthLevel = 'error' | 'warning' | 'notice';
+export interface HealthIssue { source: string; level: HealthLevel; message: string; link: string | null }
+export interface InstanceHealth {
+  instance_id: string; app: string; name: string; url: string; online: boolean; checked_at: string; error: string | null;
+  issues: HealthIssue[]; hidden: number;
+}
+
+/** `open`: the instance whose issues the dialog shows. */
+export const health = $state<{ list: InstanceHealth[]; open: string | null }>({ list: [], open: null });
+
+export const PROWLARR_ID = '00000000-0000-0000-0000-00000000b001';
+export const toneOf: Record<HealthLevel, string> = { error: 'bad', warning: 'warn', notice: 'muted' };
+
+export async function loadHealth() {
+  health.list = await get<InstanceHealth[]>('/api/health');
+}
+
+export async function checkHealth() {
+  health.list = await post<InstanceHealth[]>('/api/health/check');
+}
+
+export const healthOf = (id: string) => health.list.find((h) => h.instance_id === id) ?? null;
+
+/** HEALTH-05: the worst error or warning among an app's reachable instances, for the sidebar dot. */
+export function appLevel(app: string): 'error' | 'warning' | null {
+  const levels = health.list.filter((h) => h.app === app && h.online).flatMap((h) => h.issues.map((i) => i.level));
+  return levels.includes('error') ? 'error' : levels.includes('warning') ? 'warning' : null;
+}
+
+/** HEALTH-08: the newer of the hunt loop's last look and the health check's. */
+export function onlineOf(id: string, loopOnline: boolean | null, loopAt: string | null): boolean | null {
+  const h = healthOf(id);
+  if (!h || (loopAt && new Date(loopAt) >= new Date(h.checked_at))) return loopOnline;
+  return h.online;
+}

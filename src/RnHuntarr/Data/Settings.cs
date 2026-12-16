@@ -30,6 +30,8 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(1, int.MaxValue, ErrorMessage = MinMsg)] public int CommandWaitAttempts { get; set; } = 600;
     [Range(-1, int.MaxValue, ErrorMessage = MinMsg)] public int MaxDownloadQueueSize { get; set; } = -1;
     public bool DebugMode { get; set; }
+    /// <summary>HEALTH-06: list the apps' notices ("a new version is available") with their errors and warnings.</summary>
+    public bool HealthNotices { get; set; }
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }

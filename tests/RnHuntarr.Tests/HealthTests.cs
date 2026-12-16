@@ -65,7 +65,12 @@ public sealed class HealthTests : IAsyncDisposable
         Assert.Equal(id, sonarr["instance_id"]!.GetValue<string>());
         Assert.Equal(("sonarr", "TV", true, 0), (sonarr["app"]!.GetValue<string>(), sonarr["name"]!.GetValue<string>(),
             sonarr["online"]!.GetValue<bool>(), sonarr["hidden"]!.GetValue<int>()));
-        var issues = sonarr["issues"]!.AsArray();
+        Assert.Equal("http://sonarr:8989", sonarr["url"]!.GetValue<string>());
+        // HEALTH-06: notices only with the setting on
+        Assert.Equal(["error", "warning"], sonarr["issues"]!.AsArray().Select(i => i!["level"]!.GetValue<string>()));
+        using (var on = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { health_notices = true })))
+            Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        var issues = JsonSerializer.Deserialize<JsonArray>(await _http.GetStringAsync("/api/health"))!.Single()!["issues"]!.AsArray();
         Assert.Equal(["error", "warning", "notice"], issues.Select(i => i!["level"]!.GetValue<string>()));
         Assert.Equal("Missing root folder: /tv", issues[0]!["message"]!.GetValue<string>());
         Assert.Null(issues[1]!["link"]); // only http(s) links

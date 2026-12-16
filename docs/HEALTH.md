@@ -1,6 +1,6 @@
 # Health overview — specification (`HEALTH`)
 
-Status: **in progress** (H1 done). Built on its own branch (`feature/health`), before `docs/NOTIFY.md`, which uses its issues
+Status: **in progress** (H1–H2 done). Built on its own branch (`feature/health`), before `docs/NOTIFY.md`, which uses its issues
 as one of its events. When it ships, fold §3 into `docs/SPEC.md` as §25.
 
 ## 1. Goal
@@ -85,13 +85,21 @@ The *arrs' health APIs:
   save endpoints. Prowlarr's results use the fixed id `HealthMonitor.ProwlarrId`. Setting `HEALTH_BACKGROUND=false`
   turns the loop off (only "Check now" asks); the test host sets it, since the loop's calls would land among each
   test's own fake-app requests. The once-per-outage log line has no test (the test host doesn't capture logs).
+- **H2 decisions.** Notices are filtered on the server (`GET /api/health` and `check` leave them out unless
+  `health_notices` is on), so the UI never needs the setting; `HealthChanged` still carries them, and NOTIFY ignores
+  notices anyway. Results gained `url` (the app's own address, already shown on Home) for the dialog's Open button.
+  Home shows one card per app (its primary instance), so its badge is that instance's; the sidebar dot covers every
+  instance of the app, and each instance's card on the app page (and SABnzbd's) has its own badge. The UI store is
+  `lib/health.svelte.ts`, polled by the layout every minute; one `HealthDialog` in the layout serves every badge.
+  Checked in the browser against a fake Sonarr: badge, sidebar dot, dialog with Help links, and a paused instance
+  showing Online from the health check.
 
 ## 6. Delivery phases
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | H1 | `HealthMonitor`, the three sources, `GET /api/health`, `POST /api/health/check`, `HealthChanged`; tests with fake *arr/SAB/Prowlarr answers (both SAB shapes, unreachable, `ok` dropped, ordering, check-now throttle, once-per-outage log) | done |
-| H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting | todo |
+| H2 | UI: health store, Home badges and dialog, sidebar dots, Online/Offline from health (HEALTH-08); notices setting | done |
 | H3 | Hide/show issues (table + migration, endpoints, dialog), pruning, instance delete; README + SPEC §25 | todo |
 
 ### Test plan (minimum)
