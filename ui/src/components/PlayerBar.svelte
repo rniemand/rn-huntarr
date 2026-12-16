@@ -13,6 +13,26 @@
   // PLAY-08: phones get a slim seek bar in place of the browser's audio controls.
   let time = $state(0);
   let duration = $state(0);
+  // PLAY-09: keyboard media keys and the system's media controls (Windows' media flyout, phone lock screens) drive the player.
+  $effect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    session.metadata = track
+      ? new MediaMetadata({ title: track.title, artist: track.artist, album: track.album, artwork: track.cover ? [{ src: track.cover }] : [] })
+      : null;
+  });
+  $effect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
+      ['play', () => (player.paused = false)],
+      ['pause', () => (player.paused = true)],
+      ['previoustrack', () => player.index > 0 && previous()],
+      ['nexttrack', () => player.index < player.queue.length - 1 && next()],
+      ['seekto', (d) => { if (audio && d.seekTime !== undefined) audio.currentTime = d.seekTime; }],
+    ];
+    for (const [action, handler] of handlers) navigator.mediaSession.setActionHandler(action, handler);
+    return () => { for (const [action] of handlers) navigator.mediaSession.setActionHandler(action, null); };
+  });
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());
   $effect(() => {
