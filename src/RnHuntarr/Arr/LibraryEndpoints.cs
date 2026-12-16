@@ -101,7 +101,7 @@ public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTi
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null);
 public sealed record LidarrTrackFile(int Id, string? Path = null);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
-    bool HasFile, int TrackFileId = 0);
+    bool HasFile, int TrackFileId = 0, int AlbumId = 0);
 
 /// <summary>LIB-17/19/21: one release from a Sonarr, Radarr or Lidarr interactive search, as the *arr ranks it (all three use this shape).</summary>
 public sealed record ArrReleaseIn(string Guid, int IndexerId, string? Indexer, string? Title, long Size, double AgeHours,
@@ -234,6 +234,14 @@ public static partial class LibraryEndpoints
                         statusCode: StatusCodes.Status404NotFound);
                 return TypedResults.PhysicalFile(path, type, enableRangeProcessing: true);
             }));
+
+        // PLAY-03: an artist's downloaded tracks, for Play all on the artist page (which orders them by its album list).
+        app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/tracks", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<LidarrTrack>>($"track?artistId={artistId}", ct))
+                    .Where(t => t.HasFile && t.TrackFileId > 0)
+                    .OrderBy(t => t.AlbumId).ThenBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList())));
 
         // LIB-08: monitored toggles. Each reads the item from the *arr and puts it back with the flag changed, so every other
         // field is sent back as the *arr gave it.

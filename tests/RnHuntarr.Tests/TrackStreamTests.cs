@@ -27,6 +27,12 @@ public sealed class TrackStreamTests : IAsyncDisposable
             "trackfile/1" => Json(TrackFile("01 Song.flac")),
             "trackfile/2" => Json(TrackFile("notes.txt")),
             "trackfile/3" => Json(TrackFile("02 Gone.mp3")),
+            "track?artistId=7" => Json("""
+                [{"id": 1, "albumId": 20, "mediumNumber": 1, "absoluteTrackNumber": 2, "title": "B", "hasFile": true, "trackFileId": 12},
+                 {"id": 2, "albumId": 10, "mediumNumber": 1, "absoluteTrackNumber": 1, "title": "Missing", "hasFile": false, "trackFileId": 0},
+                 {"id": 3, "albumId": 20, "mediumNumber": 1, "absoluteTrackNumber": 1, "title": "A", "hasFile": true, "trackFileId": 11},
+                 {"id": 4, "albumId": 10, "mediumNumber": 2, "absoluteTrackNumber": 1, "title": "C", "hasFile": true, "trackFileId": 13}]
+                """),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -69,6 +75,16 @@ public sealed class TrackStreamTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Contains("same path Lidarr uses", await missing.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/trackfiles/1/stream")).StatusCode);
+    }
+
+    [Fact] // PLAY-03
+    public async Task Lists_an_artists_downloaded_tracks_by_album_disc_and_number()
+    {
+        var id = await Create("lidarr");
+        var tracks = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/artists/7/tracks"))!.AsArray();
+        Assert.Equal(["C", "A", "B"], tracks.Select(t => t!["title"]!.GetValue<string>()));
+        Assert.Equal([10, 20, 20], tracks.Select(t => t!["album_id"]!.GetValue<int>()));
+        Assert.Equal(13, tracks[0]!["track_file_id"]!.GetValue<int>());
     }
 
     [Fact]
