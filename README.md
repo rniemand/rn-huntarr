@@ -269,7 +269,9 @@ twice. Audio (Lidarr) and video (Sonarr, Radarr) encode side by side, so a long 
 
 When Sonarr or Radarr upgrades, renames or deletes a file, its old copy stays in the video folder. **Settings → Encoding
 → Leftover copies** finds the copies whose original is gone and deletes them, with any folders that leaves empty.
-Copies are never counted as leftovers while their media folder (`/tv`, `/movies`) isn't mounted.
+Copies are never counted as leftovers while their media folder (`/tv`, `/movies`) isn't mounted. When Sonarr or Radarr
+replaces a file (an upgrade), encoding it again is allowed, and once the new copy is made, the old copies in that folder
+are deleted for you.
 
 **Hardware encoding.** HandBrake's *Hardware* presets (NVENC, QSV) appear in the preset list once HandBrake finds that
 GPU; without one they're hidden. Pass the GPU to the container:

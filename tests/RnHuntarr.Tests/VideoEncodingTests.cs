@@ -319,6 +319,30 @@ public sealed class VideoEncodingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_upgraded_file_is_encoded_again_and_the_old_copies_beside_it_are_deleted()
+    {
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
+        await Post($"/api/instances/{id}/series/7/seasons/1/encode");
+        await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
+        var e01 = Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv");
+        var e02 = Path.Combine(_media, "tv/Show/Season 1/Show - S01E02.mkv");
+        Assert.Equal(0, (await Post($"/api/instances/{id}/videofiles/11/encode"))["queued"]!.GetValue<int>()); // already encoded
+
+        // VENC-15: Sonarr replaced E01 under the same name, and E02 under a new one.
+        File.SetLastWriteTimeUtc(Tv("Season 1/Show - S01E01.mkv"), File.GetLastWriteTimeUtc(e01).AddMinutes(-1)); // made before this file
+        File.Move(e02, Path.Combine(_media, "tv/Show/Season 1/Show - S01E02 Bluray.mkv"));
+        Assert.Equal([Tv("Season 1/Show - S01E01.mkv"), Tv("Season 1/Show - S01E02.mkv")],
+            JsonNode.Parse(await _http.GetStringAsync("/api/encoding/leftovers"))!["files"]!.AsArray().Select(f => f!["path"]!.GetValue<string>()).Order());
+
+        Assert.Equal(1, (await Post($"/api/instances/{id}/videofiles/11/encode"))["queued"]!.GetValue<int>());
+        var q = await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
+        Assert.Equal("done", q["recent"]![0]!["status"]!.GetValue<string>());
+        Assert.True(File.GetLastWriteTimeUtc(Tv("Season 1/Show - S01E01.mkv")) >= File.GetLastWriteTimeUtc(e01));
+        Assert.False(File.Exists(Tv("Season 1/Show - S01E02.mkv"))); // its original is gone
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/encoding/leftovers"))!["files"]!.AsArray());
+    }
+
+    [Fact]
     public async Task New_imports_are_queued_automatically_once_turned_on()
     {
         await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_auto_sonarr = true,

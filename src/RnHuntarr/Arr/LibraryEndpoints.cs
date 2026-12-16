@@ -212,7 +212,8 @@ public static partial class LibraryEndpoints
             {
                 var movies = await client.Get<List<RadarrMovieIn>>("movie", ct);
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
-                return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => paths.VideoBase(ArrApp.Radarr, p) is { } b && copies.Contains(b)))
+                return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => paths.VideoBase(ArrApp.Radarr, p) is { } b && copies.Contains(b)
+                    && paths.EncodedFor(ArrApp.Radarr, p) is not null)) // only the copies found are checked for being current
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 

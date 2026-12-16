@@ -17,4 +17,11 @@ services:
       - TZ=Europe/Amsterdam
       - PUID=1000
       - PGID=1000
+    # Hardware video encoding (optional; Settings → Encoding shows the GPU presets once HandBrake finds one):
+    # Intel Quick Sync (amd64):
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # NVIDIA (needs the NVIDIA Container Toolkit on the host):
+    # runtime: nvidia
+    # environment: add NVIDIA_VISIBLE_DEVICES=all to the list above
     restart: unless-stopped

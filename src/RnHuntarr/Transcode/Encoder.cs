@@ -33,9 +33,23 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
         return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? target : null;
     }
 
-    /// <summary>VENC-05: the encoded copy of a file, if there is one (in any container a preset writes).</summary>
+    /// <summary>
+    /// VENC-05: the encoded copy of a file, if there is one (in any container a preset writes). A copy older than its file is
+    /// of an earlier file at that path (Sonarr or Radarr upgraded it under the same name), so it doesn't count (VENC-15).
+    /// </summary>
     public string? EncodedFor(ArrApp app, string? path) =>
-        VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(File.Exists) : null;
+        VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(c => File.Exists(c) && !Stale(c, path!)) : null;
+
+    /// <summary>Every copy of a file, current or not.</summary>
+    internal IEnumerable<string> CopiesOf(ArrApp app, string? path) =>
+        VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").Where(File.Exists) : [];
+
+    // shortcut: a file's import time is its newest of birth and modified time; an upgrade imported with an old date
+    // (Sonarr's "Change File Date") and no birth time on that filesystem isn't seen. Store each copy's source size if that bites.
+    private static bool Stale(string copy, string original) =>
+        File.Exists(original) && File.GetLastWriteTimeUtc(copy) < Max(File.GetCreationTimeUtc(original), File.GetLastWriteTimeUtc(original));
+
+    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
 
     /// <summary>
     /// VENC-14: encoded copies whose original is gone (Sonarr or Radarr upgraded, renamed or deleted it): no video file of the
@@ -44,28 +58,40 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     /// </summary>
     public List<string> Leftovers()
     {
-        var leftovers = new List<string>();
-        if (VideoDir.Length == 0) return leftovers;
-        var fsRoot = Path.GetPathRoot(Path.GetFullPath(VideoDir))!;
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
-        foreach (var app in new[] { ArrApp.Sonarr, ArrApp.Radarr })
-        {
-            var root = Path.GetFullPath(VideoRoot(app));
-            if (!Directory.Exists(root)) continue;
-            foreach (var copy in Directory.EnumerateFiles(root, "*", options))
-            {
-                if (Path.GetFileName(copy).StartsWith('.') || !Containers.Any(c => copy.EndsWith("." + c, StringComparison.OrdinalIgnoreCase))) continue;
-                var rel = Path.GetRelativePath(root, copy);
-                var top = Path.Combine(fsRoot, rel.Split(Path.DirectorySeparatorChar)[0]);
-                if (!Directory.Exists(top) || !Directory.EnumerateFileSystemEntries(top).Any()) continue; // not mounted
-                var dir = Path.Combine(fsRoot, Path.GetDirectoryName(rel)!);
-                var stem = Path.GetFileNameWithoutExtension(copy);
-                var original = Directory.Exists(dir) && Directory.EnumerateFiles(dir, stem + ".*")
-                    .Any(f => Path.GetFileNameWithoutExtension(f) == stem && VideoExtensions.Contains(Path.GetExtension(f)));
-                if (!original) leftovers.Add(copy);
-            }
-        }
-        return leftovers;
+        return VideoDir.Length == 0 ? [] : [.. new[] { ArrApp.Sonarr, ArrApp.Radarr }
+            .Where(app => Directory.Exists(VideoRoot(app)))
+            .SelectMany(app => Directory.EnumerateFiles(Path.GetFullPath(VideoRoot(app)), "*", options).Where(c => IsLeftover(app, c, stale: true)))];
+    }
+
+    /// <summary>
+    /// VENC-15: after a copy is made, the copies beside it whose original is gone (an upgrade under a new name leaves the old one),
+    /// with any older copy of that same file in another container.
+    /// </summary>
+    internal List<string> LeftoversBeside(ArrApp app, string copy, string original)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(copy))!;
+        return [.. Directory.EnumerateFiles(dir).Where(c => IsLeftover(app, c, stale: false))
+            .Concat(CopiesOf(app, original).Select(Path.GetFullPath).Where(c => c != Path.GetFullPath(copy))).Distinct()];
+    }
+
+    /// <summary>
+    /// A copy with no video file of its name left in its original's folder; with <paramref name="stale"/>, also one older than
+    /// that file. Never while the top folder its original lived in is missing or empty (a mount that's down).
+    /// </summary>
+    private bool IsLeftover(ArrApp app, string copy, bool stale)
+    {
+        if (Path.GetFileName(copy).StartsWith('.') || !Containers.Any(c => copy.EndsWith("." + c, StringComparison.OrdinalIgnoreCase))) return false;
+        var root = Path.GetFullPath(VideoRoot(app));
+        var fsRoot = Path.GetPathRoot(root)!;
+        var rel = Path.GetRelativePath(root, copy);
+        var top = Path.Combine(fsRoot, rel.Split(Path.DirectorySeparatorChar)[0]);
+        if (!Directory.Exists(top) || !Directory.EnumerateFileSystemEntries(top).Any()) return false; // not mounted
+        var dir = Path.Combine(fsRoot, Path.GetDirectoryName(rel)!);
+        var stem = Path.GetFileNameWithoutExtension(copy);
+        var original = Directory.Exists(dir) ? Directory.EnumerateFiles(dir, stem + ".*")
+            .FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == stem && VideoExtensions.Contains(Path.GetExtension(f))) : null;
+        return original is null || (stale && Stale(copy, original));
     }
 
     /// <summary>Removes <paramref name="dir"/> and its parents while they're empty, up to (not including) the app's folder.</summary>
@@ -496,8 +522,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         if (!File.Exists(source))
             throw new EncodeException($"RnHuntarr can't find {source}. Mount your {what} folder at the same path {app} uses (read-only is enough).");
         var output = job.OutputPath ?? throw new EncodeException("This file has no output path.");
-        // An encoded copy in any container (the preset may have changed since): one copy per file.
-        if ((File.Exists(output) ? output : paths.EncodedFor(job.App, source)) is { } existing)
+        // A current copy in any container (the preset may have changed since): one copy per file.
+        if (paths.EncodedFor(job.App, source) is { } existing)
             throw new EncodeException($"{Path.GetFileName(existing)} is already encoded. Delete the encoded file to encode it again.");
         var dir = Path.GetDirectoryName(output)!;
         MakeFolder(dir, Directory.Exists(paths.VideoDir) ? paths.VideoDir : Path.GetDirectoryName(source)!, "the video folder's owner");
@@ -520,8 +546,12 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             }
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
             ct.ThrowIfCancellationRequested();
-            File.Move(temp, output);
+            var old = paths.LeftoversBeside(job.App, output, source);
+            File.Move(temp, output, overwrite: true); // over an older copy of an earlier file at this path (VENC-15)
             (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, size, null);
+            foreach (var copy in old)
+                try { File.Delete(copy); log.LogInformation("Deleted {Copy}: its original was replaced", copy); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("Can't delete {Copy}: {Error}", copy, e.Message); }
         }
         finally
         {
