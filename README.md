@@ -167,6 +167,12 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   are the whole machine's on Linux/Docker; elsewhere only RnHuntarr and the encoder are shown.
 - **Health:** each app's own problems (a failing indexer, a missing root folder, SABnzbd warnings) show as a badge on
   its card, with the full list and help links one click away, and a dot in the sidebar. Any issue can be hidden.
+- **Notifications:** Settings → **Notifications** sends to up to 5 targets: **Discord**, **ntfy**, **Apprise**
+  (Telegram, Pushover, Slack, email and 100+ more through your own Apprise API server) or any **Webhook** (JSON).
+  Each picks its events: encodes failed or finished, the daily download limit reached, an app down for a while or a
+  new health issue, and repeated failed sign-ins. Failures are grouped, sends are retried, and optional quiet hours
+  hold all but errors until they end. "Downloaded" and "imported" messages are left to the apps' own
+  Settings → Connect.
 - **Profilarr:** shows which quality profiles are synced to which app, and when.
 - **Secure by default:** one local account with optional two-factor sign-in. API keys are stored but never sent back
   to the browser.
@@ -221,6 +227,8 @@ Each instance has these settings. **App defaults** holds the values new instance
 | Trusted proxy IPs/CIDRs | empty | Reverse proxies allowed to pass on the real client address. |
 | Enable verbose logging | off | More detailed logs, switched on live. |
 | Show notices in health | off | Also list the apps' notices (such as "a new version is available") with their errors and warnings. |
+| Public URL | empty | The address you open RnHuntarr at (Notifications tab). Messages link back to it; no link without it. |
+| Offline delay | `10` minutes | How long an app must be unreachable before a notification says so (5–120, Notifications tab). |
 
 **Clear library cache** (General tab) forgets the cached Sonarr, Radarr and Lidarr data, so every library page asks the
 apps afresh. Library pages also have their own reload button.

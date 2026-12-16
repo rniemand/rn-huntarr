@@ -26,6 +26,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
     public DbSet<HealthHidden> HealthHidden => Set<HealthHidden>();
+    public DbSet<NotificationTarget> NotificationTargets => Set<NotificationTarget>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -52,6 +53,7 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
         b.Entity<EncodeJob>().HasIndex(j => new { j.InstanceId, j.AlbumId });
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });
         b.Entity<HealthHidden>().ToTable("health_hidden").HasKey(h => new { h.InstanceId, h.Key });
+        b.Entity<NotificationTarget>().ToTable("notification_targets");
         b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
 
         foreach (var entity in b.Model.GetEntityTypes())

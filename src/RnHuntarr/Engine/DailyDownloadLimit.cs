@@ -8,7 +8,8 @@ namespace RnHuntarr.Engine;
 /// (<c>server_stats</c> "day") are added up; once they reach the limit, hunting stops and SABnzbd isn't asked again
 /// until the next local day. If SABnzbd can't be read, hunting carries on (as for the queue gate, HUNT-06).
 /// </summary>
-public sealed class DailyDownloadLimit(IServiceScopeFactory scopes, IHttpClientFactory http, TimeProvider clock, ILogger<DailyDownloadLimit> log)
+public sealed class DailyDownloadLimit(IServiceScopeFactory scopes, IHttpClientFactory http, TimeProvider clock, ILogger<DailyDownloadLimit> log,
+    Notify.NotifyRules? notify = null)
 {
     public const long BytesPerGb = 1024L * 1024 * 1024; // SABnzbd's sizes are 1024-based
 
@@ -64,7 +65,10 @@ public sealed class DailyDownloadLimit(IServiceScopeFactory scopes, IHttpClientF
         lock (_gate)
         {
             if (_reachedOn != today)
+            {
                 log.LogInformation("Daily download limit reached: {Downloaded} of {Limit} GB; hunting stops until midnight", Gb(total), limit);
+                notify?.DownloadLimitReached($"{Gb(total)} of {limit} GB downloaded today; hunting stops until midnight"); // NOTIFY-04
+            }
             (_reachedOn, _reachedAt) = (today, total);
         }
         return new(limit, total, true, Tomorrow(), null);

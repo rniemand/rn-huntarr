@@ -300,6 +300,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("max_download_queue_size");
 
+                    b.Property<int>("NotifyOfflineMinutes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("notify_offline_minutes");
+
                     b.Property<int>("ProfilarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("profilarr_status_refresh");
@@ -311,6 +315,12 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<int>("ProwlarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("prowlarr_status_refresh");
+
+                    b.Property<string>("PublicUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("public_url");
 
                     b.Property<int>("RadarrQueueRefresh")
                         .HasColumnType("INTEGER")
@@ -709,6 +719,65 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("liked_tracks", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.NotificationTarget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("enabled");
+
+                    b.PrimitiveCollection<string>("Events")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("events");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime?>("LastErrorAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_error_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<TimeOnly?>("QuietEnd")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quiet_end");
+
+                    b.Property<TimeOnly?>("QuietStart")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quiet_start");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("token");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("url");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("notification_targets", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ProfilarrSettings", b =>

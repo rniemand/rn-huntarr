@@ -11,7 +11,7 @@ namespace RnHuntarr.Engine;
 /// </summary>
 public sealed class HuntStep(
     IServiceScopeFactory scopes, IEnumerable<IHuntStrategy> strategies, TimeProvider clock, Random random, ILogger<HuntStep> log,
-    DailyDownloadLimit? dailyLimit = null)
+    DailyDownloadLimit? dailyLimit = null, Notify.NotifyRules? notify = null)
     : IHuntStep
 {
     public async Task<string?> RunAsync(Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
@@ -19,7 +19,7 @@ public sealed class HuntStep(
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         await BackfillLinks(db, instance, client, ct);
-        return await Hunt(new HuntContext(db, instance, general, client, clock, random, log), instance, general, client, ct);
+        return await Hunt(new HuntContext(db, instance, general, client, clock, random, log, notify), instance, general, client, ct);
     }
 
     public const int LinkBackfillBatch = 1000;

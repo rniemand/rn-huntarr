@@ -252,7 +252,7 @@ public static class Auth
             return Results.Ok(new { username });
         }).RequireRateLimiting(LoginLimit);
 
-        auth.MapPost("/login", async (Credentials body, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs) =>
+        auth.MapPost("/login", async (Credentials body, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs, Notify.NotifyRules notify) =>
         {
             var user = await db.Users.AsNoTracking().SingleOrDefaultAsync();
             var nameOk = user is not null && string.Equals(user.Username, body.Username?.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -260,6 +260,7 @@ public static class Auth
             if (!nameOk || !passwordOk)
             {
                 logs.CreateLogger("RnHuntarr.Auth").LogWarning("Failed sign-in from {Address}", ctx.Connection.RemoteIpAddress);
+                notify.SignInFailed(ctx.Connection.RemoteIpAddress?.ToString() ?? "an unknown address"); // NOTIFY-04
                 return Results.Json(new { error = BadLogin }, statusCode: StatusCodes.Status401Unauthorized);
             }
             if (user!.TotpSecret is { } secret) // AUTH-03: the password was right; now the code, as a distinct answer
@@ -270,6 +271,7 @@ public static class Auth
                 if (Totp.Verify(secret, body.Code, clock.GetUtcNow(), user.TotpLastStep) is not { } step)
                 {
                     logs.CreateLogger("RnHuntarr.Auth").LogWarning("Wrong two-factor code from {Address}", ctx.Connection.RemoteIpAddress);
+                    notify.SignInFailed(ctx.Connection.RemoteIpAddress?.ToString() ?? "an unknown address");
                     return Results.Json(new { error = "That code is not valid. Try the current one.", two_factor_required = true },
                         statusCode: StatusCodes.Status401Unauthorized);
                 }

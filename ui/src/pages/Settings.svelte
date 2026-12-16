@@ -8,6 +8,7 @@
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
+  import NotifyTargets from '../components/NotifyTargets.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
   import { loadEncoding } from '../lib/encoding.svelte';
 
@@ -23,6 +24,8 @@
     max_download_queue_size: number;
     debug_mode: boolean;
     health_notices: boolean;
+    public_url: string;
+    notify_offline_minutes: number;
     history_retention_days: number;
     daily_download_limit_gb: number;
     has_tmdb_api_key: boolean;
@@ -83,6 +86,13 @@
     { key: 'max_download_queue_size', label: 'Max download queue', type: 'int', min: -1,
       help: 'Skip a cycle while the download queue has at least this many items. -1 turns the check off. Instances can override it.' },
   ];
+  // NOTIFY-05/06
+  const notify: Field<Key>[] = [
+    { key: 'public_url', label: 'Public URL', type: 'text', placeholder: 'https://huntarr.example.com',
+      help: 'RnHuntarr\'s address as you open it, so notifications can link to the right page. Leave empty for no links.' },
+    { key: 'notify_offline_minutes', label: 'Offline delay (minutes)', type: 'int', min: 5, max: 120,
+      help: 'How long an app must be unreachable before "App offline" is sent (5 to 120), so a restart doesn\'t notify.' },
+  ];
   const retention: Field<Key>[] = [
     { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,
       help: 'History older than this is deleted once a day (1 to 3650 days).' },
@@ -109,9 +119,9 @@
   const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads];
 
   // UI-07: one form split into tabs; Save covers every tab, and a tab with an error is marked.
-  type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'security' | 'advanced';
-  const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'], ['security', 'Security'],
-    ['advanced', 'Advanced']] as const;
+  type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'notifications' | 'security' | 'advanced';
+  const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'],
+    ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
   let tab = $state<Tab>('general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
@@ -121,6 +131,7 @@
       'video_keep_smaller', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
       'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
+    ...notify.map((f) => [f.key, 'notifications']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
   ]);
@@ -319,6 +330,8 @@
   <p class="muted">Loading…</p>
 {:else}
   <Tabs {tabs} bind:active={tab} label="Settings" {flagged} />
+  <!-- NOTIFY-01: targets have their own forms, so they sit outside the settings form -->
+  {#if tab === 'notifications'}<NotifyTargets />{/if}
   <!-- Panels are hidden, not removed, so every tab's fields stay in the form. -->
   <form class="settings" onsubmit={save}>
     <div class="panel" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden={tab !== 'general'}>
@@ -501,6 +514,13 @@
         <textarea id="settings-trusted_proxies" rows="3" bind:value={proxies} placeholder="One per line"></textarea>
       </label>
       {#if fieldErrors.trusted_proxies}<p class="error small">{fieldErrors.trusted_proxies[0]}</p>{/if}
+    </fieldset>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden={tab !== 'notifications'}>
+    <fieldset class="card">
+      <legend>All targets</legend>
+      <SearchFields fields={notify} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     </div>
 

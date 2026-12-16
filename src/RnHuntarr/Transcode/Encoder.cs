@@ -152,7 +152,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 /// folder (or deleted) and the temp file put in its place. When an album has nothing left queued, Lidarr rescans its folders.
 /// </summary>
 public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
-    ILogger<Encoder> log, ArrCache cache) : BackgroundService
+    ILogger<Encoder> log, ArrCache cache, Notify.NotifyRules? notify = null) : BackgroundService
 {
     /// <summary>
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
@@ -162,6 +162,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     {
         public readonly ArrApp[] Apps = apps;
         public readonly SemaphoreSlim Wake = new(0);
+        /// <summary>NOTIFY-04: since the lane last ran dry, for encode_finished.</summary>
+        public int Encoded, Failed;
+        public long Saved;
         public readonly Lock Gate = new();
         private CancellationTokenSource? _current;
         private long _jobId;
@@ -405,6 +408,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         if (job is null)
         {
             if (lane == _audio) await FlushRescans(db, ct);
+            if (lane.Encoded > 0) notify?.EncodeFinished(lane.Encoded, lane.Failed, lane.Saved);
+            (lane.Encoded, lane.Failed, lane.Saved) = (0, 0, 0);
             return false;
         }
 
@@ -444,7 +449,17 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
         if (job.Status != EncodeStatus.Held) job.FinishedAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(CancellationToken.None);
-        if (job.Status == EncodeStatus.Failed) log.LogWarning("Encoding {Path} failed: {Message}", job.SourcePath, job.Message);
+        if (job.Status == EncodeStatus.Failed)
+        {
+            log.LogWarning("Encoding {Path} failed: {Message}", job.SourcePath, job.Message);
+            notify?.EncodeFailed(job.SourcePath, job.Message); // NOTIFY-04
+            lane.Failed++;
+        }
+        if (job.Status == EncodeStatus.Done)
+        {
+            lane.Encoded++;
+            lane.Saved += Math.Max(0, (job.SizeBefore ?? 0) - (job.SizeAfter ?? job.SizeBefore ?? 0));
+        }
         if (job.Status == EncodeStatus.Done && job.App == ArrApp.Lidarr)
         {
             log.LogInformation("Encoded {Path} to {Output}", job.SourcePath, job.OutputPath);
