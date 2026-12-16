@@ -67,11 +67,13 @@
   const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads];
 
   // UI-07: one form split into tabs; Save covers every tab, and a tab with an error is marked.
-  type Tab = 'general' | 'state' | 'security' | 'advanced';
-  const tabs = [['general', 'General'], ['state', 'Search state'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
+  type Tab = 'general' | 'state' | 'discover' | 'security' | 'advanced';
+  const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['security', 'Security'],
+    ['advanced', 'Advanced']] as const;
   let tab = $state<Tab>('general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
-    ...[...[...system, ...retention, ...downloads].map((f) => f.key), 'lastfm_api_key', 'tmdb_api_key'].map((k) => [k, 'general']),
+    ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
+    ...['lastfm_api_key', 'tmdb_api_key'].map((k) => [k, 'discover']),
     ...stateful.map((f) => [f.key, 'state']),
     ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
     ...advanced.map((f) => [f.key, 'advanced']),
@@ -212,7 +214,15 @@
     </fieldset>
 
     <fieldset class="card">
+      <legend>History</legend>
+      <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-discover" aria-labelledby="tab-discover" hidden={tab !== 'discover'}>
+    <fieldset class="card">
       <legend>Discover</legend>
+      <p class="muted small">The Sonarr and Lidarr Discover tabs on Home suggest shows and artists like the ones you added last. Each needs a free API key.</p>
       <label class="field" for="settings-tmdb_api_key">
         <span>TMDB API key <Help text="Sonarr's Discover tab suggests shows like the ones you added last, from TMDB. Get a free key (or read access token) at themoviedb.org/settings/api." /></span>
         <input id="settings-tmdb_api_key" type="password" autocomplete="off" bind:value={tmdbKey}
@@ -225,11 +235,6 @@
           placeholder={draft.has_lastfm_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
       </label>
       {#if fieldErrors.lastfm_api_key}<p class="error small">{fieldErrors.lastfm_api_key[0]}</p>{/if}
-    </fieldset>
-
-    <fieldset class="card">
-      <legend>History</legend>
-      <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset>
     </div>
 
