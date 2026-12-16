@@ -7,7 +7,10 @@
   import { player, playNow, enqueue } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import IconButton from '../components/IconButton.svelte';
+  import { isDisliked, loadLikes } from '../lib/likes.svelte';
   import Modal from '../components/Modal.svelte';
+
+  loadLikes(); // LIKE-03: Shuffle leaves disliked songs out
 
   // QUEUE-01: one saved queue, to edit: rename it, reorder or remove its songs, add the current queue's songs; then save.
   // Play / Shuffle / Queue use the saved songs that can be played now.
@@ -89,7 +92,7 @@
   }
 </script>
 
-<p class="small"><a href="/queues">Saved queues</a></p>
+<p class="small"><a href="/queues">Playlists</a></p>
 {#if error}
   <p class="error">{error}</p>
 {:else if rows === null}
@@ -107,7 +110,7 @@
   <div class="icon-row tight">
     <IconButton plain icon={icons.play} text="Play" label={`Play “${savedName}”`} disabled={!playable.length} onclick={() => playNow(playable.map(toItem))} />
     <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Play “${savedName}” in random order`} disabled={!playable.length}
-      onclick={() => playNow(shuffled(playable).map(toItem))} />
+      onclick={() => playNow(shuffled(playable).map(toItem).filter((i) => !isDisliked(i)))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
       onclick={() => { enqueue(fresh(playable.map(toItem))); note = { ok: true, text: `Added ${songs(playable.length)} to the queue.` }; }} />
     <IconButton plain icon={icons.add} text="Add current queue" label="Add the current queue's songs to this one" disabled={!player.queue.length}
@@ -134,7 +137,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="muted">No songs. Add the current queue's songs, or replace this queue from the Saved queues page.</td></tr>
+          <tr><td colspan="5" class="muted">No songs. Add the current queue's songs, or replace this queue from the Playlists tab of My Songs.</td></tr>
         {/each}
       </tbody>
     </table>

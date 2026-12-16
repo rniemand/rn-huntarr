@@ -17,8 +17,7 @@
   import Sabnzbd from './pages/Sabnzbd.svelte';
   import Profilarr from './pages/Profilarr.svelte';
   import Prowlarr from './pages/Prowlarr.svelte';
-  import LikedSongs from './pages/LikedSongs.svelte';
-  import SavedQueues from './pages/SavedQueues.svelte';
+  import MySongs from './pages/MySongs.svelte';
   import SavedQueue from './pages/SavedQueue.svelte';
   import Encoder from './pages/Encoder.svelte';
   import Performance from './pages/Performance.svelte';
@@ -116,10 +115,8 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
-    {:else if route.path === '/liked'}
-      <LikedSongs />
-    {:else if route.path === '/queues'}
-      <SavedQueues />
+    {:else if route.path === '/liked' || route.path === '/disliked' || route.path === '/queues'}
+      <MySongs path={route.path} />
     {:else if savedQueueMatch}
       {#key route.path}<SavedQueue id={savedQueueMatch[1]} />{/key}
     {:else if route.path === '/encoder'}

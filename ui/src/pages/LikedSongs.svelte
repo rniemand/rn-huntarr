@@ -44,16 +44,13 @@
   }
 </script>
 
-<div class="page-head">
-  <h1>Liked songs{#if songs} <span class="muted">· {songs.length}</span>{/if}</h1>
-</div>
-
 {#if error}
   <p class="error">{error}</p>
 {:else if songs === null}
   <p class="muted">Loading…</p>
 {:else}
   {#each errors as e (e)}<p class="error small">{e}</p>{/each}
+  {#if songs.length}<p class="muted small">{songs.length} {songs.length === 1 ? 'song' : 'songs'}</p>{/if}
   {#if songs.length === 0}
     <p class="muted">No liked songs yet. Use the heart in the player, or next to a track on an album page.</p>
   {:else}

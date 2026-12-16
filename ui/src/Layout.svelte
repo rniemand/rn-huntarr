@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, savedQueues, encoder } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, encoder } from './lib/icons';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
   import HealthDialog from './components/HealthDialog.svelte';
@@ -58,8 +58,7 @@
   $effect(() => healthPoll.start());
 
   const links = $derived([
-    ['/liked', 'Liked songs', playlist], // LIKE-02
-    ['/queues', 'Saved queues', savedQueues], // QUEUE-01
+    ['/liked', 'My Songs', playlist], // LIKE-04: liked, disliked, playlists
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
@@ -122,7 +121,7 @@
       {/if}
     {/each}
     {#each links as [href, label, icon] (href)}
-      <a class="item" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === '/liked' && /^\/(disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
       <LoadWidget /><!-- SYS-01 -->
