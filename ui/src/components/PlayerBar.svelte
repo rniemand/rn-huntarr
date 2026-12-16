@@ -4,6 +4,7 @@
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
+  import Modal from './Modal.svelte';
 
   // PLAY-02: the app-wide player, docked at the bottom of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
@@ -14,6 +15,9 @@
   onMount(() => dockPlayer(box, home));
   let savedAt = 0;
   const track = $derived(current());
+  $effect(() => {
+    if (!track) showQueue = false; // the queue emptied
+  });
   // Other bars docked at the bottom (Settings' save bar) sit above the player: --player-height is its height, or 0.
   let height = $state(0);
   $effect(() => {
@@ -48,28 +52,6 @@
 <div class="player-box" bind:this={box}>
 {#if track}
   <div class="card player" role="region" aria-label="Player" bind:offsetHeight={height}>
-    {#if showQueue}
-      <div class="queue">
-        <div class="queue-head">
-          <strong class="small">Queue · {player.queue.length} {player.queue.length === 1 ? 'track' : 'tracks'}</strong>
-          <button type="button" class="small" onclick={clear}>Clear queue</button>
-        </div>
-        <ol>
-          {#each player.queue as q, i (q.key)}
-            <li class:current={i === player.index}>
-              <button type="button" class="link" onclick={() => playAt(i)} aria-current={i === player.index || undefined}>
-                {q.title} <span class="muted">· {q.artist}</span>
-              </button>
-              <span class="row-actions">
-                <IconButton plain icon={icons.moveUp} label={`Move ${q.title} up`} disabled={i === 0} onclick={() => move(i, -1)} />
-                <IconButton plain icon={icons.moveDown} label={`Move ${q.title} down`} disabled={i === player.queue.length - 1} onclick={() => move(i, 1)} />
-                <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => remove(i)} />
-              </span>
-            </li>
-          {/each}
-        </ol>
-      </div>
-    {/if}
     <div class="now">
       {#if track.cover}<img src={track.cover} alt="" />{/if}
       <div class="what small">
@@ -81,7 +63,7 @@
         <IconButton icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
         <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
         <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
-        <IconButton icon={icons.queue} label={showQueue ? 'Hide the queue' : 'Show the queue'} onclick={() => (showQueue = !showQueue)} />
+        <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
         <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
       </div>
       {#key track.key}
@@ -95,6 +77,28 @@
 {/if}
 </div>
 
+<!-- The queue, in a modal. It's a dialog in the top layer, outside the moving player box, so it stays open wherever the player is. -->
+<Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
+  <div class="queue-head">
+    <span class="muted small">Click a song to play it. A song leaves the queue once it has played.</span>
+    <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
+  </div>
+  <ol class="queue">
+    {#each player.queue as q, i (q.key)}
+      <li class:current={i === player.index}>
+        <button type="button" class="link" onclick={() => playAt(i)} aria-current={i === player.index || undefined}>
+          {q.title} <span class="muted">· {q.artist} – {q.album}</span>
+        </button>
+        <span class="row-actions">
+          <IconButton plain icon={icons.moveUp} label={`Move ${q.title} up`} disabled={i === 0} onclick={() => move(i, -1)} />
+          <IconButton plain icon={icons.moveDown} label={`Move ${q.title} down`} disabled={i === player.queue.length - 1} onclick={() => move(i, 1)} />
+          <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => remove(i)} />
+        </span>
+      </li>
+    {/each}
+  </ol>
+</Modal>
+
 <style>
   /* On the dashboard (PLAY-05) the player is a card at the top, not docked at the bottom. */
   :global(.player-slot) .player { position: static; margin: 0 0 1rem; box-shadow: none; }
@@ -106,11 +110,10 @@
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .controls { display: flex; align-items: center; gap: 0.25rem; }
   audio { flex: 2 1 16rem; min-width: 12rem; height: 2.25rem; }
-  .queue { max-height: 40vh; overflow-y: auto; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
-  .queue-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem; }
-  .queue ol { margin: 0; padding-left: 1.75rem; }
+  .queue { max-height: 60vh; overflow-y: auto; margin: 0; padding-left: 1.75rem; }
+  .queue-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
   .queue li { display: flex; align-items: center; gap: 0.5rem; }
   .queue li.current { font-weight: 600; }
-  .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; cursor: pointer; }
+  .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; font: inherit; cursor: pointer; }
   .row-actions { display: flex; white-space: nowrap; }
 </style>
