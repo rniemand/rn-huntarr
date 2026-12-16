@@ -92,7 +92,9 @@
 </Modal>
 
 <style>
-  .player { margin: 0 0 1rem; display: grid; gap: 0.5rem; }
+  /* PLAY-07: it sticks to the top while the page scrolls, below the phone top bar. */
+  .player { position: sticky; top: var(--topbar-height, 0px); z-index: 1; margin: 0 0 1rem; display: grid; gap: 0.5rem;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.15); }
   .now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
   .now img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; }
   .what { display: grid; min-width: 8rem; flex: 1; }

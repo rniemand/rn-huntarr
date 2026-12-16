@@ -73,12 +73,13 @@
     menuButton.focus();
   }
 
+  let topbarHeight = $state(0); // the phone top bar (0 on desktop, where it's hidden): the player sticks just below it
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && menuOpen && closeMenu()} />
 
 <div class="shell">
-  <header class="topbar">
+  <header class="topbar" bind:offsetHeight={topbarHeight}>
     <button class="menu" bind:this={menuButton} aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen ? closeMenu() : openMenu())}>☰</button>
     <span class="brand">RnHuntarr</span>
     <IconButton icon={home} label="Home" href="/" sameTab /><!-- always one tap from Home, without opening the menu -->
@@ -132,7 +133,7 @@
 
   <GlobalSearch bind:this={globalSearch} />
 
-  <main class="content" inert={menuOpen && narrow.current}>
+  <main class="content" inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
     <PlayerBar />
     {@render children()}
   </main>
