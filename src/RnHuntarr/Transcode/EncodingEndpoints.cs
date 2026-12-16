@@ -47,7 +47,8 @@ public static class EncodingEndpoints
             var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status))
                 .OrderByDescending(j => j.FinishedAt).ThenByDescending(j => j.Id).Skip(Skip(recentPage, take)).Take(take).ToListAsync(ct);
             foreach (var j in active.Concat(done).Where(j => j.Status != EncodeStatus.Skipped || j.App != ArrApp.Lidarr)) j.Command = EncodeFormats.Command(j); // ENC-09
-            foreach (var j in active.Where(j => j.Status == EncodeStatus.Running)) j.Progress = encoder.ProgressOf(j.Id); // VENC-10
+            foreach (var j in active.Where(j => j.Status == EncodeStatus.Running))
+                (j.Progress, j.EtaSeconds) = (encoder.ProgressOf(j.Id), encoder.EtaOf(j.Id)); // VENC-10, ENC-13
             return new
             {
                 Enabled = settings.EncodingEnabled,

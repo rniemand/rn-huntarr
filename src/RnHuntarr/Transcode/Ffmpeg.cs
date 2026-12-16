@@ -35,6 +35,33 @@ public class Ffmpeg(IConfiguration config)
         return code == 0 && codec.Length > 0 ? codec : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
+    /// <summary>LIB-35: an encoded copy's resolution ("1920x1080") and first video and audio codecs; nulls when ffprobe can't tell.</summary>
+    public virtual async Task<(string? Resolution, string? Video, string? Audio)> VideoInfo(string path, CancellationToken ct)
+    {
+        try
+        {
+            var (code, output, _) = await Run(FfprobeExe,
+                ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height", "-of", "json", path], ct);
+            return code == 0 ? ParseVideoInfo(output) : default;
+        }
+        catch (Exception e) when (e is Win32Exception or System.Text.Json.JsonException)
+        {
+            return default;
+        }
+    }
+
+    public static (string? Resolution, string? Video, string? Audio) ParseVideoInfo(string json)
+    {
+        var streams = System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("streams").EnumerateArray().ToList();
+        string? Prop(System.Text.Json.JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ToString() : null;
+        var video = streams.FirstOrDefault(e => Prop(e, "codec_type") == "video");
+        var audio = streams.FirstOrDefault(e => Prop(e, "codec_type") == "audio");
+        var hasVideo = video.ValueKind == System.Text.Json.JsonValueKind.Object;
+        return (hasVideo && Prop(video, "width") is { } w && Prop(video, "height") is { } h ? $"{w}x{h}" : null,
+            hasVideo ? Prop(video, "codec_name") : null,
+            audio.ValueKind == System.Text.Json.JsonValueKind.Object ? Prop(audio, "codec_name") : null);
+    }
+
     /// <summary>ENC-10: the file's length, for the progress bar; null when ffprobe can't tell.</summary>
     public virtual async Task<TimeSpan?> Duration(string path, CancellationToken ct)
     {

@@ -106,6 +106,8 @@
           <IconButton icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track.instanceId}`} sameTab />
           <IconButton icon={icons.playlist} label="Liked songs" href="/liked" sameTab />
         </span>
+        <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
+        <IconButton icon={icons.clear} label="Close the player" onclick={clear} />
       </div>
       </div>
       {#key track.key}

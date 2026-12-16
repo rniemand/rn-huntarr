@@ -18,7 +18,7 @@
   let cancelling = $state(false);
 
   // ENC-12: both lists are paged on the server; a page past the end (the queue shrinking) goes back to the last one.
-  const PAGE_SIZE = 25;
+  const PAGE_SIZE = 10;
   let activePage = $state(1);
   let recentPage = $state(1);
   const pagesOf = (n: number) => Math.max(1, Math.ceil(n / PAGE_SIZE));
@@ -52,6 +52,8 @@
     act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${r.cancelled} queued ${r.cancelled === 1 ? 'file' : 'files'}.`);
   }
 
+  // ENC-13: "1 h 5 min", "12 min", "40 s"
+  const eta = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`);
   const file = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const folder = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? '';
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -136,7 +138,7 @@
                     <span class="progress">
                       <span class="bar" role="progressbar" aria-label={`Encoding ${file(j.source_path)}`} aria-valuemin="0" aria-valuemax="100"
                         aria-valuenow={pct}><span style:width={`${pct}%`}></span></span>
-                      <span class="muted">{pct}%</span>
+                      <span class="muted">{pct}%{#if j.eta_seconds !== null} · {eta(j.eta_seconds)} left{/if}</span>
                     </span>
                   {:else}
                     {#if j.status === 'running'}<span class="spinner" aria-hidden="true"></span>{/if}

@@ -47,7 +47,11 @@ public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
-public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null);
+public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null,
+    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null);
+public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null);
+/// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or its encoded copy (kind <c>encoded</c>).</summary>
+public sealed record MovieFileRow(string Kind, string Name, long Size, string? Quality, string? Resolution, string? VideoCodec, string? AudioCodec);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null, string? Certification = null);
@@ -55,7 +59,8 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
     string? Certification = null, // LIB-31: the age rating (PG-13, R…), for filtering
-    bool Favorite = false) // LIB-34
+    bool Favorite = false, // LIB-34
+    List<MovieFileRow>? Files = null) // LIB-35: on the movie page only
 {
     /// <param name="encoded">VENC-05: whether the movie file at a path has an encoded copy.</param>
     public static RadarrMovie From(RadarrMovieIn m, Func<string?, bool> encoded) => new(m.Id, m.Title, m.Year, m.Status,
@@ -234,16 +239,28 @@ public static partial class LibraryEndpoints
             }));
 
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                Transcode.EncodePaths paths, CancellationToken ct) =>
+                Transcode.EncodePaths paths, Transcode.Ffmpeg ffmpeg, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
                 var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var files = new List<MovieFileRow>();
+                if (movie.MovieFile is { } mf)
+                {
+                    files.Add(new("original", mf.RelativePath ?? Path.GetFileName(mf.Path ?? ""), mf.Size > 0 ? mf.Size : movie.SizeOnDisk,
+                        mf.Quality?.Quality?.Name, mf.MediaInfo?.Resolution, mf.MediaInfo?.VideoCodec, mf.MediaInfo?.AudioCodec));
+                    if (paths.EncodedFor(ArrApp.Radarr, s.LocalPath(ArrApp.Radarr, mf.Path)) is { } copy)
+                    {
+                        var (resolution, video, audio) = await ffmpeg.VideoInfo(copy, ct);
+                        files.Add(new("encoded", Path.GetFileName(copy), new FileInfo(copy).Length, null, resolution, video, audio));
+                    }
+                }
                 return Results.Ok(RadarrMovie.From(movie, p => paths.EncodedFor(ArrApp.Radarr, s.LocalPath(ArrApp.Radarr, p)) is not null) with
                 {
                     Link = Link(instance, "movie", movie.TitleSlug),
                     Favorite = await db.FavoriteMovies.AnyAsync(f => f.InstanceId == id && f.MovieId == movieId, ct),
                     Encoding = movie.MovieFile is { } f ? (await EncodeJobs(db, id, ct)).GetValueOrDefault(f.Id) : null,
+                    Files = files,
                 });
             }));
 

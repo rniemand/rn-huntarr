@@ -167,13 +167,23 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         private long _jobId;
         private bool _hold;
         private double? _progress;
+        private (long Ticks, double Progress)? _first; // ENC-13: the first progress reported, the ETA's starting point
 
-        public void Start(CancellationTokenSource cts, long jobId) { lock (Gate) (_current, _jobId, _hold, _progress) = (cts, jobId, false, null); }
-        public bool Finish() { lock (Gate) { var hold = _hold; (_current, _jobId, _hold, _progress) = (null, 0, false, null); return hold; } }
+        public void Start(CancellationTokenSource cts, long jobId) { lock (Gate) (_current, _jobId, _hold, _progress, _first) = (cts, jobId, false, null, null); }
+        public bool Finish() { lock (Gate) { var hold = _hold; (_current, _jobId, _hold, _progress, _first) = (null, 0, false, null, null); return hold; } }
         public void Cancel() { lock (Gate) _current?.Cancel(); }
         public bool HoldIf(long jobId) { lock (Gate) { if (_jobId != jobId || _current is null) return false; _hold = true; _current.Cancel(); return true; } }
-        public double? Progress { get { lock (Gate) return _progress; } set { lock (Gate) _progress = value; } }
+        public double? Progress
+        {
+            get { lock (Gate) return _progress; }
+            set { lock (Gate) { _progress = value; if (value is { } p) _first ??= (System.Diagnostics.Stopwatch.GetTimestamp(), p); } }
+        }
         public double? ProgressOf(long jobId) { lock (Gate) return _jobId == jobId ? _progress : null; }
+        public int? EtaOf(long jobId)
+        {
+            lock (Gate)
+                return _jobId == jobId && _first is { } f && _progress is { } p ? Eta(System.Diagnostics.Stopwatch.GetElapsedTime(f.Ticks), f.Progress, p) : null;
+        }
     }
 
     private readonly Lane _audio = new([ArrApp.Lidarr]), _video = new([ArrApp.Sonarr, ArrApp.Radarr]);
@@ -185,6 +195,17 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
 
     /// <summary>ENC-10 / VENC-10: how far this file is, when it's encoding now.</summary>
     public double? ProgressOf(long jobId) => _audio.ProgressOf(jobId) ?? _video.ProgressOf(jobId);
+
+    /// <summary>ENC-13: seconds left for this file, when it's encoding now and has progressed far enough to tell.</summary>
+    public int? EtaOf(long jobId) => _audio.EtaOf(jobId) ?? _video.EtaOf(jobId);
+
+    /// <summary>
+    /// ENC-13: seconds left at the average rate since progress was first reported (so ffprobe/HandBrake's scan doesn't count);
+    /// null until 3 s and 1 % have passed, when the rate would be noise.
+    /// </summary>
+    public static int? Eta(TimeSpan elapsed, double from, double now) =>
+        elapsed < TimeSpan.FromSeconds(3) || now - from < 0.01 || now >= 1 ? null
+            : (int)Math.Ceiling(elapsed.TotalSeconds * (1 - now) / (now - from));
 
     /// <summary>In memory: a restart resumes the queue.</summary>
     public bool Paused { get; private set; }

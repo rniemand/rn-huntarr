@@ -10,6 +10,7 @@ export interface EncodeJob {
   message: string | null; size_before: number | null; size_after: number | null; created_at: string; finished_at: string | null;
   command: string | null; // ENC-09
   progress: number | null; // VENC-10: while it encodes, 0–1
+  eta_seconds: number | null; // ENC-13: time left while it encodes, once it can be estimated
 }
 export interface EncodeQueue {
   enabled: boolean; sonarr: boolean; radarr: boolean; held: number; format: string; paused: boolean; queued: number; running: number; finished: number; active: EncodeJob[]; recent: EncodeJob[];

@@ -40,4 +40,6 @@ public sealed class EncodeJob
     [NotMapped] public string? Command { get; set; }
     /// <summary>VENC-10: how far it is, 0–1, while it encodes (audio and video encode side by side), for the queue API.</summary>
     [NotMapped] public double? Progress { get; set; }
+    /// <summary>ENC-13: seconds left while it encodes, once it can be estimated.</summary>
+    [NotMapped] public int? EtaSeconds { get; set; }
 }
