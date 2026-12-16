@@ -48,6 +48,7 @@ builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.SonarrS
 builder.Services.AddSingleton<IHuntStrategy, RnHuntarr.Engine.Strategies.LidarrStrategy>();
 builder.Services.AddSingleton<Supervisor>();
 builder.Services.AddSingleton<RnHuntarr.Arr.SearchIndex>();
+builder.Services.AddSingleton<RnHuntarr.Arr.ArrCache>(); // CACHE-01
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddHostedService<DailyPruner>();
 builder.Services.AddSingleton<SystemLoad>();

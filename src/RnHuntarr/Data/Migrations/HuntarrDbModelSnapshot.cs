@@ -68,6 +68,42 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("app_defaults", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ArrCacheEntry", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime>("FetchedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("fetched_at");
+
+                    b.Property<bool>("Invalid")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("invalid");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("json");
+
+                    b.Property<DateTime>("ReadAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("read_at");
+
+                    b.Property<int>("Shape")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("shape");
+
+                    b.HasKey("InstanceId", "Key");
+
+                    b.ToTable("arr_cache", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.EncodeJob", b =>
                 {
                     b.Property<long>("Id")

@@ -1,6 +1,6 @@
 # Library cache — specification (`CACHE`)
 
-Status: **draft, not started.** Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
+Status: **in progress** (C1 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
 `main` only on the user's OK). When it ships, fold §3's requirements into `docs/SPEC.md` as §24 and delete this
 file's §9 progress table.
 
@@ -58,9 +58,9 @@ One table, `ArrCacheEntries`:
 | `Key` | text | PK part 2, e.g. `movies`, `movie/42`, `episodes/7` (§5) |
 | `Json` | text | The **trimmed** records (`RadarrMovieIn`, `SonarrEpisode`…) re-serialised, not the *arr's raw payload: a few KB per item instead of Radarr's full movie JSON |
 | `Shape` | int | `ArrCache.Shape` constant; bump it whenever a cached record type changes, so old rows read as misses |
-| `FetchedAt` | DateTimeOffset | When the *arr answered |
+| `FetchedAt` | DateTime (UTC) | When the *arr answered (DateTime, as elsewhere: SQLite can't compare DateTimeOffset) |
 | `Invalid` | bool | Set by invalidation; an invalid entry is never served (rule 1) — the read goes live |
-| `ReadAt` | DateTimeOffset | For CACHE-10 |
+| `ReadAt` | DateTime (UTC) | For CACHE-10; written at most once a day |
 
 Invalidation sets `Invalid` rather than deleting, so CACHE-06 can still serve it when the *arr is down **and** say so.
 (Serving an invalid entry is only allowed in that error path, flagged.)
@@ -217,6 +217,12 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
 - **Upgrades.** Bump `ArrCache.Shape` whenever a cached record (`SonarrSeries`, `RadarrMovieIn`, …) gains or changes a
   field, or old entries will deserialise with the new field missing. Add a test that fails when a cached record's shape
   changes without a bump (e.g. a hash of the record types' property lists).
+- **C1 decisions.** Table `arr_cache`, entity `ArrCacheEntry`, service `Arr/ArrCache.cs` (registered, not yet used).
+  Offline (CACHE-06) applies to timeouts, connection failures and 5xx only; a 4xx (the item is gone) is rethrown, so a
+  deleted movie is never served from the cache. Invalidation sequence numbers live in memory (the `Invalid` column
+  persists across restarts, so nothing is lost). A refresh never joins a fetch that has already finished. Per-key
+  fresh window override (`freshFor`) exists for discover's 1 h. The shape-change guard test (below) is for C2, once
+  the cached record types are chosen.
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
@@ -227,7 +233,7 @@ branch citing CACHE IDs.
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| C1 | `ArrCacheEntries` table + migration; `ArrCache` service (get / invalidate / drop / single flight / generations / offline); unit tests with fake clock | todo |
+| C1 | `ArrCacheEntries` table + migration; `ArrCache` service (get / invalidate / drop / single flight / generations / offline); unit tests with fake clock | done |
 | C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | todo |
 | C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | todo |
 | C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | todo |
