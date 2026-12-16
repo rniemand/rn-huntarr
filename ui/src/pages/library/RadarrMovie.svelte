@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, get, post, message } from '../../lib/api';
+  import { api, post, message } from '../../lib/api';
+  import { Cached } from '../../lib/cache.svelte';
+  import CacheNotice from '../../components/CacheNotice.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { cover, gb, setFavorite, type ArrImage, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
@@ -26,7 +28,10 @@
   let note = $state<{ ok: boolean; text: string } | null>(null);
   let picking = $state<ReleaseSearch | null>(null);
 
-  const load = () => get<Movie>(`/api/instances/${id}/movies/${movieId}`).then((m) => (movie = m));
+  // CACHE-02: painted from RnHuntarr's cache, then from Radarr when that was stale. After an action the server has
+  // invalidated the movie, so load() is live (CACHE-04).
+  const data = new Cached<Movie>(() => `/api/instances/${id}/movies/${movieId}`, (m) => (movie = m));
+  const load = () => data.load();
   $effect(() => {
     load().catch((e) => (error = message(e)));
   });
@@ -135,7 +140,9 @@
   <p class="muted">Loading…</p>
 {:else}
   {@const [label, tone] = movieState(movie)}
-  <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]}>
+  <CacheNotice meta={data.meta} app="Radarr" />
+  <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]}
+    reload={{ run: () => data.load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>

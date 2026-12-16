@@ -224,10 +224,14 @@ public static partial class LibraryEndpoints
             });
         });
 
-        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, HuntarrDb db, ArrClientFactory arr, Transcode.EncodePaths paths, CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+        // CACHE-01: the movie list and a movie from the cache; ?refresh=true asks Radarr (CACHE-02).
+        app.MapGet("/api/instances/{id:guid}/movies", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var movies = await client.Get<List<RadarrMovieIn>>("movie", ct);
+                var cached = await cache.Get(instance, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+                cached.Describe(response);
+                var movies = cached.Value;
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var favorites = (await db.FavoriteMovies.AsNoTracking().Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)).ToHashSet();
@@ -238,11 +242,13 @@ public static partial class LibraryEndpoints
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
-        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                Transcode.EncodePaths paths, Transcode.Ffmpeg ffmpeg, CancellationToken ct) =>
+        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, bool? refresh, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, Transcode.EncodePaths paths, Transcode.Ffmpeg ffmpeg, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
+                var cached = await cache.Get(instance, $"movie/{movieId}", refresh == true, t => client.Get<RadarrMovieIn>($"movie/{movieId}", t), ct);
+                cached.Describe(response);
+                var movie = cached.Value;
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = new List<MovieFileRow>();
                 if (movie.MovieFile is { } mf)
@@ -421,7 +427,8 @@ public static partial class LibraryEndpoints
                 series => series["seasons"]?.AsArray().FirstOrDefault(s => (int?)s?["seasonNumber"] == season) as JsonObject));
 
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/monitored", (Guid id, int movieId, MonitoredBody body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct,
+                changed: () => MovieChanged(cache, id, movieId)));
 
         app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/monitored", (Guid id, int artistId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct));
@@ -508,21 +515,23 @@ public static partial class LibraryEndpoints
 
         // LIB-12: the same search and file delete for a Radarr movie (its monitored toggle is LIB-08).
         app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}/file", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 var movie = await client.Get<RadarrMovieIn>($"movie/{movieId}", ct);
                 if (!movie.HasFile || movie.MovieFile is not { Id: > 0 } file) return Results.NotFound();
-                await client.Delete($"moviefile/{file.Id}", ct);
+                try { await client.Delete($"moviefile/{file.Id}", ct); }
+                finally { await MovieChanged(cache, id, movieId); }
                 return Results.NoContent();
             }));
 
         // LIB-28: removes the movie from Radarr and deletes its folder and files from disk, like LIB-27 for a Sonarr show.
         app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
-                await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct);
+                try { await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct); }
+                finally { await MovieChanged(cache, id, movieId, gone: true); }
                 await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDeleteAsync(ct); // LIB-34
                 return Results.NoContent();
             }));
@@ -545,7 +554,7 @@ public static partial class LibraryEndpoints
         // DISC-02: adds a discovered movie to Radarr with the chosen quality profile (and root folder, else Radarr's first),
         // monitored, and searches for it. Radarr's own lookup fills in the movie, as its Discover page does.
         app.MapPost("/api/instances/{id:guid}/discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
-                ArrClientFactory arr, CancellationToken ct) =>
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
@@ -561,18 +570,24 @@ public static partial class LibraryEndpoints
                 movie["monitored"] = true;
                 movie["minimumAvailability"] = "released";
                 movie["addOptions"] = new JsonObject { ["searchForMovie"] = true, ["monitor"] = "movieOnly" };
-                await client.Post("movie", movie, ct);
+                try { await client.Post("movie", movie, ct); }
+                finally
+                {
+                    await cache.Invalidate(id, "movies", "discover"); // CACHE-04
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }
                 return Results.NoContent();
             });
         });
 
         // DISC-03: ignores a discovered movie: a Radarr import list exclusion, so Discover and the import lists skip it.
         app.MapPost("/api/instances/{id:guid}/discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+                ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
             {
                 var movie = await client.Get<RadarrDiscoverIn>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
-                await client.Post("exclusions", new { tmdbId, movieTitle = movie.Title, movieYear = movie.Year }, ct);
+                try { await client.Post("exclusions", new { tmdbId, movieTitle = movie.Title, movieYear = movie.Year }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
 
@@ -844,7 +859,7 @@ public static partial class LibraryEndpoints
         Results.ValidationProblem(new Dictionary<string, string[]> { ["monitored"] = ["Required."] });
 
     private static Task<IResult> SetMonitored(ArrApp kind, Guid id, string path, MonitoredBody body, HuntarrDb db, ArrClientFactory arr,
-        CancellationToken ct, Func<JsonObject, JsonObject?>? part = null)
+        CancellationToken ct, Func<JsonObject, JsonObject?>? part = null, Func<Task>? changed = null)
     {
         if (body.Monitored is not { } monitored) return Task.FromResult(MonitoredRequired());
         return With(kind, id, db, arr, ct, async (client, _) =>
@@ -852,9 +867,18 @@ public static partial class LibraryEndpoints
             var item = await client.Get<JsonObject>(path, ct);
             if ((part is null ? item : part(item)) is not { } target) return Results.NotFound();
             target["monitored"] = monitored;
-            await client.Put(path, item, ct);
+            try { await client.Put(path, item, ct); }
+            finally { if (changed is not null) await changed(); } // CACHE-04, even if the answer was lost on the way back
             return Results.NoContent();
         });
+    }
+
+    /// <summary>CACHE-04: a Radarr movie changed (monitored, file deleted): its page and the list; with <paramref name="gone"/>, the movie
+    /// left the library, so Discover may offer it again.</summary>
+    internal static async Task MovieChanged(ArrCache cache, Guid id, int movieId, bool gone = false)
+    {
+        await cache.Invalidate(id, gone ? ["movies", $"movie/{movieId}", "discover"] : ["movies", $"movie/{movieId}"]);
+        await cache.InvalidatePrefix(id, "calendar/");
     }
 
     // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner

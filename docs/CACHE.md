@@ -1,6 +1,6 @@
 # Library cache — specification (`CACHE`)
 
-Status: **in progress** (C1 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
+Status: **in progress** (C1–C2 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
 `main` only on the user's OK). When it ships, fold §3's requirements into `docs/SPEC.md` as §24 and delete this
 file's §9 progress table.
 
@@ -223,6 +223,15 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
   persists across restarts, so nothing is lost). A refresh never joins a fetch that has already finished. Per-key
   fresh window override (`freshFor`) exists for discover's 1 h. The shape-change guard test (below) is for C2, once
   the cached record types are chosen.
+- **C2 decisions.** `CacheResult.Describe` writes the headers; `X-Cache-Error` is URI-escaped (header values must be
+  ASCII) and the UI decodes it. Every write invalidates in a `finally`, so an action whose answer was lost on the way
+  back still invalidates. `LibraryEndpoints.MovieChanged` is the one Radarr invalidation helper (also used by the
+  Upgrades/Missing ignore); `SetMonitored` takes a `changed` callback, which C3/C4 reuse for series, seasons, artists
+  and albums. UI: `getCached` in `lib/api.ts`, the `Cached` class in `lib/cache.svelte.ts`, `CacheNotice.svelte`, and a
+  `reload` prop on `LibraryHead` for the reload button. The shape guard is `RadarrCacheTests.Cached_shapes_change_only_with_a_shape_bump`:
+  add each phase's cached types to its list (that changes the hash: bump `Shape` then, since nothing is released yet
+  it costs nothing). Checked in the browser against a fake Radarr: fresh → stale → one `?refresh=true`, the reload
+  button, and the offline notice on both pages.
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
@@ -234,7 +243,7 @@ branch citing CACHE IDs.
 | Phase | Scope | Status |
 |-------|-------|--------|
 | C1 | `ArrCacheEntries` table + migration; `ArrCache` service (get / invalidate / drop / single flight / generations / offline); unit tests with fake clock | done |
-| C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | todo |
+| C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | done |
 | C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | todo |
 | C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | todo |
 | C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | todo |

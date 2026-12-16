@@ -34,10 +34,15 @@ public static class UpgradeEndpoints
             }));
 
         app.MapPost($"/api/instances/{{id:guid}}/{list}/{{itemId:int}}/ignore", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr,
-                IEnumerable<IHuntStrategy> strategies, ILoggerFactory logs, CancellationToken ct) =>
+                IEnumerable<IHuntStrategy> strategies, ILoggerFactory logs, Arr.ArrCache cache, CancellationToken ct) =>
             WithStrategy(id, db, arr, strategies, ct, async (i, client, strategy) =>
             {
-                await strategy.Ignore(client, itemId, ct);
+                try { await strategy.Ignore(client, itemId, ct); }
+                finally
+                {
+                    // CACHE-04: ignoring unmonitors the item. shortcut: Sonarr episodes and Lidarr albums are added with their caches (C3/C4).
+                    if (i.App == ArrApp.Radarr) await Arr.LibraryEndpoints.MovieChanged(cache, i.Id, itemId);
+                }
                 var log = logs.CreateLogger("RnHuntarr.Upgrades");
                 using (log.BeginAppScope(i.App.ToString().ToLowerInvariant(), i.Name))
                     log.LogInformation("Unmonitored item {Id} so it is no longer {NoLonger}", itemId, noLonger);

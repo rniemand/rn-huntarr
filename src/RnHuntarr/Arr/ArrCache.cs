@@ -10,7 +10,16 @@ namespace RnHuntarr.Arr;
 /// Offline: the cache (possibly invalid), because the *arr could not be reached.</summary>
 public enum CacheState { Live, Fresh, Stale, Offline }
 
-public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset FetchedAt, string? Error = null);
+public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset FetchedAt, TimeSpan Age, string? Error = null)
+{
+    /// <summary>CACHE-02/06: says where the answer came from, in headers, so bodies keep their shape.</summary>
+    public void Describe(HttpResponse response)
+    {
+        response.Headers["X-Cache"] = State.ToString().ToLowerInvariant();
+        response.Headers["X-Cache-Age"] = ((long)Math.Max(0, Age.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (Error is not null) response.Headers["X-Cache-Error"] = Uri.EscapeDataString(Error); // header values must be ASCII
+    }
+}
 
 /// <summary>
 /// CACHE-01..08: *arr answers kept in the database per instance and key. Rule 1: once an entry is invalidated, nothing
@@ -45,19 +54,21 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock)
         {
             await Touch(row, ct);
             var at = new DateTimeOffset(row.FetchedAt, TimeSpan.Zero);
-            return new(cached, clock.GetUtcNow() - at < (freshFor ?? FreshFor) ? CacheState.Fresh : CacheState.Stale, at);
+            var age = clock.GetUtcNow() - at;
+            return new(cached, age < (freshFor ?? FreshFor) ? CacheState.Fresh : CacheState.Stale, at, age);
         }
         try
         {
             var fetched = await Flight(instance.Id, key, async () => JsonSerializer.Serialize(await fetch(CancellationToken.None), Json))
                 .WaitAsync(ct);
-            return new(JsonSerializer.Deserialize<T>(fetched.Json, Json)!, CacheState.Live, new DateTimeOffset(fetched.At, TimeSpan.Zero));
+            return new(JsonSerializer.Deserialize<T>(fetched.Json, Json)!, CacheState.Live, new DateTimeOffset(fetched.At, TimeSpan.Zero), TimeSpan.Zero);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && Unreachable(e))
         {
             // CACHE-06: last known data, even if invalid, flagged with the error.
             if (await Load(instance.Id, key, ct) is not { } old || Read<T>(old) is not { } value) throw;
-            return new(value, CacheState.Offline, new DateTimeOffset(old.FetchedAt, TimeSpan.Zero), ArrErrors.Describe(e, instance.App));
+            var at = new DateTimeOffset(old.FetchedAt, TimeSpan.Zero);
+            return new(value, CacheState.Offline, at, clock.GetUtcNow() - at, ArrErrors.Describe(e, instance.App));
         }
     }
 
