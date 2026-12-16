@@ -1,6 +1,6 @@
 # Notifications — specification (`NOTIFY`)
 
-Status: **proposed**. Reverses decision D-8 ("no notifications in v1"). To build on its own branch
+Status: **in progress** (N1 done). Reverses decision D-8 ("no notifications in v1"). Built on its own branch
 (`feature/notify`) after `docs/HEALTH.md`, whose `HealthChanged` event it uses. When it ships, fold §3 into
 `docs/SPEC.md` as §26, mark D-8 superseded, and drop notifications from §2.2's out-of-scope list.
 
@@ -79,14 +79,24 @@ Connect settings, and doubling them is noise.
   for notifications.
 - **Later:** per-instance event filters, a "daily digest" mode, email via SMTP directly.
 
+- **N1 decisions.** The four kinds are one `NotifySenders.Request(target, message)` switch rather than an
+  `INotifySender` per kind: each is a few lines of request building, and a pure function is easy to test. Apprise
+  posts `{title, body, type}` to the URL given (the Apprise API's `/notify/{key}`), adding `urls` when the token field
+  is set (`/notify` with Apprise URLs). `url` and `token` follow the API-key rule: absent or null keeps the stored
+  value; `""` clears the token. `Notifier.Send` is one attempt (used by Send test, no retries); `Notifier.Raise` queues
+  for `NotifyWorker`, which fans out per message on its own task so one slow target holds nothing up. Every attempt,
+  failed or not, goes in the recent list (NOTIFY-11 lands in N1, its UI in N3); test sends too, with event `test`. A
+  successful send clears the target's `last_error`. The quiet-hours columns exist but are unused until N3. Log
+  redaction now masks Discord webhook tokens; target URLs are never logged.
+
 ## 6. Delivery phases
 
-| Phase | Scope |
-|-------|-------|
-| N1 | Table + migration, target endpoints (secrets write-only), `Notifier`/`NotifyWorker` with retries, the four senders, Send test; tests with a fake HTTP handler per kind |
-| N2 | Event sources wired: encode failed/finished, download limit, sign-in failures, hunt command failed, health (`HealthChanged`); debounce and grouping (NOTIFY-05) with `FakeTimeProvider` tests |
-| N3 | UI: Settings → Notifications (targets, events, test, last error, recent list), `public_url` and offline-delay settings; quiet hours |
-| N4 | README, SPEC §26 (and D-8, §2.2), manual check against a real Discord webhook and ntfy topic |
+| Phase | Scope | Status |
+|-------|-------|--------|
+| N1 | Table + migration, target endpoints (secrets write-only), `Notifier`/`NotifyWorker` with retries, the four senders, Send test; tests with a fake HTTP handler per kind | done |
+| N2 | Event sources wired: encode failed/finished, download limit, sign-in failures, hunt command failed, health (`HealthChanged`); debounce and grouping (NOTIFY-05) with `FakeTimeProvider` tests | todo |
+| N3 | UI: Settings → Notifications (targets, events, test, last error, recent list), `public_url` and offline-delay settings; quiet hours | todo |
+| N4 | README, SPEC §26 (and D-8, §2.2), manual check against a real Discord webhook and ntfy topic | todo |
 
 ### Test plan (minimum)
 
