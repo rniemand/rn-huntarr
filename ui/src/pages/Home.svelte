@@ -409,8 +409,9 @@
             <div class="icon-row" use:scrollFade>
               {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
               <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
-              {#if !collapsed[app]}
+              <!-- the library is always one click away, collapsed or not -->
               <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
+              {#if !collapsed[app]}
               <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
                 busy={starting[i.instance_id] || i.state === 'running'} disabled={!i.enabled || i.paused || i.state === 'running'} />
               {#if i.import_path}
