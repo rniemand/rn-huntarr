@@ -28,5 +28,7 @@ public static class SystemEndpoints
                 tz.Id,
                 (long)(now - startup.StartedAt).TotalSeconds);
         });
+
+        app.MapGet("/api/system/load", (SystemLoad load) => load.Read()); // SYS-01
     }
 }

@@ -21,6 +21,7 @@
   import SavedQueues from './pages/SavedQueues.svelte';
   import SavedQueue from './pages/SavedQueue.svelte';
   import Encoder from './pages/Encoder.svelte';
+  import Performance from './pages/Performance.svelte';
   import SonarrShows from './pages/library/SonarrShows.svelte';
   import SonarrShow from './pages/library/SonarrShow.svelte';
   import SonarrSeason from './pages/library/SonarrSeason.svelte';
@@ -123,6 +124,8 @@
       {#key route.path}<SavedQueue id={savedQueueMatch[1]} />{/key}
     {:else if route.path === '/encoder'}
       <Encoder />
+    {:else if route.path === '/performance'}
+      <Performance />
     {:else if route.path === '/scheduling'}
       <Scheduling />
     {:else if route.path === '/settings'}

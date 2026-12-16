@@ -50,6 +50,8 @@ builder.Services.AddSingleton<Supervisor>();
 builder.Services.AddSingleton<RnHuntarr.Arr.SearchIndex>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddHostedService<DailyPruner>();
+builder.Services.AddSingleton<SystemLoad>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemLoad>());
 builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Engine.Scheduler>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();

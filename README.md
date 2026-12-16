@@ -149,6 +149,9 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 - **Library browser:** browse your shows, films and artists, and view each app's release calendar.
 - **Scheduling:** pause, resume or change the API limit at set times, for everything, one app or one instance.
 - **History and logs:** a searchable record of every item searched, and live, filterable logs.
+- **System load:** a small meter in the sidebar shows the server's CPU and memory use (and the encoder's while it
+  runs); click it for a Task Manager-style Performance page with live charts of the last minute. CPU and memory
+  are the whole machine's on Linux/Docker; elsewhere only RnHuntarr and the encoder are shown.
 - **Profilarr:** shows which quality profiles are synced to which app, and when.
 - **Secure by default:** one local account with optional two-factor sign-in. API keys are stored but never sent back
   to the browser.

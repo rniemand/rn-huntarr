@@ -10,6 +10,7 @@
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
+  import LoadWidget from './components/LoadWidget.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -116,6 +117,7 @@
       <a class="item" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
+      <LoadWidget /><!-- SYS-01 -->
       <!-- UI-10: project links, opened in a new tab. -->
       <div class="project-links">
         {#each projectLinks as [href, label, icon] (href)}

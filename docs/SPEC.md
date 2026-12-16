@@ -444,6 +444,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 |---|---|---|
 | `GET /ping` | Health → `{"status":"OK"}` (no auth) | same |
 | `GET /api/system/info` | Version, server time + TZ, uptime | `/version.txt` |
+| `GET /api/system/load` | Resource use, last 60 s (SYS-01) | — |
 | `GET/PUT /api/settings/general` | General settings (§5.2) | `/api/settings/general` |
 | `GET/PUT /api/apps/{app}/defaults` | App default search settings (§5.1) | — |
 | `GET/POST /api/apps/{app}/instances` | List / create instances (API key never returned, SEC-07) | `/api/settings/{app}` |
@@ -691,3 +692,8 @@ Every option is off until the user turns it on.
 - **VENC-14** *Leftover copies*: copies with no video file of the same name left in their original's folder are listed (`GET /api/encoding/leftovers`) and, after a confirmation, deleted with the folders that empties (`DELETE`). A copy is never counted while the top folder of its original is missing or empty (a mount that's down). Deleting one encoded copy also removes the folders it empties. Downloads serve only video files (by extension).
 - **VENC-15** Upgrades: a copy older than its file (newest of the file's birth and modified times) belongs to an earlier file at that path: it doesn't count as encoded (the file can be queued again, the library shows it unencoded) and it is listed as a leftover. Once a new copy is made, the copies in its folder whose original is gone, and any other copy of that same file, are deleted.
 - **VENC-16** Path translation, per app: *Sonarr's folder* (as Sonarr sees it, e.g. `/media/tv`) and *Same folder in RnHuntarr* (default `/tv`; `/movies` for Radarr). Every Sonarr/Radarr file path under that folder is read from RnHuntarr's folder instead, for queuing, auto-encode, downloads, deleting copies and the Encoded badge; copies mirror the translated path. A Windows *arr's path matches case-insensitively and its backslashes become slashes. Empty: no translation. The local folder must be a full path. A file RnHuntarr can't find names the setting.
+
+## 23. System load — `SYS` (at the user's request)
+
+- **SYS-01** The sidebar footer has a small Rainmeter-style meter (*System load*): CPU, RAM (used / total), RnHuntarr's own CPU and memory, and the encoder's CPU while ffmpeg, ffprobe or HandBrakeCLI runs, each with a thin bar (accent; warning from 80 %, error from 95 %). It polls `GET /api/system/load` every 3 s (every second on the Performance page): `{cores, samples}`, up to 60 one-second samples (`cpu`, `memory_used`, `memory_total`, `app_cpu`, `app_memory`, `encoder_cpu`, `encoder_memory`, `encoder_processes`). CPU and memory are the whole machine's, read from `/proc/stat` and `/proc/meminfo` (in Docker that is the host); without `/proc` (not Linux) they are null and hidden. Percentages are of all cores. The server samples only while the endpoint was read in the last 15 s (OPS-04), and starts a fresh history after a pause.
+- **SYS-02** Clicking the meter opens **Performance** (`/performance`), modelled on Windows Task Manager: a list of CPU, Memory, RnHuntarr and Encoder, each with a sparkline and its figures; the selected one gets a large chart of the last 60 seconds (newest on the right) and its details (utilization, cores; in use, available, total; memory, processes). On a phone the list sits above the chart.
