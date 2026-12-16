@@ -188,14 +188,16 @@ public sealed class ArrCacheTests : IAsyncDisposable
     public void Cached_shapes_change_only_with_a_shape_bump()
     {
         Type[] cached = [typeof(List<RadarrMovieIn>), typeof(List<SonarrSeries>), typeof(SonarrEpisodesIn),
-            typeof(List<LidarrArtist>), typeof(List<LidarrAlbum>), typeof(List<LidarrTrackFile>), typeof(LidarrTracksIn)];
+            typeof(List<LidarrArtist>), typeof(List<LidarrAlbum>), typeof(List<LidarrTrackFile>), typeof(LidarrTracksIn),
+            typeof(List<SonarrCalendarIn>), typeof(List<RadarrCalendarMovie>), typeof(List<LidarrCalendarIn>), typeof(Discover), typeof(ArtistDiscover),
+            typeof(SeriesDiscover)];
         var signature = string.Join("\n", cached.Select(t => Signature(t, [])));
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signature)))[..16];
         Assert.True(Shapes.GetValueOrDefault(ArrCache.Shape) == hash,
             $"A cached record changed shape. Bump ArrCache.Shape and record {ArrCache.Shape + 1} => \"{hash}\" here.\n{signature}");
     }
 
-    private static readonly Dictionary<int, string> Shapes = new() { [3] = "B4483F48CA906D81" };
+    private static readonly Dictionary<int, string> Shapes = new() { [4] = "D11CC04D6E75A748" };
 
     private static string Signature(Type t, HashSet<Type> seen)
     {

@@ -1,7 +1,7 @@
 # Library cache — specification (`CACHE`)
 
-Status: **in progress** (C1–C5 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
-`main` only on the user's OK). When it ships, fold §3's requirements into `docs/SPEC.md` as §24 and delete this
+Status: **done** (C1–C6), awaiting merge. Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
+`main` only on the user's OK). §3's requirements are in `docs/SPEC.md` §24; on merge, delete this
 file's §9 progress table.
 
 ## 1. Goal
@@ -120,7 +120,7 @@ into existing `$state` rather than re-mounting.
 | `GET artists/{a}/albums` | `albums/{a}`, `trackfiles/artist/{a}` | `album?artistId`, `trackfile?artistId` | `Qualities`, `InFormat`, `Link` |
 | `GET albums/{b}/tracks` | `tracks/{b}` (tracks and track files together) | `track?albumId`, `trackfile?albumId` | size/bitrate/quality join |
 | `GET artists/{a}/tracks` | `tracks/artist/{a}` | `track?artistId` | — |
-| `GET calendar` | `calendar/{start}/{end}` | `calendar?…` | — (pruned after 1 day unread; month grids repeat) |
+| `GET calendar` | `calendar/{start}/{end}` | `calendar?…` | — (pruned after 2 days unread; month grids repeat) |
 | `GET discover`, `artist-discover`, `series-discover` | `discover` | *arr lists + TMDB/ListenBrainz | — ; fresh window **1 h** for these (replaces the two `shortcut:` comments about rate limits) |
 
 Not cached: `shuffle` (may later read `artists` + `tracks/artist/{a}` from the cache), `likes/tracks` and saved queues
@@ -260,6 +260,16 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
   `artists` (exactly, or by a prefix covering them) or dropping an instance drops `SearchIndex`'s snapshot, so the
   10-minute `shortcut:` comment there is gone. CACHE-08: instance `PUT` drops the entries only when the URL or key
   changed; `DELETE` always. Tests that move a fake clock stop the watcher's loop first, since moving the clock wakes it.
+- **C6 decisions.** Calendar ranges are cached per exact range (`calendar/{start}/{end}`, UTC); Discover (Radarr,
+  Sonarr, Lidarr) is one `discover` entry per instance with a 1 h fresh window (`LibraryEndpoints.DiscoverFor`), which
+  replaces the two rate-limit `shortcut:` comments. When TMDB or ListenBrainz fail for every seed, nothing is cached and
+  the 502 stays. Sonarr Discover without a TMDB key isn't cached, so saving a key shows the list at once; a changed key
+  needs no invalidation (the same recommendations). The calendar pages and Discover use `getLatest` in `lib/api.ts`
+  (the cached answer, or the *arr's when that was stale: one paint, no notice) since their loaders return once.
+  `DELETE /api/library-cache` is Clear library cache. `ArrCache.Prune` runs in `DailyPruner`: 30 days unread, calendar
+  ranges 2 days (not 1, since `ReadAt` is written at most daily), and every entry of another shape. ffprobe for the
+  encoded copy is memoised in `Ffmpeg` by path, size and modified time (failures aren't). `Shape` = 4. **Not done:** the
+  manual end-to-end check against real Sonarr/Radarr/Lidarr; only fakes were used (browser checks in C2–C4, C6).
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
@@ -275,7 +285,7 @@ branch citing CACHE IDs.
 | C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | done |
 | C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | done |
 | C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | done |
-| C6 | Calendar + discover caching; Clear cache button; pruner (CACHE-10); ffprobe memo; README + SPEC §24; manual end-to-end check against real *arrs | todo |
+| C6 | Calendar + discover caching; Clear cache button; pruner (CACHE-10); ffprobe memo; README + SPEC §24; manual end-to-end check against real *arrs | done (end-to-end against real *arrs: open, see §8) |
 
 ### Test plan (minimum)
 

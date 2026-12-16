@@ -31,7 +31,7 @@ public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset Fe
 public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null)
 {
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
-    public const int Shape = 3;
+    public const int Shape = 4;
     public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TouchEvery = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -112,6 +112,20 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
             _flights.TryRemove(flight, out _);
         return Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix))
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
+    }
+
+    /// <summary>CACHE-10: how long an entry may go unread before the daily prune deletes it.</summary>
+    public static readonly TimeSpan KeepUnread = TimeSpan.FromDays(30);
+    /// <summary>Calendar ranges repeat little (a month grid each); two days, since <c>ReadAt</c> is written at most daily.</summary>
+    public static readonly TimeSpan KeepCalendarUnread = TimeSpan.FromDays(2);
+
+    /// <summary>CACHE-08/10: deletes entries unread for <see cref="KeepUnread"/> (calendar ones sooner) and those of an older shape.</summary>
+    public static Task<int> Prune(HuntarrDb db, TimeProvider clock, CancellationToken ct = default)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var (old, oldCalendar) = (now - KeepUnread, now - KeepCalendarUnread);
+        return db.ArrCache.Where(e => e.Shape != Shape || e.ReadAt < old || (e.Key.StartsWith("calendar/") && e.ReadAt < oldCalendar))
+            .ExecuteDeleteAsync(ct);
     }
 
     /// <summary>CACHE-08/09: deletes an instance's entries, or every entry when <paramref name="instanceId"/> is null.</summary>

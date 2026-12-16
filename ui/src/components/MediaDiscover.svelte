@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, post, message } from '../lib/api';
+  import { getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
   import * as icons from '../lib/icons';
@@ -29,7 +29,7 @@
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
   $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder })));
 
-  get<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
+  getLatest<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
     .then((d) => {
       [configured, movies, profiles, folders] = [d.configured ?? true, d.movies ?? d.shows ?? [], d.profiles, d.root_folders];
       if (!profiles.some((p) => p.id === profile)) profile = profiles[0]?.id ?? 0;

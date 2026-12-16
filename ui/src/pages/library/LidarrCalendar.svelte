@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { get } from '../../lib/api';
+  import { getLatest } from '../../lib/api';
   import { albumState, dateOf, type Album } from '../../lib/library';
   import ReleaseCalendar, { type CalendarEntry } from '../../components/ReleaseCalendar.svelte';
 
@@ -9,7 +9,7 @@
   let { id }: { id: string } = $props();
 
   const load = async (query: string): Promise<CalendarEntry[]> =>
-    (await get<CalendarAlbum[]>(`/api/instances/${id}/calendar?${query}`)).flatMap((a) => {
+    (await getLatest<CalendarAlbum[]>(`/api/instances/${id}/calendar?${query}`)).flatMap((a) => {
       if (!a.release_date) return [];
       const [state, tone] = albumState({ ...a, images: null });
       const artist = a.artist_name ?? 'Unknown artist';

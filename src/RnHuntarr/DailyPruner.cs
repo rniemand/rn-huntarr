@@ -5,7 +5,7 @@ namespace RnHuntarr;
 
 /// <summary>
 /// Daily clean-up, at start-up and then every 24 h: history past <c>history_retention_days</c> (HIST-05) and
-/// searched-item rows that no longer affect selection (STATE-07).
+/// searched-item rows that no longer affect selection (STATE-07), and library cache entries nobody reads (CACHE-10).
 /// </summary>
 public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock, ILogger<DailyPruner> log) : BackgroundService
 {
@@ -20,8 +20,9 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
             {
                 using var scope = scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-                var (history, state) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct));
-                if (history + state > 0) log.LogInformation("Pruned {History} history entries and {State} searched-item rows", history, state);
+                var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
+                if (history + state + cache > 0)
+                    log.LogInformation("Pruned {History} history entries, {State} searched-item rows and {Cache} library cache entries", history, state, cache);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

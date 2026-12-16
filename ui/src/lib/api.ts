@@ -96,6 +96,12 @@ export async function getCached<T>(path: string, apply: (data: T, meta: CacheMet
 }
 
 export const get = <T>(path: string) => api<T>('GET', path);
+/** CACHE-02 for one-shot loaders (calendars, Discover): the cached answer, or the *arr's when that was stale. */
+export async function getLatest<T>(path: string): Promise<T> {
+  let latest!: T;
+  await getCached<T>(path, (data) => (latest = data));
+  return latest;
+}
 export const post = <T>(path: string, body?: unknown) => api<T>('POST', path, body);
 export const put = <T>(path: string, body?: unknown) => api<T>('PUT', path, body);
 

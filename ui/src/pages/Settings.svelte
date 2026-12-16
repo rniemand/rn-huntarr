@@ -131,6 +131,16 @@
   let errors = $state<Record<string, string[]>>({});
   let status = $state('');
   let stateNote = $state('');
+  // CACHE-09: the library pages answer from RnHuntarr's cache; this makes every next visit ask the *arrs.
+  let cacheNote = $state('');
+  async function clearCache() {
+    try {
+      await api('DELETE', '/api/library-cache');
+      cacheNote = 'Library cache cleared.';
+    } catch (e) {
+      cacheNote = message(e);
+    }
+  }
   let busy = $state(false);
   let limit = $state<DailyLimit | null>(null);
   let encodingStatus = $state<EncodingStatus | null>(null);
@@ -339,6 +349,19 @@
     <fieldset class="card">
       <legend>History</legend>
       <SearchFields fields={retention} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>Library cache</legend>
+      <p class="muted small">
+        Library pages show what Sonarr, Radarr and Lidarr last said, then check for changes. Changes made in RnHuntarr and
+        imports show up at once; others (a monitored flag or a title changed in the *arr) after a minute, or at once with
+        a page's reload button.
+      </p>
+      <div class="actions">
+        <button type="button" onclick={clearCache}>Clear library cache</button>
+        {#if cacheNote}<span class="small" role="status">{cacheNote}</span>{/if}
+      </div>
     </fieldset>
     </div>
 
