@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist } from './lib/icons';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
@@ -36,6 +36,7 @@
     ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
   ];
   const links = $derived([
+    ['/liked', 'Liked songs', playlist], // LIKE-02
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
