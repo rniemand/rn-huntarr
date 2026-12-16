@@ -83,8 +83,8 @@ public sealed class VideoEncodingTests : IAsyncDisposable
             "moviefile/31" => Json(JsonSerializer.Serialize(movie)),
             "movie/5" => Json(JsonSerializer.Serialize(new { id = 5, title = "Film", year = 2020, hasFile = true, movieFile = movie })),
             "episode/101" => Json("""{"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
-            _ when path.StartsWith("history/since?", StringComparison.Ordinal) && path.Contains("downloadFolderImported") =>
-                Json("""[{"episodeId": 101, "movieId": 5}]"""),
+            _ when path.StartsWith("history/since?", StringComparison.Ordinal) =>
+                Json("""[{"eventType": "downloadFolderImported", "episodeId": 101, "movieId": 5}]"""),
             "trackfile?albumId=20" => Json(JsonSerializer.Serialize(new[] { new { id = 1, path = track, albumId = 20, artistId = 2 } })),
             "command" => Json("""{"id": 1}"""),
             "movie" => Json(JsonSerializer.Serialize(new[] { new { id = 5, title = "Film", year = 2020, hasFile = true, movieFile = movie } })),
@@ -387,10 +387,10 @@ public sealed class VideoEncodingTests : IAsyncDisposable
             video_encoding_radarr = true, video_preset_radarr = "Fast 1080p30", video_auto_radarr = true });
         using (await _http.PostAsync("/api/apps/radarr/instances", JsonContent.Create(new { api_url = "http://radarr:7878", api_key = Key }))) { }
         await Post("/api/encoding/pause", HttpStatusCode.NoContent);
-        var watcher = _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<EncodeWatcher>().Single();
+        var watcher = _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<RnHuntarr.Arr.HistoryWatcher>().Single();
 
         await watcher.Check(CancellationToken.None); // the first look only notes the time
-        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("downloadFolderImported"));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("history/since"));
         await watcher.Check(CancellationToken.None);
 
         var q = await Queue();

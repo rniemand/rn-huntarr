@@ -1,6 +1,6 @@
 # Library cache — specification (`CACHE`)
 
-Status: **in progress** (C1–C4 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
+Status: **in progress** (C1–C5 done). Branch: `feature/arr-cache` (all work stays on this branch until §9 is all `done`; merge to
 `main` only on the user's OK). When it ships, fold §3's requirements into `docs/SPEC.md` as §24 and delete this
 file's §9 progress table.
 
@@ -250,6 +250,16 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
   encode lane never waits on Lidarr. A test that changed Lidarr's data behind RnHuntarr's back now reads with
   `?refresh=true`. `Shape` = 3. Checked in the browser against a fake Lidarr: the three pages, a monitored flip turning
   the next reads live, and the offline notice after reload.
+- **C5 decisions.** `Arr/HistoryWatcher` is the one hosted poller; `EncodeWatcher` is now a plain singleton it hands
+  each instance's events to (`Handle`), filtering `trackFileImported` / `downloadFolderImported` client-side and keeping
+  its own per-instance start time, so auto-encode still starts from when it was turned on: when the history reaches
+  further back (the cache catching up after a restart), events older than that start are skipped. A look advances
+  `since` only when both the invalidation and the encode queueing worked. With no cached entries the first look starts
+  from now; with entries older than 24 h every entry of the instance is invalidated instead. Events without an id
+  (rare) invalidate every entry of that kind. CACHE-12 lives in `ArrCache`: invalidating `movies` / `series` /
+  `artists` (exactly, or by a prefix covering them) or dropping an instance drops `SearchIndex`'s snapshot, so the
+  10-minute `shortcut:` comment there is gone. CACHE-08: instance `PUT` drops the entries only when the URL or key
+  changed; `DELETE` always. Tests that move a fake clock stop the watcher's loop first, since moving the clock wakes it.
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
@@ -264,7 +274,7 @@ branch citing CACHE IDs.
 | C2 | Radarr: `movies`, `movie/{m}` cached; all Radarr invalidations from §6; `X-Cache` headers; UI `getCached` + notice/refresh component on the movie pages | done |
 | C3 | Sonarr: `series`, `series/{s}`, `episodes/{s}` + invalidations; UI pages | done |
 | C4 | Lidarr: artists, artist, albums, tracks, trackfiles, artist formats, artist tracks + invalidations, including audio encode/restore after the rescan completes; UI pages | done |
-| C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | todo |
+| C5 | `HistoryWatcher` (§7), refactor `EncodeWatcher` onto it without changing ENC-06/VENC-12; search index drop (CACHE-12); instance edit/delete drop (CACHE-08) | done |
 | C6 | Calendar + discover caching; Clear cache button; pruner (CACHE-10); ffprobe memo; README + SPEC §24; manual end-to-end check against real *arrs | todo |
 
 ### Test plan (minimum)

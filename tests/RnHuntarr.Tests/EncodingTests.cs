@@ -49,7 +49,8 @@ public sealed class EncodingTests : IAsyncDisposable
         {
             "trackfile?albumId=20" => Json(_trackFiles),
             "command" => Json("""{"id": 1}"""),
-            _ when path.StartsWith("history/since?", StringComparison.Ordinal) => Json("""[{"albumId": 20, "artistId": 2}]"""),
+            _ when path.StartsWith("history/since?", StringComparison.Ordinal) =>
+                Json("""[{"eventType": "trackFileImported", "albumId": 20, "artistId": 2}, {"eventType": "grabbed", "albumId": 21, "artistId": 2}]"""),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -243,13 +244,14 @@ public sealed class EncodingTests : IAsyncDisposable
     {
         await Lidarr(new { encoding_enabled = true, encoding_auto = true });
         await Post("/api/encoding/pause", HttpStatusCode.NoContent);
-        var watcher = _app.Services.GetServices<IHostedService>().OfType<EncodeWatcher>().Single();
+        var watcher = _app.Services.GetServices<IHostedService>().OfType<RnHuntarr.Arr.HistoryWatcher>().Single();
 
         await watcher.Check(CancellationToken.None); // the first look only notes the time: the back catalogue isn't queued
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("history/since"));
         await watcher.Check(CancellationToken.None);
 
-        Assert.Contains(_app.Arr.Requests, r => r.Url.Contains("history/since") && r.Url.Contains("eventType=trackFileImported"));
+        Assert.Contains(_app.Arr.Requests, r => r.Url.Contains("history/since"));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("albumId=21")); // a grab imports nothing
         Assert.Equal(5, (await Queue())["queued"]!.GetValue<int>());
     }
 }

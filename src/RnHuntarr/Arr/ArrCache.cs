@@ -28,7 +28,7 @@ public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset Fe
 /// CACHE-01..08: *arr answers kept in the database per instance and key. Rule 1: once an entry is invalidated, nothing
 /// fetched before the invalidation is served or stored. Rule 2: only what the *arr said goes in; callers overlay the rest.
 /// </summary>
-public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock)
+public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null)
 {
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
     public const int Shape = 3;
@@ -86,10 +86,14 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock)
         }
     }
 
+    /// <summary>CACHE-12: the whole-library lists; when one goes, global search's snapshot of that instance goes too.</summary>
+    private static readonly string[] ListKeys = ["movies", "series", "artists"];
+
     /// <summary>CACHE-04: the next read of these keys goes to the *arr.</summary>
     public Task Invalidate(Guid instanceId, params string[] keys)
     {
         var seq = Interlocked.Increment(ref _seq);
+        if (keys.Any(ListKeys.Contains)) search?.Drop(instanceId); // CACHE-12
         foreach (var key in keys)
         {
             _invalidated[(instanceId, key)] = seq;
@@ -103,6 +107,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock)
     public Task InvalidatePrefix(Guid instanceId, string prefix)
     {
         _prefixes[(instanceId, prefix)] = Interlocked.Increment(ref _seq);
+        if (ListKeys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal))) search?.Drop(instanceId); // CACHE-12
         foreach (var flight in _flights.Keys.Where(k => k.Item1 == instanceId && k.Item2.StartsWith(prefix, StringComparison.Ordinal)))
             _flights.TryRemove(flight, out _);
         return Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix))
@@ -114,6 +119,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock)
     {
         var seq = Interlocked.Increment(ref _seq);
         if (instanceId is { } id) _dropped[id] = seq; else Interlocked.Exchange(ref _droppedAll, seq);
+        search?.Drop(instanceId); // CACHE-12
         foreach (var flight in _flights.Keys.Where(k => instanceId is null || k.Item1 == instanceId))
             _flights.TryRemove(flight, out _);
         return Write(db => db.ArrCache.Where(e => instanceId == null || e.InstanceId == instanceId).ExecuteDeleteAsync());

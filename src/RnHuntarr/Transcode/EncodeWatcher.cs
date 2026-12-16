@@ -4,88 +4,59 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Transcode;
 
-public sealed record LidarrHistoryEvent(int AlbumId, int ArtistId);
-/// <summary>VENC-12: a Sonarr or Radarr import (only the field of its own app is set).</summary>
-public sealed record VideoHistoryEvent(int EpisodeId = 0, int MovieId = 0);
-
 /// <summary>
-/// ENC-06: while auto-encode is on, asks each Lidarr instance every minute for the tracks it imported since the last
-/// look, and queues their albums' files. It starts from the moment it's turned on (or RnHuntarr starts): the existing
-/// library is never queued by itself. VENC-12: the same for Sonarr episodes and Radarr movies, each app with its own switch.
+/// ENC-06: while auto-encode is on, queues the albums each Lidarr instance imported tracks for. It starts from the moment
+/// it's turned on (or RnHuntarr starts): the existing library is never queued by itself. VENC-12: the same for Sonarr
+/// episodes and Radarr movies, each app with its own switch. The history comes from <see cref="HistoryWatcher"/> (CACHE-05).
 /// </summary>
-public sealed class EncodeWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, Encoder encoder, HandBrake handBrake, EncodePaths paths,
-    TimeProvider clock, ILogger<EncodeWatcher> log) : BackgroundService
+public sealed class EncodeWatcher(Encoder encoder, HandBrake handBrake, EncodePaths paths, ILogger<EncodeWatcher> log)
 {
-    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
     private readonly Dictionary<Guid, DateTimeOffset> _since = [];
 
-    protected override async Task ExecuteAsync(CancellationToken ct)
+    /// <summary>Forgets instances no longer watched, so they start afresh when back.</summary>
+    public void Keep(IEnumerable<Guid> instances)
     {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                await Check(ct);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                log.LogError(e, "Checking for new imports to encode failed");
-            }
-            try { await Task.Delay(Interval, clock, ct); }
-            catch (OperationCanceledException) { return; }
-        }
+        foreach (var gone in _since.Keys.Except(instances).ToList()) _since.Remove(gone);
     }
 
-    public async Task Check(CancellationToken ct)
+    /// <summary>Queues what <paramref name="events"/> (the history since <paramref name="from"/>, read at <paramref name="now"/>)
+    /// imported, if auto-encode is on for the instance's app. Throws when the *arr couldn't be asked, so the look is repeated.</summary>
+    public async Task Handle(HuntarrDb db, ArrClient client, Instance instance, GeneralSettings settings, List<HistoryEvent> events,
+        DateTimeOffset from, DateTimeOffset now, CancellationToken ct)
     {
-        using var scope = scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-        List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled && settings.EncodingAuto),
-            (ArrApp.Sonarr, settings.VideoEncodingSonarr && settings.VideoAutoSonarr), (ArrApp.Radarr, settings.VideoEncodingRadarr && settings.VideoAutoRadarr) }
-            .Where(a => a.Item2).Select(a => a.Item1)];
-        var instances = await db.Instances.AsNoTracking()
-            .Where(i => apps.Contains(i.App) && i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "").ToListAsync(ct);
-        foreach (var gone in _since.Keys.Except(instances.Select(i => i.Id)).ToList()) _since.Remove(gone); // turned off: start afresh when back on
-        foreach (var instance in instances)
+        var on = instance.App switch
         {
-            var now = clock.GetUtcNow();
-            if (!_since.TryGetValue(instance.Id, out var since))
-            {
-                _since[instance.Id] = now;
-                continue;
-            }
-            try
-            {
-                var client = arr.Create(instance, settings);
-                if (instance.App != ArrApp.Lidarr)
-                {
-                    await CheckVideo(db, client, instance, settings, since, ct);
-                    _since[instance.Id] = now;
-                    continue;
-                }
-                var events = await client.Get<List<LidarrHistoryEvent>>(
-                    $"history/since?date={Uri.EscapeDataString(since.UtcDateTime.ToString("o"))}&eventType=trackFileImported", ct);
-                foreach (var album in events.Select(e => e.AlbumId).Where(a => a > 0).Distinct())
-                {
-                    var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={album}", ct);
-                    var queued = await encoder.Enqueue(db, instance.Id, files, settings, ct);
-                    if (queued > 0) log.LogInformation("Queued {Count} new tracks from {Instance} to encode", queued, instance.Name);
-                }
-                _since[instance.Id] = now;
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                log.LogWarning("Couldn't check {Instance} for new imports to encode: {Error}", instance.Name, ArrErrors.Describe(e, instance.App));
-            }
+            ArrApp.Lidarr => settings.EncodingEnabled && settings.EncodingAuto,
+            ArrApp.Sonarr => settings.VideoEncodingSonarr && settings.VideoAutoSonarr,
+            ArrApp.Radarr => settings.VideoEncodingRadarr && settings.VideoAutoRadarr,
+            _ => false,
+        };
+        if (!on)
+        {
+            _since.Remove(instance.Id); // turned off: start afresh when back on
+            return;
         }
+        if (!_since.TryGetValue(instance.Id, out var since))
+        {
+            _since[instance.Id] = now; // the first look only notes the time
+            return;
+        }
+        // The history may reach further back than auto-encode has been on (the cache catching up after a restart).
+        if (from < since) events = [.. events.Where(e => e.Date >= since)];
+        if (instance.App != ArrApp.Lidarr) await CheckVideo(db, client, instance, settings, events.Where(e => e.EventType == "downloadFolderImported").ToList(), ct);
+        else
+            foreach (var album in events.Where(e => e.EventType == "trackFileImported").Select(e => e.AlbumId).Where(a => a > 0).Distinct())
+            {
+                var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={album}", ct);
+                var queued = await encoder.Enqueue(db, instance.Id, files, settings, ct);
+                if (queued > 0) log.LogInformation("Queued {Count} new tracks from {Instance} to encode", queued, instance.Name);
+            }
+        _since[instance.Id] = now;
     }
 
-    /// <summary>VENC-12: queues the episode or movie files a Sonarr or Radarr instance imported since <paramref name="since"/>.</summary>
-    private async Task CheckVideo(HuntarrDb db, ArrClient client, Instance instance, GeneralSettings settings, DateTimeOffset since, CancellationToken ct)
+    /// <summary>VENC-12: queues the episode or movie files a Sonarr or Radarr instance imported.</summary>
+    private async Task CheckVideo(HuntarrDb db, ArrClient client, Instance instance, GeneralSettings settings, List<HistoryEvent> events, CancellationToken ct)
     {
-        var events = await client.Get<List<VideoHistoryEvent>>(
-            $"history/since?date={Uri.EscapeDataString(since.UtcDateTime.ToString("o"))}&eventType=downloadFolderImported", ct);
         if (events.Count == 0) return;
         var (preset, error) = await VideoEndpoints.Preset(settings, instance.App, handBrake, paths, ct);
         if (preset is null)

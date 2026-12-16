@@ -59,7 +59,8 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.HandBrake>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
-builder.Services.AddHostedService<RnHuntarr.Transcode.EncodeWatcher>();
+builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeWatcher>();
+builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
