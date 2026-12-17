@@ -1,0 +1,101 @@
+<script lang="ts">
+  import { post, message } from '../lib/api';
+  import { Cached } from '../lib/cache.svelte';
+  import CacheNotice from './CacheNotice.svelte';
+  import IconButton from './IconButton.svelte';
+  import Pager from './Pager.svelte';
+  import { matches } from '../lib/library';
+  import { bytes } from '../lib/sabnzbd';
+  import { encoding, loadEncoding } from '../lib/encoding.svelte';
+  import * as icons from '../lib/icons';
+
+  // ENC-18: the library's Encode candidates tab: every lossless file still to encode in the encoding format (files with a
+  // copy in the format beside them, queued, encoded or skipped ones are left out), to queue one by one, by album or all.
+  let { id, refresh = 0 }: { id: string; refresh?: number } = $props();
+  interface File { id: number; path: string; size: number; album_id: number; artist_id: number; quality: string | null; artist_name: string | null; folder: string | null }
+
+  let files = $state<File[] | null>(null);
+  let error = $state('');
+  const data = new Cached<File[]>(() => `/api/instances/${id}/encoding/candidates`, (f) => (files = f));
+  $effect(() => {
+    data.load(refresh > 0).catch((e) => (error = message(e)));
+  });
+
+  const PAGE_SIZE = 25;
+  let filter = $state('');
+  let page = $state(1);
+  const name = (f: File) => f.path.split(/[\\/]/).pop() ?? f.path;
+  const shown = $derived((files ?? []).filter((f) => matches(`${f.artist_name ?? ''} ${f.folder ?? ''} ${name(f)}`, filter)));
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
+  const rows = $derived(shown.slice((Math.min(page, pages) - 1) * PAGE_SIZE, Math.min(page, pages) * PAGE_SIZE));
+  const size = $derived((files ?? []).reduce((n, f) => n + f.size, 0));
+
+  let busy = $state<string | null>(null); // 'all', 'album:{id}' or 'file:{id}' while queuing
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+
+  async function queue(key: string, url: string, gone: (f: File) => boolean) {
+    busy = key;
+    try {
+      const r = await post<{ queued: number }>(url);
+      files = files?.filter((f) => !gone(f)) ?? null;
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.' };
+      loadEncoding().catch(() => {});
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      busy = null;
+    }
+  }
+  const fmt = $derived(encoding.format.toUpperCase());
+</script>
+
+<CacheNotice meta={data.meta} app="Lidarr" />
+{#if error}
+  <p class="error">{error}</p>
+{:else if files === null}
+  <p class="muted">Finding files to encode…</p>
+{:else if files.length === 0}
+  <p class="muted">Nothing to encode: every lossless file is in {fmt}, has a {fmt} copy, or is queued already.</p>
+{:else}
+  <div class="section-head">
+    <input type="search" class="filter" placeholder="Filter files, albums or artists" aria-label="Filter encode candidates" bind:value={filter} oninput={() => (page = 1)} />
+    <span class="row">
+      <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${files.length}` : files.length} files · {bytes(size)}</span>
+      <button type="button" class="primary" disabled={busy !== null} onclick={() => queue('all', `/api/instances/${id}/encoding/candidates/encode`, () => true)}>
+        {busy === 'all' ? 'Queuing…' : `Encode all to ${fmt}`}
+      </button>
+    </span>
+  </div>
+  <div class="card table-wrap">
+    <table class="small">
+      <thead><tr><th>File</th><th>Album folder</th><th>Artist</th><th>Quality</th><th class="num">Size</th><th></th></tr></thead>
+      <tbody>
+        {#each rows as f (f.id)}
+          <tr>
+            <td class="name" title={f.path}>{name(f)}</td>
+            <td><a href={`/lidarr/${id}/${f.artist_id}/${f.album_id}`}>{f.folder ?? ''}</a></td>
+            <td><a href={`/lidarr/${id}/${f.artist_id}`}>{f.artist_name ?? ''}</a></td>
+            <td class="muted">{f.quality ?? '—'}</td>
+            <td class="muted num">{bytes(f.size)}</td>
+            <td class="row-action">
+              <IconButton icon={icons.encode} tone="primary" text="Encode" label={`Encode ${name(f)} to ${fmt}`} busy={busy === `file:${f.id}`}
+                disabled={busy !== null} onclick={() => queue(`file:${f.id}`, `/api/instances/${id}/trackfiles/${f.id}/encode`, (x) => x.id === f.id)} />
+              <IconButton icon={icons.music} text="Album" label={`Encode the whole album ${f.folder ?? ''} to ${fmt}`} busy={busy === `album:${f.album_id}`}
+                disabled={busy !== null} onclick={() => queue(`album:${f.album_id}`, `/api/instances/${id}/albums/${f.album_id}/encode`, (x) => x.album_id === f.album_id)} />
+            </td>
+          </tr>
+        {:else}
+          <tr><td colspan="6" class="muted">No file matches.</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+  <Pager bind:page pages={pages} />
+{/if}
+{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
+
+<style>
+  .filter { width: min(20rem, 100%); }
+  .row { display: inline-flex; align-items: center; gap: 0.75rem; }
+  .name { overflow-wrap: anywhere; }
+</style>

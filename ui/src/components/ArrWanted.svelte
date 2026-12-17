@@ -21,7 +21,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null; searches?: number | null } // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
+    quality?: string | null; searches?: number | null; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -58,6 +58,7 @@
   });
   const showQuality = $derived(items?.some((i) => i.quality) ?? false);
   const showSearches = $derived(items?.some((i) => i.searches != null) ?? false);
+  const showTracks = $derived(items?.some((i) => i.tracks) ?? false);
   const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const current = $derived(Math.min(page, pages));
   const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
@@ -135,6 +136,7 @@
           <tr>
             <th aria-sort={ariaSort('name')}><button type="button" class="link" onclick={() => sortBy('name')}>Name</button></th>
             <th aria-sort={ariaSort('date')}><button type="button" class="link" onclick={() => sortBy('date')}>{dateLabel[app]}</button></th>
+            {#if showTracks}<th class="num" title="Tracks downloaded / tracks on the album">Tracks</th>{/if}
             {#if showQuality}<th aria-sort={ariaSort('quality')}><button type="button" class="link" onclick={() => sortBy('quality')}>Quality</button></th>{/if}
             {#if showSearches}<th aria-sort={ariaSort('searches')} class="num"><button type="button" class="link" onclick={() => sortBy('searches')}
               title="Times the hunt has searched for it (manual searches and a state reset aside)">Searches</button></th>{/if}
@@ -151,6 +153,7 @@
                 {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
+              {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
               {#if showSearches}<td class="muted num" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>{/if}
               <td class="row-action">

@@ -63,7 +63,10 @@ public sealed class EncodingTests : IAsyncLifetime
         _trackFiles = TrackFiles(files.Select(f => f[0]));
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
-            "trackfile?albumId=20" => Json(_trackFiles),
+            "trackfile?albumId=20" or "trackfile?artistId=2" => Json(_trackFiles),
+            "artist" => Json("""[{"id": 2, "artistName": "Band", "monitored": true, "statistics": {"trackFileCount": 6}}]"""),
+            _ when path.StartsWith("trackfile/", StringComparison.Ordinal) =>
+                Json(JsonNode.Parse(_trackFiles)!.AsArray().First(f => $"trackfile/{f!["id"]}" == path)!.ToJsonString()),
             "track?albumId=20" => Json(JsonSerializer.Serialize(Enumerable.Range(1, 6).Select(i =>
                 new { id = 100 + i, trackNumber = $"{i}", absoluteTrackNumber = i, mediumNumber = 1, title = $"T{i}", duration = 1000, hasFile = true, trackFileId = i, albumId = 20 }))),
             "command" => Json("""{"id": 1}"""),
@@ -168,6 +171,36 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.False(File.Exists(Music("01 One.mp3")));
         Assert.False(File.Exists(Backup("01 One.flac")));
         Assert.Equal("restored", Outcomes(await Queue())["01 One.flac"]);
+    }
+
+    [Fact]
+    public async Task A_mixed_album_encodes_only_the_files_without_a_copy_in_the_format_and_lists_the_rest_as_candidates()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = false, encoding_format = "mp3", encoding_quality = "320" });
+        File.WriteAllText(Music("01 One.mp3"), "mp3"); // already encoded outside RnHuntarr: 01 One.flac is left alone
+
+        var candidates = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/encoding/candidates"))!.AsArray();
+        Assert.Equal(["02 Two.flac", "04 Four.m4a", "05 Five.m4a", "06 Six.flac"], candidates.Select(c => Path.GetFileName(c!["path"]!.GetValue<string>())));
+        Assert.Equal("Band", candidates[0]!["artist_name"]!.GetValue<string>());
+
+        Assert.Equal(1, (await Post($"/api/instances/{id}/trackfiles/2/encode"))["queued"]!.GetValue<int>());
+        await Idle();
+        Assert.Equal("encoded", File.ReadAllText(Music("02 Two.mp3")));
+        Assert.Equal(3, (await Post($"/api/instances/{id}/encoding/candidates/encode"))["queued"]!.GetValue<int>()); // not 02 again
+        var outcomes = Outcomes(await Idle());
+        Assert.False(outcomes.ContainsKey("01 One.flac"));
+        Assert.Equal("mp3", File.ReadAllText(Music("01 One.mp3")));
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
+
+        // A copy that appears after the file was queued: skipped when its turn comes, not failed.
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        File.WriteAllText(Music("07 Seven.flac"), "flac");
+        _trackFiles = TrackFiles(["07 Seven.flac"]);
+        Assert.Equal(1, (await Post($"/api/instances/{id}/albums/20/encode"))["queued"]!.GetValue<int>());
+        File.WriteAllText(Music("07 Seven.mp3"), "mp3");
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+        Assert.Equal("skipped", Outcomes(await Idle())["07 Seven.flac"]);
+        Assert.Equal("flac", File.ReadAllText(Music("07 Seven.flac")));
     }
 
     [Fact]

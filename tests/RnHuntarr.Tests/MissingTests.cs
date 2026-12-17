@@ -90,6 +90,8 @@ public sealed class MissingTests : IAsyncLifetime
         Assert.Equal(ids, items.Select(i => i!["id"]!.GetValue<int>()).Order());
         Assert.Contains(items, i => i!["link"] is not null); // fixture items without a slug have no link
         Assert.All(items.Where(i => i!["link"] is not null), i => Assert.StartsWith(url + "/", i!["link"]!.GetValue<string>()));
+        if (app == "lidarr") // LIB-39: downloaded / total tracks, where Lidarr counted any
+            Assert.Equal(["3 / 10"], items.Select(i => i!["tracks"]?.GetValue<string>()).OfType<string>());
     }
 
     [Fact]

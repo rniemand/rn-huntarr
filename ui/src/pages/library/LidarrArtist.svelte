@@ -61,11 +61,16 @@
       });
   }
 
-  async function playAll(add: boolean) {
+  // LIB-38: shuffle plays all the artist's downloaded tracks in a random order, like an artist radio.
+  async function playAll(add: boolean, shuffle = false) {
     loadingTracks = true;
     note = null;
     try {
       const items = await allTracks();
+      if (shuffle) for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [items[i], items[j]] = [items[j], items[i]];
+      }
       if (!items.length) note = { ok: false, text: 'No downloaded tracks to play.' };
       else if (add) {
         enqueue(items);
@@ -98,6 +103,20 @@
     }
   }
 
+  // LIB-38: search for a monitored album from its tile.
+  let searchingId = $state<number | null>(null);
+  async function searchAlbum(a: Album) {
+    searchingId = a.id;
+    try {
+      await post(`/api/instances/${id}/albums/${a.id}/search`);
+      note = { ok: true, text: `Search finished for ${a.title}.` };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      searchingId = null;
+    }
+  }
+
   // ENC-08: the files' format in the corner, to spot albums worth re-encoding.
   const format = (a: Album) => (!a.qualities?.length ? '' : a.qualities.length === 1 ? a.qualities[0] : 'Mixed');
 </script>
@@ -121,6 +140,8 @@
       <div class="icon-row tight">
         <IconButton plain icon={icons.play} text="Play all" label={`Play all of ${artist.artist_name}'s downloaded tracks`} busy={loadingTracks}
           onclick={() => playAll(false)} />
+        <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${artist.artist_name}'s downloaded tracks`}
+          disabled={loadingTracks} onclick={() => playAll(false, true)} />
         <IconButton plain icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
           disabled={loadingTracks} onclick={() => playAll(true)} />
         {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
@@ -128,6 +149,7 @@
     {/if}
   </LibraryHead>
   <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
+  {#if note && !artist.statistics?.track_file_count}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="gallery small-tiles">
     {#each visible(albums) as a (a.id)}
       <div class="album">
@@ -137,6 +159,9 @@
         <!-- ENC-11: per-album actions -->
         <div class="icon-row tight">
           <MonitorToggle bind:monitored={a.monitored} url={`/api/instances/${id}/albums/${a.id}/monitored`} item={a.title} />
+          {#if a.monitored}
+            <IconButton plain icon={icons.search} label={`Search for ${a.title}`} busy={searchingId === a.id} onclick={() => searchAlbum(a)} />
+          {/if}
           {#if encodable(a)}
             <IconButton plain icon={icons.encode} label={`Encode ${a.title} to ${encoding.format.toUpperCase()}`} busy={encodingId === a.id}
               disabled={encodingId !== null && encodingId !== a.id} onclick={() => encodeAlbum(a)} />

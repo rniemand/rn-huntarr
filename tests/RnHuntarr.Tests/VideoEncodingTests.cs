@@ -275,7 +275,8 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         await Post($"/api/encoding/jobs/{Id(q, "S01E02.mkv")}/hold", HttpStatusCode.NoContent);
         Assert.Equal(1, (await Queue())["held"]!.GetValue<int>());
         await Post("/api/encoding/resume", HttpStatusCode.NoContent);
-        q = await Until(q => q["running"]!.GetValue<int>() == 1); // S02E01 ("slow") encodes until stopped
+        // S02E01 ("slow") encodes until stopped; its progress shows a moment after it starts
+        q = await Until(q => q["running"]!.GetValue<int>() == 1 && q["progress"] is not null);
         Assert.Equal("Show - S02E01.mkv", Files(q, "active")[0]);
         Assert.Equal(0.5, q["progress"]!.GetValue<double>());
         Assert.Equal(0.5, q["active"]![0]!["progress"]!.GetValue<double>());

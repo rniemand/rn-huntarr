@@ -116,7 +116,8 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
-    bool? InFormat = null); // ENC-14: every track file is in the encoding format; null without files
+    bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
+    int ArtistId = 0, string? ArtistName = null); // LIB-37: the whole library's albums name their artist
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
 public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null,
@@ -312,6 +313,20 @@ public static partial class LibraryEndpoints
                 var cached = await Artists(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
                 return Results.Ok(cached.Value.OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ToList());
+            }));
+
+        // LIB-37: every album in the library, with its artist's name, for the library's Monitored tab.
+        app.MapGet("/api/instances/{id:guid}/albums", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var albums = cache.Get(instance, "albums", refresh == true, t => client.Get<List<LidarrAlbum>>("album", t), ct);
+                var artists = Artists(cache, instance, client, refresh == true, ct);
+                await Task.WhenAll(albums, artists);
+                ArrCache.Describe(response, albums.Result, artists.Result);
+                var names = artists.Result.Value.ToDictionary(a => a.Id, a => a.ArtistName);
+                return Results.Ok(albums.Result.Value.Select(a => a with { ArtistName = names.GetValueOrDefault(a.ArtistId) })
+                    .OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ToList());
             }));
 
         // ENC-14: for each artist with files, whether every track file is in the encoding format. Lidarr lists files per artist
@@ -718,7 +733,7 @@ public static partial class LibraryEndpoints
                 try { await client.Post("artist", artist, ct); }
                 finally
                 {
-                    await cache.Invalidate(id, "artists", "discover"); // CACHE-04
+                    await cache.Invalidate(id, "artists", "albums", "discover"); // CACHE-04
                     await cache.InvalidatePrefix(id, "calendar/");
                 }
                 return Results.NoContent();
@@ -860,10 +875,10 @@ public static partial class LibraryEndpoints
         });
     }
 
-    private static Task<CacheResult<List<LidarrArtist>>> Artists(ArrCache cache, Instance instance, ArrClient client, bool refresh,
+    internal static Task<CacheResult<List<LidarrArtist>>> Artists(ArrCache cache, Instance instance, ArrClient client, bool refresh,
         CancellationToken ct) => cache.Get(instance, "artists", refresh, t => client.Get<List<LidarrArtist>>("artist", t), ct);
 
-    private static Task<CacheResult<List<LidarrTrackFile>>> ArtistFiles(ArrCache cache, Instance instance, ArrClient client, int artistId,
+    internal static Task<CacheResult<List<LidarrTrackFile>>> ArtistFiles(ArrCache cache, Instance instance, ArrClient client, int artistId,
         bool refresh, CancellationToken ct) =>
         cache.Get(instance, $"trackfiles/artist/{artistId}", refresh, t => client.Get<List<LidarrTrackFile>>($"trackfile?artistId={artistId}", t), ct);
 
@@ -1021,10 +1036,10 @@ public static partial class LibraryEndpoints
         if (artistId <= 0)
         {
             // Lidarr didn't say which artist: every artist's.
-            foreach (var prefix in new[] { "artist", "albums/", "tracks/", "trackfiles/", "calendar/" }) await cache.InvalidatePrefix(id, prefix);
+            foreach (var prefix in new[] { "artist", "albums", "tracks/", "trackfiles/", "calendar/" }) await cache.InvalidatePrefix(id, prefix);
             return;
         }
-        List<string> keys = ["artists", $"artist/{artistId}", $"albums/{artistId}"];
+        List<string> keys = ["artists", "albums", $"artist/{artistId}", $"albums/{artistId}"];
         if (files) keys.AddRange([$"trackfiles/artist/{artistId}", $"tracks/artist/{artistId}"]);
         if (albumId is { } album) keys.Add($"tracks/{album}");
         await cache.Invalidate(id, [.. keys]);

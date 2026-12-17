@@ -108,10 +108,39 @@ public static class EncodingEndpoints
                 Encoder encoder, CancellationToken ct) =>
             LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
-                var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                if (!settings.EncodingEnabled)
-                    return Results.Json(new { error = "Turn on encoding in Settings → Encoding first." }, statusCode: StatusCodes.Status409Conflict);
+                if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
                 var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", ct);
+                return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files, settings, ct) });
+            }));
+
+        // ENC-18: one track file, from the Encode candidates list.
+        app.MapPost("/api/instances/{id:guid}/trackfiles/{fileId:int}/encode", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
+                Encoder encoder, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+                await EncodingOn(db, ct) is not { } settings ? EncodingOff()
+                    : Results.Ok(new { Queued = await encoder.Enqueue(db, id, [await client.Get<LidarrTrackFile>($"trackfile/{fileId}", ct)], settings, ct) })));
+
+        // ENC-18: every file in the library still to encode (what Encode would queue), from the cached track file lists.
+        app.MapGet("/api/instances/{id:guid}/encoding/candidates", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
+                var (files, artists) = await Candidates(db, cache, instance, client, settings, refresh == true, response, ct);
+                return Results.Ok(files.Select(f => new
+                {
+                    f.Id, f.Path, f.Size, f.AlbumId, f.ArtistId, Quality = f.Quality?.Quality?.Name,
+                    ArtistName = artists.GetValueOrDefault(f.ArtistId), Folder = Path.GetFileName(Path.GetDirectoryName(f.Path)),
+                }).OrderBy(f => f.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Path, StringComparer.Ordinal).ToList());
+            }));
+
+        // ENC-18: queue every candidate at once.
+        app.MapPost("/api/instances/{id:guid}/encoding/candidates/encode", (Guid id, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, Encoder encoder, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
+                var (files, _) = await Candidates(db, cache, instance, client, settings, false, response, ct);
                 return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files, settings, ct) });
             }));
 
@@ -140,6 +169,30 @@ public static class EncodingEndpoints
             return errors.Count == 0 ? Results.Ok(new { Restored = jobs.Count })
                 : Results.Json(new { error = string.Join(" ", errors), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
         });
+    }
+
+    private static async Task<GeneralSettings?> EncodingOn(HuntarrDb db, CancellationToken ct) =>
+        await db.GeneralSettings.AsNoTracking().SingleAsync(ct) is { EncodingEnabled: true } s ? s : null;
+
+    private static IResult EncodingOff() =>
+        Results.Json(new { error = "Turn on encoding in Settings → Encoding first." }, statusCode: StatusCodes.Status409Conflict);
+
+    /// <summary>ENC-18: the library's files still to encode, and the artists' names. One cached track file list per artist with files.</summary>
+    private static async Task<(List<LidarrTrackFile> Files, Dictionary<int, string> Artists)> Candidates(HuntarrDb db, ArrCache cache, Instance instance,
+        ArrClient client, GeneralSettings settings, bool refresh, HttpResponse response, CancellationToken ct)
+    {
+        var artists = await LibraryEndpoints.Artists(cache, instance, client, refresh, ct);
+        var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { artists };
+        var files = new System.Collections.Concurrent.ConcurrentBag<LidarrTrackFile>();
+        await Parallel.ForEachAsync(artists.Value.Where(a => a.Statistics?.TrackFileCount > 0),
+            new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (a, token) =>
+            {
+                var list = await LibraryEndpoints.ArtistFiles(cache, instance, client, a.Id, refresh, token);
+                reads.Add(list);
+                foreach (var f in list.Value) files.Add(f);
+            });
+        ArrCache.Describe(response, [.. reads]);
+        return (await Encoder.ToEncode(db, instance.Id, files, settings.EncodingFormat, ct), artists.Value.ToDictionary(a => a.Id, a => a.ArtistName));
     }
 
     private static int Skip(int? page, int size) => (int)Math.Min(int.MaxValue, (Math.Max(page ?? 1, 1) - 1L) * size);

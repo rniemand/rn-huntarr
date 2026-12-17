@@ -28,6 +28,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
             "artist" => Json("""[{"id": 2, "artistName": "Portishead", "monitored": true, "statistics": {"trackFileCount": 2}}, {"id": 3, "artistName": "Massive Attack", "monitored": true, "statistics": {"trackFileCount": 0}}]"""),
             "artist/2" => Json("""{"id": 2, "artistName": "Portishead", "monitored": true}"""),
             "album?artistId=2" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}]"""),
+            "album" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}]"""),
             "album/20" => Json("""{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}"""),
             "album/99" => Status(HttpStatusCode.NotFound), // Lidarr can't say whose album
             "trackfile?artistId=2" or "trackfile?albumId=20" => Json("""[{"id": 301, "albumId": 20, "artistId": 2, "path": "/music/P/Dummy/01.flac", "size": 10}]"""),
@@ -65,7 +66,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
     private HuntarrDb Db() => _app.Services.CreateScope().ServiceProvider.GetRequiredService<HuntarrDb>();
 
     private static readonly string[] Primed =
-        ["artists", "artist/2", "artist/3", "albums/2", "albums/3", "tracks/20", "tracks/artist/2", "trackfiles/artist/2", "calendar/x", "discover", "other"];
+        ["artists", "albums", "artist/2", "artist/3", "albums/2", "albums/3", "tracks/20", "tracks/artist/2", "trackfiles/artist/2", "calendar/x", "discover", "other"];
 
     private async Task<Instance> Prime(string id)
     {
@@ -81,26 +82,28 @@ public sealed class LidarrCacheTests : IAsyncLifetime
     public async Task Artists_albums_and_tracks_are_served_from_the_cache()
     {
         var id = await Create();
-        foreach (var url in new[] { "artists", "artists/formats", "artists/2", "artists/2/albums", "albums/20/tracks", "artists/2/tracks" })
+        foreach (var url in new[] { "artists", "artists/formats", "artists/2", "artists/2/albums", "albums/20/tracks", "artists/2/tracks", "albums" })
         {
             Assert.Contains(await State($"/api/instances/{id}/{url}"), new[] { "live", "fresh" }); // fresh where it shares an entry read earlier
             Assert.Equal("fresh", await State($"/api/instances/{id}/{url}"));
         }
         // The formats and the albums share the artist's track files; the album's tracks and files are one row.
-        Assert.Equal((1, 1, 1, 1, 1, 1, 1), (Reads("artist"), Reads("artist/2"), Reads("album?artistId=2"), Reads("trackfile?artistId=2"),
-            Reads("track?albumId=20"), Reads("trackfile?albumId=20"), Reads("track?artistId=2")));
+        Assert.Equal((1, 1, 1, 1, 1, 1, 1, 1), (Reads("artist"), Reads("artist/2"), Reads("album?artistId=2"), Reads("trackfile?artistId=2"),
+            Reads("track?albumId=20"), Reads("trackfile?albumId=20"), Reads("track?artistId=2"), Reads("album")));
+        // LIB-37: the whole library's albums name their artist.
+        Assert.Equal("Portishead", JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!["artist_name"]!.GetValue<string>());
     }
 
     public static TheoryData<string, string, string[]> Writes => new()
     {
-        { "PUT", "artists/2/monitored", ["artists", "artist/2", "albums/2", "calendar/x"] },
-        { "PUT", "albums/20/monitored", ["artists", "artist/2", "albums/2", "calendar/x"] },
-        { "DELETE", "albums/20/files", ["artists", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"] },
-        { "POST", $"artist-discover/{Mbid}/add", ["artists", "discover", "calendar/x"] },
+        { "PUT", "artists/2/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
+        { "PUT", "albums/20/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
+        { "DELETE", "albums/20/files", ["artists", "albums", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"] },
+        { "POST", $"artist-discover/{Mbid}/add", ["artists", "albums", "discover", "calendar/x"] },
         { "POST", $"artist-discover/{Mbid}/ignore", ["discover"] },
-        { "POST", "upgrades/20/ignore", ["artists", "artist/2", "albums/2", "tracks/20", "calendar/x"] },
-        { "POST", "missing/20/ignore", ["artists", "artist/2", "albums/2", "tracks/20", "calendar/x"] },
-        { "POST", "missing/99/ignore", ["artists", "artist/2", "artist/3", "albums/2", "albums/3", "tracks/20", "tracks/artist/2", "trackfiles/artist/2", "calendar/x"] },
+        { "POST", "upgrades/20/ignore", ["artists", "albums", "artist/2", "albums/2", "tracks/20", "calendar/x"] },
+        { "POST", "missing/20/ignore", ["artists", "albums", "artist/2", "albums/2", "tracks/20", "calendar/x"] },
+        { "POST", "missing/99/ignore", ["artists", "albums", "artist/2", "artist/3", "albums/2", "albums/3", "tracks/20", "tracks/artist/2", "trackfiles/artist/2", "calendar/x"] },
     };
 
     [Theory, MemberData(nameof(Writes))] // CACHE-04: §6, Lidarr rows
@@ -131,7 +134,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         Assert.Empty(Invalid()); // still rescanning
         _command = "completed";
 
-        string[] expected = ["artists", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"];
+        string[] expected = ["artists", "albums", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"];
         for (var i = 0; i < 50 && Invalid().Count() < expected.Length; i++) await Task.Delay(100);
         Assert.Equal(expected.Order(), Invalid());
     }

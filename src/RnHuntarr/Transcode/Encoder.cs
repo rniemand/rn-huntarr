@@ -250,21 +250,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// </summary>
     public async Task<int> Enqueue(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, GeneralSettings s, CancellationToken ct)
     {
-        var format = EncodeFormats.All[s.EncodingFormat];
-        var candidates = files.Where(f => f.Path is { } p && EncodeFormats.Candidate(p, format)).ToList();
-        if (candidates.Count == 0) return 0;
-        var ids = candidates.Select(f => f.Id).ToList();
-        var filePaths = candidates.Select(f => f.Path).ToList();
-        var skip = (await db.EncodeJobs.AsNoTracking()
-            .Where(j => j.InstanceId == instanceId
-                && (((j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held) && ids.Contains(j.TrackFileId))
-                    || (j.Status == EncodeStatus.Done && filePaths.Contains(j.OutputPath))
-                    || (j.Status == EncodeStatus.Skipped && j.Format == s.EncodingFormat && filePaths.Contains(j.SourcePath))))
-            .Select(j => new { j.Status, j.TrackFileId, j.SourcePath, j.OutputPath }).ToListAsync(ct))
-            .Select(j => j.Status switch { EncodeStatus.Done => j.OutputPath!, EncodeStatus.Skipped => j.SourcePath, _ => $"#{j.TrackFileId}" })
-            .ToHashSet();
+        var todo = await ToEncode(db, instanceId, files, s.EncodingFormat, ct);
         var now = clock.GetUtcNow().UtcDateTime;
-        var jobs = candidates.Where(f => !skip.Contains(f.Path!) && !skip.Contains($"#{f.Id}")).Select(f => new EncodeJob
+        var jobs = todo.Select(f => new EncodeJob
         {
             InstanceId = instanceId, ArtistId = f.ArtistId, AlbumId = f.AlbumId, TrackFileId = f.Id, SourcePath = f.Path!,
             Format = s.EncodingFormat, Quality = s.EncodingQuality, Status = EncodeStatus.Queued, CreatedAt = now,
@@ -274,6 +262,33 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         if (jobs.Count > 0) Wake();
         return jobs.Count;
     }
+
+    /// <summary>
+    /// ENC-02 / ENC-18: the files <see cref="Enqueue"/> would queue in <paramref name="formatKey"/>: lossless files not in it, not
+    /// already queued, encoded or skipped, and with no copy in the format beside them (an album of mixed formats encodes the rest).
+    /// </summary>
+    public static async Task<List<LidarrTrackFile>> ToEncode(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, string formatKey,
+        CancellationToken ct)
+    {
+        var format = EncodeFormats.All[formatKey];
+        var candidates = files.Where(f => f.Path is { } p && EncodeFormats.Candidate(p, format) && !HasCopy(p, format)).ToList();
+        if (candidates.Count == 0) return [];
+        var ids = candidates.Select(f => f.Id).ToList();
+        var filePaths = candidates.Select(f => f.Path).ToList();
+        var skip = (await db.EncodeJobs.AsNoTracking()
+            .Where(j => j.InstanceId == instanceId
+                && (((j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held) && ids.Contains(j.TrackFileId))
+                    || (j.Status == EncodeStatus.Done && filePaths.Contains(j.OutputPath))
+                    || (j.Status == EncodeStatus.Skipped && j.Format == formatKey && filePaths.Contains(j.SourcePath))))
+            .Select(j => new { j.Status, j.TrackFileId, j.SourcePath, j.OutputPath }).ToListAsync(ct))
+            .Select(j => j.Status switch { EncodeStatus.Done => j.OutputPath!, EncodeStatus.Skipped => j.SourcePath, _ => $"#{j.TrackFileId}" })
+            .ToHashSet();
+        return candidates.Where(f => !skip.Contains(f.Path!) && !skip.Contains($"#{f.Id}")).ToList();
+    }
+
+    /// <summary>ENC-18: a file in the target format sits beside this one already (same name, the format's extension).</summary>
+    private static bool HasCopy(string source, EncodeFormat format) =>
+        Path.ChangeExtension(source, format.Extension) is var output && output != source && File.Exists(output);
 
     /// <summary>
     /// VENC-02: queues Sonarr episode files or Radarr movie files to encode with <paramref name="preset"/>, skipping files already
@@ -534,7 +549,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             return;
         }
         var output = Path.ChangeExtension(source, format.Extension);
-        if (output != source && File.Exists(output)) throw new EncodeException($"{Path.GetFileName(output)} already exists.");
+        if (HasCopy(source, format))
+        {
+            (job.Status, job.Message) = (EncodeStatus.Skipped, $"{Path.GetFileName(output)} already exists: not re-encoded.");
+            return;
+        }
         string? backup = null;
         if (settings.EncodingBackup)
         {

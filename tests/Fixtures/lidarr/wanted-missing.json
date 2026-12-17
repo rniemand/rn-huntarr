@@ -17,6 +17,12 @@
         "artistName": "Massive Attack",
         "foreignArtistId": "10adbe5e-a2c0-4bf3-8249-2b4cbf6e6ca8",
         "monitored": true
+      },
+      "statistics": {
+        "trackFileCount": 3,
+        "trackCount": 10,
+        "totalTrackCount": 10,
+        "sizeOnDisk": 90000000
       }
     },
     {
@@ -30,6 +36,12 @@
         "id": 1,
         "artistName": "Portishead",
         "monitored": true
+      },
+      "statistics": {
+        "trackFileCount": 0,
+        "trackCount": 0,
+        "totalTrackCount": 0,
+        "sizeOnDisk": 0
       }
     },
     {

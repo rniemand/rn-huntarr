@@ -42,7 +42,7 @@ public interface IHuntStrategy
 /// <paramref name="Quality"/> (UPG-04): the quality of the file on disk, where the app reports it (Sonarr and Radarr upgrades).
 /// <paramref name="Searches"/> (MISS-03): how many times the hunt has searched the item (STATE-01), on the Missing list.</summary>
 public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false, string? Library = null,
-    string? Quality = null, int? Searches = null);
+    string? Quality = null, int? Searches = null, string? Tracks = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
 
 public static class MissingList
 {

@@ -56,7 +56,8 @@ public sealed class LidarrStrategy : IHuntStrategy
     public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await Wanted(client, instance, "wanted/missing", ct))
             .Where(a => !instance.MonitoredOnly || Monitored(a))
-            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now), Library(a))).ToList();
+            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now), Library(a),
+                Tracks: a.Statistics is { TrackCount: > 0 } st ? $"{st.TrackFileCount} / {st.TrackCount}" : null)).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
@@ -108,7 +109,8 @@ public sealed class LidarrStrategy : IHuntStrategy
     /// <summary>HIST-07: the artist page, for albums too.</summary>
     public static string? Link(Artist? a) => a?.ForeignArtistId is { Length: > 0 } id ? $"/artist/{Uri.EscapeDataString(id)}" : null;
 
-    public sealed record Album(int Id, string? Title, int ArtistId, bool Monitored, DateTimeOffset? ReleaseDate, Artist? Artist);
+    public sealed record Album(int Id, string? Title, int ArtistId, bool Monitored, DateTimeOffset? ReleaseDate, Artist? Artist,
+        Arr.LidarrStatistics? Statistics = null);
 
     public sealed record Artist(int Id, string? ArtistName, bool Monitored, string? ForeignArtistId = null);
 }
