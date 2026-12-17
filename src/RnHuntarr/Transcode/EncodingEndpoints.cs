@@ -146,6 +146,16 @@ public static class EncodingEndpoints
                 return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files, settings, ct) });
             }));
 
+        // ENC-02: queue every album of an artist the same way.
+        app.MapPost("/api/instances/{id:guid}/artists/{artistId:int}/encode", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
+                Encoder encoder, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
+                var files = await client.Get<List<LidarrTrackFile>>($"trackfile?artistId={artistId}", ct);
+                return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files, settings, ct) });
+            }));
+
         // ENC-18: one track file, from the Encode candidates list.
         app.MapPost("/api/instances/{id:guid}/trackfiles/{fileId:int}/encode", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
                 Encoder encoder, CancellationToken ct) =>

@@ -126,6 +126,15 @@ public sealed class EncodingTests : IAsyncLifetime
         .ToDictionary(g => g.Key, g => g.First()!["status"]!.GetValue<string>());
 
     [Fact]
+    public async Task Encodes_a_whole_artist()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+
+        Assert.Equal(5, (await Post($"/api/instances/{id}/artists/2/encode"))["queued"]!.GetValue<int>()); // not the .mp3
+        await Idle();
+    }
+
+    [Fact]
     public async Task Encodes_lossless_files_moving_originals_to_the_backup_folder_and_restores_them()
     {
         var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });

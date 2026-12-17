@@ -103,6 +103,20 @@
     }
   }
 
+  // ENC-02: every album of the artist at once.
+  let encodingArtist = $state(false);
+  async function encodeArtist() {
+    encodingArtist = true;
+    try {
+      const r = await post<{ queued: number }>(`/api/instances/${id}/artists/${artistId}/encode`);
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.` : `Nothing to encode for ${artist?.artist_name}: the lossless tracks are queued or encoded already.` };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      encodingArtist = false;
+    }
+  }
+
   // LIB-38: search for a monitored album from its tile.
   let searchingId = $state<number | null>(null);
   async function searchAlbum(a: Album) {
@@ -144,6 +158,10 @@
           disabled={loadingTracks} onclick={() => playAll(false, true)} />
         <IconButton plain icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
           disabled={loadingTracks} onclick={() => playAll(true)} />
+        {#if albums.some(encodable)}
+          <IconButton plain icon={icons.encode} text="Encode artist" label={`Encode all of ${artist.artist_name}'s lossless tracks to ${encoding.format.toUpperCase()}`}
+            busy={encodingArtist} onclick={encodeArtist} />
+        {/if}
         {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
       </div>
     {/if}
