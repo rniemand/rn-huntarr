@@ -210,6 +210,9 @@ if `max_allowed_packet` bites on a large `arr_cache.json` row, the error names i
 - **Per-app database:** with `RNH_TEST_DB=mariadb`, `TestApp` sets `DB_ENGINE=mariadb` and a connection string whose
   database name is derived from `ConfigDir` (`rnh_` + 16 hex chars of its hash), so restart tests that reuse a
   `ConfigDir` reuse the database. The database is dropped on dispose unless `KeepConfigDir`.
+- **Speed:** the test server keeps its data in memory (tmpfs) and never flushes to disk. Each test database is a copy
+  of a template migrated once per run (`MariaDb.Clone`), as each SQLite test app starts from a copy of a migrated
+  file; applying every migration per app was most of the run.
 - **CI:** a `mariadb` job runs `dotnet test` with `RNH_MARIADB=1 RNH_TEST_DB=mariadb`, once per image in a matrix
   (`mariadb:10.11`, `mariadb:11.4`).
 - **Unit tests (no Docker):** engine/connection-string validation (DB-02), redaction (DB-11), `HasPendingModelChanges`

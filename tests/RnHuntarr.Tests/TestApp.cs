@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
@@ -41,14 +42,36 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     private bool UsesMariaDb => OnMariaDb && settings?.ContainsKey("DB_ENGINE") != true;
     public FakeHttpClientFactory Clients => field ??= new(Arr);
 
+    /// <summary>
+    /// An rn-huntarr.db with every migration applied, made once per test run. Applying the ~40 migrations (each its own
+    /// transaction, flushed to disk) was most of an app's startup, and hundreds of apps start in a run.
+    /// </summary>
+    private static readonly Lazy<string> MigratedSqlite = new(() =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", $"migrated-{Guid.NewGuid():N}.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var db = new RnHuntarr.Data.HuntarrDb(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<RnHuntarr.Data.HuntarrDb>()
+            .UseSqlite($"Data Source={path};Pooling=False").Options))
+            Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.Migrate(db.Database);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => File.Delete(path);
+        return path;
+    });
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
+        var file = Path.Combine(ConfigDir, "rn-huntarr.db");
+        if (!UsesMariaDb && settings?.GetValueOrDefault("DB_ENGINE") is null or "" or "sqlite" && !File.Exists(file))
+        {
+            Directory.CreateDirectory(ConfigDir);
+            File.Copy(MigratedSqlite.Value, file); // startup then has no migration to apply
+        }
         builder.UseSetting("HEALTH_BACKGROUND", "false"); // the health loop's calls would land among each test's own requests
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
         if (UsesMariaDb)
         {
             builder.UseSetting("DB_ENGINE", "mariadb");
+            MariaDb.Clone(Database).GetAwaiter().GetResult(); // startup then has no migration to apply
             builder.UseSetting("DB_CONNECTION_STRING", MariaDb.ConnectionString(Database, maxPool: 10).GetAwaiter().GetResult());
         }
         builder.ConfigureServices((ctx, s) =>
@@ -76,9 +99,15 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     /// <remarks>Test classes dispose their app from <c>IAsyncLifetime</c>: xUnit 2 never calls a test class's <c>IAsyncDisposable</c>.</remarks>
     public override async ValueTask DisposeAsync()
     {
-        await base.DisposeAsync();
-        SqliteConnection.ClearAllPools(); // pooled connections keep the db file open on Windows
-        if (!KeepConfigDir && Directory.Exists(ConfigDir)) Directory.Delete(ConfigDir, recursive: true);
+        try { await base.DisposeAsync(); }
+        // Stopping cancels running queries, and the MySQL connector cancels one by connecting again to KILL it; under a
+        // full parallel run Docker's port forwarding sometimes drops that connection. The app has stopped either way.
+        catch (AggregateException e) when (UsesMariaDb && e.Flatten().InnerExceptions.All(x => x is IOException || x.Message.StartsWith("Authentication to host", StringComparison.Ordinal))) { }
+        // Pooled connections keep the db file open on Windows. Only this app's pool: clearing them all made every running
+        // app reopen its file.
+        SqliteConnection.ClearPool(new SqliteConnection($"Data Source={Path.Combine(ConfigDir, "rn-huntarr.db")}"));
+        try { if (!KeepConfigDir && Directory.Exists(ConfigDir)) Directory.Delete(ConfigDir, recursive: true); }
+        catch (IOException) { } // a file still open after a failed stop: a temp folder is left behind
         if (!KeepConfigDir && UsesMariaDb) await MariaDb.Drop(Database);
     }
 }

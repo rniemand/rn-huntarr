@@ -38,6 +38,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
             {
                 await Check(ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; } // stopped mid-check
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 log.LogError(e, "Checking the *arr history failed");

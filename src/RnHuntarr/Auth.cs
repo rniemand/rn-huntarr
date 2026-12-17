@@ -36,10 +36,13 @@ public static class Auth
     /// <summary>Who a request is when a bypass mode lets it in without a session (no username, so no user menu).</summary>
     private static readonly ClaimsPrincipal BypassUser = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bypass")], "bypass"));
 
+    /// <summary>bcrypt's work factor (~250 ms a hash at 12). Only the tests lower it, to bcrypt's minimum.</summary>
+    public static int HashCost { get; set; } = 12;
+
     // Login against a missing user still runs one verify, so timing doesn't reveal whether the name exists (SEC-08).
     private static readonly string DummyHash = HashPassword("not-a-real-password");
 
-    public static string HashPassword(string password) => BCrypt.Net.BCrypt.EnhancedHashPassword(password, BCrypt.Net.HashType.SHA384, 12);
+    public static string HashPassword(string password) => BCrypt.Net.BCrypt.EnhancedHashPassword(password, BCrypt.Net.HashType.SHA384, HashCost);
 
     internal static bool Verify(string password, string hash) => BCrypt.Net.BCrypt.EnhancedVerify(password, hash, BCrypt.Net.HashType.SHA384);
 

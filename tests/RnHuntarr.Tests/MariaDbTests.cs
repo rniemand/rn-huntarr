@@ -21,7 +21,11 @@ public static class MariaDb
     {
         var container = new MariaDbBuilder(Environment.GetEnvironmentVariable("RNH_MARIADB_IMAGE") is { Length: > 0 } image ? image : "mariadb:11.4")
             .WithUsername("root") // creates a database per test
-            .WithCommand("--max-connections=2000") // RNH_TEST_DB=mariadb: every TestApp keeps its own connection pool
+            .WithTmpfsMount("/var/lib/mysql") // in memory: the data lives only as long as the run
+            .WithCommand(
+                "--max-connections=2000", // RNH_TEST_DB=mariadb: every TestApp keeps its own connection pool
+                // Nothing here has to survive a crash: no flushing to disk, no doublewrite, no binary log.
+                "--innodb-flush-log-at-trx-commit=0", "--innodb-doublewrite=0", "--skip-log-bin", "--innodb-buffer-pool-size=512M")
             .Build();
         await container.StartAsync();
         await using var c = new MySql.Data.MySqlClient.MySqlConnection(container.GetConnectionString());
@@ -49,6 +53,40 @@ public static class MariaDb
     /// of apps' would exhaust the server), and one left in a transaction would make the DROP wait for a year: so they
     /// are killed first.
     /// </summary>
+    /// <summary>A database with every migration applied, made once per run, which <see cref="Clone"/> copies.</summary>
+    private static readonly Lazy<Task<string>> Template = new(async () =>
+    {
+        const string name = "rnh_template";
+        await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await ConnectionString(name)).Options);
+        await Execute($"CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+        await db.Database.MigrateAsync();
+        return name;
+    });
+
+    /// <summary>
+    /// Creates <paramref name="database"/> as a migrated, empty RnHuntarr database (unless it exists: a restart), by
+    /// copying the template's tables: much faster than applying every migration for each of hundreds of apps.
+    /// </summary>
+    public static async Task Clone(string database)
+    {
+        var template = await Template.Value;
+        await using var c = new MySql.Data.MySqlClient.MySqlConnection(await ConnectionString(""));
+        await c.OpenAsync();
+        var sql = new System.Text.StringBuilder($"CREATE DATABASE `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;");
+        await using (var r = await new MySql.Data.MySqlClient.MySqlCommand($"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{template}'", c).ExecuteReaderAsync())
+            while (await r.ReadAsync()) sql.Append($"CREATE TABLE `{database}`.`{r.GetString(0)}` LIKE `{template}`.`{r.GetString(0)}`;");
+        sql.Append($"INSERT INTO `{database}`.`__EFMigrationsHistory` SELECT * FROM `{template}`.`__EFMigrationsHistory`;");
+        try { await new MySql.Data.MySqlClient.MySqlCommand(sql.ToString(), c).ExecuteNonQueryAsync(); }
+        catch (MySql.Data.MySqlClient.MySqlException e) when (e.Number == 1007) { } // exists already: a restart on the same database
+    }
+
+    private static async Task Execute(string sql)
+    {
+        await using var c = new MySql.Data.MySqlClient.MySqlConnection(await ConnectionString(""));
+        await c.OpenAsync();
+        await new MySql.Data.MySqlClient.MySqlCommand(sql, c).ExecuteNonQueryAsync();
+    }
+
     public static async Task Drop(string database)
     {
         await using var c = new MySql.Data.MySqlClient.MySqlConnection(await ConnectionString(""));
