@@ -30,11 +30,11 @@
 </a>
 
 <style>
-  .load { display: flex; flex-direction: column; gap: 0.2rem; margin: 0 -0.6rem 0.4rem; padding: 0.5rem 0.6rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 70%, transparent); font-size: 0.72rem; letter-spacing: 0.04em; }
+  .load { display: flex; flex-direction: column; gap: 0.1rem; margin: 0 -0.6rem 0.4rem; padding: 0.35rem 0.5rem 0.4rem; line-height: 1.25; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 70%, transparent); font-size: 0.72rem; letter-spacing: 0.04em; }
   .load.active { border-color: var(--accent); }
-  .head { text-transform: uppercase; color: var(--muted); font-size: 0.65rem; letter-spacing: 0.12em; border-bottom: 1px solid var(--border); padding-bottom: 0.25rem; margin-bottom: 0.1rem; }
+  .head { text-transform: uppercase; color: var(--muted); font-size: 0.65rem; letter-spacing: 0.12em; }
   .row { display: flex; justify-content: space-between; gap: 0.5rem; text-transform: uppercase; color: var(--text); }
   .value { font-variant-numeric: tabular-nums; color: var(--muted); text-transform: none; }
-  .bar { height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; margin-bottom: 0.15rem; }
+  .bar { height: 2px; background: var(--border); border-radius: 1px; overflow: hidden; margin-bottom: 0.1rem; }
   .bar span { display: block; height: 100%; transition: width 0.4s ease; }
 </style>
