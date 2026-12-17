@@ -555,11 +555,12 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             return;
         }
         string? backup = null;
+        var kept = false; // ENC-21: a backup already there (an earlier encode) is kept, and the library copy is replaced
         if (settings.EncodingBackup)
         {
             backup = paths.BackupFor(source);
-            if (File.Exists(backup)) throw new EncodeException($"A backup already exists at {backup}.");
-            MakeFolder(Path.GetDirectoryName(backup)!, Path.GetDirectoryName(source)!); // fails early, before encoding
+            kept = File.Exists(backup);
+            if (!kept) MakeFolder(Path.GetDirectoryName(backup)!, Path.GetDirectoryName(source)!); // fails early, before encoding
         }
 
         var temp = EncodeFormats.TempFor(source, format);
@@ -583,18 +584,19 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
             ct.ThrowIfCancellationRequested(); // the last point to stop: from here on the original moves
 
-            if (backup is not null) File.Move(source, backup);
+            var move = backup is not null && !kept;
+            if (move) File.Move(source, backup!);
             try
             {
                 File.Move(temp, output, overwrite: true);
             }
-            catch when (backup is not null)
+            catch when (move)
             {
-                File.Move(backup, source, overwrite: true); // put the original back
+                File.Move(backup!, source, overwrite: true); // put the original back
                 throw;
             }
-            if (backup is null && output != source) File.Delete(source);
-            (job.Status, job.OutputPath, job.BackupPath, job.SizeAfter, job.Message) = (EncodeStatus.Done, output, backup, size, null);
+            if (!move && output != source) File.Delete(source);
+            (job.Status, job.OutputPath, job.BackupPath, job.SizeAfter, job.Message) = (EncodeStatus.Done, output, backup, size, kept ? "Kept the existing backup." : null);
         }
         finally
         {

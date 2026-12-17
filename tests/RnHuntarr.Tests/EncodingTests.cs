@@ -293,6 +293,24 @@ public sealed class EncodingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_existing_backup_is_kept_and_the_library_copy_still_encoded()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+        Directory.CreateDirectory(Path.GetDirectoryName(Backup("01 One.flac"))!);
+        File.WriteAllText(Backup("01 One.flac"), "earlier"); // ENC-21: a backup from an earlier encode
+        _trackFiles = TrackFiles(["01 One.flac"]);
+
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var job = (await Idle())["recent"]![0]!;
+
+        Assert.Equal("done", job["status"]!.GetValue<string>());
+        Assert.Equal("Kept the existing backup.", job["message"]!.GetValue<string>());
+        Assert.Equal("earlier", File.ReadAllText(Backup("01 One.flac"))); // not overwritten
+        Assert.False(File.Exists(Music("01 One.flac")));
+        Assert.True(File.Exists(Music("01 One.mp3")));
+    }
+
+    [Fact]
     public async Task Refuses_to_queue_while_encoding_is_off_and_validates_the_format()
     {
         var id = await Lidarr(new { });

@@ -190,9 +190,9 @@
 {/if}
 
 <style>
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem 0; margin: 0 0 1rem; padding: 0.75rem 1rem 0.75rem 0; overflow: hidden; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem 0; margin: 0 0 1rem; padding: 0.75rem 0; overflow: hidden; }
   /* a divider left of each stat; the one starting a row sits just outside the card's edge, where overflow hides it */
-  .stats > div { border-left: 1px solid var(--border); margin-left: -1px; padding-left: 1rem; }
+  .stats > div { border-left: 1px solid var(--border); margin-left: -1px; padding: 0 0.5rem; text-align: center; }
   .stats dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
   .stats dd { margin: 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stats dd.small { font-size: 0.75rem; font-weight: normal; }
