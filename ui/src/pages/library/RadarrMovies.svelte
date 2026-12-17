@@ -1,16 +1,31 @@
 <script module lang="ts">
-  // Kept while the app is open, so coming back from an item keeps the search and filters.
-  const filters: Record<string, { text: string; rating: string; size: string; favorites: boolean }> = {};
+  import { matches } from '../../lib/library';
+
+  // Kept while the app is open, so coming back from an item keeps the search and filters (and the movie page's Prev/Next follows them).
+  export interface Filter { text: string; rating: string; size: string; favorites: boolean }
+  export const filters: Record<string, Filter> = {};
+  type Tab = 'browser' | 'encoded';
+  const openTabs: Record<string, Tab> = {}; // the same, for the tab
   // LIB-31: file-size bands, in GB (the tiles show GiB as GB too).
   const sizes: [string, string, number, number][] = [
     ['lt2', 'Under 2 GB', 0, 2], ['2-5', '2–5 GB', 2, 5], ['5-10', '5–10 GB', 5, 10], ['10-20', '10–20 GB', 10, 20], ['gt20', 'Over 20 GB', 20, Infinity],
   ];
+  type Filtered = { title: string; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean };
+  /** Whether a movie passes the gallery's filters: rating '' any, '-' not rated; size '' any, 'none' no file, else a band. */
+  export function keep(m: Filtered, f: Filter | undefined) {
+    if (!f) return true;
+    const band = sizes.find(([k]) => k === f.size);
+    const g = m.size_on_disk / 1024 ** 3;
+    const sized = !f.size || (f.size === 'none' ? !m.has_file : !!band && m.has_file && g >= band[2] && g < band[3]);
+    const rated = !f.rating || (f.rating === '-' ? !m.certification : m.certification === f.rating);
+    return matches(m.title, f.text) && rated && sized && (!f.favorites || m.favorite);
+  }
 </script>
 
 <script lang="ts">
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
-  import { cover, gb, instanceName, matches, setFavorite, type ArrImage, type Tone } from '../../lib/library';
+  import { cover, gb, instanceName, setFavorite, type ArrImage, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -18,6 +33,8 @@
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
+  import Tabs from '../../components/Tabs.svelte';
+  import Scrubber from '../../components/Scrubber.svelte';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
@@ -55,14 +72,6 @@
     for (const m of movies ?? []) if (m.certification) count.set(m.certification, (count.get(m.certification) ?? 0) + 1);
     return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([r]) => r);
   });
-  function sized(m: Movie) {
-    if (!size) return true;
-    if (size === 'none') return !m.has_file;
-    const band = sizes.find(([k]) => k === size);
-    const g = m.size_on_disk / 1024 ** 3;
-    return !!band && m.has_file && g >= band[2] && g < band[3];
-  }
-  const rated = (m: Movie) => !rating || (rating === '-' ? !m.certification : m.certification === rating);
   const narrowed = $derived(!!(filter.trim() || rating || size || favorites));
 
   $effect(() => {
@@ -79,29 +88,23 @@
     if (!m.monitored) return ['Unmonitored', 'muted'];
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
   }
-  const shown = $derived(visible(movies ?? []).filter((m) => matches(m.title, filter) && rated(m) && sized(m) && (!favorites || m.favorite)));
+  const shown = $derived(visible(movies ?? []).filter((m) => keep(m, { text: filter, rating, size, favorites })));
+  // LIB-42: the Browser tab (the gallery), and a table of every movie with an encoded copy.
+  let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
+  $effect(() => {
+    openTabs[id] = tab;
+  });
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['encoded', 'Encoded']];
+  const encoded = $derived((movies ?? []).filter((m) => m.encoded));
+  const table = $derived(tab === 'encoded' || libraryPrefs.radarrTable);
+  let items = $state<HTMLElement>();
 </script>
 
 <div class="page-head">
   <h1>Radarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
-    {#if movies}
-      <UnmonitoredToggle />
-      <input type="search" placeholder="Search movies" aria-label="Search movies" bind:value={filter} />
-      <select aria-label="Age rating" bind:value={rating}>
-        <option value="">Any rating</option>
-        {#each ratings as r (r)}<option value={r}>{r}</option>{/each}
-        <option value="-">Not rated</option>
-      </select>
-      <select aria-label="File size" bind:value={size}>
-        <option value="">Any size</option>
-        {#each sizes as [k, label] (k)}<option value={k}>{label}</option>{/each}
-        <option value="none">No file</option>
-      </select>
-      <label class="check small"><input type="checkbox" bind:checked={favorites} /> Favourites</label>
-      {#if narrowed}<button type="button" class="link" onclick={() => { filter = ''; rating = ''; size = ''; favorites = false; }}>Clear</button>{/if}
-    {/if}
-    {#if movies}
+    {#if movies && table}<label class="check small"><input type="checkbox" bind:checked={libraryPrefs.radarrTablePosters} /> Posters</label>{/if}
+    {#if movies && tab === 'browser'}
       <IconButton icon={libraryPrefs.radarrTable ? icons.posters : icons.table} label={libraryPrefs.radarrTable ? 'Show as posters' : 'Show as a table'}
         onclick={() => (libraryPrefs.radarrTable = !libraryPrefs.radarrTable)} />
     {/if}
@@ -109,50 +112,93 @@
     <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
   </div>
 </div>
+<Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
+<!-- the Browser tab's filters get their own row, so the buttons stay beside the heading -->
+{#if movies && tab === 'browser'}
+  <div class="filters">
+    <UnmonitoredToggle />
+    <input type="search" placeholder="Search movies" aria-label="Search movies" bind:value={filter} />
+    <select aria-label="Age rating" bind:value={rating}>
+      <option value="">Any rating</option>
+      {#each ratings as r (r)}<option value={r}>{r}</option>{/each}
+      <option value="-">Not rated</option>
+    </select>
+    <select aria-label="File size" bind:value={size}>
+      <option value="">Any size</option>
+      {#each sizes as [k, label] (k)}<option value={k}>{label}</option>{/each}
+      <option value="none">No file</option>
+    </select>
+    <label class="check small"><input type="checkbox" bind:checked={favorites} /> Favourites</label>
+    {#if narrowed}<button type="button" class="link" onclick={() => { filter = ''; rating = ''; size = ''; favorites = false; }}>Clear</button>{/if}
+  </div>
+{/if}
 <CacheNotice meta={data.meta} app="Radarr" />
+
+{#snippet movieTable(list: Movie[])}
+  <div class="table-wrap">
+    <table class="small stack">
+      <thead><tr><th class="act" aria-label="Favourite"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th></tr></thead>
+      <tbody bind:this={items}>
+        {#each list as m (m.id)}
+          {@const b = badge(m)}
+          {@const src = libraryPrefs.radarrTablePosters ? cover(id, m.images, 'poster') : null}
+          <tr>
+            <td class="act"><IconButton plain icon={m.favorite ? icons.liked : icons.like}
+              label={m.favorite ? `Remove ${m.title} from favourites` : `Add ${m.title} to favourites`} onclick={() => toggleFavorite(m)} /></td>
+            {#if libraryPrefs.radarrTablePosters}<td class="thumb">{#if src}<img {src} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}</td>{/if}
+            <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a></td>
+            <td data-label="Year">{m.year || '—'}</td>
+            <td data-label="Rating">{m.certification ?? '—'}</td>
+            <td data-label="Quality">{m.has_file ? (m.quality ?? 'Unknown') : '—'}</td>
+            <td data-label="Size" class="num">{m.has_file ? gb(m.size_on_disk) : '—'}</td>
+            <td>
+              {#if b}<span class="badge {b[1]}">{b[0]}</span>{:else}<span class="muted">Downloaded</span>{/if}
+              {#if m.encoded}<span class="badge good">Encoded</span>{/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{/snippet}
 
 {#if error}
   <p class="error">{error}</p>
 {:else if movies === null}
   <p class="muted">Loading…</p>
+{:else if tab === 'encoded'}
+  <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
+    <p class="muted small">{encoded.length} encoded {encoded.length === 1 ? 'movie' : 'movies'}</p>
+    {#if encoded.length}
+      <Scrubber names={encoded.map((m) => m.title)} {items} label="Jump to movies by letter">{@render movieTable(encoded)}</Scrubber>
+    {:else}
+      <p class="muted">No movie has an encoded copy yet.</p>
+    {/if}
+  </div>
 {:else}
+  <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>
+  <Scrubber names={shown.map((m) => m.title)} {items} label="Jump to movies by letter">
   {#if libraryPrefs.radarrTable}
-    <div class="table-wrap">
-      <table class="small stack">
-        <thead><tr><th class="act" aria-label="Favourite"></th><th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th></tr></thead>
-        <tbody>
-          {#each shown as m (m.id)}
-            {@const b = badge(m)}
-            <tr>
-              <td class="act"><IconButton plain icon={m.favorite ? icons.liked : icons.like}
-                label={m.favorite ? `Remove ${m.title} from favourites` : `Add ${m.title} to favourites`} onclick={() => toggleFavorite(m)} /></td>
-              <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a></td>
-              <td data-label="Year">{m.year || '—'}</td>
-              <td data-label="Rating">{m.certification ?? '—'}</td>
-              <td data-label="Quality">{m.has_file ? (m.quality ?? 'Unknown') : '—'}</td>
-              <td data-label="Size" class="num">{m.has_file ? gb(m.size_on_disk) : '—'}</td>
-              <td>
-                {#if b}<span class="badge {b[1]}">{b[0]}</span>{:else}<span class="muted">Downloaded</span>{/if}
-                {#if m.encoded}<span class="badge good">Encoded</span>{/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    {@render movieTable(shown)}
   {:else}
-  <div class="gallery">
+  <div class="gallery" bind:this={items}>
     {#each shown as m (m.id)}
       <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={[m.year || null, m.has_file ? (m.quality ?? 'Unknown quality') : null].filter(Boolean).join(' · ')} badge={badge(m)} corner={m.encoded ? 'Encoded' : ''}
         size={m.has_file ? gb(m.size_on_disk) : ''} favorite={m.favorite} />
     {/each}
   </div>
   {/if}
+  </Scrubber>
   {#if !shown.length}<p class="muted">No movies match.</p>{/if}
+  </div>
 {/if}
 
 <style>
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+  .filters input[type='search'] { flex: 1; min-width: 10rem; max-width: 22rem; }
   .num { text-align: right; white-space: nowrap; }
   td > * + .badge { margin-left: 0.3rem; }
+  .thumb { width: 2.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+  .thumb img, .thumb .ph { display: block; background: var(--panel-2); width: 2.5rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; }
 </style>

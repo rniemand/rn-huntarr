@@ -11,6 +11,8 @@
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { encoding } from '../../lib/encoding.svelte';
+  import { visible } from '../../lib/libraryPrefs.svelte';
+  import { filters, keep } from './RadarrMovies.svelte';
 
   // LIB-04: one movie: its poster and details. LIB-12: search for it, and delete its file. LIB-19: an interactive search, picking the release to grab.
   interface Movie {
@@ -34,6 +36,20 @@
   const load = () => data.load();
   $effect(() => {
     load().catch((e) => (error = message(e)));
+  });
+
+  // LIB-42: Prev and Next, through the library gallery's movies in its order, keeping its filters and the show-unmonitored choice.
+  type Listed = { id: number; title: string; monitored: boolean; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean };
+  let movies = $state<Listed[] | null>(null);
+  const all = new Cached<Listed[]>(() => `/api/instances/${id}/movies`, (m) => (movies = m));
+  $effect(() => {
+    all.load().catch(() => {}); // only the buttons depend on it
+  });
+  const around = $derived.by(() => {
+    const shown = visible(movies ?? []).filter((m) => keep(m, filters[id]) || String(m.id) === movieId);
+    const at = shown.findIndex((m) => String(m.id) === movieId);
+    const link = (m: Listed | undefined, what: string) => (at >= 0 && m ? { href: `/radarr/${id}/${m.id}`, label: `${what} movie: ${m.title}` } : null);
+    return { prev: link(shown[at - 1], 'Previous'), next: link(shown[at + 1], 'Next') };
   });
 
   function movieState(m: Movie): [string, Tone] {
@@ -141,7 +157,7 @@
 {:else}
   {@const [label, tone] = movieState(movie)}
   <CacheNotice meta={data.meta} app="Radarr" />
-  <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]}
+  <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]} prev={around.prev} next={around.next}
     reload={{ run: () => data.load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>

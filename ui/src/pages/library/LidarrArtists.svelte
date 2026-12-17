@@ -19,6 +19,7 @@
   import { encoding } from '../../lib/encoding.svelte';
   import { enqueue, randomTracks, startContinuous, player } from '../../lib/player.svelte';
   import Tabs from '../../components/Tabs.svelte';
+  import Scrubber from '../../components/Scrubber.svelte';
   import ArrWanted from '../../components/ArrWanted.svelte';
   import LidarrMonitored from '../../components/LidarrMonitored.svelte';
   import LidarrEncodeCandidates from '../../components/LidarrEncodeCandidates.svelte';
@@ -79,34 +80,7 @@
       songs: sum((s) => s.track_file_count), tracks: sum((s) => s.track_count), size: sum((s) => s.size_on_disk) };
   });
 
-  // LIB-41: an A–Z bar beside the gallery (# for anything else): click or drag along it to jump to the first artist with that letter.
-  const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
-  const letterOf = (name: string) => {
-    const c = name.normalize('NFD').charAt(0).toUpperCase();
-    return c >= 'A' && c <= 'Z' ? c : '#';
-  };
-  const firstAt = $derived.by(() => {
-    const at = new Map<string, number>();
-    shown.forEach((a, i) => {
-      const l = letterOf(a.artist_name);
-      if (!at.has(l)) at.set(l, i);
-    });
-    return at;
-  });
   let gallery = $state<HTMLDivElement>();
-  let jumped = $state('');
-  function jump(letter: string) {
-    const i = firstAt.get(letter);
-    if (i === undefined || !gallery) return;
-    jumped = letter;
-    gallery.children[i]?.scrollIntoView({ block: 'start' });
-  }
-  function drag(e: PointerEvent) {
-    if (e.type === 'pointerdown') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    else if (!(e.buttons & 1)) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-letter]');
-    if (el && el.dataset.letter !== jumped) jump(el.dataset.letter!);
-  }
   // LIB-30: the downloaded songs and their size on disk, under the album count.
   const songs = (s: LidarrStats | null) => (s?.track_file_count ? `${s.track_file_count} song${s.track_file_count === 1 ? '' : 's'} · ${bytes(s.size_on_disk)}` : '');
 
@@ -198,14 +172,7 @@
     </form>
   {/if}
   <p class="muted small">{filter.trim() || todoOnly || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
-  <div class="browse">
-  {#if shown.length}
-    <nav class="scrubber" aria-label="Jump to artists by letter" onpointerdown={drag} onpointermove={drag}>
-      {#each LETTERS as l (l)}
-        <button type="button" data-letter={l} disabled={!firstAt.has(l)} onclick={() => jump(l)} aria-label={`Artists starting with ${l === '#' ? 'a number or symbol' : l}`}>{l}</button>
-      {/each}
-    </nav>
-  {/if}
+  <Scrubber names={shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square
@@ -214,7 +181,7 @@
         check={formats?.[a.id] ? `Every file is ${encoding.format.toUpperCase()}` : ''} />
     {/each}
   </div>
-  </div>
+  </Scrubber>
   {#if !shown.length}<p class="muted">No artists match.</p>{/if}
 {/if}
 </div>
@@ -225,16 +192,6 @@
   .stats dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
   .stats dd { margin: 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stats dd.small { font-size: 0.75rem; font-weight: normal; }
-  .gallery > :global(*) { scroll-margin-top: 1rem; }
-  /* LIB-41: a column beside the gallery that sticks while it scrolls, so it never covers the page's head. */
-  .browse { display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 0.5rem; }
-  .browse > .gallery { flex: 1; min-width: 0; }
-  .scrubber { position: sticky; top: 1rem; display: flex; flex-direction: column; touch-action: none; user-select: none; }
-  @media (max-width: 768px) { .scrubber { top: 4.5rem; } .gallery > :global(*) { scroll-margin-top: 4.5rem; } } /* below the sticky top bar */
-  .scrubber button { min-height: 0; height: min(1.35rem, 3.2vh); width: 1.5rem; padding: 0; border: none; background: none; color: var(--accent);
-    font-size: min(0.7rem, 2.4vh); font-weight: 600; line-height: 1; }
-  .scrubber button:disabled { color: var(--muted); opacity: 0.4; }
-  @media not ((hover: none) and (pointer: coarse)) { .scrubber button:hover:not(:disabled) { color: var(--text); } }
 
   /* A row, not the app's column form; wraps only on narrow screens, the note going last. */
   .shuffle { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-bottom: 0.75rem; }
