@@ -154,6 +154,15 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         q[list]!.AsArray().Select(j => Path.GetFileName(j!["source_path"]!.GetValue<string>())).ToArray();
 
     [Fact]
+    public async Task Encodes_a_whole_show_every_season()
+    {
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
+
+        Assert.Equal(4, (await Post($"/api/instances/{id}/series/7/encode"))["queued"]!.GetValue<int>());
+        Assert.Equal(0, (await Post($"/api/instances/{id}/series/7/encode"))["queued"]!.GetValue<int>()); // queued already
+    }
+
+    [Fact]
     public async Task Encodes_a_season_to_the_video_folder_keeping_its_place_and_offers_both_files()
     {
         var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });

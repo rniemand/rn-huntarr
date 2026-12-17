@@ -54,6 +54,19 @@
       encodingSeason = null;
     }
   }
+  // VENC-02: every downloaded episode of the show, all seasons.
+  let encodingShow = $state(false);
+  async function encodeShow() {
+    encodingShow = true;
+    try {
+      const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/encode`);
+      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.` : `Nothing to encode in ${series?.title}: already encoded or queued.` };
+    } catch (err) {
+      note = { ok: false, text: message(err) };
+    } finally {
+      encodingShow = false;
+    }
+  }
 
   // LIB-27: remove the show from Sonarr and delete its files from disk, after a confirmation; then back to the library.
   let deleting = $state(false);
@@ -87,6 +100,9 @@
       {#if series.status}<span class="badge muted">{series.status}</span>{/if}
       <MonitorToggle bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
       {#if series.statistics}<span class="muted small">{series.statistics.episode_file_count} / {series.statistics.episode_count} episodes downloaded</span>{/if}
+      {#if encoding.sonarr && series.statistics?.episode_file_count}
+        <IconButton icon={icons.encodeVideo} text="Encode show" label={`Encode every downloaded episode of ${series.title}`} busy={encodingShow} onclick={encodeShow} />
+      {/if}
       <IconButton icon={icons.trash} tone="danger" text="Delete" label="Delete this show and its files" onclick={() => { deleteError = ''; deleting = true; }} />
     </div>
     {#if series.overview}<p class="overview">{series.overview}</p>{/if}

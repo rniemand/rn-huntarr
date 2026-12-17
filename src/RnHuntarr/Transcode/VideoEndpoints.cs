@@ -17,13 +17,12 @@ public static class VideoEndpoints
         // VENC-02: every downloaded episode of a season.
         app.MapPost("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/encode", (Guid id, int seriesId, int season, HuntarrDb db,
                 ArrClientFactory arr, HandBrake handBrake, Encoder encoder, EncodePaths paths, CancellationToken ct) =>
-            LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
-            {
-                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct))
-                    .Where(f => f.SeasonNumber == season).Select(f => new VideoFile(f.Id, seriesId, season, s.LocalPath(ArrApp.Sonarr, f.Path)));
-                return await Enqueue(db, id, ArrApp.Sonarr, files, handBrake, encoder, paths, ct);
-            }));
+            EncodeSeries(id, seriesId, season, db, arr, handBrake, encoder, paths, ct));
+
+        // VENC-02: every downloaded episode of a show, every season.
+        app.MapPost("/api/instances/{id:guid}/series/{seriesId:int}/encode", (Guid id, int seriesId, HuntarrDb db,
+                ArrClientFactory arr, HandBrake handBrake, Encoder encoder, EncodePaths paths, CancellationToken ct) =>
+            EncodeSeries(id, seriesId, null, db, arr, handBrake, encoder, paths, ct));
 
         // VENC-02: one episode file (Sonarr) or movie file (Radarr).
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/encode", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
@@ -115,6 +114,18 @@ public static class VideoEndpoints
                 : await Encoder.Move(db, jobId, index, ct) ? Results.NoContent()
                 : Results.Json(new { error = "Only a waiting file can be moved." }, statusCode: StatusCodes.Status409Conflict));
     }
+
+    /// <summary>VENC-02: queues a show's downloaded episode files, of one season or (null) all of them.</summary>
+    private static Task<IResult> EncodeSeries(Guid id, int seriesId, int? season, HuntarrDb db, ArrClientFactory arr, HandBrake handBrake,
+            Encoder encoder, EncodePaths paths, CancellationToken ct) =>
+        LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+        {
+            var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var files = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct))
+                .Where(f => season is null || f.SeasonNumber == season)
+                .Select(f => new VideoFile(f.Id, seriesId, f.SeasonNumber, s.LocalPath(ArrApp.Sonarr, f.Path)));
+            return await Enqueue(db, id, ArrApp.Sonarr, files, handBrake, encoder, paths, ct);
+        });
 
     /// <summary>VENC-16: what to tell someone whose Sonarr or Radarr file isn't where RnHuntarr looked.</summary>
     public static string NotFound(ArrApp app)
