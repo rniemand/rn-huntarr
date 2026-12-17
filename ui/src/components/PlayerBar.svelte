@@ -9,6 +9,8 @@
   import { tip } from '../lib/tooltip';
   import { MediaQuery } from 'svelte/reactivity';
   import { route } from '../lib/router.svelte';
+  import { mount, unmount } from 'svelte';
+  import MiniPlayer, { type MiniControls } from './MiniPlayer.svelte';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
@@ -112,6 +114,38 @@
   $effect(() => localStorage.setItem(volumeKey, String(volume)));
   const percent = $derived(duration ? Math.min(100, (time / duration) * 100) : 0);
   const togglePlay = () => (player.paused = !player.paused);
+
+  // PLAY-15: pop the player out into a floating window (Document Picture-in-Picture: Chrome and Edge on desktop). The window
+  // gets the page's styles and theme, and a MiniPlayer mounted in it; the <audio> stays here, so this tab keeps playing.
+  type PipApi = { requestWindow(o: { width: number; height: number }): Promise<Window>; window: Window | null };
+  const pipApi = () => (window as unknown as { documentPictureInPicture?: PipApi }).documentPictureInPicture;
+  let popped = $state<Window | null>(null);
+  const controls: MiniControls = {
+    get time() { return time; },
+    get duration() { return duration || 0; },
+    seek: (t) => { if (audio) audio.currentTime = t; },
+    dislike: dislikeCurrent,
+  };
+  async function popOut() {
+    const pip = pipApi();
+    if (!pip) return;
+    if (popped) return popped.close();
+    try {
+      const win = await pip.requestWindow({ width: 380, height: 150 });
+      for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) win.document.head.append(node.cloneNode(true));
+      win.document.title = 'RnHuntarr player';
+      const theme = document.documentElement.dataset.theme;
+      if (theme) win.document.documentElement.dataset.theme = theme;
+      const app = mount(MiniPlayer, { target: win.document.body, props: { ctl: controls } });
+      win.addEventListener('pagehide', () => { unmount(app); popped = null; }, { once: true });
+      popped = win;
+    } catch (e) {
+      player.error = `Couldn't pop out the player: ${message(e)}`;
+    }
+  }
+  $effect(() => {
+    if (!track) popped?.close(); // the player closed
+  });
 </script>
 
 {#snippet likes()}
@@ -189,6 +223,11 @@
       </div>
       {@render queueTools()}
       <span class="sep" aria-hidden="true"></span>
+      {#if pipApi()}
+        <span class:on={popped}>
+          <IconButton plain icon={icons.popOut} label={popped ? 'Close the pop-out player' : 'Pop out the player: a small window that floats above other windows'} onclick={popOut} />
+        </span>
+      {/if}
       {@render links()}
       <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
       <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
