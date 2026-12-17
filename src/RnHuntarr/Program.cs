@@ -35,7 +35,8 @@ builder.Services.AddSingleton(new RnHuntarr.Transcode.EncodePaths(Path.GetFullPa
     Path.GetFullPath(builder.Configuration["VIDEO_DIR"] ?? (builder.Environment.IsDevelopment() ? Path.Combine(configDir, "video") : "/video"))));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
-builder.Services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={Path.Combine(configDir, "rn-huntarr.db")}"));
+var database = DatabaseConfig.From(builder.Configuration, configDir); // DB-01/02: SQLite unless DB_ENGINE=mariadb
+database.Register(builder.Services);
 builder.Services.AddSingleton<SettingsChanged>();
 Auth.Register(builder.Services, configDir);
 ArrClientFactory.Register(builder.Services);
@@ -89,7 +90,8 @@ app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not a
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-    db.Initialize();
+    database.Migrate(db, app.Logger);
+    db.Seed();
     Auth.ResetIfRequested(app.Configuration, db, app.Logger);
     levelSwitch.ApplyDebugMode(db.GeneralSettings.Single().DebugMode);
 }

@@ -6,7 +6,7 @@ public sealed record AppPaths(string ConfigDir);
 
 public sealed record StartupInfo(DateTimeOffset StartedAt);
 
-public sealed record SystemInfo(string Version, DateTimeOffset ServerTime, string Timezone, long UptimeSeconds);
+public sealed record SystemInfo(string Version, DateTimeOffset ServerTime, string Timezone, long UptimeSeconds, string Database);
 
 public static class SystemEndpoints
 {
@@ -18,7 +18,7 @@ public static class SystemEndpoints
     {
         app.MapGet("/ping", () => new { Status = "OK" }).AllowAnonymous();
 
-        app.MapGet("/api/system/info", (TimeProvider clock, StartupInfo startup) =>
+        app.MapGet("/api/system/info", (TimeProvider clock, StartupInfo startup, RnHuntarr.Data.DatabaseConfig database) =>
         {
             var now = clock.GetUtcNow();
             var tz = clock.LocalTimeZone;
@@ -26,7 +26,8 @@ public static class SystemEndpoints
                 Version,
                 TimeZoneInfo.ConvertTime(now, tz),
                 tz.Id,
-                (long)(now - startup.StartedAt).TotalSeconds);
+                (long)(now - startup.StartedAt).TotalSeconds,
+                database.Engine); // DB-12
         });
 
         app.MapGet("/api/system/load", (SystemLoad load) => load.Read()); // SYS-01

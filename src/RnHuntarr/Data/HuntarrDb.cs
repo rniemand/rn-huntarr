@@ -85,6 +85,12 @@ public class HuntarrDb : DbContext
     public void Initialize()
     {
         Database.Migrate();
+        Seed();
+    }
+
+    /// <summary>CFG-02: adds any missing settings rows with built-in defaults. Apart from migrating, so DB-07's copy runs in between.</summary>
+    public void Seed()
+    {
         if (!GeneralSettings.Any()) GeneralSettings.Add(new());
         if (!ProfilarrSettings.Any()) ProfilarrSettings.Add(new());
         if (!ProwlarrSettings.Any()) ProwlarrSettings.Add(new());

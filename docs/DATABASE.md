@@ -1,6 +1,6 @@
 # MariaDB storage — specification (`DB`)
 
-Status: **doing** (P1 done: go). Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
+Status: **doing** (P1 done: go; P2 done). Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
 
 ## 1. Goal
 
@@ -132,20 +132,21 @@ Applied only in `MariaDbHuntarrDb.OnModelCreating`:
 ### 5.5 Startup sequence
 
 Replaces the `db.Initialize()` block in `Program.cs` (still before `app.Run()`, so no hosted service touches the
-database earlier):
+database earlier). Since P2: `database.Migrate(db, log)` (`Data/DatabaseConfig.cs`), then `db.Seed()`.
 
 ```text
-engine = sqlite  → db.Initialize()                                   (unchanged)
+engine = sqlite  → db.Database.Migrate(); db.Seed()                   (what Initialize() did)
 
 engine = mariadb →
-  1. Wait for the server (DB-03): open a connection, retry every 2 s for 60 s.
-  2. mariaDb.Database.Migrate()                                       (DB-04; creates the database if allowed)
+  1. Wait for the server (DB-03): open a connection, retry every 2 s for 60 s; wrong credentials fail at once.
+  2. Create the database if missing (DB-04: utf8mb4 / utf8mb4_bin, or an error with the SQL to run), then
+     mariaDb.Database.Migrate()
   3. if every model table in MariaDB is empty:
        if {CONFIG_DIR}/rn-huntarr.db exists:
          sqlite = HuntarrDb on that file; sqlite.Database.Migrate()   (same schema version as the code)
          SqliteImport.Copy(sqlite, mariaDb)                           (§5.6; throws → startup stops)
      else if the SQLite file exists: log "MariaDB already has data; rn-huntarr.db is not used" (DB-10)
-  4. mariaDb.Initialize() minus its Migrate(): seed missing settings rows (CFG-02)
+  4. db.Seed(): seed missing settings rows (CFG-02)
 ```
 
 `Initialize()` is split so the seeding can run after the copy (seeding first would make the database non-empty and
@@ -239,6 +240,15 @@ Decisions and deviations made while building go here.
   - The four converters in §5.4.
 - Removing a MariaDB migration with `dotnet ef migrations remove` needs a reachable server (it checks whether it was
   applied); before it is committed, deleting its three files is simpler.
+- **P2** (2026-12-17): settings live in `DatabaseConfig` (`Data/DatabaseConfig.cs`), registered as a singleton and
+  read by `/api/system/info`.
+  - RnHuntarr creates a missing database itself (`CREATE DATABASE … CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`) before
+    migrating, rather than letting the provider create it with the server's default charset (latin1 on 10.11). If the
+    user may not, the error gives the `CREATE DATABASE` and `GRANT` to run.
+  - Wrong credentials (MariaDB errors 1044/1045) stop startup at once instead of after the 60 s wait.
+  - A bad setting stops startup with a `DatabaseConfigException`, thrown before the host and its logging exist, so
+    it shows as the unhandled exception in the container log (message first, no password).
+  - `HuntarrDb.Initialize()` stays (Migrate + Seed) for the tests that use it; the app calls the two halves.
 
 ## 9. Review log
 
@@ -276,7 +286,7 @@ with `dotnet build` (no warnings) and `dotnet test` green (plus `RNH_MARIADB=1` 
 | Part | Delivers | Done when | Status |
 |------|----------|-----------|--------|
 | **P1** Provider spike + MariaDB model | `MySql.EntityFrameworkCore` package; `HuntarrDb` unsealed with the protected ctor; `MariaDbHuntarrDb` with §5.4; design-time factory; `Data/Migrations/MariaDb/…_Initial`; `Testcontainers.MariaDb` fixture gated by `RNH_MARIADB`; one gated smoke test: migrate an empty MariaDB, insert/read/update/delete one row of **every** entity (incl. a Guid, a `DateTime` that round-trips with the same value to the µs and `Kind = Utc`, a `DateTimeOffset`, an `ArrApp`, a 5 MB `arr_cache.json`), one `ExecuteUpdateAsync` whose returned count is checked, a `list.Contains(column)` query (EF 10 sends the list as JSON; MariaDB needs `JSON_TABLE`, 10.6+), one case-sensitive string lookup; `HasPendingModelChanges` test for both contexts (DB-13 part). | Smoke test green on `mariadb:11.4` and `10.11`; §5.4 types/lengths confirmed or corrected in this spec; **go/no-go recorded in §8**. | done |
-| **P2** Config, startup, fresh install | `DB_ENGINE` / `DB_CONNECTION_STRING` parsing and validation; wait-for-server; `Initialize()` split into migrate + seed; MariaDB registration; `password=` redaction; `database` in `/api/system/info` + UI. No copy yet: MariaDB starts empty. | Unit tests for DB-02 and DB-11; gated test: `TestApp` with `DB_ENGINE=mariadb` starts, runs setup, saves settings, restarts on the same database and keeps them; DB-12 shown in UI. | todo |
+| **P2** Config, startup, fresh install | `DB_ENGINE` / `DB_CONNECTION_STRING` parsing and validation; wait-for-server; `Initialize()` split into migrate + seed; MariaDB registration; `password=` redaction; `database` in `/api/system/info` + UI. No copy yet: MariaDB starts empty. | Unit tests for DB-02 and DB-11; gated test: `TestApp` with `DB_ENGINE=mariadb` starts, runs setup, saves settings, restarts on the same database and keeps them; DB-12 shown in UI. | done |
 | **P3** SQLite → MariaDB copy | `Data/SqliteImport.cs` (§5.6) wired into §5.5 step 3; pre-check; count verification; logging. | Gated tests: an SQLite file with rows in every table (incl. unicode, nulls, max-length values, ids with gaps) copies exactly, table by table; new rows get fresh ids; second start doesn't copy; non-empty target is left alone and the info line logged; an over-long value refuses the copy with the right message; a failure injected mid-copy leaves MariaDB empty and the next start succeeds; the SQLite file's bytes are unchanged after a copy from an up-to-date file. | todo |
 | **P4** Full suite on MariaDB + CI | `RNH_TEST_DB=mariadb` mode in `TestApp` (§7); SQLite-only tests skipped in that mode; CI `mariadb` job (matrix 10.11 / 11.4); every behavioural difference found is fixed in shared code and noted in §8. | Whole suite green on both images locally or in CI. | todo |
 | **P5** Docs and conventions | README "Using MariaDB" (create database + user SQL with `utf8mb4_bin`, the two variables, the one-way copy, how to copy again, `max_allowed_packet`, licence note); commented `mariadb` service in `docker-compose.yml`; `docs/SPEC.md` §27 summarising DB-01..13; two-migrations rule in `docs/PLAN.md` Conventions and `CONTRIBUTING.md`. | Docs reviewed against the final behaviour; spec status set to **done**. | todo |

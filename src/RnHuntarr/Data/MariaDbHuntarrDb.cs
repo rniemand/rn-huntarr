@@ -71,9 +71,12 @@ public static class MariaDbOptions
     /// The Oracle provider, made to work on MariaDB: every MariaDB context is configured through this. The connection
     /// talks utf8mb4 (emoji survive) and counts matched rows, as SQLite does (DB-05, docs/DATABASE.md §5.1).
     /// </summary>
-    public static DbContextOptionsBuilder<MariaDbHuntarrDb> UseMariaDb(this DbContextOptionsBuilder<MariaDbHuntarrDb> o, string connectionString) =>
+    public static T UseMariaDb<T>(this T o, string connectionString) where T : DbContextOptionsBuilder
+    {
         o.UseMySQL(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connectionString) { CharacterSet = "utf8mb4", UseAffectedRows = false }.ConnectionString)
             .AddInterceptors(MigrationLockFix.Instance);
+        return o;
+    }
 
     /// <summary>
     /// The provider locks migrations with <c>GET_LOCK(…, -1)</c>, MySQL's "wait forever", and reads the answer as a BIGINT.
