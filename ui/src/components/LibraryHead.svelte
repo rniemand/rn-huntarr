@@ -12,11 +12,14 @@
     square = false,
     link = null,
     reload = null,
+    next = null,
     children,
   }: {
     crumbs: [string, string][]; title: string; src?: string | null; square?: boolean; link?: [string, string | null | undefined] | null;
     /** CACHE-09: reload the page from the *arr (named by link[0]), skipping the cache. */
     reload?: { run: () => void; busy: boolean } | null;
+    /** LIB-36: the next item in the library's gallery, e.g. the next artist. */
+    next?: { href: string; label: string } | null;
     children?: Snippet;
   } = $props();
 
@@ -32,6 +35,7 @@
     {#if reload}<IconButton icon={icons.refresh} label={`Reload from ${link?.[0] ?? 'the app'}`} busy={reload.busy} onclick={reload.run} />{/if}
     <!-- LIB-25: the instance's calendar from every library page; crumbs[0] is the library gallery -->
     <IconButton icon={icons.calendar} label="Calendar" href={`${crumbs[0][1]}/calendar`} sameTab />
+    {#if next}<IconButton icon={icons.next} text="Next" label={next.label} href={next.href} sameTab />{/if}
   </div>
 </div>
 <div class="detail">
