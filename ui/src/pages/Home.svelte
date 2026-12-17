@@ -255,8 +255,7 @@
     const i = primary(c);
     if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
     const [status, tone] = connection(i);
-    const lib = library[i.instance_id];
-    return [{ ...base, tone: tone as HomeTab<Card>['tone'], status, wanted: lib?.missing, upgrades: lib?.cutoff_unmet, href: i.api_url }];
+    return [{ ...base, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
   }));
   // the saved tab, or the first while it isn't there (yet)
   const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);
