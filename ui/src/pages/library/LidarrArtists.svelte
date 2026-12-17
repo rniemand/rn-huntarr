@@ -190,7 +190,7 @@
 {/if}
 
 <style>
-  .stats { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; margin: 0 0 1rem; padding: 0.75rem 1rem; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem 1rem; margin: 0 0 1rem; padding: 0.75rem 1rem; }
   .stats dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
   .stats dd { margin: 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stats dd.small { font-size: 0.75rem; font-weight: normal; }

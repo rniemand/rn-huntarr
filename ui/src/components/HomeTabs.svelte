@@ -56,7 +56,7 @@
 <style>
   .home-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
   [role='tab'] {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.55rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.35rem 0.55rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted);
     transition: color var(--ease), border-color var(--ease), background var(--ease);
   }
