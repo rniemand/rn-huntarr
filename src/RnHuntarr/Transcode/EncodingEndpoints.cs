@@ -83,6 +83,37 @@ public static class EncodingEndpoints
             return Results.Ok(new { Deleted = hidden + await cleared.Where(j => !(j.Status == EncodeStatus.Done && j.App == ArrApp.Lidarr)).ExecuteDeleteAsync(ct) });
         });
 
+        // ENC-20: the History tab: finished files, filtered by name and result, sorted and paged on the server.
+        app.MapGet("/api/encoding/history", async (int? page, int? size, string? sort, bool? desc, string? q, string? status, HuntarrDb db, CancellationToken ct) =>
+        {
+            var jobs = db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status) && j.ClearedAt == null);
+            if (!string.IsNullOrEmpty(status))
+            {
+                if (!Enum.TryParse<EncodeStatus>(status, true, out var s) || !Finished.Contains(s))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["status must be done, skipped, failed, cancelled or restored."] });
+                jobs = jobs.Where(j => j.Status == s);
+            }
+            if (q?.Trim().ToLowerInvariant() is { Length: > 0 } text)
+                jobs = jobs.Where(j => j.SourcePath.ToLower().Contains(text) || (j.OutputPath != null && j.OutputPath.ToLower().Contains(text)));
+            var down = desc ?? sort is null;
+            IOrderedQueryable<EncodeJob> sorted = (sort ?? "finished") switch
+            {
+                "finished" => down ? jobs.OrderByDescending(j => j.FinishedAt) : jobs.OrderBy(j => j.FinishedAt),
+                "file" => down ? jobs.OrderByDescending(j => j.SourcePath) : jobs.OrderBy(j => j.SourcePath),
+                "status" => down ? jobs.OrderByDescending(j => j.Status) : jobs.OrderBy(j => j.Status),
+                "before" => down ? jobs.OrderByDescending(j => j.SizeBefore) : jobs.OrderBy(j => j.SizeBefore),
+                "after" => down ? jobs.OrderByDescending(j => j.SizeAfter) : jobs.OrderBy(j => j.SizeAfter),
+                "saved" => down ? jobs.OrderByDescending(j => j.SizeBefore - j.SizeAfter) : jobs.OrderBy(j => j.SizeBefore - j.SizeAfter),
+                _ => null!,
+            };
+            if (sorted is null)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["sort"] = ["sort must be finished, file, status, before, after or saved."] });
+            var take = Math.Clamp(size ?? 25, 1, 100);
+            var items = await (down ? sorted.ThenByDescending(j => j.Id) : sorted.ThenBy(j => j.Id)).Skip(Skip(page, take)).Take(take).ToListAsync(ct);
+            foreach (var j in items.Where(j => j.Status != EncodeStatus.Skipped || j.App != ArrApp.Lidarr)) j.Command = EncodeFormats.Command(j); // ENC-09
+            return Results.Ok(new { Total = await jobs.CountAsync(ct), Items = items });
+        });
+
         // ENC-16: Music Compression report: space saved by encoding music, from the sizes logged for each encoded file (restored
         // ones don't count: their original is back). A file encoded more than once counts each time.
         app.MapGet("/api/encoding/reports/music-compression", async (HuntarrDb db, CancellationToken ct) =>

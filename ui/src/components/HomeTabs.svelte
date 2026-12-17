@@ -4,10 +4,13 @@
     tone?: 'good' | 'warn' | 'bad' | 'muted' | null; status?: string; // the dot, and what it means
     wanted?: number | null; upgrades?: number | null;
     dim?: boolean; // not configured
+    href?: string | null; // HOME-04: the app's own web page, opened in a new tab from the tile's corner
   }
 </script>
 
 <script lang="ts" generics="T extends string">
+  import { tip } from '../lib/tooltip';
+  import { open } from '../lib/icons';
   // HOME-03: Home's app tabs, as tiles (WAI-ARIA tabs: arrow keys move between them). Each shows the app's icon and name, a
   // status dot, and the wanted (missing) and upgrade counts while above zero. Panels use id `home-panel-{id}`.
   let { tabs, active = $bindable() }: { tabs: HomeTab<T>[]; active: T } = $props();
@@ -27,8 +30,9 @@
 
 <div class="home-tabs" role="tablist" aria-label="Apps">
   {#each tabs as t (t.id)}
+    <div class="tile" role="presentation">
     <button type="button" role="tab" id={`home-tab-${t.id}`} aria-controls={`home-panel-${t.id}`} aria-selected={active === t.id}
-      tabindex={active === t.id ? 0 : -1} aria-label={spoken(t)} class:dim={t.dim} onclick={() => (active = t.id)} onkeydown={key}>
+      tabindex={active === t.id ? 0 : -1} aria-label={spoken(t)} class:dim={t.dim} class:linked={!!t.href} onclick={() => (active = t.id)} onkeydown={key}>
       <span class="icon" aria-hidden="true" style:mask-image={`url("${t.icon}")`}></span>
       <span class="name">{t.label}</span>
       {#if t.tone}<span class="dot {t.tone}" title={t.status}></span>{/if}
@@ -39,6 +43,13 @@
         </span>
       {/if}
     </button>
+    {#if t.href}
+      <!-- outside the tab button: a link can't sit inside a button -->
+      <a class="open" href={t.href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${t.label} in a new tab`} use:tip={`Open ${t.label}`}>
+        <span class="icon" aria-hidden="true" style:mask-image={`url("${open}")`}></span>
+      </a>
+    {/if}
+    </div>
   {/each}
 </div>
 
@@ -55,6 +66,13 @@
     background: color-mix(in srgb, var(--accent) 14%, var(--panel)); box-shadow: inset 0 -2px 0 var(--accent);
   }
   .dim { opacity: 0.55; }
+  .tile { position: relative; display: grid; }
+  .linked { padding-right: 2rem; }
+  .open { position: absolute; top: 50%; right: 0.4rem; transform: translateY(-50%); display: grid; place-items: center; width: 1.6rem; height: 1.6rem;
+    border-radius: var(--radius-sm); color: var(--muted); transition: color var(--ease), background var(--ease); }
+  .open .icon { width: 0.95rem; height: 0.95rem; }
+  .open:focus-visible { color: var(--text); }
+  @media not ((hover: none) and (pointer: coarse)) { .open:hover { color: var(--accent); background: var(--hover); } }
   .icon { flex: none; width: 1.25rem; height: 1.25rem; background: currentColor; mask: no-repeat center / contain; }
   [aria-selected='true'] .icon { background: var(--accent); }
   .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -247,16 +247,16 @@
 
   const homeTabs = $derived(cards.flatMap((c): HomeTab<Card>[] => {
     const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : appTitles[c], icon: cardIcons[c] };
-    if (c === 'sabnzbd') return sabPrimary ? [base] : [];
+    if (c === 'sabnzbd') return sabPrimary ? [{ ...base, href: sabPrimary.api_url }] : [];
     if (c === 'profilarr' || c === 'prowlarr') {
       const s = c === 'profilarr' ? profilarr : prowlarr;
-      return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline' }] : [];
+      return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline', href: s.api_url }] : [];
     }
     const i = primary(c);
     if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
     const [status, tone] = connection(i);
     const lib = library[i.instance_id];
-    return [{ ...base, tone: tone as HomeTab<Card>['tone'], status, wanted: lib?.missing, upgrades: lib?.cutoff_unmet }];
+    return [{ ...base, tone: tone as HomeTab<Card>['tone'], status, wanted: lib?.missing, upgrades: lib?.cutoff_unmet, href: i.api_url }];
   }));
   // the saved tab, or the first while it isn't there (yet)
   const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);

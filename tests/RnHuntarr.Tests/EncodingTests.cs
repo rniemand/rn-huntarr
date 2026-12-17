@@ -226,6 +226,19 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Null(q["progress"]); // ENC-10: nothing encoding
         Assert.Equal("aac", q["format"]!.GetValue<string>()); // ENC-11
 
+        // ENC-20: the History tab's list: filtered by result or name, sorted and paged.
+        async Task<JsonNode> History(string query) => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/history?" + query))!;
+        string[] Names(JsonNode h) => h["items"]!.AsArray().Select(j => Path.GetFileName(j!["source_path"]!.GetValue<string>())).ToArray();
+        Assert.Equal(q["finished"]!.GetValue<int>(), (await History(""))["total"]!.GetValue<int>());
+        Assert.Equal(["06 Six.flac"], Names(await History("status=failed")));
+        Assert.Equal(["02 Two.flac"], Names(await History("q=TWO")));
+        Assert.Equal(["01 One.flac", "02 Two.flac"], Names(await History("sort=file&desc=false&size=2")));
+        Assert.Equal(["04 Four.m4a", "05 Five.m4a"], Names(await History("sort=file&desc=false&size=2&page=2")));
+        Assert.Equal(7L, (await History("sort=saved&desc=true&status=done"))["items"]![0]!["size_after"]!.GetValue<long>());
+        Assert.NotNull((await History("q=one"))["items"]![0]!["command"]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/history?sort=nope")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/history?status=queued")).StatusCode);
+
         // ENC-16: the report adds up the encoded files' logged sizes ("flac"/"alac", 4 bytes, to "encoded", 7), and keeps them
         // after Clear, which hides them from the list.
         async Task<JsonNode> Report() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/reports/music-compression"))!;

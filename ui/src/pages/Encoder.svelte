@@ -58,6 +58,7 @@
       note = { ok: false, text: message(e) };
     } finally {
       busy = false;
+      hTick++;
       await load();
     }
   }
@@ -90,7 +91,45 @@
     (dragging = null), (over = null);
     if (from && from.id !== target.id) move(from, waitingIndex(target));
   }
-  const sizes = (j: EncodeJob) => (j.size_before && j.size_after ? `${bytes(j.size_before)} → ${bytes(j.size_after)}` : '');
+
+  // ENC-20: the History tab: finished files, filtered, sorted and paged on the server. Loads again when the count of finished
+  // files changes (the queue's poll) and after an action.
+  type HistoryColumn = 'file' | 'status' | 'before' | 'after' | 'saved' | 'finished';
+  const historySizes = [10, 25, 50, 100];
+  const historySizeKey = 'rn-huntarr.encoder.history-size';
+  let history = $state<{ total: number; items: EncodeJob[] } | null>(null);
+  let historyError = $state('');
+  let hFilter = $state('');
+  let hStatus = $state('');
+  let hSort = $state<HistoryColumn>('finished');
+  let hDesc = $state(true);
+  let hPage = $state(1);
+  let hSize = $state(historySizes.includes(Number(localStorage.getItem(historySizeKey))) ? Number(localStorage.getItem(historySizeKey)) : 25);
+  let hTick = $state(0);
+  let hSeq = 0;
+  $effect(() => {
+    if (tab !== 'history') return;
+    const url = `/api/encoding/history?page=${hPage}&size=${hSize}&sort=${hSort}&desc=${hDesc}&status=${hStatus}&q=${encodeURIComponent(hFilter.trim())}`;
+    void queue?.finished, hTick;
+    const seq = ++hSeq; // a slow answer to an older filter doesn't overwrite a newer one
+    get<{ total: number; items: EncodeJob[] }>(url).then((h) => {
+      if (seq !== hSeq) return;
+      [history, historyError] = [h, ''];
+      hPage = Math.min(hPage, Math.max(1, Math.ceil(h.total / hSize)));
+    }).catch((e) => seq === hSeq && (historyError = message(e)));
+  });
+  function sortHistory(column: HistoryColumn) {
+    hDesc = hSort === column ? !hDesc : column !== 'file' && column !== 'status'; // numbers and dates: biggest/newest first
+    hSort = column;
+    hPage = 1;
+  }
+  const ariaSort = (column: HistoryColumn) => (hSort !== column ? 'none' : hDesc ? 'descending' : 'ascending');
+  const saved = (j: EncodeJob) => {
+    if (!j.size_before || j.size_after === null) return '';
+    const d = j.size_before - j.size_after;
+    const pct = Math.round((Math.abs(d) / j.size_before) * 1000) / 10;
+    return d < 0 ? `${bytes(-d)} more (+${pct}%)` : `${bytes(d)} (${pct}%)`;
+  };
 </script>
 
 <!-- ENC-09: the ffmpeg command line, folded away under the file name. -->
@@ -199,31 +238,64 @@
           onclick={() => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${r.deleted} from the list. Files with a backup stay, so they can be restored.`)}>Clear</button>
       </div>
     </div>
-    {#if queue.recent.length === 0}
+    {#if queue.finished === 0}
       <p class="muted small">No files encoded yet.</p>
     {:else}
-      <div class="table-wrap">
-        <table class="small stack">
-          <thead><tr><th>File</th><th>Result</th><th>Size</th><th>Finished</th><th class="act" aria-label="Restore"></th></tr></thead>
-          <tbody>
-            {#each queue.recent as j (j.id)}
-              <tr>
-                <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.output_path ?? j.source_path)}</a><a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
-                <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
-                <td data-label="Size">{sizes(j)}</td>
-                <td class="muted">{when(j.finished_at)}</td>
-                <td class="act">
-                  {#if j.status === 'done' && j.backup_path}
-                    <IconButton plain icon={icons.restore} text="Restore" label={`Restore the original ${file(j.source_path)}`} disabled={busy}
-                      onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${file(j.source_path)}.`)} />
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+      <div class="section-head">
+        <input type="search" class="filter" placeholder="Filter files or folders" aria-label="Filter finished files" bind:value={hFilter} oninput={() => (hPage = 1)} />
+        <select aria-label="Result" bind:value={hStatus} onchange={() => (hPage = 1)}>
+          <option value="">All results</option>
+          {#each ['done', 'failed', 'skipped', 'cancelled', 'restored'] as const as s (s)}<option value={s}>{label[s]}</option>{/each}
+        </select>
+        {#if history && (hFilter.trim() || hStatus)}<span class="muted small" role="status">{history.total.toLocaleString()} of {queue.finished.toLocaleString()}</span>{/if}
       </div>
-      {#if queue.finished > PAGE_SIZE}<Pager bind:page={recentPage} pages={pagesOf(queue.finished)} />{/if}
+      {#if historyError}<p class="error small">{historyError}</p>{/if}
+      {#if !history}
+        <p class="muted small">Loading…</p>
+      {:else}
+        <div class="table-wrap">
+          <table class="small stack">
+            <thead>
+              <tr>
+                {#each [['file', 'File'], ['status', 'Result'], ['before', 'Original'], ['after', 'Encoded'], ['saved', 'Saved'], ['finished', 'Finished']] as [column, text] (column)}
+                  <th aria-sort={ariaSort(column as HistoryColumn)} class:num={column === 'before' || column === 'after' || column === 'saved'}>
+                    <button type="button" class="link" onclick={() => sortHistory(column as HistoryColumn)}>{text}</button>
+                  </th>
+                {/each}
+                <th class="act" aria-label="Restore"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each history.items as j (j.id)}
+                <tr>
+                  <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.output_path ?? j.source_path)}</a><a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
+                  <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
+                  <td data-label="Original" class="num">{j.size_before ? bytes(j.size_before) : ''}</td>
+                  <td data-label="Encoded" class="num">{j.size_after ? bytes(j.size_after) : ''}</td>
+                  <td data-label="Saved" class="num" class:bigger={!!j.size_before && j.size_after !== null && j.size_after > j.size_before}>{saved(j)}</td>
+                  <td class="muted">{when(j.finished_at)}</td>
+                  <td class="act">
+                    {#if j.status === 'done' && j.backup_path}
+                      <IconButton plain icon={icons.restore} text="Restore" label={`Restore the original ${file(j.source_path)}`} disabled={busy}
+                        onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${file(j.source_path)}.`)} />
+                    {/if}
+                  </td>
+                </tr>
+              {:else}
+                <tr><td colspan="7" class="muted">No finished file matches.</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        <div class="foot">
+          <Pager bind:page={hPage} pages={Math.max(1, Math.ceil(history.total / hSize))} />
+          <label class="inline small">Per page
+            <select bind:value={hSize} onchange={() => { hPage = 1; localStorage.setItem(historySizeKey, String(hSize)); }}>
+              {#each historySizes as n (n)}<option value={n}>{n}</option>{/each}
+            </select>
+          </label>
+        </div>
+      {/if}
     {/if}
   </section>
   {:else}
@@ -273,6 +345,15 @@
   .progress .bar { flex: 1; margin: 0; }
   .grip { cursor: grab; color: var(--muted); }
   tr[draggable='true'] { cursor: grab; }
+  .filter { flex: 1 1 16rem; min-width: 0; max-width: 32rem; }
+  .section-head select { width: auto; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+  .foot label { margin-top: 0.6rem; }
+  .foot select { min-height: 0; padding-block: 0.15rem; }
+  .bigger { color: var(--warning); }
   tr.dragged { opacity: 0.5; }
   tr.drop-target td { box-shadow: inset 0 2px 0 var(--accent); }
 </style>
