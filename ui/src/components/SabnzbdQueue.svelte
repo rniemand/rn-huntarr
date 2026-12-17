@@ -13,8 +13,7 @@
   import * as icons from '../lib/icons';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
-  // collapsed: only the header (status, pause/resume, open, expand); Home keeps it in the browser.
-  let { instance, collapsed = $bindable(false) }: { instance: SabInstance; collapsed?: boolean } = $props();
+  let { instance }: { instance: SabInstance } = $props();
 
   let result = $state<SabQueueResult | null>(null);
   let busy = $state(false);
@@ -159,12 +158,9 @@
         {/if}
       {/if}
       {#if instance.api_url}<IconButton icon={icons.open} label={`Open ${instance.name} in a new tab`} href={instance.api_url} />{/if}
-      <IconButton icon={collapsed ? icons.expand : icons.collapse} label={`${collapsed ? 'Expand' : 'Collapse'} the ${instance.name} card`}
-        onclick={() => (collapsed = !collapsed)} />
     </div>
   </header>
   {#if actionError}<p class="error small" role="alert">{actionError}</p>{/if}
-  {#if !collapsed}
   {#if limit && limit.limit_gb > 0 && limit.downloaded !== null}
     <div class="cap small daily-limit">
       <span>
@@ -243,7 +239,6 @@
         <div><dt>{label}</dt><dd>{bytes(stats[key])}</dd></div>
       {/each}
     </dl>
-  {/if}
   {/if}
 </section>
 

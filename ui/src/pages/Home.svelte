@@ -6,6 +6,7 @@
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import HomeTabs, { type HomeTab } from '../components/HomeTabs.svelte';
   import Modal from '../components/Modal.svelte';
   import AppHistory from '../components/AppHistory.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
@@ -18,10 +19,10 @@
   import { tip } from '../lib/tooltip';
   import HealthBadge from '../components/HealthBadge.svelte';
   import { onlineOf, PROWLARR_ID } from '../lib/health.svelte';
-  import { poller, onscreen, scrollFade } from '../lib/poll';
+  import { poller, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
 
-  // STAT-03/04, CAP-04, RESET-02, SCHED-05: one card per app, one row per instance; refreshed every 30 s.
+  // STAT-03/04, CAP-04, RESET-02, SCHED-05: one tab per app (HOME-03), showing its primary instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
   interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
   // STAT-05: live library counts per instance (null where the *arr version has no endpoint for one).
@@ -36,53 +37,12 @@
 
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
 
-  // The cards' order, kept in this browser; cards added later go at the end.
-  type Card = AppName | 'profilarr' | 'prowlarr';
-  const cards: Card[] = [...appOrder, 'profilarr', 'prowlarr'];
-  const cardTitles: Record<Card, string> = { ...appTitles, profilarr: 'Profilarr', prowlarr: 'Prowlarr' };
-  const orderKey = 'rn-huntarr.home.card-order';
-  function savedOrder(): Card[] {
-    let saved: unknown = [];
-    try { saved = JSON.parse(localStorage.getItem(orderKey) ?? '[]'); } catch { /* corrupt: use the default */ }
-    const known = (Array.isArray(saved) ? saved : []).filter((c): c is Card => cards.includes(c));
-    return [...new Set([...known, ...cards])];
-  }
-  let order = $state(savedOrder());
-  // Profilarr and Prowlarr show only once configured, so moves skip over their hidden cards.
-  const visible = $derived(order.filter((c) => (c === 'profilarr' ? profilarr?.configured : c === 'prowlarr' ? prowlarr?.configured : true)));
-  function move(card: Card, by: -1 | 1) {
-    const other = visible[visible.indexOf(card) + by];
-    if (!other) return;
-    const [a, b] = [order.indexOf(card), order.indexOf(other)];
-    [order[a], order[b]] = [order[b], order[a]];
-    localStorage.setItem(orderKey, JSON.stringify(order));
-  }
-  // Collapsed cards keep only their header, open-in-new-tab, the release calendar and pause; kept in this browser.
-  const collapsedKey = 'rn-huntarr.home.collapsed';
-  let collapsed = $state<Partial<Record<Card, true>>>((() => {
-    try { return JSON.parse(localStorage.getItem(collapsedKey) ?? '{}') ?? {}; } catch { return {}; }
-  })());
-  function toggleCollapsed(card: Card) {
-    if (collapsed[card]) delete collapsed[card];
-    else collapsed[card] = true;
-    localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
-  }
-
-  const sabCollapsedKey = 'rn-huntarr.home.sab-collapsed';
-  let sabCollapsed = $state(localStorage.getItem(sabCollapsedKey) === 'true');
-  $effect(() => localStorage.setItem(sabCollapsedKey, String(sabCollapsed)));
-
-  const allCollapsed = $derived.by(() => visible.every((c) => collapsed[c]) && (!sabPrimary || sabCollapsed)); // .by: sabPrimary is declared further down
-  function setAllCollapsed(on: boolean) {
-    collapsed = on ? Object.fromEntries(cards.map((c) => [c, true])) : {};
-    localStorage.setItem(collapsedKey, JSON.stringify(collapsed));
-    sabCollapsed = on;
-  }
-
-  function resetOrder() {
-    order = [...cards];
-    localStorage.removeItem(orderKey);
-  }
+  // HOME-03: one tab per app, in a fixed order; SABnzbd, Profilarr and Prowlarr only once configured. The open tab is kept in this browser.
+  type Card = AppName | 'sabnzbd' | 'profilarr' | 'prowlarr';
+  const cards: Card[] = ['sabnzbd', 'lidarr', 'sonarr', 'radarr', 'profilarr', 'prowlarr'];
+  const cardIcons: Record<Card, string> = { sabnzbd: icons.download, lidarr: icons.music, sonarr: icons.tv, radarr: icons.film, profilarr: icons.sliders, prowlarr: icons.binoculars };
+  const tabKey = 'rn-huntarr.home.tab';
+  let tab = $state<Card>((cards as string[]).includes(localStorage.getItem(tabKey) ?? '') ? (localStorage.getItem(tabKey) as Card) : 'sabnzbd');
   let statuses = $state<InstanceStatus[] | null>(null);
   let stats = $state<Stats | null>(null);
   let caps = $state<Record<string, Cap>>({});
@@ -128,7 +88,7 @@
     new Date(iso).toDateString() === new Date().toDateString() ? time(iso) : new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
-  const cardTabs = [['overview', 'Overview'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'],
+  const cardTabs = [['overview', 'Queue'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'],
     ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01
   type CardTab = (typeof cardTabs)[number][0];
   // Discover: Radarr, Sonarr (SDISC-01) and Lidarr (LDISC-01)
@@ -173,8 +133,8 @@
     }
   }
 
-  // Polled only while the browser tab is visible and the cards that use the data are on screen (or always, for the
-  // SABnzbd list, which only says which instance the SABnzbd card shows; that card polls its own data).
+  // Polled only while the browser tab is visible: the *arrs' status and counts always (every tab shows them), Profilarr and
+  // Prowlarr while their tab is open. The SABnzbd list only says which instance its tab shows; that panel polls its own data.
   const polls = {
     // REFRESH-01: one call covers every *arr, so the shortest of their intervals.
     arr: poller(load, every('sonarr_status_refresh', 'radarr_status_refresh', 'lidarr_status_refresh')),
@@ -188,8 +148,6 @@
   const onVisibility = () => (pageVisible = !document.hidden);
   document.addEventListener('visibilitychange', onVisibility);
   onDestroy(() => document.removeEventListener('visibilitychange', onVisibility));
-  let seen = $state<Partial<Record<Card, boolean>>>({}); // cards on screen
-  const arrSeen = $derived(appOrder.some((a) => seen[a]));
   function pollWhile(on: () => boolean, ...which: (keyof typeof polls)[]) {
     $effect(() => {
       if (!pageVisible || !on()) return;
@@ -197,10 +155,9 @@
       return () => stops.forEach((stop) => stop());
     });
   }
-  pollWhile(() => arrSeen || statuses === null || error !== '', 'arr', 'library'); // and until the cards show, so a failed first load retries
-  pollWhile(() => true, 'sab');
-  pollWhile(() => !!seen.profilarr, 'profilarr');
-  pollWhile(() => !!seen.prowlarr, 'prowlarr');
+  pollWhile(() => true, 'arr', 'library', 'sab'); // every tab shows the *arrs' status and counts
+  pollWhile(() => shown === 'profilarr', 'profilarr');
+  pollWhile(() => shown === 'prowlarr', 'prowlarr');
 
   const count = (n: number | null) => (n === null ? '—' : n.toLocaleString());
 
@@ -285,32 +242,47 @@
   }
 
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
+  // HOME-01: each app shows only its primary instance (the first one if none is marked yet).
+  const primary = (app: AppName) => byApp[app].find((r) => r.primary) ?? byApp[app][0];
+
+  const homeTabs = $derived(cards.flatMap((c): HomeTab<Card>[] => {
+    const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : appTitles[c], icon: cardIcons[c] };
+    if (c === 'sabnzbd') return sabPrimary ? [base] : [];
+    if (c === 'profilarr' || c === 'prowlarr') {
+      const s = c === 'profilarr' ? profilarr : prowlarr;
+      return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline' }] : [];
+    }
+    const i = primary(c);
+    if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
+    const [status, tone] = connection(i);
+    const lib = library[i.instance_id];
+    return [{ ...base, tone: tone as HomeTab<Card>['tone'], status, wanted: lib?.missing, upgrades: lib?.cutoff_unmet }];
+  }));
+  // the saved tab, or the first while it isn't there (yet)
+  const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);
+  const pick = (t: Card) => { tab = t; localStorage.setItem(tabKey, t); };
 </script>
 
 <div class="page-head">
   <h1>Home</h1>
   <div class="tools">
-    <button class="link small" onclick={() => setAllCollapsed(!allCollapsed)}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>
-    {#if order.some((c, n) => c !== cards[n])}<button class="link small" onclick={resetOrder}>Reset card order</button>{/if}
     <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
   </div>
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
-{#if sabPrimary}
-  {#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} bind:collapsed={sabCollapsed} />{/key}
-{/if}
-
 {#if error}
   <p class="error">{error}</p>
 {:else if statuses === null || stats === null}
   <p class="muted">Loading…</p>
-{:else}
-  <div class="apps">
-    {#each order as card (card)}
-    {#if card === 'profilarr'}
+{:else if shown}
+  <HomeTabs tabs={homeTabs} bind:active={() => shown, pick} />
+  <div role="tabpanel" id={`home-panel-${shown}`} aria-labelledby={`home-tab-${shown}`}>
+  {#if shown === 'sabnzbd'}
+    {#if sabPrimary}{#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} />{/key}{/if}
+  {:else if shown === 'profilarr'}
     {#if profilarr?.configured}
-      <section class="card app-card" use:onscreen={(on) => (seen.profilarr = on)}>
+      <section class="card app-card">
         <header>
           <h2><a href="/apps/profilarr">Profilarr</a></h2>
           {#if profilarr.online}
@@ -322,35 +294,36 @@
           <span class="spacer"></span>
           <div class="icon-row" use:scrollFade>
             {#if profilarr.api_url}<IconButton icon={icons.open} label="Open Profilarr in a new tab" href={profilarr.api_url} />{/if}
-            {@render mover('profilarr')}
           </div>
         </header>
-        {#if !collapsed.profilarr}
         {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
-        {#if profilarr.databases?.length || profilarr.arrs?.length}
-          <dl class="card-stats card-foot" aria-label="Profilarr quality profiles">
-            {#each profilarr.databases ?? [] as d (d.name)}
-              <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd></div>
+        {#if profilarr.databases?.length}
+          <h3 class="group">Databases</h3>
+          <dl class="summary" aria-label="Profilarr databases: quality profiles">
+            {#each profilarr.databases as d (d.name)}
+              <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd><dd class="sub muted">quality profiles</dd></div>
             {/each}
-            {#each profilarr.arrs ?? [] as a (a.name)}
+          </dl>
+        {/if}
+        {#if profilarr.arrs?.length}
+          <h3 class="group">Synced apps</h3>
+          <dl class="summary" aria-label="Profilarr synced apps">
+            {#each profilarr.arrs as a (a.name)}
               {@const sync = arrSync(a)}
               {@const synced = lastSync(a)}
-              <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`}>
+              <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
                 <dt>{a.name}</dt>
                 <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
-                {#if sync}
-                  <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{synced ? `synced ${syncedAt(synced)}` : 'never synced'}</dd>
-                {/if}
+                <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{sync ? (synced ? `synced ${syncedAt(synced)}` : 'never synced') : 'quality profiles'}</dd>
               </div>
             {/each}
           </dl>
         {/if}
-        {/if}
       </section>
     {/if}
-    {:else if card === 'prowlarr'}
+  {:else if shown === 'prowlarr'}
     {#if prowlarr?.configured}
-      <section class="card app-card" use:onscreen={(on) => (seen.prowlarr = on)}>
+      <section class="card app-card">
         <header>
           <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
           {#if prowlarr.online}
@@ -363,153 +336,122 @@
           <span class="spacer"></span>
           <div class="icon-row" use:scrollFade>
             {#if prowlarr.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} />{/if}
-            {@render mover('prowlarr')}
           </div>
         </header>
-        {#if !collapsed.prowlarr}
         {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
-        <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
-        {#if sabPrimary}
-          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
-        {/if}
         {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
-          <dl class="card-stats card-foot" aria-label="Prowlarr indexers">
+          <dl class="summary" aria-label="Prowlarr indexers">
             <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>
             <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(prowlarr.enabled_indexers)}</dd></div>
             <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(prowlarr.indexers - prowlarr.enabled_indexers)}</dd></div>
           </dl>
         {/if}
+        <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
+        {#if sabPrimary}
+          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
         {/if}
       </section>
     {/if}
-    {:else}
-      {@const app = card}
-      {@const rows = byApp[app]}
-      <!-- HOME-01: each card shows only the app's primary instance (the first one if none is marked yet). -->
-      {@const i = rows.find((r) => r.primary) ?? rows[0]}
-      <section class="card app-card" class:unconfigured={!i} use:onscreen={(on) => (seen[app] = on)}>
-        <header>
-          {#if i}
-            {@const [label, tone] = connection(i)}
-            {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
-            <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
-            {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
-            <span class="badge {tone}">{label}</span>
-            <HealthBadge id={i.instance_id} />
-            {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
-            <span class="muted small sep" aria-hidden="true">·</span>
-            <span class="muted small counts">{counts.hunted} hunted · {counts.upgraded} upgraded
-            <!-- inside .counts, so on a phone it stays on the counts' line (MOB-24 puts that line on its own) -->
-            {#if collapsed[app] && library[i.instance_id]}
-              <!-- collapsed: the tabs' counts are hidden, so the header shows what's wanted (as the *arrs' Wanted: missing + cutoff unmet) -->
-              {@const lib = library[i.instance_id]!}
-              {@const wanted = lib.missing === null && lib.cutoff_unmet === null ? null : (lib.missing ?? 0) + (lib.cutoff_unmet ?? 0)}
-              <span class="badge {wanted ? 'warn' : 'muted'}"
-                title={`${count(lib.missing)} missing, ${count(lib.cutoff_unmet)} below the quality cutoff`}>{count(wanted)} wanted</span>
+  {:else}
+    {@const app = shown}
+    {@const i = primary(app)}
+    <section class="card app-card">
+      <header>
+        {#if i}
+          {@const [label, tone] = connection(i)}
+          <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
+          {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
+          <span class="badge {tone}">{label}</span>
+          <HealthBadge id={i.instance_id} />
+          {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
+          <span class="spacer"></span>
+          <div class="icon-row" use:scrollFade>
+            {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
+            <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
+            <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
+            <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
+              busy={starting[i.instance_id] || i.state === 'running'} disabled={!i.enabled || i.paused || i.state === 'running'} />
+            {#if i.import_path}
+              <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
             {/if}
-            </span>
-            <span class="spacer"></span>
-            <div class="icon-row" use:scrollFade>
-              {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
-              <IconButton icon={icons.calendar} label={`${i.name} release calendar`} href={`/${app}/${i.instance_id}/calendar`} sameTab />
-              <!-- the library is always one click away, collapsed or not -->
-              <IconButton icon={icons.library} label={`Browse ${i.name} ${libraryItems[app]}`} href={`/${app}/${i.instance_id}`} sameTab />
-              {#if !collapsed[app]}
-              <IconButton icon={icons.runNow} label={`Run a cycle for ${i.name} now`} onclick={() => runInstance(i)}
-                busy={starting[i.instance_id] || i.state === 'running'} disabled={!i.enabled || i.paused || i.state === 'running'} />
-              {#if i.import_path}
-                <IconButton icon={icons.importFolder} label={`Trigger automatic import of ${i.import_path}`} onclick={() => importNow(i)} />
-              {/if}
-              {/if}
-              {#if i.paused}
-                <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
-              {:else}
-                <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
-              {/if}
-              {#if !collapsed[app]}<IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => (resetting = { i })} />{/if}
-              {@render mover(app)}
-            </div>
-          {:else}
-            <h2>{appTitles[app]}</h2>
-            <span class="spacer"></span>
-            <div class="icon-row" use:scrollFade>{@render mover(app)}</div>
-          {/if}
-        </header>
-
-        {#if collapsed[app]}
-          <!-- collapsed: header only -->
-        {:else if !i}
-          <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
+            {#if i.paused}
+              <IconButton icon={icons.play} tone="primary" label={`Resume hunting for ${i.name}`} onclick={() => resume(i)} />
+            {:else}
+              <IconButton icon={icons.pause} label={`Pause hunting for ${i.name}`} onclick={() => pause(i)} disabled={!i.enabled} />
+            {/if}
+            <IconButton icon={icons.reset} label={`Reset ${i.name} counters`} onclick={() => (resetting = { i })} />
+          </div>
         {:else}
-          {@const cap = caps[i.instance_id]}
-          <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} card`} prefix={`${app}-`}
-            counts={{ overview: library[i.instance_id]?.queue ?? 0, missing: library[i.instance_id]?.missing ?? 0, upgrades: library[i.instance_id]?.cutoff_unmet ?? 0 }} /> <!-- the footer's counts (STAT-05) -->
-          {#if cardTab[app] === 'overview'}
-            <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
-              {#if cap}
-                <div class="cap small">
-                  <span class:error={cap.commands_this_hour >= cap.limit}>
-                    {cap.commands_this_hour} / {cap.limit} searches this hour
-                    {#if cap.cap_override !== null}
-                      <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
-                      <IconButton icon={icons.clear} label="Clear the scheduled limit" onclick={() => clearOverride(i)} />
-                    {/if}
-                  </span>
-                  <div class="bar split" role="meter" aria-label="Searches this hour" aria-valuemin="0"
-                    aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}
-                    aria-valuetext={`${cap.commands_this_hour - cap.upgrade_commands_this_hour} missing and ${cap.upgrade_commands_this_hour} upgrade searches of ${cap.limit}`}>
-                    {#each segments(cap) as seg (seg.kind)}
-                      <span class={seg.kind} style:width={`${seg.width}%`} use:tip={seg.tip}></span>
-                    {/each}
-                  </div>
-                  <!-- the segments' tooltips, readable without hover (MOB-11); the meter's valuetext reads them out -->
-                  <span class="split-caption muted" aria-hidden="true">{splitCaption(cap)}</span>
-                </div>
-              {/if}
-              {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
-              {#key i.instance_id}<ArrQueue instance={i} />{/key}
-            </div>
-          {:else if cardTab[app] === 'history'}
-            <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
-          {:else if cardTab[app] === 'missing'}
-            <div role="tabpanel" id={`${app}-panel-missing`} aria-labelledby={`${app}-tab-missing`}>
-              {#key i.instance_id}<ArrWanted {app} instance={i} list="missing" />{/key}
-            </div>
-          {:else if cardTab[app] === 'upgrades'}
-            <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}>
-              {#key i.instance_id}<ArrWanted {app} instance={i} list="upgrades" />{/key}
-            </div>
-          {:else if cardTab[app] === 'discover'}
-            <div role="tabpanel" id={`${app}-panel-discover`} aria-labelledby={`${app}-tab-discover`}>
-              {#key i.instance_id}{#if app === 'lidarr'}<LidarrDiscover instance={i} />{:else if app === 'radarr' || app === 'sonarr'}<MediaDiscover {app} instance={i} />{/if}{/key}
-            </div>
-          {:else if cardTab[app] === 'logs'}
-            <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>
-          {/if}
-          {#if library[i.instance_id]}
-            {@const lib = library[i.instance_id]!}
-            <dl class="card-stats card-foot" aria-label={`${i.name} library`}>
-              <div title={`Monitored ${units[app]} not downloaded yet`}><dt>Missing</dt><dd>{count(lib.missing)}</dd></div>
-              <div title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches (see the Upgrades tab)`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd></div>
-              <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Next {lib.upcoming_days} days</dt><dd>{count(lib.upcoming)}</dd></div>
-              <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
-            </dl>
-          {/if}
+          <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
         {/if}
-      </section>
-    {/if}
-    {/each}
+      </header>
+
+      {#if !i}
+        <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
+      {:else}
+        {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
+        {@const lib = library[i.instance_id]}
+        {@const cap = caps[i.instance_id]}
+        <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
+        <dl class="summary" aria-label={`${i.name} in numbers`}>
+          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt>Hunted</dt><dd>{count(counts.hunted)}</dd></div>
+          <div title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt>Upgraded</dt><dd>{count(counts.upgraded)}</dd></div>
+          {#if lib}
+            <div class="wanted" title={`Monitored ${units[app]} not downloaded yet`}><dt>Wanted</dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
+            <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>
+            <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Upcoming</dt><dd>{count(lib.upcoming)}</dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
+            <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
+          {/if}
+        </dl>
+        {#if cap}
+          <div class="cap small">
+            <span class:error={cap.commands_this_hour >= cap.limit}>
+              {cap.commands_this_hour} / {cap.limit} searches this hour
+              {#if cap.cap_override !== null}
+                <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
+                <IconButton icon={icons.clear} label="Clear the scheduled limit" onclick={() => clearOverride(i)} />
+              {/if}
+            </span>
+            <div class="bar split" role="meter" aria-label="Searches this hour" aria-valuemin="0"
+              aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}
+              aria-valuetext={`${cap.commands_this_hour - cap.upgrade_commands_this_hour} missing and ${cap.upgrade_commands_this_hour} upgrade searches of ${cap.limit}`}>
+              {#each segments(cap) as seg (seg.kind)}
+                <span class={seg.kind} style:width={`${seg.width}%`} use:tip={seg.tip}></span>
+              {/each}
+            </div>
+            <!-- the segments' tooltips, readable without hover (MOB-11); the meter's valuetext reads them out -->
+            <span class="split-caption muted" aria-hidden="true">{splitCaption(cap)}</span>
+          </div>
+        {/if}
+        {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
+        <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
+          counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
+        {#if cardTab[app] === 'overview'}
+          <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
+            {#key i.instance_id}<ArrQueue instance={i} />{/key}
+          </div>
+        {:else if cardTab[app] === 'history'}
+          <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
+        {:else if cardTab[app] === 'missing'}
+          <div role="tabpanel" id={`${app}-panel-missing`} aria-labelledby={`${app}-tab-missing`}>
+            {#key i.instance_id}<ArrWanted {app} instance={i} list="missing" />{/key}
+          </div>
+        {:else if cardTab[app] === 'upgrades'}
+          <div role="tabpanel" id={`${app}-panel-upgrades`} aria-labelledby={`${app}-tab-upgrades`}>
+            {#key i.instance_id}<ArrWanted {app} instance={i} list="upgrades" />{/key}
+          </div>
+        {:else if cardTab[app] === 'discover'}
+          <div role="tabpanel" id={`${app}-panel-discover`} aria-labelledby={`${app}-tab-discover`}>
+            {#key i.instance_id}{#if app === 'lidarr'}<LidarrDiscover instance={i} />{:else}<MediaDiscover {app} instance={i} />{/if}{/key}
+          </div>
+        {:else if cardTab[app] === 'logs'}
+          <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>
+        {/if}
+      {/if}
+    </section>
+  {/if}
   </div>
 {/if}
-
-{#snippet mover(card: Card)}
-  {#if !collapsed[card]}
-    <IconButton icon={icons.moveUp} label={`Move the ${cardTitles[card]} card up`} onclick={() => move(card, -1)} disabled={visible[0] === card} />
-    <IconButton icon={icons.moveDown} label={`Move the ${cardTitles[card]} card down`} onclick={() => move(card, 1)} disabled={visible.at(-1) === card} />
-  {/if}
-  <IconButton icon={collapsed[card] ? icons.expand : icons.collapse} label={`${collapsed[card] ? 'Expand' : 'Collapse'} the ${cardTitles[card]} card`}
-    onclick={() => toggleCollapsed(card)} />
-{/snippet}
 
 <Modal bind:open={() => resetting !== null, (v) => { if (!v) resetting = null; }} title="Reset counters">
   <form onsubmit={resetStats}>
@@ -520,3 +462,19 @@
     </div>
   </form>
 </Modal>
+
+<style>
+  /* HOME-03: a tab's numbers, as tiles under its header */
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.5rem; margin: 0.6rem 0 0.75rem; }
+  .summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
+  .summary > div.off { opacity: 0.6; }
+  .summary dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .summary dd { margin: 0.1rem 0 0; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .summary dd .badge { margin-left: 0.4rem; vertical-align: middle; font-size: 0.7rem; }
+  .summary dd.sub { font-size: 0.72rem; font-weight: normal; margin: 0; }
+  .summary .wanted { border-left: 3px solid var(--warning); }
+  .summary .upgrades { border-left: 3px solid var(--upgrade); }
+  .group { margin: 0.75rem 0 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .app-card :global(.tabs) { margin-top: 0.75rem; }
+  @media (max-width: 480px) { .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } .summary dd { font-size: 1.1rem; } }
+</style>
