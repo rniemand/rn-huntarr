@@ -45,6 +45,13 @@ export interface SabStats {
   week: number;
   month: number;
   total: number;
+  servers?: SabServer[]; // SAB-13
+}
+
+/** SAB-13: one news server's totals and its downloads per day (oldest first, days with data only; `date` is yyyy-MM-dd). */
+export interface SabServer {
+  name: string; day: number; week: number; month: number; total: number;
+  daily: { date: string; bytes: number; articles_tried: number | null; articles_success: number | null }[];
 }
 
 export interface SabStatsResult {

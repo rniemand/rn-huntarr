@@ -72,7 +72,7 @@
 {/if}
 
 <style>
-  .targets { display: grid; gap: 1rem; max-width: 60rem; }
+  .targets { display: grid; gap: 1rem; max-width: 60rem; margin-bottom: 1rem; } /* the settings form follows right after */
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--border); }
 </style>

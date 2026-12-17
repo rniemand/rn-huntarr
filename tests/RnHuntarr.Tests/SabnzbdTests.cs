@@ -146,6 +146,15 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((1234567890L, 98765432100L, 456789012345L, 9876543210123L),
             (s["day"]!.GetValue<long>(), s["week"]!.GetValue<long>(), s["month"]!.GetValue<long>(), s["total"]!.GetValue<long>()));
         Assert.Equal($"http://sab:8080/api?mode=server_stats&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
+
+        // SAB-13: per server, by name, each day's bytes and articles oldest first
+        var servers = s["servers"]!.AsArray();
+        Assert.Equal(["backup.example.com", "news.example.com"], servers.Select(x => x!["name"]!.GetValue<string>()));
+        Assert.Empty(servers[0]!["daily"]!.AsArray());
+        var days = servers[1]!["daily"]!.AsArray();
+        Assert.Equal(["2026-12-15", "2026-12-16"], days.Select(d => d!["date"]!.GetValue<string>()));
+        Assert.Equal((1000000000L, 1000L, 990L), (days[0]!["bytes"]!.GetValue<long>(), days[0]!["articles_tried"]!.GetValue<long>(), days[0]!["articles_success"]!.GetValue<long>()));
+        Assert.Equal(9876543210123L, servers[1]!["total"]!.GetValue<long>());
     }
 
     [Fact]

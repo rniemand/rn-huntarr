@@ -8,6 +8,7 @@
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
   import SabnzbdCategories from './SabnzbdCategories.svelte';
+  import SabnzbdServers from './SabnzbdServers.svelte';
   import { scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
@@ -79,12 +80,12 @@
   });
 
   // SAB-08: Queue and History tabs, as on the *arr cards (STAT-06); history loads when its tab opens. SAB-11: Categories.
-  const tabs = [['queue', 'Queue'], ['history', 'History'], ['categories', 'Categories']] as const;
+  const tabs = [['queue', 'Queue'], ['history', 'History'], ['categories', 'Categories'], ['servers', 'Servers']] as const;
   const tabKey = 'rn-huntarr.home.sab-tab';
   let tab = $state<(typeof tabs)[number][0]>(tabs.find(([id]) => id === localStorage.getItem(tabKey))?.[0] ?? 'queue');
   $effect(() => localStorage.setItem(tabKey, tab));
 
-  const periods: [keyof SabStats, string][] = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['total', 'All time']];
+  const periods: [Exclude<keyof SabStats, 'servers'>, string][] = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['total', 'All time']];
 
   /** Pause or resume the whole queue, or one item. */
   async function setPaused(paused: boolean, itemId?: string) {
@@ -231,6 +232,9 @@
   {/if}
   {#if tab === 'categories'}
     <div role="tabpanel" id="sab-panel-categories" aria-labelledby="sab-tab-categories"><SabnzbdCategories {instance} /></div>
+  {/if}
+  {#if tab === 'servers'}
+    <div role="tabpanel" id="sab-panel-servers" aria-labelledby="sab-tab-servers"><SabnzbdServers {stats} /></div>
   {/if}
 
   {#if stats}

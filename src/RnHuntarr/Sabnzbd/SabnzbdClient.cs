@@ -14,8 +14,14 @@ public sealed record SabnzbdQueue(
     string Status, bool Paused, double KbPerSec, string SizeLeft, string TimeLeft, int TotalItems, string? Version,
     List<SabnzbdItem> Items);
 
-/// <summary>SAB-07: bytes downloaded today, this week, this month and ever (SABnzbd's <c>server_stats</c>).</summary>
-public sealed record SabnzbdStats(long Day, long Week, long Month, long Total);
+/// <summary>SAB-07: bytes downloaded today, this week, this month and ever (SABnzbd's <c>server_stats</c>); SAB-13: the same per news server.</summary>
+public sealed record SabnzbdStats(long Day, long Week, long Month, long Total, List<SabnzbdServerStats>? Servers = null);
+
+/// <summary>SAB-13: one news server's totals and its downloads per day (<paramref name="Daily"/>, oldest first, days with data only).</summary>
+public sealed record SabnzbdServerStats(string Name, long Day, long Week, long Month, long Total, List<SabnzbdDay> Daily);
+
+/// <summary><paramref name="Date"/> is SABnzbd's own yyyy-MM-dd; the article counts are null where SABnzbd kept none.</summary>
+public sealed record SabnzbdDay(string Date, long Bytes, long? ArticlesTried, long? ArticlesSuccess);
 
 /// <summary><paramref name="Labels"/> (SAB-12): why SABnzbd flagged or paused the job, e.g. ENCRYPTED, DUPLICATE, TOO LARGE.</summary>
 public sealed record SabnzbdItem(
@@ -74,7 +80,21 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
     public async Task<SabnzbdStats> GetStats(CancellationToken ct)
     {
         var s = await Call("mode=server_stats", ct);
-        return new((long)Num(s, "day"), (long)Num(s, "week"), (long)Num(s, "month"), (long)Num(s, "total"));
+        var servers = s.TryGetProperty("servers", out var all) && all.ValueKind == JsonValueKind.Object
+            ? all.EnumerateObject().Select(Server).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList() : [];
+        return new((long)Num(s, "day"), (long)Num(s, "week"), (long)Num(s, "month"), (long)Num(s, "total"), servers);
+    }
+
+    private static SabnzbdServerStats Server(JsonProperty p)
+    {
+        var v = p.Value;
+        Dictionary<string, long> Per(string name) => v.TryGetProperty(name, out var d) && d.ValueKind == JsonValueKind.Object
+            ? d.EnumerateObject().ToDictionary(e => e.Name, e => (long)Num(v.GetProperty(name), e.Name)) : [];
+        var (bytes, tried, success) = (Per("daily"), Per("articles_tried"), Per("articles_success"));
+        var daily = bytes.Keys.Union(tried.Keys).Order(StringComparer.Ordinal)
+            .Select(d => new SabnzbdDay(d, bytes.GetValueOrDefault(d), tried.TryGetValue(d, out var t) ? t : null, success.TryGetValue(d, out var ok) ? ok : null))
+            .ToList();
+        return new(p.Name, (long)Num(v, "day"), (long)Num(v, "week"), (long)Num(v, "month"), (long)Num(v, "total"), daily);
     }
 
     /// <summary><paramref name="search"/> matches names (SABnzbd's own search); <paramref name="category"/> is one category; <paramref name="failedOnly"/> hides the rest.</summary>
