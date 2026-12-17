@@ -63,3 +63,6 @@ export { default as encodeVideo } from 'bootstrap-icons/icons/file-earmark-play.
 export { default as moveTop } from 'bootstrap-icons/icons/chevron-bar-up.svg?url'; // VENC-08
 export { default as moveBottom } from 'bootstrap-icons/icons/chevron-bar-down.svg?url';
 export { default as grip } from 'bootstrap-icons/icons/grip-vertical.svg?url';
+export { default as volume } from 'bootstrap-icons/icons/volume-up-fill.svg?url';
+export { default as volumeMute } from 'bootstrap-icons/icons/volume-mute-fill.svg?url';
+export { default as minimise } from 'bootstrap-icons/icons/chevron-down.svg?url';

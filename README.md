@@ -150,8 +150,9 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 **Music player**
 
 - Play your downloaded Lidarr music in the browser: an album, an artist, a shuffle of random songs or your liked
-  songs. The player stays at the top of every page while you browse, keeps its queue across reloads and works with
-  your keyboard's media keys.
+  songs. The player stays at the top of every page while you browse (on phones, a mini player at the bottom that opens
+  into a full card with large cover art), keeps its queue and volume across reloads and works with your keyboard's
+  media keys.
 - Continuous play keeps adding random songs so the music never runs out. Save and load queues.
 - Close the player (×) to stop the music and clear the queue; it comes back when you play something.
 
