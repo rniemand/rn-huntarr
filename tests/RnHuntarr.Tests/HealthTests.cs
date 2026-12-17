@@ -10,7 +10,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>HEALTH-01..03, 09, 10: the health monitor asks each app for its problems and reports changes.</summary>
-public sealed class HealthTests : IAsyncDisposable
+public sealed class HealthTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
@@ -31,7 +31,10 @@ public sealed class HealthTests : IAsyncDisposable
         _app.Services.GetRequiredService<HealthChanged>().Changed += _changes.Add;
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Sonarr()
     {

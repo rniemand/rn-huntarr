@@ -10,7 +10,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>LIMIT-01..03: the global daily download limit, read from SABnzbd's server_stats.</summary>
-public sealed class DailyDownloadLimitTests : IAsyncDisposable
+public sealed class DailyDownloadLimitTests : IAsyncLifetime
 {
     private const long Gb = DailyDownloadLimit.BytesPerGb;
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 10, 20, 0, 0, TimeSpan.Zero));
@@ -27,7 +27,10 @@ public sealed class DailyDownloadLimitTests : IAsyncDisposable
             : Json("""{"status": true}"""));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     // The fake only passes the path, so each instance gets a distinct key in its api key.
     private static string Host(string path) => path.Contains("apikey=key-a") ? "sab-a" : "sab-b";

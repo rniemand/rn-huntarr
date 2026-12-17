@@ -254,6 +254,20 @@ Decisions and deviations made while building go here.
     when there is nothing to apply, and D4 promises the file is left as it was (a test compares its SHA-256).
   - Copy failures (and DB-09's length check) surface as `DatabaseConfigException` naming the table, like P2's errors.
   - Copied `DateTime`s lose their sub-microsecond ticks (§5.4); nothing compares them that finely.
+- **P4** (2026-12-17): the whole suite runs on MariaDB (`RNH_TEST_DB=mariadb`). Differences found and fixed:
+  - `ExecuteDelete` was broken on MariaDB: the provider writes `DELETE FROM `t` AS `x` …`, and MariaDB takes no alias
+    in a single-table DELETE. The interceptor (now `SqlFixes`) rewrites it to `DELETE `x` FROM `t` AS `x` …`, which
+    both servers accept. The smoke test covers it.
+  - The provider's migration lock name is the same for every database, so installs sharing a MariaDB server waited
+    for each other's migrations at startup. The interceptor makes it one lock per database
+    (`CONCAT('__EFMigrationsLock_', MD5(DATABASE()))`).
+  - No other query differed. Two cache tests assumed the cache read before a fetch completes synchronously (true
+    on SQLite only); they now wait for the fetch to start. The shutdown test times the cancellation, not the drop
+    of the test's database.
+  - Test fixes found on the way: xUnit 2 never calls `IAsyncDisposable` on a test class, so no class-owned
+    `TestApp` was ever disposed (on SQLite this only left temp folders behind). Test classes use `IAsyncLifetime`.
+    `MariaDb.Drop` kills a test database's leftover connections before dropping it, and the test server allows 2000
+    connections; each `TestApp` pool holds at most 10.
 
 ## 9. Review log
 
@@ -293,7 +307,7 @@ with `dotnet build` (no warnings) and `dotnet test` green (plus `RNH_MARIADB=1` 
 | **P1** Provider spike + MariaDB model | `MySql.EntityFrameworkCore` package; `HuntarrDb` unsealed with the protected ctor; `MariaDbHuntarrDb` with §5.4; design-time factory; `Data/Migrations/MariaDb/…_Initial`; `Testcontainers.MariaDb` fixture gated by `RNH_MARIADB`; one gated smoke test: migrate an empty MariaDB, insert/read/update/delete one row of **every** entity (incl. a Guid, a `DateTime` that round-trips with the same value to the µs and `Kind = Utc`, a `DateTimeOffset`, an `ArrApp`, a 5 MB `arr_cache.json`), one `ExecuteUpdateAsync` whose returned count is checked, a `list.Contains(column)` query (EF 10 sends the list as JSON; MariaDB needs `JSON_TABLE`, 10.6+), one case-sensitive string lookup; `HasPendingModelChanges` test for both contexts (DB-13 part). | Smoke test green on `mariadb:11.4` and `10.11`; §5.4 types/lengths confirmed or corrected in this spec; **go/no-go recorded in §8**. | done |
 | **P2** Config, startup, fresh install | `DB_ENGINE` / `DB_CONNECTION_STRING` parsing and validation; wait-for-server; `Initialize()` split into migrate + seed; MariaDB registration; `password=` redaction; `database` in `/api/system/info` + UI. No copy yet: MariaDB starts empty. | Unit tests for DB-02 and DB-11; gated test: `TestApp` with `DB_ENGINE=mariadb` starts, runs setup, saves settings, restarts on the same database and keeps them; DB-12 shown in UI. | done |
 | **P3** SQLite → MariaDB copy | `Data/SqliteImport.cs` (§5.6) wired into §5.5 step 3; pre-check; count verification; logging. | Gated tests: an SQLite file with rows in every table (incl. unicode, nulls, max-length values, ids with gaps) copies exactly, table by table; new rows get fresh ids; second start doesn't copy; non-empty target is left alone and the info line logged; an over-long value refuses the copy with the right message; a failure injected mid-copy leaves MariaDB empty and the next start succeeds; the SQLite file's bytes are unchanged after a copy from an up-to-date file. | done |
-| **P4** Full suite on MariaDB + CI | `RNH_TEST_DB=mariadb` mode in `TestApp` (§7); SQLite-only tests skipped in that mode; CI `mariadb` job (matrix 10.11 / 11.4); every behavioural difference found is fixed in shared code and noted in §8. | Whole suite green on both images locally or in CI. | todo |
+| **P4** Full suite on MariaDB + CI | `RNH_TEST_DB=mariadb` mode in `TestApp` (§7); SQLite-only tests skipped in that mode; CI `mariadb` job (matrix 10.11 / 11.4); every behavioural difference found is fixed in shared code and noted in §8. | Whole suite green on both images locally or in CI. | done |
 | **P5** Docs and conventions | README "Using MariaDB" (create database + user SQL with `utf8mb4_bin`, the two variables, the one-way copy, how to copy again, `max_allowed_packet`, licence note); commented `mariadb` service in `docker-compose.yml`; `docs/SPEC.md` §27 summarising DB-01..13; two-migrations rule in `docs/PLAN.md` Conventions and `CONTRIBUTING.md`. | Docs reviewed against the final behaviour; spec status set to **done**. | todo |
 
 P1 must be done first (it can stop the whole plan). P2 → P3 in order. P4 can start once P2 is done and run alongside

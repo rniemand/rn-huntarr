@@ -4,7 +4,7 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Tests;
 
-public sealed class DatabaseTests : IAsyncDisposable
+public sealed class DatabaseTests : IAsyncLifetime
 {
     private readonly TestApp _factory = new();
 
@@ -14,7 +14,7 @@ public sealed class DatabaseTests : IAsyncDisposable
     public void Fresh_start_creates_db_and_seeds_built_in_defaults()
     {
         var db = Db();
-        Assert.True(File.Exists(Path.Combine(_factory.ConfigDir, "rn-huntarr.db")));
+        Assert.Equal(!TestApp.OnMariaDb, File.Exists(Path.Combine(_factory.ConfigDir, "rn-huntarr.db")));
         Assert.Empty(db.Database.GetPendingMigrations());
 
         Assert.Equivalent(new GeneralSettings(), db.GeneralSettings.Single());
@@ -76,5 +76,8 @@ public sealed class DatabaseTests : IAsyncDisposable
         Assert.Equal(["10.0.0.1", "192.168.0.0/16"], read.GeneralSettings.Single().TrustedProxies);
     }
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public Task DisposeAsync() => _factory.DisposeAsync().AsTask();
 }

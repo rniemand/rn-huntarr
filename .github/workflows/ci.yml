@@ -51,3 +51,21 @@ jobs:
       - run: dotnet test --filter "FullyQualifiedName~ArrIntegration"
         env:
           RNH_INTEGRATION: "1"
+
+  # DB-13: the whole suite with every TestApp on MariaDB (Testcontainers), on both LTS releases.
+  mariadb:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["mariadb:10.11", "mariadb:11.4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet test
+        env:
+          RNH_MARIADB: "1"
+          RNH_TEST_DB: mariadb
+          RNH_MARIADB_IMAGE: ${{ matrix.image }}

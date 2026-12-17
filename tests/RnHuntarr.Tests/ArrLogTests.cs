@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>ALOG-01: an instance's own log, read through RnHuntarr.</summary>
-public sealed class ArrLogTests : IAsyncDisposable
+public sealed class ArrLogTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string Log = """
@@ -26,7 +26,10 @@ public sealed class ArrLogTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(path.StartsWith("log?") ? Json(Log) : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app, object body)
     {

@@ -11,7 +11,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>NOTIFY-01..03, 06..09, 11 (phase N1): targets, the four senders, retries and Send test.</summary>
-public sealed class NotifyTests : IAsyncDisposable
+public sealed class NotifyTests : IAsyncLifetime
 {
     private const string Discord = "https://discord.com/api/webhooks/123/s3cr3t-T0ken";
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
@@ -26,7 +26,10 @@ public sealed class NotifyTests : IAsyncDisposable
         _app.Arr.Respond = (_, _) => Task.FromResult(Status(_answers.TryDequeue(out var s) ? s : HttpStatusCode.NoContent));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private static NotifyMessage Message(NotifyLevel level = NotifyLevel.Error, string? link = "https://rn.example/encoder") =>
         new(NotifyEvents.EncodeFailed, level, "1 file failed to encode", "Album.flac: ffmpeg exited with 1", link,

@@ -13,7 +13,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>Supervisor + instance loops on fake time against a fake *arr (S06).</summary>
-public sealed class EngineTests : IAsyncDisposable
+public sealed class EngineTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const int Jitter = 10_000;
@@ -243,9 +243,10 @@ public sealed class EngineTests : IAsyncDisposable
         await Until(() => StatusOf(id) is { State: LoopState.Running }, "request in flight");
 
         var sw = Stopwatch.StartNew();
-        await _app.DisposeAsync(); // stops the host (ARCH-06)
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"shutdown took {sw.Elapsed}");
-        Assert.True(cancelled.Task.IsCompleted);
+        var disposing = _app.DisposeAsync(); // stops the host (ARCH-06), then drops the test's database
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"cancelling took {sw.Elapsed}");
+        await disposing;
     }
 
     [Fact]
@@ -264,7 +265,10 @@ public sealed class EngineTests : IAsyncDisposable
         Assert.Null(row["online"]);
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();

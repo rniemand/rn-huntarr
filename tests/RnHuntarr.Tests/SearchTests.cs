@@ -6,7 +6,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>LIB-26: the global search across every Sonarr, Radarr and Lidarr instance.</summary>
-public sealed class SearchTests : IAsyncDisposable
+public sealed class SearchTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly TestApp _app = new();
@@ -28,7 +28,10 @@ public sealed class SearchTests : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app)
     {

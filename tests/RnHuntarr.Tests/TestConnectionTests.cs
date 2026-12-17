@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-public sealed class TestConnectionTests : IAsyncDisposable
+public sealed class TestConnectionTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly TestApp _app = new(jitterMs: () => 30_000); // keep loops of saved instances quiet
@@ -108,7 +108,10 @@ public sealed class TestConnectionTests : IAsyncDisposable
         Assert.Equal(["arr-no-ssl-verify"], _clients.Names);
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();

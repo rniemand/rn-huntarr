@@ -6,7 +6,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>LDISC-01/02/03: Lidarr's Discover list from ListenBrainz similar artists, and adding or ignoring an artist from it.</summary>
-public sealed class ArtistDiscoverTests : IAsyncDisposable
+public sealed class ArtistDiscoverTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string Old = "aaaaaaaa-0000-0000-0000-000000000001", New = "aaaaaaaa-0000-0000-0000-000000000002";
@@ -48,7 +48,10 @@ public sealed class ArtistDiscoverTests : IAsyncDisposable
              {"artist_mbid": "{{Sim}}", "name": "Similar", "comment": "US grunge band", "score": 20}]
             """);
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Lidarr()
     {

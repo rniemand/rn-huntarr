@@ -12,7 +12,7 @@ namespace RnHuntarr.Tests;
 
 /// <summary>CACHE-01..07 for Lidarr: artists, albums and tracks come from the cache; every Lidarr write, and an encode's or restore's
 /// rescan once Lidarr has finished it, invalidates what it touched.</summary>
-public sealed class LidarrCacheTests : IAsyncDisposable
+public sealed class LidarrCacheTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string Mbid = "a74b1b7f-71a5-4011-9441-d0b5e4122711";
@@ -41,7 +41,10 @@ public sealed class LidarrCacheTests : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create()
     {

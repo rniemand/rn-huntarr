@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-public sealed class ProfilarrTests : IAsyncDisposable
+public sealed class ProfilarrTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly TestApp _app = new();
@@ -17,7 +17,10 @@ public sealed class ProfilarrTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(path == "status" ? Json(Fixture("profilarr/status.json")) : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<JsonObject> Put(object body)
     {

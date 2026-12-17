@@ -6,7 +6,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>DISC-01/02/03: Radarr's Discover list through RnHuntarr, and adding or ignoring a movie from it (Radarr 5.x shapes, trimmed).</summary>
-public sealed class DiscoverTests : IAsyncDisposable
+public sealed class DiscoverTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string Lookup = """{"title": "Heat", "year": 1995, "tmdbId": 949, "images": []}""";
@@ -34,7 +34,10 @@ public sealed class DiscoverTests : IAsyncDisposable
             : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app)
     {

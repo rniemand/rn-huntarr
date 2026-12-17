@@ -30,6 +30,15 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     /// <summary>Leave CONFIG_DIR on disposal, so a second TestApp can start on it (a restart).</summary>
     public bool KeepConfigDir { get; set; }
     public FakeArr Arr { get; } = new(clock);
+
+    /// <summary>
+    /// DB-13: with RNH_TEST_DB=mariadb (and RNH_MARIADB=1) every TestApp runs on MariaDB, in a database named after its
+    /// CONFIG_DIR so a restart on the same directory finds its data. A test that sets DB_ENGINE itself keeps its choice.
+    /// </summary>
+    public static bool OnMariaDb => Environment.GetEnvironmentVariable("RNH_TEST_DB") == "mariadb";
+
+    private string Database => "rnh_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ConfigDir)))[..16].ToLowerInvariant();
+    private bool UsesMariaDb => OnMariaDb && settings?.ContainsKey("DB_ENGINE") != true;
     public FakeHttpClientFactory Clients => field ??= new(Arr);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -37,6 +46,11 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         builder.UseSetting("CONFIG_DIR", ConfigDir);
         builder.UseSetting("HEALTH_BACKGROUND", "false"); // the health loop's calls would land among each test's own requests
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
+        if (UsesMariaDb)
+        {
+            builder.UseSetting("DB_ENGINE", "mariadb");
+            builder.UseSetting("DB_CONNECTION_STRING", MariaDb.ConnectionString(Database, maxPool: 10).GetAwaiter().GetResult());
+        }
         builder.ConfigureServices((ctx, s) =>
         {
             // Minimal hosting fixes the web root when the builder is created, so a "webroot" setting is ignored; set it here.
@@ -59,11 +73,13 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         return CreateDefaultClient(new CsrfHandler(jar, signIn), new FakeTimeCookies(jar));
     }
 
+    /// <remarks>Test classes dispose their app from <c>IAsyncLifetime</c>: xUnit 2 never calls a test class's <c>IAsyncDisposable</c>.</remarks>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
         SqliteConnection.ClearAllPools(); // pooled connections keep the db file open on Windows
         if (!KeepConfigDir && Directory.Exists(ConfigDir)) Directory.Delete(ConfigDir, recursive: true);
+        if (!KeepConfigDir && UsesMariaDb) await MariaDb.Drop(Database);
     }
 }
 

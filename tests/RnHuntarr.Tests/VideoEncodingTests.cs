@@ -12,7 +12,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>VENC-01..08: encoding Sonarr and Radarr files to the video folder, the encoded badge, downloads, deleting, holding and reordering.</summary>
-public sealed class VideoEncodingTests : IAsyncDisposable
+public sealed class VideoEncodingTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
 
@@ -92,7 +92,10 @@ public sealed class VideoEncodingTests : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
         Directory.Delete(_media, recursive: true);

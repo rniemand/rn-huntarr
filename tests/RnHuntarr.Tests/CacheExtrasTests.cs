@@ -12,7 +12,7 @@ namespace RnHuntarr.Tests;
 
 /// <summary>C6: the calendar and Discover come from the cache (Discover for an hour); Clear library cache (CACHE-09);
 /// the daily prune (CACHE-10).</summary>
-public sealed class CacheExtrasTests : IAsyncDisposable
+public sealed class CacheExtrasTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
@@ -34,7 +34,10 @@ public sealed class CacheExtrasTests : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create()
     {

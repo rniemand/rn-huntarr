@@ -69,7 +69,7 @@ public sealed class DatabaseConfigTests
     [Fact]
     public async Task System_info_names_the_database()
     {
-        await using var app = new TestApp();
+        await using var app = new TestApp(settings: new() { ["DB_ENGINE"] = "" }); // the default, also in RNH_TEST_DB=mariadb runs
         Assert.Equal("sqlite", JsonNode.Parse(await app.Api().GetStringAsync("/api/system/info"))!["database"]!.GetValue<string>()); // DB-12
     }
 }

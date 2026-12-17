@@ -63,7 +63,7 @@ public sealed class TotpTests
 }
 
 /// <summary>S23: /api/user (AUTH-04) and the 2FA step at login (AUTH-03).</summary>
-public sealed class UserApiTests : IAsyncDisposable
+public sealed class UserApiTests : IAsyncLifetime
 {
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 9, 12, 0, 10, TimeSpan.Zero));
     private readonly TestApp _app;
@@ -85,7 +85,10 @@ public sealed class UserApiTests : IAsyncDisposable
         return client;
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();

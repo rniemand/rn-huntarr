@@ -113,7 +113,7 @@ public sealed class MariaDbCopyTests : IDisposable
     public async Task An_existing_install_moves_over_with_its_account_and_settings()
     {
         string dir;
-        await using (var first = new TestApp { KeepConfigDir = true }) // on SQLite
+        await using (var first = new TestApp(settings: new() { ["DB_ENGINE"] = "sqlite" }) { KeepConfigDir = true })
         {
             dir = first.ConfigDir;
             using var put = await first.Api().PutAsync("/api/settings/general", JsonContent.Create(new { history_retention_days = 42 }));

@@ -6,7 +6,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>SDISC-01/02/03: Sonarr's Discover list from TMDB recommendations, and adding or ignoring a show from it.</summary>
-public sealed class SeriesDiscoverTests : IAsyncDisposable
+public sealed class SeriesDiscoverTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string Tmdb = "/3/";
@@ -46,7 +46,10 @@ public sealed class SeriesDiscoverTests : IAsyncDisposable
         : path.StartsWith("tv/2/external_ids") ? Json("""{"tvdb_id": null}""")
         : Status(HttpStatusCode.NotFound);
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app)
     {

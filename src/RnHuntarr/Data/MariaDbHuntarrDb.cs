@@ -65,7 +65,7 @@ public sealed class MariaDbHuntarrDb(DbContextOptions<MariaDbHuntarrDb> options)
     }
 }
 
-public static class MariaDbOptions
+public static partial class MariaDbOptions
 {
     /// <summary>
     /// The Oracle provider, made to work on MariaDB: every MariaDB context is configured through this. The connection
@@ -74,23 +74,35 @@ public static class MariaDbOptions
     public static T UseMariaDb<T>(this T o, string connectionString) where T : DbContextOptionsBuilder
     {
         o.UseMySQL(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connectionString) { CharacterSet = "utf8mb4", UseAffectedRows = false }.ConnectionString)
-            .AddInterceptors(MigrationLockFix.Instance);
+            .AddInterceptors(SqlFixes.Instance);
         return o;
     }
 
     /// <summary>
-    /// The provider locks migrations with <c>GET_LOCK(…, -1)</c>, MySQL's "wait forever", and reads the answer as a BIGINT.
-    /// MariaDB answers a negative timeout with NULL, and any answer as an INT (even through CAST … AS SIGNED): both fail
-    /// the migration. A year is forever enough; NULL becomes 0 ("not locked"); adding a BIGINT zero makes it a BIGINT.
+    /// SQL the provider writes for MySQL that MariaDB rejects, rewritten before it is sent:
+    /// <list type="bullet">
+    /// <item>The migration lock, <c>GET_LOCK(…, -1)</c>: MySQL's "wait forever", read as a BIGINT. MariaDB answers a
+    /// negative timeout with NULL, and any answer as an INT (even through CAST … AS SIGNED). A year is forever enough;
+    /// NULL becomes 0 ("not locked"); adding a BIGINT zero makes it a BIGINT. Its name is the same for every database,
+    /// so installs sharing a server would wait for each other's migrations: it is made one per database.</item>
+    /// <item><c>ExecuteDelete</c>'s <c>DELETE FROM `t` AS `x` …</c>: MariaDB takes no alias in a single-table DELETE, so
+    /// it becomes the multi-table form <c>DELETE `x` FROM `t` AS `x` …</c>, which both accept.</item>
+    /// </list>
     /// </summary>
-    private sealed class MigrationLockFix : DbCommandInterceptor
+    private sealed partial class SqlFixes : DbCommandInterceptor
     {
-        public static readonly MigrationLockFix Instance = new();
+        public static readonly SqlFixes Instance = new();
+        private const string Lock = "'__EFMigrationsLock'", LockOfThisDatabase = "CONCAT('__EFMigrationsLock_', MD5(DATABASE()))"; // names are at most 64 characters
         private const string Forever = "GET_LOCK('__EFMigrationsLock',-1)", Year = "COALESCE(GET_LOCK('__EFMigrationsLock',31536000), 0) + 9223372036854775807 * 0";
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^DELETE FROM (`[^`]+`) AS (`[^`]+`)", System.Text.RegularExpressions.RegexOptions.Multiline)]
+        private static partial System.Text.RegularExpressions.Regex AliasedDelete();
 
         private static void Fix(DbCommand c)
         {
-            if (c.CommandText.Contains(Forever, StringComparison.Ordinal)) c.CommandText = c.CommandText.Replace(Forever, Year, StringComparison.Ordinal);
+            if (c.CommandText.Contains(Lock, StringComparison.Ordinal))
+                c.CommandText = c.CommandText.Replace(Forever, Year, StringComparison.Ordinal).Replace(Lock, LockOfThisDatabase, StringComparison.Ordinal);
+            if (c.CommandText.Contains("DELETE FROM", StringComparison.Ordinal)) c.CommandText = AliasedDelete().Replace(c.CommandText, "DELETE $2 FROM $1 AS $2");
         }
 
         public override InterceptionResult<object> ScalarExecuting(DbCommand c, CommandEventData e, InterceptionResult<object> r) { Fix(c); return r; }
@@ -98,6 +110,9 @@ public static class MariaDbOptions
             CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
         public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand c, CommandEventData e, InterceptionResult<DbDataReader> r) { Fix(c); return r; }
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<DbDataReader> r,
+            CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand c, CommandEventData e, InterceptionResult<int> r) { Fix(c); return r; }
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<int> r,
             CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
     }
 }

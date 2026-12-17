@@ -21,14 +21,46 @@ public static class MariaDb
     {
         var container = new MariaDbBuilder(Environment.GetEnvironmentVariable("RNH_MARIADB_IMAGE") is { Length: > 0 } image ? image : "mariadb:11.4")
             .WithUsername("root") // creates a database per test
+            .WithCommand("--max-connections=2000") // RNH_TEST_DB=mariadb: every TestApp keeps its own connection pool
             .Build();
         await container.StartAsync();
+        await using var c = new MySql.Data.MySqlClient.MySqlConnection(container.GetConnectionString());
+        await c.OpenAsync();
+        if (Convert.ToInt64(await new MySql.Data.MySqlClient.MySqlCommand("SELECT @@max_connections", c).ExecuteScalarAsync()) < 2000)
+            throw new InvalidOperationException("The MariaDB container ignored --max-connections.");
         return container;
     });
 
-    /// <summary>A connection string to a database of that name (not created yet: migrations create it).</summary>
-    public static async Task<string> ConnectionString(string database) =>
-        new MySql.Data.MySqlClient.MySqlConnectionStringBuilder((await Server.Value).GetConnectionString()) { Database = database }.ConnectionString;
+    /// <summary>
+    /// A connection string to a database of that name (not created yet: migrations create it). With
+    /// <paramref name="maxPool"/> (every TestApp on RNH_TEST_DB=mariadb), its pool stays small: hundreds of apps' idle
+    /// pools would exhaust the server. (No pooling at all exhausts Docker's port forwarding instead, and clearing pools
+    /// while other tests use theirs corrupts the connector's pool list.)
+    /// </summary>
+    public static async Task<string> ConnectionString(string database, uint? maxPool = null)
+    {
+        var b = new MySql.Data.MySqlClient.MySqlConnectionStringBuilder((await Server.Value).GetConnectionString()) { Database = database };
+        if (maxPool is { } max) b.MaximumPoolSize = max;
+        return b.ConnectionString;
+    }
+
+    /// <summary>
+    /// Drops a test's database once its app is gone. Its pool's idle connections would stay open for minutes (hundreds
+    /// of apps' would exhaust the server), and one left in a transaction would make the DROP wait for a year: so they
+    /// are killed first.
+    /// </summary>
+    public static async Task Drop(string database)
+    {
+        await using var c = new MySql.Data.MySqlClient.MySqlConnection(await ConnectionString(""));
+        await c.OpenAsync();
+        var ids = new List<long>();
+        await using (var r = await new MySql.Data.MySqlClient.MySqlCommand($"SELECT ID FROM information_schema.PROCESSLIST WHERE DB = '{database}'", c).ExecuteReaderAsync())
+            while (await r.ReadAsync()) ids.Add(r.GetInt64(0));
+        foreach (var id in ids)
+            try { await new MySql.Data.MySqlClient.MySqlCommand($"KILL {id}", c).ExecuteNonQueryAsync(); }
+            catch (MySql.Data.MySqlClient.MySqlException) { } // gone already
+        await new MySql.Data.MySqlClient.MySqlCommand($"SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `{database}`", c).ExecuteNonQueryAsync();
+    }
 
     public static async Task<MariaDbHuntarrDb> Fresh(string name)
     {
@@ -106,8 +138,11 @@ public sealed class MariaDbTests
         Assert.Equal(0, await db.EncodeJobs.Where(j => j.TrackFileId == 1 && j.Status == EncodeStatus.Queued)
             .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running)));
         Assert.Equal(5 * 1024 * 1024, (await db.ArrCache.AsNoTracking().SingleAsync()).Json.Length);
+        // ExecuteDelete: MariaDB takes no alias in a single-table DELETE (P4).
+        Assert.Equal(1, await db.EncodeJobs.Where(j => j.TrackFileId == 2).ExecuteDeleteAsync());
+        Assert.Equal(1, db.ArrCache.Where(e => e.Key.StartsWith("mov")).ExecuteDelete());
         // Ordering, paging and ToLower().Contains (history search).
-        Assert.Equal(["/music/A/One.flac", "/music/a/one.flac"],
+        Assert.Equal(["/music/A/One.flac"],
             await db.EncodeJobs.Where(j => j.SourcePath.ToLower().Contains("one")).OrderBy(j => j.SourcePath).Skip(0).Take(5).Select(j => j.SourcePath).ToListAsync());
         // §5.6 step 4: after explicit ids, new rows get the next one.
         db.History.Add(new HistoryEntry { Id = 500, Timestamp = DateTime.UtcNow });

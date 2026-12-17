@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>UPG-01/02: the upgrade candidates of an instance, and unmonitoring one.</summary>
-public sealed class UpgradeTests : IAsyncDisposable
+public sealed class UpgradeTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string SonarrCutoff = """
@@ -34,7 +34,10 @@ public sealed class UpgradeTests : IAsyncDisposable
             : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app, string url)
     {
