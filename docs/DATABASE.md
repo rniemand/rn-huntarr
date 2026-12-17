@@ -1,6 +1,6 @@
 # MariaDB storage — specification (`DB`)
 
-Status: **todo**. Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
+Status: **doing** (P1 done: go). Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
 
 ## 1. Goal
 
@@ -63,8 +63,8 @@ Read in `Program.cs` next to `CONFIG_DIR` / `PORT` (environment variables or any
 | `DB_CONNECTION_STRING` | A MySQL connector string, e.g. `Server=mariadb;Port=3306;Database=rnhuntarr;User=rnhuntarr;Password=…` | none |
 
 The connection string is parsed with `MySqlConnectionStringBuilder` to validate it (DB-02) and to name host/port in
-errors (DB-03). RnHuntarr adds `CharSet=utf8mb4` when it is missing and forces `UseAffectedRows=false` (the connector's
-default): the server then reports *matched* rows, which is what SQLite's `changes()` reports and what code reading
+errors (DB-03). `UseMariaDb` (P1, `Data/MariaDbHuntarrDb.cs`) sets `CharSet=utf8mb4` and `UseAffectedRows=false` (the
+connector's default) on every MariaDB connection: the server then reports *matched* rows, which is what SQLite's `changes()` reports and what code reading
 `ExecuteUpdateAsync`/`ExecuteDeleteAsync` counts (ENC-15's claim, `CancelAll`) expects. Everything else the user sets
 (SSL mode, timeouts) is passed through unchanged.
 
@@ -101,9 +101,8 @@ Hand-written `migrationBuilder.Sql(...)` data fix-ups must be written for each p
 
 Applied only in `MariaDbHuntarrDb.OnModelCreating`:
 
-- `modelBuilder.HasCharSet("utf8mb4")` and `UseCollation("utf8mb4_bin")` at model level, and on every string property
-  (P1 checks the Oracle provider honours model-level settings; if not, set them per column in the same loop that
-  snake-cases column names).
+- `UseCollation("utf8mb4_bin")` on the model and every table (P1: the collation implies the utf8mb4 charset; setting a
+  charset explicitly makes the provider generate migration code that doesn't compile, see §8).
 - Key and index string columns get a max length (InnoDB indexes up to 3072 bytes = 768 utf8mb4 characters per key):
 
 | Table | Column | Max | Why indexed |
@@ -115,13 +114,20 @@ Applied only in `MariaDbHuntarrDb.OnModelCreating`:
 | `health_hidden` | `key` | 255 | PK part |
 | `prowlarr_grabs` | `title` | 700 | index |
 
-  P1 confirms each value against the code that writes it (key formats like `movie/42`, `episodes/7`; health keys;
-  release titles) and adjusts. Every other string column stays unbounded (`longtext`) unless it already has a
+  P1 checked them against the code that writes them: cache keys are short (`movie/42`, `tracks/artist/7`), health
+  keys are a SHA-256 in hex (64), entity types are `episode`/`season`/`movie`/`album`-style words.
+  `MariaDbHuntarrDb.KeyLengths` holds them; a test fails when a key or index string has no length. Every other string column stays unbounded (`longtext`) unless it already has a
   `[StringLength]` / `HasMaxLength`, which carries over.
-- Guids are `char(36)`, `bool` is `tinyint(1)`, `DateTime`/`DateTimeOffset` are `datetime(6)`; enums stay `int`
-  (ArrApp keeps its existing string converter). P1 confirms what the provider actually generates.
-- `DateTime` precision drops from 100 ns (SQLite text) to 1 µs. P1 greps for equality comparisons against stored
-  timestamps (none known; `hourly_caps.hour_start` is hour-aligned).
+- Generated (P1): Guids `char(36)`, `bool` `tinyint(1)`, `DateTime` `datetime(6)`, `long` `bigint`, enums `int`
+  (ArrApp keeps its string converter).
+- Converters the Oracle provider needs (P1, each found by the round-trip test):
+  - `List<string>` (`trusted_proxies`, `schedules.days`, `notification_targets.events`): no primitive collections in the
+    provider → stored as the same JSON text SQLite holds, so the copy moves it unchanged.
+  - `DateTimeOffset` (`instances.deleted_at`): the provider drops the fraction of a second → stored as a UTC `DateTime`.
+  - `TimeOnly` / `DateOnly` (notification quiet hours, `schedules.last_fired_on`): the provider can't read them back
+    → stored through `TimeSpan` / `DateTime` in `time(6)` / `date` columns.
+- `DateTime` precision drops from 100 ns (SQLite text) to 1 µs. The only equality comparisons on stored timestamps
+  are on `hourly_caps.hour_start`, which is hour-aligned (P1 grep).
 
 ### 5.5 Startup sequence
 
@@ -220,6 +226,20 @@ if `max_allowed_packet` bites on a large `arr_cache.json` row, the error names i
 
 Decisions and deviations made while building go here.
 
+- **P1: go** (2026-12-17). `MySql.EntityFrameworkCore` 10.0.12 works on MariaDB 10.11.x and 11.4.13 once worked around:
+  every entity round-trips with all values intact (unicode and emoji, µs `DateTime` still UTC, JSON lists, 5 MB cache
+  rows), `list.Contains` (JSON_TABLE), case-sensitive `=`, matched-row counts from `ExecuteUpdateAsync` and identity
+  after explicit ids behave as on SQLite. Workarounds, all in `Data/MariaDbHuntarrDb.cs`:
+  - Migration lock: the provider runs `GET_LOCK('__EFMigrationsLock',-1)` and reads a BIGINT; MariaDB answers a
+    negative timeout with NULL and any answer as INT (even through `CAST … AS SIGNED`). A command interceptor rewrites it
+    to `COALESCE(GET_LOCK(…,31536000),0) + 9223372036854775807 * 0`. **Every MariaDB context must be configured with
+    `UseMariaDb(...)`**, never `UseMySQL` directly.
+  - No explicit charset on the model or tables: the provider's migration generator then emits calls to its own
+    internal/unimported `MySQL*BuilderExtensions`, which don't compile. The `utf8mb4_bin` collation sets the charset.
+  - The four converters in §5.4.
+- Removing a MariaDB migration with `dotnet ef migrations remove` needs a reachable server (it checks whether it was
+  applied); before it is committed, deleting its three files is simpler.
+
 ## 9. Review log
 
 Three review passes over this spec against the code before splitting it up. Gaps found and closed:
@@ -255,7 +275,7 @@ with `dotnet build` (no warnings) and `dotnet test` green (plus `RNH_MARIADB=1` 
 
 | Part | Delivers | Done when | Status |
 |------|----------|-----------|--------|
-| **P1** Provider spike + MariaDB model | `MySql.EntityFrameworkCore` package; `HuntarrDb` unsealed with the protected ctor; `MariaDbHuntarrDb` with §5.4; design-time factory; `Data/Migrations/MariaDb/…_Initial`; `Testcontainers.MariaDb` fixture gated by `RNH_MARIADB`; one gated smoke test: migrate an empty MariaDB, insert/read/update/delete one row of **every** entity (incl. a Guid, a `DateTime` that round-trips with the same value to the µs and `Kind = Utc`, a `DateTimeOffset`, an `ArrApp`, a 5 MB `arr_cache.json`), one `ExecuteUpdateAsync` whose returned count is checked, a `list.Contains(column)` query (EF 10 sends the list as JSON; MariaDB needs `JSON_TABLE`, 10.6+), one case-sensitive string lookup; `HasPendingModelChanges` test for both contexts (DB-13 part). | Smoke test green on `mariadb:11.4` and `10.11`; §5.4 types/lengths confirmed or corrected in this spec; **go/no-go recorded in §8**. | todo |
+| **P1** Provider spike + MariaDB model | `MySql.EntityFrameworkCore` package; `HuntarrDb` unsealed with the protected ctor; `MariaDbHuntarrDb` with §5.4; design-time factory; `Data/Migrations/MariaDb/…_Initial`; `Testcontainers.MariaDb` fixture gated by `RNH_MARIADB`; one gated smoke test: migrate an empty MariaDB, insert/read/update/delete one row of **every** entity (incl. a Guid, a `DateTime` that round-trips with the same value to the µs and `Kind = Utc`, a `DateTimeOffset`, an `ArrApp`, a 5 MB `arr_cache.json`), one `ExecuteUpdateAsync` whose returned count is checked, a `list.Contains(column)` query (EF 10 sends the list as JSON; MariaDB needs `JSON_TABLE`, 10.6+), one case-sensitive string lookup; `HasPendingModelChanges` test for both contexts (DB-13 part). | Smoke test green on `mariadb:11.4` and `10.11`; §5.4 types/lengths confirmed or corrected in this spec; **go/no-go recorded in §8**. | done |
 | **P2** Config, startup, fresh install | `DB_ENGINE` / `DB_CONNECTION_STRING` parsing and validation; wait-for-server; `Initialize()` split into migrate + seed; MariaDB registration; `password=` redaction; `database` in `/api/system/info` + UI. No copy yet: MariaDB starts empty. | Unit tests for DB-02 and DB-11; gated test: `TestApp` with `DB_ENGINE=mariadb` starts, runs setup, saves settings, restarts on the same database and keeps them; DB-12 shown in UI. | todo |
 | **P3** SQLite → MariaDB copy | `Data/SqliteImport.cs` (§5.6) wired into §5.5 step 3; pre-check; count verification; logging. | Gated tests: an SQLite file with rows in every table (incl. unicode, nulls, max-length values, ids with gaps) copies exactly, table by table; new rows get fresh ids; second start doesn't copy; non-empty target is left alone and the info line logged; an over-long value refuses the copy with the right message; a failure injected mid-copy leaves MariaDB empty and the next start succeeds; the SQLite file's bytes are unchanged after a copy from an up-to-date file. | todo |
 | **P4** Full suite on MariaDB + CI | `RNH_TEST_DB=mariadb` mode in `TestApp` (§7); SQLite-only tests skipped in that mode; CI `mariadb` job (matrix 10.11 / 11.4); every behavioural difference found is fixed in shared code and noted in §8. | Whole suite green on both images locally or in CI. | todo |

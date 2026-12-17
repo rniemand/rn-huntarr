@@ -1,0 +1,163 @@
+using System.Collections;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Data;
+using Testcontainers.MariaDb;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>Runs only with RNH_MARIADB=1: needs Docker. RNH_MARIADB_IMAGE picks the server (default mariadb:11.4).</summary>
+public sealed class MariaDbFactAttribute : FactAttribute
+{
+    public MariaDbFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("RNH_MARIADB") != "1") Skip = "Set RNH_MARIADB=1 to run against a MariaDB container.";
+    }
+}
+
+/// <summary>One MariaDB container for the whole test run (Testcontainers' reaper removes it); each test uses its own database.</summary>
+public static class MariaDb
+{
+    private static readonly Lazy<Task<MariaDbContainer>> Server = new(async () =>
+    {
+        var container = new MariaDbBuilder(Environment.GetEnvironmentVariable("RNH_MARIADB_IMAGE") is { Length: > 0 } image ? image : "mariadb:11.4")
+            .WithUsername("root") // creates a database per test
+            .Build();
+        await container.StartAsync();
+        return container;
+    });
+
+    /// <summary>A connection string to a database of that name (not created yet: migrations create it).</summary>
+    public static async Task<string> ConnectionString(string database) =>
+        new MySql.Data.MySqlClient.MySqlConnectionStringBuilder((await Server.Value).GetConnectionString()) { Database = database }.ConnectionString;
+
+    public static async Task<MariaDbHuntarrDb> Fresh(string name)
+    {
+        var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>()
+            .UseMariaDb(await ConnectionString($"rnh_{name}_{Guid.NewGuid():N}"[..40])).Options);
+        await db.Database.MigrateAsync();
+        return db;
+    }
+}
+
+public sealed class MariaDbTests
+{
+    [Fact]
+    public void Both_contexts_have_a_migration_for_every_model_change()
+    {
+        using var sqlite = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite("Data Source=:memory:").Options);
+        Assert.False(sqlite.Database.HasPendingModelChanges(), "Add a SQLite migration (docs/DATABASE.md §5.3).");
+        using var maria = new MariaDbDesignFactory().CreateDbContext([]);
+        Assert.False(maria.Database.HasPendingModelChanges(), "Add a MariaDB migration (docs/DATABASE.md §5.3).");
+    }
+
+    [Fact]
+    public void Key_and_index_strings_have_a_length_on_MariaDb()
+    {
+        using var maria = new MariaDbDesignFactory().CreateDbContext([]);
+        var unbounded = maria.Model.GetEntityTypes()
+            .SelectMany(e => e.GetKeys().SelectMany(k => k.Properties).Concat(e.GetIndexes().SelectMany(i => i.Properties)))
+            .Where(p => p.ClrType == typeof(string) && p.GetMaxLength() is null)
+            .Select(p => $"{p.DeclaringType.ClrType.Name}.{p.Name}").Distinct();
+        Assert.Empty(unbounded); // DB-06: add it to MariaDbHuntarrDb.KeyLengths
+    }
+
+    /// <summary>
+    /// P1 go/no-go: every entity round-trips through MariaDB with every property intact: unicode, the longest key values,
+    /// a DateTime to the µs (still UTC), DateTimeOffset, DateOnly, TimeOnly, enums, ArrApp, the JSON lists.
+    /// </summary>
+    [MariaDbFact]
+    public async Task Every_entity_round_trips()
+    {
+        await using var db = await MariaDb.Fresh("roundtrip");
+        var types = db.Model.GetEntityTypes().ToList();
+        var rows = types.ToDictionary(t => t, Sample);
+        foreach (var row in rows.Values) db.Add(row);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        foreach (var (type, row) in rows)
+        {
+            var read = Assert.Single(await Query(db, type.ClrType));
+            foreach (var p in type.GetProperties().Where(p => p.PropertyInfo is not null))
+                Assert.True(Same(p.PropertyInfo!.GetValue(row), p.PropertyInfo.GetValue(read)),
+                    $"{type.ClrType.Name}.{p.Name}: wrote {p.PropertyInfo.GetValue(row)}, read {p.PropertyInfo.GetValue(read)}");
+        }
+        var job = await db.EncodeJobs.SingleAsync();
+        Assert.Equal(DateTimeKind.Utc, job.CreatedAt.Kind);
+    }
+
+    [MariaDbFact]
+    public async Task Queries_behave_as_on_SQLite()
+    {
+        await using var db = await MariaDb.Fresh("queries");
+        var instance = Guid.NewGuid();
+        db.EncodeJobs.AddRange(new EncodeJob { InstanceId = instance, SourcePath = "/music/A/One.flac", TrackFileId = 1, CreatedAt = DateTime.UtcNow },
+            new EncodeJob { InstanceId = instance, SourcePath = "/music/a/one.flac", TrackFileId = 2, CreatedAt = DateTime.UtcNow });
+        db.ArrCache.Add(new ArrCacheEntry { InstanceId = instance, Key = "movies", Json = new string('x', 5 * 1024 * 1024) });
+        await db.SaveChangesAsync();
+
+        // D6: = is case-sensitive, like SQLite (paths).
+        Assert.Equal(1, await db.EncodeJobs.CountAsync(j => j.SourcePath == "/music/A/One.flac"));
+        // EF 10 sends the list as JSON (JSON_TABLE on MariaDB).
+        List<string> paths = ["/music/a/one.flac", "/nope"];
+        List<int> ids = [1, 2, 3];
+        Assert.Equal(2, await db.EncodeJobs.CountAsync(j => paths.Contains(j.SourcePath) || ids.Contains(j.TrackFileId)));
+        Assert.Equal(1, await db.EncodeJobs.CountAsync(j => paths.Contains(j.SourcePath)));
+        // ENC-15's claim relies on the count of rows the update matched.
+        Assert.Equal(1, await db.EncodeJobs.Where(j => j.TrackFileId == 1 && j.Status == EncodeStatus.Queued)
+            .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running)));
+        Assert.Equal(0, await db.EncodeJobs.Where(j => j.TrackFileId == 1 && j.Status == EncodeStatus.Queued)
+            .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running)));
+        Assert.Equal(5 * 1024 * 1024, (await db.ArrCache.AsNoTracking().SingleAsync()).Json.Length);
+        // Ordering, paging and ToLower().Contains (history search).
+        Assert.Equal(["/music/A/One.flac", "/music/a/one.flac"],
+            await db.EncodeJobs.Where(j => j.SourcePath.ToLower().Contains("one")).OrderBy(j => j.SourcePath).Skip(0).Take(5).Select(j => j.SourcePath).ToListAsync());
+        // §5.6 step 4: after explicit ids, new rows get the next one.
+        db.History.Add(new HistoryEntry { Id = 500, Timestamp = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var next = new HistoryEntry { Timestamp = DateTime.UtcNow };
+        db.History.Add(next);
+        await db.SaveChangesAsync();
+        Assert.Equal(501, next.Id);
+    }
+
+    private static Task<List<object>> Query(DbContext db, Type type) =>
+        (Task<List<object>>)typeof(MariaDbTests).GetMethod(nameof(QueryOf), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .MakeGenericMethod(type).Invoke(null, [db])!;
+
+    private static async Task<List<object>> QueryOf<T>(DbContext db) where T : class => [.. await db.Set<T>().AsNoTracking().ToListAsync()];
+
+    /// <summary>An entity with every mapped property set to a value that would show a lossy round trip.</summary>
+    private static object Sample(Microsoft.EntityFrameworkCore.Metadata.IEntityType type)
+    {
+        var row = Activator.CreateInstance(type.ClrType)!;
+        foreach (var p in type.GetProperties().Where(p => p.PropertyInfo is { CanWrite: true }))
+        {
+            if (p.ValueGenerated != Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.Never && p.IsPrimaryKey() && p.ClrType == typeof(long)) continue;
+            var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
+            object? value = t switch
+            {
+                _ when t == typeof(string) => p.GetMaxLength() is { } max ? new string('é', Math.Min(max, 300) - 2) + "😀" : "Ünïcödé 😀 'quote' \"dq\" \\ back",
+                _ when t == typeof(Guid) => Guid.NewGuid(),
+                _ when t == typeof(int) => p.IsPrimaryKey() ? 1 : 123456,
+                _ when t == typeof(long) => 9_000_000_000L,
+                _ when t == typeof(bool) => true,
+                _ when t == typeof(double) => 1.5,
+                _ when t == typeof(DateTime) => new DateTime(2026, 12, 17, 13, 45, 12, DateTimeKind.Utc).AddTicks(1234560),
+                _ when t == typeof(DateTimeOffset) => new DateTimeOffset(2026, 12, 17, 13, 45, 12, TimeSpan.Zero).AddTicks(1234560),
+                _ when t == typeof(DateOnly) => new DateOnly(2026, 12, 17),
+                _ when t == typeof(TimeOnly) => new TimeOnly(22, 30, 15),
+                _ when t == typeof(ArrApp) => ArrApp.Radarr,
+                _ when t.IsEnum => Enum.GetValues(t).GetValue(Enum.GetValues(t).Length - 1),
+                _ when t == typeof(List<string>) => new List<string> { "monday", "ü" },
+                _ => throw new InvalidOperationException($"No sample for {type.ClrType.Name}.{p.Name} ({t})"),
+            };
+            p.PropertyInfo!.SetValue(row, value);
+        }
+        return row;
+    }
+
+    private static bool Same(object? a, object? b) => a is IEnumerable x and not string && b is IEnumerable y
+        ? x.Cast<object>().SequenceEqual(y.Cast<object>())
+        : Equals(a, b);
+}

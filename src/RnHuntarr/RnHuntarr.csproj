@@ -17,6 +17,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageReference Include="MySql.EntityFrameworkCore" Version="10.0.12" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <!-- Serilog 11 pulls System.Text.Json 11.0.0 (GHSA-jhxf-6qff-p2jg); pin the patched version. -->
