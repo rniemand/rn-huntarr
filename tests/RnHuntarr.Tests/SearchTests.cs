@@ -19,6 +19,7 @@ public sealed class SearchTests : IAsyncLifetime
         {
             "series" => Json("""[{"id": 7, "title": "Firefly", "year": 2002, "titleSlug": "firefly"}, {"id": 8, "title": "Dark", "year": 2017}]"""),
             "episode?seriesId=7" => Json("""[{"seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "title": "Serenity"}, {"seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "The Train Job"}]"""),
+            "episodefile?seriesId=7" or "episodefile?seriesId=8" => Json("[]"),
             "episode?seriesId=8" => Json("""[{"seriesId": 8, "seasonNumber": 1, "episodeNumber": 1, "title": "Secrets"}, {"seriesId": 8, "seasonNumber": 1, "episodeNumber": 2, "title": null}]"""),
             "movie" => Json("""[{"id": 3, "title": "Serenity", "year": 2005, "titleSlug": "serenity-2005"}, {"id": 4, "title": "Dark City", "year": 1998}]"""),
             "artist" => Json("""[{"id": 2, "artistName": "Portishead", "foreignArtistId": "p-1"}]"""),
@@ -41,9 +42,9 @@ public sealed class SearchTests : IAsyncLifetime
         return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
     }
 
-    private async Task<JsonArray> Search(string q)
+    private async Task<JsonArray> Search(string q, string options = "")
     {
-        using var res = await _http.GetAsync($"/api/search?q={Uri.EscapeDataString(q)}");
+        using var res = await _http.GetAsync($"/api/search?q={Uri.EscapeDataString(q)}{options}");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         return JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray();
     }
@@ -88,6 +89,32 @@ public sealed class SearchTests : IAsyncLifetime
         // both libraries read once: the failed one is not asked again on the next keystroke
         Assert.Equal(1, _app.Arr.Requests.Count(r => r.Url.EndsWith("/series")));
         Assert.Equal(1, _app.Arr.Requests.Count(r => r.Url.EndsWith("/movie")));
+    }
+
+    [Fact]
+    public async Task Searches_one_library_and_leaves_out_episodes_and_tracks_when_asked()
+    {
+        await Create("sonarr");
+        await Create("radarr");
+        await Create("lidarr");
+
+        // LIB-44: titles only builds no deep part, so no per-show or per-artist reads
+        Assert.Equal(["Dark", "Dark City"], (await Search("dark", "&deep=false")).Select(h => h!["title"]!.GetValue<string>()));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("episode?") || r.Url.Contains("track?"));
+        Assert.Equal(["Dark City"], (await Search("dark", "&deep=false&library=radarr")).Select(h => h!["title"]!.GetValue<string>()));
+        Assert.Equal(["Dark Train"], (await Search("dark", "&library=lidarr")).Select(h => h!["title"]!.GetValue<string>()).Where(t => t != "Dummy"));
+        using var bad = await _http.GetAsync("/api/search?q=dark&library=readarr");
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reads_through_the_library_cache()
+    {
+        var radarr = await Create("radarr");
+        using (var page = await _http.GetAsync($"/api/instances/{radarr}/movies")) Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+
+        Assert.Equal("Serenity", (await Search("serenity"))[0]!["title"]!.GetValue<string>());
+        Assert.Equal(1, _app.Arr.Requests.Count(r => r.Url.EndsWith("/movie"))); // LIB-44: the library page's entry, not a second read
     }
 
     [Theory]

@@ -154,14 +154,14 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
         var instance = await Db().Instances.AsNoTracking().SingleAsync(i => i.Id == id);
         var general = await Db().GeneralSettings.AsNoTracking().SingleAsync();
         var index = _app.Services.GetRequiredService<SearchIndex>();
-        var first = index.For(instance, general);
+        var first = index.For(instance, general, Cache, false);
 
         await Cache.Invalidate(id, "movie/5");
-        Assert.Same(first, index.For(instance, general)); // one movie: the list is unchanged
+        Assert.Same(first, index.For(instance, general, Cache, false)); // one movie: the list is unchanged
         await Cache.Invalidate(id, "movies");
-        var second = index.For(instance, general);
+        var second = index.For(instance, general, Cache, false);
         Assert.NotSame(first, second);
         await Cache.InvalidatePrefix(id, "movie");
-        Assert.NotSame(second, index.For(instance, general));
+        Assert.NotSame(second, index.For(instance, general, Cache, false));
     }
 }

@@ -9,6 +9,39 @@
   interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null }
   const icons = { sonarr: tv, radarr: film, lidarr: music };
 
+  // LIB-44: which libraries to search, and whether episodes and tracks (the slow part) are included; both kept in this browser.
+  const scopes = [
+    { id: '', label: 'All', placeholder: 'Search shows, episodes, movies, artists, albums, tracks…', deep: 'episodes and tracks' },
+    { id: 'sonarr', label: 'TV', placeholder: 'Search shows and episodes…', deep: 'episodes' },
+    { id: 'radarr', label: 'Movies', placeholder: 'Search movies…', deep: '' },
+    { id: 'lidarr', label: 'Music', placeholder: 'Search artists, albums, tracks…', deep: 'tracks' },
+  ] as const;
+  type Scope = (typeof scopes)[number]['id'];
+  const scopeKey = 'rn-huntarr.search.library';
+  const deepKey = 'rn-huntarr.search.deep';
+  let scope = $state<Scope>(scopes.some((s) => s.id === localStorage.getItem(scopeKey)) ? (localStorage.getItem(scopeKey) as Scope) : '');
+  let deep = $state(localStorage.getItem(deepKey) !== 'false');
+  const current = $derived(scopes.find((s) => s.id === scope)!);
+  const params = $derived(`${scope ? `&library=${scope}` : ''}${deep ? '' : '&deep=false'}`);
+
+  function setScope(id: Scope) {
+    scope = id;
+    localStorage.setItem(scopeKey, id);
+    changed();
+  }
+
+  function setDeep(on: boolean) {
+    deep = on;
+    localStorage.setItem(deepKey, String(on));
+    changed();
+  }
+
+  function changed() {
+    get(`/api/search?q=${params}`).catch(() => {}); // warms the newly chosen libraries
+    search();
+    input?.focus();
+  }
+
   let dialog: HTMLDialogElement;
   let input = $state<HTMLInputElement>();
   let query = $state('');
@@ -26,7 +59,7 @@
     error = '';
     dialog.showModal();
     input?.focus();
-    get('/api/search').catch(() => {}); // builds the indexes while the user types
+    get(`/api/search?q=${params}`).catch(() => {}); // builds the indexes while the user types
   }
 
   function onkey(e: KeyboardEvent) {
@@ -49,7 +82,7 @@
     loading = true;
     timer = setTimeout(async () => {
       try {
-        const found = await get<Hit[]>(`/api/search?q=${encodeURIComponent(q)}`);
+        const found = await get<Hit[]>(`/api/search?q=${encodeURIComponent(q)}${params}`);
         if (mine !== seq) return; // a newer query is on its way
         hits = found;
         selected = 0;
@@ -85,9 +118,26 @@
 <dialog class="global-search" bind:this={dialog} aria-label="Search libraries" onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="box">
     <div class="field">
-      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder="Search shows, episodes, movies, artists, albums, tracks…"
+      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder={current.placeholder}
         aria-label="Search" aria-controls="global-search-results" aria-activedescendant={hits.length ? `global-search-${selected}` : undefined} autocomplete="off" />
       <button type="button" class="link cancel" onclick={() => dialog.close()}>Cancel</button>
+    </div>
+    <div class="options">
+      <div class="scopes" role="radiogroup" aria-label="Libraries">
+        {#each scopes as s (s.id)}
+          <label class:on={scope === s.id}>
+            <input type="radio" name="global-search-scope" value={s.id} checked={scope === s.id} onchange={() => setScope(s.id)} />
+            {#if s.id}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons[s.id]}")`}></span>{/if}
+            {s.label}
+          </label>
+        {/each}
+      </div>
+      {#if current.deep}
+        <label class="check deep" title="Off: titles only, which is quicker">
+          <input type="checkbox" checked={deep} onchange={(e) => setDeep(e.currentTarget.checked)} />
+          Include {current.deep}
+        </label>
+      {/if}
     </div>
     {#if error}
       <p class="error status">{error}</p>
@@ -122,6 +172,16 @@
   .field { display: flex; align-items: center; gap: 0.5rem; padding-right: 1rem; border-bottom: 1px solid var(--border); }
   input { flex: 1; min-width: 0; border: none; border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
   input:focus { outline: none; box-shadow: none; }
+  .options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.5rem 1rem; border-bottom: 1px solid var(--border); }
+  .scopes { display: flex; gap: 0.25rem; }
+  .scopes label { display: inline-flex; flex-direction: row; align-items: center; color: var(--text); gap: 0.35rem; padding: 0.25rem 0.7rem; border: 1px solid var(--border);
+    border-radius: 999px; font-size: 0.85rem; cursor: pointer; user-select: none; }
+  .scopes label:hover { background: var(--hover); }
+  .scopes label.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .scopes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .scopes input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .scopes .icon { width: 0.9rem; height: 0.9rem; }
+  .deep { margin-left: auto; font-size: 0.85rem; color: var(--muted); }
   .status { margin: 0; padding: 0.75rem 1rem; }
   ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60dvh; overflow-y: auto; }
   ul:empty { display: none; }

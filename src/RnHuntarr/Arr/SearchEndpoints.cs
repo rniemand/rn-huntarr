@@ -8,43 +8,43 @@ namespace RnHuntarr.Arr;
 public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName, string Kind, string Title, string? Subtitle,
     string Path, string? Link, int Score = 0);
 
-// The fields the index needs that the library records leave out.
-public sealed record SearchEpisode(int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title);
-public sealed record SearchAlbum(int Id, int ArtistId, string Title, string? ForeignAlbumId);
-public sealed record SearchTrack(int AlbumId, string? Title);
-
-/// <summary>LIB-26: every Sonarr show and episode, Radarr movie and Lidarr artist, album and track, kept per instance for a while
-/// because Sonarr and Lidarr list episodes and tracks only per show / artist.</summary>
+/// <summary>LIB-26: every Sonarr show and episode, Radarr movie and Lidarr artist, album and track, kept per instance for a while.
+/// LIB-44: read through the library cache (CACHE-01), so a show or artist already cached costs no *arr call, and split in two
+/// parts per instance: titles (shows, movies, artists, albums) and the slower deep part (episodes, tracks), built only when asked.</summary>
 public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogger<SearchIndex> log)
 {
-    // A whole-library snapshot refreshed every 10 minutes, and dropped whenever the library cache invalidates a list (CACHE-12).
+    // A snapshot refreshed every 10 minutes, and dropped whenever the library cache invalidates a list (CACHE-12).
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FailedTtl = TimeSpan.FromMinutes(1); // an instance that is down is not asked again on every keystroke
-    private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, Task<List<SearchHit>> Hits)> _cache = new();
+    private readonly ConcurrentDictionary<(Guid, bool Deep), (DateTimeOffset At, Task<List<SearchHit>> Hits)> _cache = new();
 
     /// <summary>CACHE-12: the next search rebuilds this instance's snapshot (every instance's when null).</summary>
     public void Drop(Guid? instanceId)
     {
-        if (instanceId is { } id) _cache.TryRemove(id, out _); else _cache.Clear();
+        if (instanceId is not { } id) _cache.Clear();
+        else foreach (var deep in new[] { false, true }) _cache.TryRemove((id, deep), out _);
     }
 
-    public Task<List<SearchHit>> For(Instance instance, GeneralSettings general)
+    public Task<List<SearchHit>> For(Instance instance, GeneralSettings general, ArrCache cache, bool deep)
     {
         var now = clock.GetUtcNow();
-        var entry = _cache.AddOrUpdate(instance.Id, _ => (now, Build(instance, general)),
-            (_, old) => now - old.At < (old.Hits.IsFaulted ? FailedTtl : Ttl) ? old : (now, Build(instance, general)));
+        var entry = _cache.AddOrUpdate((instance.Id, deep), _ => (now, Build(instance, general, cache, deep)),
+            (_, old) => now - old.At < (old.Hits.IsFaulted ? FailedTtl : Ttl) ? old : (now, Build(instance, general, cache, deep)));
         return entry.Hits;
     }
 
-    private async Task<List<SearchHit>> Build(Instance i, GeneralSettings general)
+    private async Task<List<SearchHit>> Build(Instance i, GeneralSettings general, ArrCache cache, bool deep)
     {
         // Not the request's token: a closed dialog must not cancel a build other searches wait on.
         var ct = CancellationToken.None;
         var client = arr.Create(i, general);
         var url = i.ApiUrl.TrimEnd('/');
+        // The library pages' own cache entries, so search and pages share one copy (and a stale one is still good enough to search).
+        async Task<T> Cached<T>(string key, string path) => (await cache.Get(i, key, false, t => client.Get<T>(path, t), ct)).Value;
         string? Link(string page, string? key) => key is { Length: > 0 } ? $"{url}/{page}/{Uri.EscapeDataString(key)}" : null;
         SearchHit Hit(string kind, string title, string? subtitle, string path, string? link) =>
             new(i.App, i.Id, i.Name, kind, title, subtitle, $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}{path}", link);
+        if (deep) await For(i, general, cache, false); // the lists it needs are then in the cache; asked of the *arr once
         var hits = new ConcurrentBag<SearchHit>();
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct };
         try
@@ -52,33 +52,48 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
             switch (i.App)
             {
                 case ArrApp.Sonarr:
-                    var series = await client.Get<List<SonarrSeries>>("series", ct);
-                    foreach (var s in series) hits.Add(Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug)));
-                    await Parallel.ForEachAsync(series, parallel, async (s, token) =>
-                    {
-                        foreach (var e in await client.Get<List<SearchEpisode>>($"episode?seriesId={s.Id}", token))
-                            if (!string.IsNullOrWhiteSpace(e.Title))
-                                hits.Add(Hit("Episode", e.Title, $"{s.Title} · S{e.SeasonNumber:00}E{e.EpisodeNumber:00}",
-                                    $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug)));
-                    });
+                    var series = await Cached<List<SonarrSeries>>("series", "series");
+                    if (!deep)
+                        foreach (var s in series) hits.Add(Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug)));
+                    else
+                        await Parallel.ForEachAsync(series, parallel, async (s, token) =>
+                        {
+                            var episodes = await cache.Get(i, $"episodes/{s.Id}", false, async t =>
+                            {
+                                var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={s.Id}", t);
+                                var files = client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={s.Id}", t);
+                                return new SonarrEpisodesIn(await episodes, await files);
+                            }, token);
+                            foreach (var e in episodes.Value.Episodes)
+                                if (!string.IsNullOrWhiteSpace(e.Title))
+                                    hits.Add(Hit("Episode", e.Title, $"{s.Title} · S{e.SeasonNumber:00}E{e.EpisodeNumber:00}",
+                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug)));
+                        });
                     break;
                 case ArrApp.Radarr:
-                    foreach (var m in await client.Get<List<RadarrMovieIn>>("movie", ct))
-                        hits.Add(Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug)));
+                    if (!deep)
+                        foreach (var m in await Cached<List<RadarrMovieIn>>("movies", "movie"))
+                            hits.Add(Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug)));
                     break;
                 case ArrApp.Lidarr:
-                    var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).ToDictionary(a => a.Id);
-                    var albums = (await client.Get<List<SearchAlbum>>("album", ct)).ToDictionary(a => a.Id);
-                    foreach (var a in artists.Values) hits.Add(Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId)));
-                    foreach (var a in albums.Values)
-                        hits.Add(Hit("Album", a.Title, artists.GetValueOrDefault(a.ArtistId)?.ArtistName, $"/{a.ArtistId}/{a.Id}", Link("album", a.ForeignAlbumId)));
-                    await Parallel.ForEachAsync(artists.Values, parallel, async (artist, token) =>
+                    var artists = (await Cached<List<LidarrArtist>>("artists", "artist")).ToDictionary(a => a.Id);
+                    var albums = (await Cached<List<LidarrAlbum>>("albums", "album")).ToDictionary(a => a.Id);
+                    if (!deep)
                     {
-                        foreach (var t in await client.Get<List<SearchTrack>>($"track?artistId={artist.Id}", token))
-                            if (!string.IsNullOrWhiteSpace(t.Title) && albums.TryGetValue(t.AlbumId, out var album))
-                                hits.Add(Hit("Track", t.Title, $"{artist.ArtistName} · {album.Title}", $"/{artist.Id}/{album.Id}",
-                                    Link("album", album.ForeignAlbumId)));
-                    });
+                        foreach (var a in artists.Values) hits.Add(Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId)));
+                        foreach (var a in albums.Values)
+                            hits.Add(Hit("Album", a.Title, artists.GetValueOrDefault(a.ArtistId)?.ArtistName, $"/{a.ArtistId}/{a.Id}", Link("album", a.ForeignAlbumId)));
+                    }
+                    else
+                        await Parallel.ForEachAsync(artists.Values, parallel, async (artist, token) =>
+                        {
+                            var tracks = await cache.Get(i, $"tracks/artist/{artist.Id}", false,
+                                t => client.Get<List<LidarrTrack>>($"track?artistId={artist.Id}", t), token);
+                            foreach (var t in tracks.Value)
+                                if (!string.IsNullOrWhiteSpace(t.Title) && albums.TryGetValue(t.AlbumId, out var album))
+                                    hits.Add(Hit("Track", t.Title, $"{artist.ArtistName} · {album.Title}", $"/{artist.Id}/{album.Id}",
+                                        Link("album", album.ForeignAlbumId)));
+                        });
                     break;
             }
         }
@@ -117,22 +132,24 @@ public static class SearchEndpoints
     public static void MapSearchEndpoints(this IEndpointRouteBuilder app)
     {
         // LIB-26: an empty q only warms the indexes (the dialog sends one on opening) and returns [].
-        app.MapGet("/api/search", async (string? q, HuntarrDb db, SearchIndex index, CancellationToken ct) =>
+        // LIB-44: library (sonarr, radarr or lidarr) searches only that kind of library; deep=false leaves out episodes and tracks.
+        app.MapGet("/api/search", async (string? q, string? library, bool? deep, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
+            ArrApp[] all = [ArrApp.Sonarr, ArrApp.Radarr, ArrApp.Lidarr];
+            if (library is { Length: > 0 } && !all.Any(a => a.ToString().Equals(library, StringComparison.OrdinalIgnoreCase)))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["library"] = ["library must be sonarr, radarr or lidarr."] });
+            var apps = all.Where(a => library is not { Length: > 0 } || a.ToString().Equals(library, StringComparison.OrdinalIgnoreCase)).ToArray();
             var instances = await db.Instances.AsNoTracking()
-                .Where(i => i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != ""
-                    && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr || i.App == ArrApp.Lidarr))
+                .Where(i => i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "" && apps.Contains(i.App))
                 .ToListAsync(ct);
             var general = await db.GeneralSettings.SingleAsync(ct);
-            var builds = instances.Select(i => index.For(i, general)).ToList();
+            var builds = instances.Select(i => index.For(i, general, cache, false))
+                .Concat(deep == false ? [] : instances.Select(i => index.For(i, general, cache, true))).ToList();
             if (string.IsNullOrWhiteSpace(q)) return Results.Ok(Array.Empty<SearchHit>());
-            var all = new List<SearchHit>();
-            foreach (var build in builds)
-            {
-                try { all.AddRange(await build.WaitAsync(TimeSpan.FromSeconds(5), ct)); } // a slow instance keeps building for the next search
-                catch (Exception) when (!ct.IsCancellationRequested) { } // logged by the index (or still building); search the others
-            }
-            return Results.Ok(all
+            // One 5 s wait for them all: a slow part keeps building for the next search; a failed one is logged by the index.
+            await Task.WhenAny(Task.WhenAll(builds), Task.Delay(TimeSpan.FromSeconds(5), ct));
+            ct.ThrowIfCancellationRequested();
+            return Results.Ok(builds.Where(b => b.IsCompletedSuccessfully).SelectMany(b => b.Result)
                 .Select(h => h with { Score = SearchIndex.Score(q, h.Title, h.Subtitle) })
                 .Where(h => h.Score > 0)
                 .OrderByDescending(h => h.Score).ThenBy(h => SearchIndex.Rank(h.Kind)).ThenBy(h => h.Title, StringComparer.OrdinalIgnoreCase)
