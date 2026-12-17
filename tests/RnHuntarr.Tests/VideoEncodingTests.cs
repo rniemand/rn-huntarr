@@ -201,6 +201,27 @@ public sealed class VideoEncodingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Parallel_video_encoders_work_past_a_long_file()
+    {
+        using (var many = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_parallel = 5 }))) // VENC-17: 1–4
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, many.StatusCode);
+            Assert.Contains("video_parallel", await many.Content.ReadAsStringAsync());
+        }
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_parallel = 2 });
+
+        await Post($"/api/instances/{id}/series/7/seasons/2/encode"); // "slow": holds one lane until cancelled
+        await Post($"/api/instances/{id}/series/7/seasons/1/encode");
+        var q = await Until(q => q["queued"]!.GetValue<int>() == 0 && q["recent"]!.AsArray().Count == 2);
+
+        Assert.Equal(1, q["running"]!.GetValue<int>());
+        Assert.True(File.Exists(Tv("Season 1/Show - S01E01.mkv")));
+        Assert.True(File.Exists(Tv("Season 1/Show - S01E02.mkv")));
+        await Post("/api/encoding/cancel");
+        await Until(q => q["running"]!.GetValue<int>() == 0);
+    }
+
+    [Fact]
     public async Task Refuses_while_off_or_with_a_preset_HandBrake_lacks()
     {
         var id = await Instance("sonarr", new { });

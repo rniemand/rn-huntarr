@@ -163,7 +163,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         public readonly ArrApp[] Apps = apps;
         /// <summary>Shared by the lanes of one kind (ENC-15: several audio lanes).</summary>
         public readonly Tally Tally = tally;
-        /// <summary>ENC-15: this audio lane runs only while the setting allows at least <c>Index + 1</c> at once.</summary>
+        /// <summary>ENC-15 / VENC-17: this lane runs only while its kind's setting allows at least <c>Index + 1</c> at once.</summary>
         public readonly int Index = index;
         public readonly SemaphoreSlim Wake = new(0);
         public readonly Lock Gate = new();
@@ -193,15 +193,15 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// <summary>NOTIFY-04: since the lanes of one kind last ran dry, for encode_finished; under its own lock.</summary>
     private sealed class Tally { public int Encoded, Failed; public long Saved; }
 
-    /// <summary>ENC-15: one audio lane per allowed parallel encode (Settings caps it at 8); video stays one lane.</summary>
-    private readonly Lane[] _audio = AudioLanes(new Tally());
-    private static Lane[] AudioLanes(Tally tally) => [.. Enumerable.Range(0, 8).Select(i => new Lane([ArrApp.Lidarr], tally, i))];
-    private readonly Lane _video = new([ArrApp.Sonarr, ArrApp.Radarr], new Tally());
-    private Lane[] Lanes => [.. _audio, _video];
+    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 8, video at 4).</summary>
+    private readonly Lane[] _audio = Kind([ArrApp.Lidarr], 8);
+    private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 4);
+    private static Lane[] Kind(ArrApp[] apps, int n) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i))]; }
+    private Lane[] Lanes => [.. _audio, .. _video];
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
 
     /// <summary>ENC-10: how far a file encoding now is, 0–1 (the audio one first); null when nothing is encoding or its length is unknown.</summary>
-    public double? Progress => _audio.Select(l => l.Progress).FirstOrDefault(p => p is not null) ?? _video.Progress;
+    public double? Progress => Lanes.Select(l => l.Progress).FirstOrDefault(p => p is not null);
 
     /// <summary>ENC-10 / VENC-10: how far this file is, when it's encoding now.</summary>
     public double? ProgressOf(long jobId) => Lanes.Select(l => l.ProgressOf(jobId)).FirstOrDefault(p => p is not null);
@@ -406,7 +406,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-        if (lane.Index >= settings.EncodingParallel) return false; // ENC-15: a spare audio lane
+        if (lane.Index >= (lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) return false; // ENC-15 / VENC-17: a spare lane
         List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled), (ArrApp.Sonarr, settings.VideoEncodingSonarr),
             (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => a.Item2 && lane.Apps.Contains(a.Item1)).Select(a => a.Item1)];
         var job = apps.Count > 0 && !Paused
@@ -429,7 +429,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             return false;
         }
 
-        // ENC-15: claimed in one statement, so two audio lanes never take the same file; lost it → look again.
+        // ENC-15: claimed in one statement, so two lanes never take the same file; lost it → look again.
         if (await db.EncodeJobs.Where(j => j.Id == job.Id && j.Status == EncodeStatus.Queued)
                 .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running), ct) == 0)
             return true;
