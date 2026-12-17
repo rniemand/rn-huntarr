@@ -42,6 +42,7 @@
     video_all_audio: boolean;
     video_all_subtitles: boolean;
     video_keep_smaller: boolean;
+    video_parallel: number;
     video_auto_sonarr: boolean;
     video_auto_radarr: boolean;
     video_arr_path_sonarr: string;
@@ -116,7 +117,7 @@
       help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
     // ENC-15
     { key: 'encoding_parallel', label: 'Parallel audio encoders', type: 'int', min: 1, max: 8,
-      help: 'How many music files are encoded at the same time (1–8). Each one uses about one CPU core. Video encoding still runs one file at a time.' },
+      help: 'How many music files are encoded at the same time (1–8). Each one uses about one CPU core. Video has its own setting.' },
   ];
   get<EncodingStatus>('/api/encoding/status').then((s) => (encodingStatus = s)).catch(() => {});
 
@@ -132,7 +133,7 @@
     ['tmdb_api_key', 'discover'],
     ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'video_encoding_sonarr', 'video_preset_sonarr',
       'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
-      'video_keep_smaller', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
+      'video_keep_smaller', 'video_parallel', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
       'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
     ...stateful.map((f) => [f.key, 'state']),
     ...notify.map((f) => [f.key, 'notifications']),
@@ -202,6 +203,9 @@
       help: 'Keep every subtitle track, never burned into the picture. MP4 can\'t hold picture subtitles (Blu-ray PGS): use an MKV preset to keep those.' },
     { key: 'video_keep_smaller', label: 'Keep only if smaller', type: 'bool',
       help: 'Discard an encode that comes out no smaller than the original (the file is marked Skipped, and isn\'t queued again with the same preset).' },
+    // VENC-17
+    { key: 'video_parallel', label: 'Parallel video encoders', type: 'int', min: 1, max: 4,
+      help: 'How many Sonarr and Radarr files are encoded at the same time (1–4). HandBrake already uses every CPU core for one file, so more mostly helps with a GPU preset.' },
   ];
 
   // VENC-14: encoded copies whose original is gone (upgraded, renamed or deleted in Sonarr or Radarr).

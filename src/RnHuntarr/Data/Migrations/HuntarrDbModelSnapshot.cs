@@ -487,6 +487,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("video_local_path_sonarr");
 
+                    b.Property<int>("VideoParallel")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_parallel");
+
                     b.Property<string>("VideoPresetRadarr")
                         .IsRequired()
                         .HasMaxLength(200)

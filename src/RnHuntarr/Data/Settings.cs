@@ -84,6 +84,8 @@ public sealed class GeneralSettings : IValidatableObject
     public bool VideoAllSubtitles { get; set; } = true;
     /// <summary>VENC-11: discard an encode that came out no smaller than its original.</summary>
     public bool VideoKeepSmaller { get; set; } = true;
+    /// <summary>VENC-17: how many Sonarr and Radarr files encode at once.</summary>
+    [Range(1, 4, ErrorMessage = RangeMsg)] public int VideoParallel { get; set; } = 1;
     /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>
     public bool VideoAutoSonarr { get; set; }
     public bool VideoAutoRadarr { get; set; }
