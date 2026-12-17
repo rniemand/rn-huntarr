@@ -54,9 +54,9 @@
 </div>
 
 <style>
-  .home-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
+  .home-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
   [role='tab'] {
-    display: flex; align-items: center; gap: 0.55rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.55rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted);
     transition: color var(--ease), border-color var(--ease), background var(--ease);
   }
@@ -66,7 +66,7 @@
     background: color-mix(in srgb, var(--accent) 14%, var(--panel)); box-shadow: inset 0 -2px 0 var(--accent);
   }
   .dim { opacity: 0.55; }
-  .tile { position: relative; display: grid; }
+  .tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); } /* minmax: the tile may shrink below its contents, so it never spills into the next one */
   .linked { padding-right: 2rem; }
   .open { position: absolute; top: 50%; right: 0.4rem; transform: translateY(-50%); display: grid; place-items: center; width: 1.6rem; height: 1.6rem;
     border-radius: var(--radius-sm); color: var(--muted); transition: color var(--ease), background var(--ease); }
