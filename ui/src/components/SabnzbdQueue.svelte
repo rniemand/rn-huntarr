@@ -102,6 +102,43 @@
     }
   }
 
+  // SAB-14: drag a download to a new place, or use Top/Bottom (keyboard, phones); the list moves at once and the next read
+  // confirms it. SABnzbd's positions count the whole queue, and the list shows its top, so an index here is a position there.
+  async function move(item: SabItem, position: number) {
+    if (!queue) return;
+    const items = queue.items.filter((i) => i.id !== item.id);
+    items.splice(Math.min(position, items.length), 0, item);
+    if (result?.queue) result = { ...result, queue: { ...result.queue, items } };
+    await run(() => post(`/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(item.id)}/move?position=${position}`));
+  }
+  let dragging = $state<SabItem | null>(null);
+  let over = $state<string | null>(null);
+  function drop(target: SabItem) {
+    const from = dragging;
+    (dragging = null), (over = null);
+    if (from && queue && from.id !== target.id) move(from, queue.items.findIndex((i) => i.id === target.id));
+  }
+  const sorts = [['avg_age:asc', 'Oldest first'], ['avg_age:desc', 'Newest first'], ['name:asc', 'Name A–Z'], ['name:desc', 'Name Z–A'],
+    ['size:asc', 'Smallest first'], ['size:desc', 'Largest first'], ['remaining:asc', 'Least left first'], ['remaining:desc', 'Most left first']] as const;
+  // a one-shot menu: it goes back to "Sort queue…" once picked
+  async function sortQueue(e: Event & { currentTarget: HTMLSelectElement }) {
+    const [by, dir] = e.currentTarget.value.split(':');
+    e.currentTarget.value = '';
+    if (by) await run(() => post(`/api/sabnzbd/instances/${instance.id}/queue/sort?by=${by}&dir=${dir}`));
+  }
+  async function run(action: () => Promise<unknown>) {
+    actionError = '';
+    busy = true;
+    try {
+      await action();
+    } catch (e) {
+      actionError = message(e);
+    } finally {
+      busy = false;
+      await refresh();
+    }
+  }
+
   // SAB-12: delete one download, with what it has downloaded so far, after a confirmation modal.
   let deleting = $state<SabItem | null>(null);
   let deleteError = $state('');
@@ -182,14 +219,29 @@
     {#if queue.items.length === 0}
       <p class="muted small">The queue is empty.</p>
     {:else}
+      {#if queue.items.length > 1}
+        <div class="sort-bar">
+          <select aria-label="Sort the queue" onchange={sortQueue} disabled={busy}>
+            <option value="" disabled selected>Sort queue…</option>
+            {#each sorts as [value, text] (value)}<option {value}>{text}</option>{/each}
+          </select>
+        </div>
+      {/if}
       <div class="table-wrap">
         <table class="small queue stack">
           <thead>
-            <tr><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
+            <tr><th class="act" aria-label="Drag to reorder"></th><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
           </thead>
           <tbody>
-            {#each queue.items as item (item.id)}
-              <tr>
+            {#each queue.items as item, index (item.id)}
+              <!-- SAB-14: rows drag to a new place; Top and Bottom do the same from the keyboard and on phones -->
+              <tr draggable={!busy} class:drop-target={over === item.id && dragging?.id !== item.id} class:dragged={dragging?.id === item.id}
+                ondragstart={(e) => { dragging = item; e.dataTransfer?.setData('text/plain', item.id); }}
+                ondragover={(e) => { if (dragging) { e.preventDefault(); over = item.id; } }}
+                ondragleave={() => { if (over === item.id) over = null; }}
+                ondrop={(e) => { e.preventDefault(); drop(item); }}
+                ondragend={() => { dragging = null; over = null; }}>
+                <td class="act grip" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.grip}")`}></span></td>
                 <td class="name primary">{item.name}</td>
                 <td>
                   {item.status}
@@ -213,6 +265,9 @@
                   {:else}
                     <IconButton icon={icons.pause} label="Pause this download" disabled={busy} onclick={() => setPaused(true, item.id)} />
                   {/if}
+                  <IconButton icon={icons.moveTop} label="Move this download to the top" disabled={busy || index === 0} onclick={() => move(item, 0)} />
+                  <IconButton icon={icons.moveBottom} label="Move this download to the bottom" disabled={busy || index === queue.total_items - 1}
+                    onclick={() => move(item, queue!.total_items - 1)} />
                   <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
                     onclick={() => { deleteError = ''; deleting = item; }} />
                 </td>
@@ -261,5 +316,12 @@
 <style>
   .label { margin-left: 0.35rem; }
   .row-action { white-space: nowrap; }
+  .sort-bar { display: flex; justify-content: flex-end; margin-bottom: 0.5rem; }
+  .act { width: 1%; white-space: nowrap; }
+  .grip { cursor: grab; color: var(--muted); }
+  tr[draggable='true'] { cursor: grab; }
+  tr.dragged { opacity: 0.5; }
+  tr.drop-target td { box-shadow: inset 0 2px 0 var(--accent); }
+  @media (max-width: 600px) { .grip { display: none; } } /* stacked rows on phones, where dragging doesn't work: Top and Bottom do */
   .item-name { word-break: break-word; }
 </style>

@@ -189,6 +189,16 @@ public static class SabnzbdEndpoints
         g.MapDelete("/instances/{id:guid}/queue/{itemId}", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             Act(id, db, http, clock, logs, (c, ct) => c.DeleteQueueItem(itemId, ct), $"deleted queue item {itemId}", ct));
 
+        // SAB-14: drag a job to another place in the queue, or sort the whole queue
+        g.MapPost("/instances/{id:guid}/queue/{itemId}/move", (Guid id, string itemId, int? position, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            position is not >= 0
+                ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["position"] = ["Give a position of 0 (the top) or more."] }))
+                : Act(id, db, http, clock, logs, (c, ct) => c.MoveQueueItem(itemId, position.Value, ct), $"moved queue item {itemId} to {position}", ct));
+        g.MapPost("/instances/{id:guid}/queue/sort", (Guid id, string? by, string? dir, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            by is not ("avg_age" or "name" or "size" or "remaining") || dir is not (null or "asc" or "desc")
+                ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["by"] = ["Sort by avg_age, name, size or remaining; dir is asc or desc."] }))
+                : Act(id, db, http, clock, logs, (c, ct) => c.SortQueue(by, dir == "desc", ct), $"sorted the queue by {by} {dir ?? "asc"}", ct));
+
         // SAB-04: the whole queue, or one item.
         g.MapPost("/instances/{id:guid}/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             SetPaused(id, true, null, db, http, clock, logs, ct));

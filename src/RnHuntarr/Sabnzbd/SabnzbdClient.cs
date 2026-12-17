@@ -201,6 +201,22 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
             throw new SabnzbdException("SABnzbd did not accept the download.");
     }
 
+    /// <summary>SAB-14: moves a job to <paramref name="position"/> (0 is the top) in the queue.</summary>
+    public async Task MoveQueueItem(string itemId, int position, CancellationToken ct)
+    {
+        var result = await Call($"mode=switch&value={Uri.EscapeDataString(itemId)}&value2={position}", ct);
+        if (!result.TryGetProperty("result", out var r) || r.ValueKind != JsonValueKind.Object || Num(r, "position") < 0)
+            throw new SabnzbdException("SABnzbd did not move the download.");
+    }
+
+    /// <summary>SAB-14: SABnzbd sorts its whole queue by <paramref name="by"/> (avg_age, name, size or remaining).</summary>
+    public async Task SortQueue(string by, bool descending, CancellationToken ct)
+    {
+        var result = await Call($"mode=queue&name=sort&sort={by}&dir={(descending ? "desc" : "asc")}", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException("SABnzbd did not sort the queue.");
+    }
+
     /// <summary>SAB-09: removes one entry from SABnzbd's history (its files are left alone).</summary>
     /// <summary>SAB-12: removes a job from the queue and deletes what it downloaded so far.</summary>
     public async Task DeleteQueueItem(string itemId, CancellationToken ct)

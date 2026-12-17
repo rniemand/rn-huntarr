@@ -324,6 +324,27 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not delete the download."), (status, err["error"]!.GetValue<string>()));
     }
 
+    [Fact] // SAB-14
+    public async Task Queue_items_can_be_moved_and_the_queue_sorted()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("mode=switch") ? """{"result": {"priority": 0, "position": 2}}""" : """{"status": true}"""));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue/x/move?position=2")).Status);
+        Assert.Equal($"http://sab:8080/api?mode=switch&value=x&value2=2&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue/sort?by=size&dir=desc")).Status);
+        Assert.Equal($"http://sab:8080/api?mode=queue&name=sort&sort=size&dir=desc&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        var calls = _app.Arr.Requests.Count;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue/x/move?position=-1")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue/sort?by=nope")).Status);
+        Assert.Equal(calls, _app.Arr.Requests.Count); // nothing sent to SABnzbd
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"result": {"priority": 0, "position": -1}}"""));
+        var (status, err) = await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue/x/move?position=0");
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not move the download."), (status, err["error"]!.GetValue<string>()));
+    }
+
     [Fact] // IMPORT-04
     public async Task Category_folders_resolve_under_the_completed_folder()
     {
