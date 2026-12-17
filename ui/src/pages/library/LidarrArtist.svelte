@@ -1,7 +1,7 @@
 <script lang="ts">
   import { get, post, message } from '../../lib/api';
   import { encoding } from '../../lib/encoding.svelte';
-  import { cover, albumState, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, albumState, matches, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -12,6 +12,7 @@
   import { entry, playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
+  import { filters } from './LidarrArtists.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
   interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null }
@@ -28,6 +29,17 @@
   const one = new Cached<Artist>(() => `/api/instances/${id}/artists/${artistId}`, (a) => (artist = a));
   const list = new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (a) => (albums = a));
   const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
+  // LIB-36: Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
+  let artists = $state<{ id: number; artist_name: string; monitored: boolean }[] | null>(null);
+  const all = new Cached<NonNullable<typeof artists>>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
+  $effect(() => {
+    all.load().catch(() => {}); // only the button depends on it
+  });
+  const nextArtist = $derived.by(() => {
+    const shown = visible(artists ?? []).filter((a) => matches(a.artist_name, filters[id] ?? '') || String(a.id) === artistId);
+    const at = shown.findIndex((a) => String(a.id) === artistId);
+    return at >= 0 ? shown[at + 1] ?? null : null;
+  });
   // PLAY-03: Play all / Queue all: the artist's downloaded tracks, oldest album first (the album list's order), each album
   // by disc and number. Fetched on click, so a big artist doesn't slow the page down.
   interface Track { id: number; title: string | null; track_file_id: number; album_id: number }
@@ -97,6 +109,7 @@
 {:else}
   <CacheNotice meta={worst(one.meta, list.meta)} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square link={['Lidarr', artist.link]}
+    next={nextArtist && { href: `/lidarr/${id}/${nextArtist.id}`, label: `Next artist: ${nextArtist.artist_name}` }}
     reload={{ run: () => loadAll(true).catch((e) => (note = { ok: false, text: message(e) })), busy: one.reloading || list.reloading }}>
     <div class="facts">
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}

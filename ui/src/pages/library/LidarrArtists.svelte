@@ -1,5 +1,5 @@
 <script module lang="ts">
-  const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
+  export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
 </script>
 
 <script lang="ts">
