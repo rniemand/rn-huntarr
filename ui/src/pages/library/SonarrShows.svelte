@@ -13,6 +13,7 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import Scrubber from '../../components/Scrubber.svelte';
 
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
   interface Series {
@@ -42,6 +43,7 @@
   // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
   const data = new Cached<Series[]>(() => `/api/instances/${id}/series`, (s) => (series = s));
   const reload = () => data.load(true).catch((e) => (error = message(e)));
+  let gallery = $state<HTMLDivElement>();
   const shown = $derived(visible(series ?? []).filter((s) => matches(s.title, filter)));
 </script>
 
@@ -64,12 +66,14 @@
   <p class="muted">Loading…</p>
 {:else}
   <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
-  <div class="gallery">
+  <Scrubber names={shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
+  <div class="gallery" bind:this={gallery}>
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
         subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
         have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)} />
     {/each}
   </div>
+  </Scrubber>
   {#if !shown.length}<p class="muted">No shows match.</p>{/if}
 {/if}
