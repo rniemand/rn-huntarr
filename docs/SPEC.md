@@ -101,7 +101,7 @@ with vanilla JS that calls a JSON API.
 - **ARCH-05** Settings changes MUST take effect without restart (CFG-06).
 - **ARCH-06** Graceful shutdown on SIGTERM/SIGINT within Docker's 10 s window: signal loops to stop (checked between items and during sleeps/command polling), close the HTTP server, join threads with timeouts.
 - **ARCH-07** Stack (D-1): **.NET 10 (C#, LTS)**. ASP.NET Core for the HTTP API + SSE, serving the **Svelte 5** SPA as static files (D-10); one `BackgroundService` supervisor that runs a hunt loop (task) per instance, plus a hosted service for the scheduler (the hourly cap needs no clock, CAP-01); `HttpClientFactory` typed clients per *arr; **SQLite** (EF Core or Dapper) for all settings and state instead of JSON files (fixes the race/atomicity issues in §15); `ILogger` with a file sink per app (e.g. Serilog) for §13 logs.
-- **ARCH-08** Persist all state in a single SQLite database `/config/rn-huntarr.db` (plus `/config/logs/`). Writes MUST be transactional; schema migrations versioned.
+- **ARCH-08** Persist all state in a single SQLite database `/config/rn-huntarr.db` (plus `/config/logs/`). Writes MUST be transactional; schema migrations versioned. Optionally the database is MariaDB instead (§27).
 
 ---
 
@@ -758,3 +758,21 @@ not sent: the *arrs' own Connect settings already do that.
 - **NOTIFY-09** **Send test** sends one attempt at once (no retries) and returns the result or the sanitised error.
 - **NOTIFY-10** **Quiet hours** per target: a daily window in server local time (may cross midnight; start and end set together). Messages below `error` inside it are held; at its end one `quiet_summary` is sent (up to 10 titles with times, the highest held level), or the message itself if only one was held; nothing if the target was removed or turned off meanwhile.
 - **NOTIFY-11** The last 50 sends (time, event, target, result; Send test as event `test`) are kept in memory and listed under the targets, refreshed every 15 s and after Send test. Held and grouped messages are in memory and lost on restart.
+
+## 27. MariaDB storage — `DB` (at the user's request)
+
+An optional MariaDB server in place of the SQLite file (ARCH-08). Design, decisions and part notes: `docs/DATABASE.md`.
+
+- **DB-01** With `DB_ENGINE` unset, empty or `sqlite`, RnHuntarr behaves as before.
+- **DB-02** `DB_ENGINE=mariadb` (alias `mysql`, any case) stores everything in the database named by `DB_CONNECTION_STRING`. Another engine, a missing connection string, or one without `Server=` or `Database=` stops startup saying what to set.
+- **DB-03** Startup waits up to 60 s for the server, then stops naming host and port; wrong credentials stop it at once.
+- **DB-04** MariaDB has its own migration set (`Data/Migrations/MariaDb`), applied at startup. A missing database is created as `utf8mb4` / `utf8mb4_bin` when the user may; otherwise the error gives the `CREATE DATABASE` and `GRANT` to run.
+- **DB-05** Every table and text column uses `utf8mb4_bin`, so `=` and `ORDER BY` compare as on SQLite.
+- **DB-06** Key and index string columns have fixed lengths on MariaDB (`MariaDbHuntarrDb.KeyLengths`).
+- **DB-07** While the MariaDB database is empty and `rn-huntarr.db` exists, startup copies every row of every table, keeping ids, before serving requests or starting background services.
+- **DB-08** The copy is one transaction with per-table row-count checks; any failure rolls back, names the table and stops startup; the next start tries again.
+- **DB-09** Values too long for a MariaDB column refuse the copy before it starts, naming table, column and length.
+- **DB-10** A database that already holds data is never copied into (an info line says the file is not used). The SQLite file is never deleted, renamed or written to by the copy; there is no copy back.
+- **DB-11** The connection string's password never reaches a log line, error or API answer.
+- **DB-12** `GET /api/system/info` gives `database` (`sqlite` or `mariadb`); the Settings info line shows it.
+- **DB-13** The whole test suite runs on MariaDB (`RNH_MARIADB=1 RNH_TEST_DB=mariadb`; CI on 10.11 and 11.4), and a test fails when either context has model changes without a migration.

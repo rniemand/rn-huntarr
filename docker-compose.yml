@@ -18,6 +18,9 @@ services:
       - TZ=Europe/Amsterdam
       - PUID=1000
       - PGID=1000
+      # Optional: keep the data in MariaDB (the service below) instead of ./config/rn-huntarr.db (README: Using MariaDB)
+      # - DB_ENGINE=mariadb
+      # - DB_CONNECTION_STRING=Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=change-me
     # Hardware video encoding (optional; Settings → Encoding shows the GPU presets once HandBrake finds one):
     # Intel Quick Sync (amd64):
     # devices:
@@ -26,3 +29,16 @@ services:
     # runtime: nvidia
     # environment: add NVIDIA_VISIBLE_DEVICES=all to the list above
     restart: unless-stopped
+
+  # mariadb:
+  #   image: mariadb:11.4
+  #   container_name: rn-huntarr-mariadb
+  #   command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+  #   volumes:
+  #     - ./mariadb:/var/lib/mysql
+  #   environment:
+  #     - MARIADB_ROOT_PASSWORD=change-me-too
+  #     - MARIADB_DATABASE=rnhuntarr
+  #     - MARIADB_USER=rnhuntarr
+  #     - MARIADB_PASSWORD=change-me
+  #   restart: unless-stopped

@@ -40,7 +40,18 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
 3. **Keep it small.** One feature or fix per pull request, and the simplest design that does the job.
 4. **Test it.** New logic needs xUnit tests. Use the fixtures and fakes in `tests/` (`FakeArr`, fake
    `TimeProvider`) rather than real servers or real time.
-5. **Check it all passes** before you open the pull request:
+5. **Changing the database model?** Add a migration for **both** databases, with the same name, and check that
+   any `defaultValue:` or hand-written SQL is right in both files:
+
+   ```sh
+   dotnet tool restore
+   dotnet ef migrations add <Name> --project src/RnHuntarr --context HuntarrDb --output-dir Data/Migrations
+   dotnet ef migrations add <Name> --project src/RnHuntarr --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb
+   ```
+
+   A test fails if either is missing. To run the tests on MariaDB too (needs Docker), set `RNH_MARIADB=1` and
+   `RNH_TEST_DB=mariadb`.
+6. **Check it all passes** before you open the pull request:
 
    ```sh
    dotnet build          # must have no warnings
@@ -48,11 +59,11 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
    cd ui && npm run build  # runs svelte-check, which must be clean too
    ```
 
-6. **Check UI changes in a browser**, on a desktop width and a phone width. UI styles live in `ui/src/app.css`;
+7. **Check UI changes in a browser**, on a desktop width and a phone width. UI styles live in `ui/src/app.css`;
    reuse the shared controls and components (`Tabs`, `Modal`, `IconButton`, …) rather than styling a page on
    its own.
-7. **Update `docs/PLAN.md`** with a short note on what you did and anything non-obvious.
-8. **Write a clear commit message** that cites the requirement IDs it touches, e.g.
+8. **Update `docs/PLAN.md`** with a short note on what you did and anything non-obvious.
+9. **Write a clear commit message** that cites the requirement IDs it touches, e.g.
    `Add library counts to Home (STAT-05)`.
 
 ## Ground rules

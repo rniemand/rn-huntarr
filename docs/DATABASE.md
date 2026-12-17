@@ -1,6 +1,6 @@
 # MariaDB storage — specification (`DB`)
 
-Status: **doing** (P1 done: go; P2, P3 done). Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
+Status: **done** (P1–P5). Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
 
 ## 1. Goal
 
@@ -76,7 +76,8 @@ connector's default) on every MariaDB connection: the server then reports *match
 - `MariaDbHuntarrDb : HuntarrDb` (in `Data/MariaDbHuntarrDb.cs`) overrides `OnModelCreating`: calls the base, then
   applies §5.4 (lengths, charset, collation).
 - Registration: SQLite as today; MariaDB as
-  `AddDbContext<HuntarrDb, MariaDbHuntarrDb>(o => o.UseMySQL(connectionString))`, so every `HuntarrDb` consumer
+  `AddDbContext<HuntarrDb, MariaDbHuntarrDb>(o => o.UseMariaDb(connectionString))` (`UseMySQL` plus the fixes in
+  §8), so every `HuntarrDb` consumer
   (endpoints, hosted services, `IServiceScopeFactory` users) is untouched.
 - An `IDesignTimeDbContextFactory<MariaDbHuntarrDb>` with a dummy connection string lets
   `dotnet ef migrations add X --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb` run without a server.
@@ -87,8 +88,8 @@ connector's default) on every MariaDB connection: the server then reports *match
 Every model change needs **two** migrations, same name:
 
 ```text
-dotnet ef migrations add <Name> --context HuntarrDb
-dotnet ef migrations add <Name> --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb
+dotnet ef migrations add <Name> --project src/RnHuntarr --context HuntarrDb --output-dir Data/Migrations
+dotnet ef migrations add <Name> --project src/RnHuntarr --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb
 ```
 
 Hand-written `migrationBuilder.Sql(...)` data fix-ups must be written for each provider (SQLite quotes identifiers with
@@ -185,8 +186,8 @@ if `max_allowed_packet` bites on a large `arr_cache.json` row, the error names i
 - All queries, `ExecuteUpdateAsync`/`ExecuteDeleteAsync`, the encoder's single-statement claim (ENC-15), auth, the
   hunt engine: they go through EF and are provider-neutral. The ones that may behave differently are exercised by
   running the full suite on MariaDB (P4), not reviewed by hand.
-- `HuntHarness` (in-memory SQLite) and tests that open `rn-huntarr.db` directly (`AuthTests` line ~229) stay
-  SQLite-only and are skipped on the MariaDB run.
+- `HuntHarness` (in-memory SQLite) stays on SQLite in every run. Tests that look at `rn-huntarr.db` directly check
+  the engine (P4: `DatabaseTests` expects no file on MariaDB); tests about SQLite or the copy set `DB_ENGINE` themselves.
 
 ## 6. Code inventory (checked while writing this spec)
 
@@ -308,7 +309,7 @@ with `dotnet build` (no warnings) and `dotnet test` green (plus `RNH_MARIADB=1` 
 | **P2** Config, startup, fresh install | `DB_ENGINE` / `DB_CONNECTION_STRING` parsing and validation; wait-for-server; `Initialize()` split into migrate + seed; MariaDB registration; `password=` redaction; `database` in `/api/system/info` + UI. No copy yet: MariaDB starts empty. | Unit tests for DB-02 and DB-11; gated test: `TestApp` with `DB_ENGINE=mariadb` starts, runs setup, saves settings, restarts on the same database and keeps them; DB-12 shown in UI. | done |
 | **P3** SQLite → MariaDB copy | `Data/SqliteImport.cs` (§5.6) wired into §5.5 step 3; pre-check; count verification; logging. | Gated tests: an SQLite file with rows in every table (incl. unicode, nulls, max-length values, ids with gaps) copies exactly, table by table; new rows get fresh ids; second start doesn't copy; non-empty target is left alone and the info line logged; an over-long value refuses the copy with the right message; a failure injected mid-copy leaves MariaDB empty and the next start succeeds; the SQLite file's bytes are unchanged after a copy from an up-to-date file. | done |
 | **P4** Full suite on MariaDB + CI | `RNH_TEST_DB=mariadb` mode in `TestApp` (§7); SQLite-only tests skipped in that mode; CI `mariadb` job (matrix 10.11 / 11.4); every behavioural difference found is fixed in shared code and noted in §8. | Whole suite green on both images locally or in CI. | done |
-| **P5** Docs and conventions | README "Using MariaDB" (create database + user SQL with `utf8mb4_bin`, the two variables, the one-way copy, how to copy again, `max_allowed_packet`, licence note); commented `mariadb` service in `docker-compose.yml`; `docs/SPEC.md` §27 summarising DB-01..13; two-migrations rule in `docs/PLAN.md` Conventions and `CONTRIBUTING.md`. | Docs reviewed against the final behaviour; spec status set to **done**. | todo |
+| **P5** Docs and conventions | README "Using MariaDB" (create database + user SQL with `utf8mb4_bin`, the two variables, the one-way copy, how to copy again, `max_allowed_packet`, licence note); commented `mariadb` service in `docker-compose.yml`; `docs/SPEC.md` §27 summarising DB-01..13; two-migrations rule in `docs/PLAN.md` Conventions and `CONTRIBUTING.md`. | Docs reviewed against the final behaviour; spec status set to **done**. | done |
 
 P1 must be done first (it can stop the whole plan). P2 → P3 in order. P4 can start once P2 is done and run alongside
 P3. P5 last.
