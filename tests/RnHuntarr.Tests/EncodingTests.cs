@@ -64,6 +64,8 @@ public sealed class EncodingTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
             "trackfile?albumId=20" => Json(_trackFiles),
+            "track?albumId=20" => Json(JsonSerializer.Serialize(Enumerable.Range(1, 6).Select(i =>
+                new { id = 100 + i, trackNumber = $"{i}", absoluteTrackNumber = i, mediumNumber = 1, title = $"T{i}", duration = 1000, hasFile = true, trackFileId = i, albumId = 20 }))),
             "command" => Json("""{"id": 1}"""),
             _ when path.StartsWith("history/since?", StringComparison.Ordinal) =>
                 Json("""[{"eventType": "trackFileImported", "albumId": 20, "artistId": 2}, {"eventType": "grabbed", "albumId": 21, "artistId": 2}]"""),
@@ -147,7 +149,17 @@ public sealed class EncodingTests : IAsyncDisposable
         await Idle();
 
         Assert.Equal(3, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
-        Assert.Equal(3, (await Post($"/api/instances/{id}/albums/20/restore"))["restored"]!.GetValue<int>());
+
+        // ENC-17: each encoded track carries its original, which can be downloaded or restored on its own.
+        var tracks = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/tracks"))!.AsArray();
+        Assert.Equal(["01 One.flac", "02 Two.flac", null, null, "05 Five.m4a", null], tracks.Select(t => t!["backup"]?["name"]?.GetValue<string>()));
+        var job = tracks[0]!["backup"]!["job_id"]!.GetValue<long>();
+        Assert.Equal("flac", await _http.GetStringAsync($"/api/encoding/jobs/{job}/backup"));
+        await Post($"/api/encoding/jobs/{job}/restore", HttpStatusCode.NoContent);
+        Assert.Null(JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/tracks"))![0]!["backup"]);
+        using (var gone = await _http.GetAsync($"/api/encoding/jobs/{job}/backup")) Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+
+        Assert.Equal(2, (await Post($"/api/instances/{id}/albums/20/restore"))["restored"]!.GetValue<int>());
         Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
         Assert.Equal("alac", File.ReadAllText(Music("05 Five.m4a")));
         Assert.False(File.Exists(Music("01 One.mp3")));

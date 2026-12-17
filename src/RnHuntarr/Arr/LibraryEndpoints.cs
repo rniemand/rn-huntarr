@@ -134,7 +134,9 @@ public sealed record LidarrMediaInfo(JsonElement? AudioBitrate = null)
 /// <summary>CACHE-01: an album's tracks and track files, cached together as <c>tracks/{albumId}</c>.</summary>
 public sealed record LidarrTracksIn(List<LidarrTrack> Tracks, List<LidarrTrackFile> Files);
 public sealed record LidarrTrack(int Id, string? TrackNumber, int AbsoluteTrackNumber, int MediumNumber, string? Title, int Duration,
-    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null, string? Bitrate = null, string? Quality = null);
+    bool HasFile, int TrackFileId = 0, int AlbumId = 0, long? Size = null, string? Bitrate = null, string? Quality = null, TrackBackup? Backup = null);
+/// <summary>ENC-17: the original of an encoded track file, kept in the backup folder: its encode job, file name and size.</summary>
+public sealed record TrackBackup(long JobId, string Name, long? Size);
 public sealed record ShuffleTrack(int TrackId, int TrackFileId, string? Title, int ArtistId, string ArtistName, int AlbumId, string? AlbumTitle,
     List<ArrImage>? AlbumImages);
 
@@ -376,8 +378,14 @@ public static partial class LibraryEndpoints
                 }, ct);
                 cached.Describe(response);
                 var files = cached.Value.Files.ToDictionary(f => f.Id);
+                // ENC-17: an encoded file whose original is in the backup folder, by the path the encoder wrote (the newest encode).
+                var backups = (await db.EncodeJobs.AsNoTracking()
+                        .Where(j => j.InstanceId == id && j.AlbumId == albumId && j.Status == EncodeStatus.Done && j.BackupPath != null && j.OutputPath != null)
+                        .Select(j => new { j.Id, j.OutputPath, j.BackupPath, j.SizeBefore }).ToListAsync(ct))
+                    .GroupBy(j => j.OutputPath!).ToDictionary(g => g.Key, g => g.MaxBy(j => j.Id)!);
                 return Results.Ok(cached.Value.Tracks
-                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate, Quality = f.Quality?.Quality?.Name } : t)
+                    .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate, Quality = f.Quality?.Quality?.Name,
+                        Backup = f.Path is not null && backups.TryGetValue(f.Path, out var b) ? new TrackBackup(b.Id, System.IO.Path.GetFileName(b.BackupPath!), b.SizeBefore) : null } : t)
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
             }));
 

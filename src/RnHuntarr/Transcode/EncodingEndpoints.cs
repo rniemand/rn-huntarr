@@ -96,6 +96,13 @@ public static class EncodingEndpoints
                 : await encoder.Restore(db, job, ct) is { } error ? Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict)
                 : Results.NoContent());
 
+        // ENC-17: download an encoded file's original from the backup folder. The path comes from the job, never the request.
+        app.MapGet("/api/encoding/jobs/{jobId:long}/backup", async (long jobId, HuntarrDb db, CancellationToken ct) =>
+            await db.EncodeJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId, ct) is not { Status: EncodeStatus.Done, BackupPath: { } path }
+                ? Results.Json(new { error = "This file has no backup." }, statusCode: StatusCodes.Status404NotFound)
+                : !File.Exists(path) ? Results.Json(new { error = $"The backup is gone: {path}." }, statusCode: StatusCodes.Status404NotFound)
+                : TypedResults.PhysicalFile(path, "application/octet-stream", Path.GetFileName(path), enableRangeProcessing: true));
+
         // ENC-02: queue an album's files with the current default format and quality.
         app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/encode", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 Encoder encoder, CancellationToken ct) =>
