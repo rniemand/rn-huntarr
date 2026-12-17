@@ -262,7 +262,7 @@ fieldset.card + fieldset.card { margin-top: 0; }
   .page-head .tools:has(input[type='search']) label.check { flex-basis: 100%; }
   .page-head .tools input[type='search'] { flex: 1; min-width: 0; }
 }
-.section-head { justify-content: space-between; }
+.section-head { justify-content: space-between; margin-bottom: 0.75rem; }
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
 :is(.tabs, .icon-row).fade-end { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }

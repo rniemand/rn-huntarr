@@ -28,7 +28,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
             "artist" => Json("""[{"id": 2, "artistName": "Portishead", "monitored": true, "statistics": {"trackFileCount": 2}}, {"id": 3, "artistName": "Massive Attack", "monitored": true, "statistics": {"trackFileCount": 0}}]"""),
             "artist/2" => Json("""{"id": 2, "artistName": "Portishead", "monitored": true}"""),
             "album?artistId=2" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}]"""),
-            "album" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}]"""),
+            "album" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2, "added": "2026-12-01T10:00:00Z"}]"""),
             "album/20" => Json("""{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}"""),
             "album/99" => Status(HttpStatusCode.NotFound), // Lidarr can't say whose album
             "trackfile?artistId=2" or "trackfile?albumId=20" => Json("""[{"id": 301, "albumId": 20, "artistId": 2, "path": "/music/P/Dummy/01.flac", "size": 10}]"""),
@@ -92,6 +92,20 @@ public sealed class LidarrCacheTests : IAsyncLifetime
             Reads("track?albumId=20"), Reads("trackfile?albumId=20"), Reads("track?artistId=2"), Reads("album")));
         // LIB-37: the whole library's albums name their artist.
         Assert.Equal("Portishead", JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!["artist_name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Albums_cached_without_their_added_date_are_read_again() // LIB-47
+    {
+        var id = await Create();
+        var instance = await Db().Instances.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(id));
+        await _app.Services.GetRequiredService<ArrCache>().Get(instance, "albums", false,
+            _ => Task.FromResult(new List<LidarrAlbum> { new(20, "Dummy", null, null, true, null, null, ArtistId: 2) }), CancellationToken.None);
+
+        var album = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!;
+        Assert.Equal(DateTimeOffset.Parse("2026-12-01T10:00:00Z"), album["added"]!.GetValue<DateTimeOffset>());
+        await _http.GetStringAsync($"/api/instances/{id}/albums");
+        Assert.Equal(1, Reads("album")); // once, then from the cache
     }
 
     public static TheoryData<string, string, string[]> Writes => new()

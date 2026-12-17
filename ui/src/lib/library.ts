@@ -45,6 +45,7 @@ export interface Album {
   id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean; link?: string | null;
   statistics: LidarrStats | null; images: ArrImage[] | null; qualities?: string[] | null; // ENC-08: its track files' Lidarr qualities
   in_format?: boolean | null; // ENC-14: every track file is in the encoding format; null without files
+  added?: string | null; // LIB-47: when Lidarr added it
 }
 
 export function albumState(a: Album): [string, Tone] {

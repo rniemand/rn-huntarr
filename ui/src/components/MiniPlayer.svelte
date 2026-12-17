@@ -37,7 +37,7 @@
       </div>
       <div class="controls">
         {#if track.trackId != null}
-          {@render button(liked ? icons.liked : icons.like, `${liked ? 'Unlike' : 'Like'} ${track.title}`, like, false, liked ? 'on' : '')}
+          {@render button(icons.dislike, `Dislike ${track.title}: skip it and leave it out of Shuffle`, ctl.dislike)}
         {/if}
         {@render button(icons.skipBack, 'Previous track', previous, player.index === 0)}
         <button type="button" class="play" title={player.paused ? 'Play' : 'Pause'} aria-label={player.paused ? 'Play' : 'Pause'}
@@ -46,7 +46,7 @@
         </button>
         {@render button(icons.skipForward, 'Next track', next, player.index >= player.queue.length - 1)}
         {#if track.trackId != null}
-          {@render button(icons.dislike, `Dislike ${track.title}: skip it and leave it out of Shuffle`, ctl.dislike)}
+          {@render button(liked ? icons.liked : icons.like, `${liked ? 'Unlike' : 'Like'} ${track.title}`, like, false, liked ? 'on' : '')}
         {/if}
       </div>
       <div class="seek">

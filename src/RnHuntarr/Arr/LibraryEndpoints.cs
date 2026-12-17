@@ -117,7 +117,8 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
-    int ArtistId = 0, string? ArtistName = null); // LIB-37: the whole library's albums name their artist
+    int ArtistId = 0, string? ArtistName = null, // LIB-37: the whole library's albums name their artist
+    DateTimeOffset? Added = null); // LIB-47: when Lidarr added it, for the Recently added tab
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
 public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null,
@@ -323,6 +324,8 @@ public static partial class LibraryEndpoints
                 var albums = cache.Get(instance, "albums", refresh == true, t => client.Get<List<LidarrAlbum>>("album", t), ct);
                 var artists = Artists(cache, instance, client, refresh == true, ct);
                 await Task.WhenAll(albums, artists);
+                if (albums.Result.Value.Count > 0 && albums.Result.Value.All(a => a.Added is null)) // LIB-47: cached before albums kept their added date
+                    await (albums = cache.Get(instance, "albums", true, t => client.Get<List<LidarrAlbum>>("album", t), ct));
                 ArrCache.Describe(response, albums.Result, artists.Result);
                 var names = artists.Result.Value.ToDictionary(a => a.Id, a => a.ArtistName);
                 return Results.Ok(albums.Result.Value.Select(a => a with { ArtistName = names.GetValueOrDefault(a.ArtistId) })

@@ -135,7 +135,7 @@
     {:else}
       <div class="table-wrap">
         <table class="small stack">
-          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>File</th><th>Folder</th><th>To</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
+          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>File</th><th>Folder</th><th>To</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
           <tbody>
             {#each queue.active as j (j.id)}
               {@const waiting = j.status !== 'running'}
@@ -151,6 +151,7 @@
                 <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.source_path)}</a>{@render command(j)}</td>
                 <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
                 <td data-label="To">{toLabel(j)}</td>
+                <td data-label="Size" class="num">{j.size_before === null ? '' : bytes(j.size_before)}</td>
                 <td>
                   {#if j.status === 'running' && j.progress !== null}
                     {@const pct = Math.round(j.progress * 100)}

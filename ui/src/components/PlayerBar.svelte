@@ -150,10 +150,10 @@
 </script>
 
 {#snippet likes()}
-  <LikeButton item={track!} onerror={(text) => (player.error = text)} />
   {#if track?.trackId != null}
     <IconButton plain icon={icons.dislike} label={`Dislike ${track.title}: skip it and leave it out of Shuffle`} onclick={dislikeCurrent} />
   {/if}
+  <LikeButton item={track!} onerror={(text) => (player.error = text)} />
 {/snippet}
 
 {#snippet playButton(big: boolean)}

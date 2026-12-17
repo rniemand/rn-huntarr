@@ -326,6 +326,7 @@ public sealed class EncodingTests : IAsyncLifetime
         var page2 = JsonNode.Parse(await _http.GetStringAsync("/api/encoding/queue?limit=2&active_page=2"))!;
         Assert.Equal(["04 Four.m4a", "05 Five.m4a"], Page(page2, "active")); // 01, 02 | 04, 05 | 06 (not the .mp3)
         Assert.Equal(5, page2["queued"]!.GetValue<int>());
+        Assert.All(page2["active"]!.AsArray(), j => Assert.Equal(new FileInfo(j!["source_path"]!.GetValue<string>()).Length, j["size_before"]!.GetValue<long>())); // ENC-19
         Assert.Equal(5, (await Post("/api/encoding/cancel"))["cancelled"]!.GetValue<int>());
         await Post("/api/encoding/resume", HttpStatusCode.NoContent);
 

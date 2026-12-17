@@ -37,7 +37,7 @@
   {#each tabs as [id, text] (id)}
     <button type="button" role="tab" id={`${prefix}tab-${id}`} aria-controls={`${prefix}panel-${id}`} aria-selected={active === id}
       tabindex={active === id ? 0 : -1} onclick={() => (active = id)} onkeydown={key}>
-      {#if icons[id]}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons[id]}")`}></span>{/if}{text}{#if flagged.includes(id)}<span class="flag" title="Has errors" aria-label="(has errors)">•</span>{/if}{#if counts[id]}<span class="count" class:alert={alerts.includes(id)} aria-label={alerts.includes(id) ? `(${counts[id]}, with failures)` : `(${counts[id]})`}>{counts[id]}</span>{/if}
+      {#if icons[id]}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons[id]}")`}></span>{/if}{text}{#if flagged.includes(id)}<span class="flag" title="Has errors" aria-label="(has errors)">•</span>{/if}{#if counts[id]}<span class="count" class:alert={alerts.includes(id)} aria-label={alerts.includes(id) ? `(${counts[id].toLocaleString()}, with failures)` : `(${counts[id].toLocaleString()})`}>{counts[id].toLocaleString()}</span>{/if}
     </button>
   {/each}
 </div>

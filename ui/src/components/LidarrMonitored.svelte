@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { post, put, message } from '../lib/api';
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
@@ -10,24 +11,25 @@
   import * as icons from '../lib/icons';
 
   // LIB-37: the library's Monitored tab: every monitored album, to search for, open or unmonitor.
-  // `refresh` goes up when the page's Reload is pressed on this tab.
-  let { id, refresh = 0 }: { id: string; refresh?: number } = $props();
+  // `refresh` goes up when the page's Reload is pressed on this tab. LIB-47: `recent` makes it the Recently added tab: every
+  // album, newest added first, with an Added column.
+  let { id, refresh = 0, recent = false }: { id: string; refresh?: number; recent?: boolean } = $props();
   type Row = Album & { artist_id: number; artist_name: string | null };
 
   let albums = $state<Row[] | null>(null);
   let error = $state('');
-  const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => (albums = a.filter((x) => x.monitored)));
+  const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => (albums = recent ? a : a.filter((x) => x.monitored)));
   $effect(() => {
     data.load(refresh > 0).catch((e) => (error = message(e)));
   });
 
   // LIB-46: sortable columns (ascending first, a second click reverses) and a page size, kept in this browser.
-  type Column = 'album' | 'artist' | 'released' | 'tracks' | 'size' | 'status';
+  type Column = 'album' | 'artist' | 'added' | 'released' | 'tracks' | 'size' | 'status';
   const sizes = [25, 50, 100];
-  const sizeKey = 'rn-huntarr.library.lidarr-monitored-size';
+  const sizeKey = `rn-huntarr.library.lidarr-${untrack(() => (recent ? 'recent' : 'monitored'))}-size`;
   let pageSize = $state(sizes.includes(Number(localStorage.getItem(sizeKey))) ? Number(localStorage.getItem(sizeKey)) : 25);
-  let sort = $state<Column>('artist');
-  let desc = $state(false);
+  let sort = $state<Column>(untrack(() => (recent ? 'added' : 'artist')));
+  let desc = $state(untrack(() => recent));
   let filter = $state('');
   let page = $state(1);
   const text = (a: string | null | undefined) => (a ?? '').toLocaleLowerCase();
@@ -35,6 +37,7 @@
   const key: Record<Column, (a: Row) => string | number> = {
     album: (a) => text(a.title),
     artist: (a) => text(a.artist_name),
+    added: (a) => (a.added ? Date.parse(a.added) : 0),
     released: (a) => (a.release_date ? Date.parse(a.release_date) : 0),
     tracks: (a) => a.statistics?.track_file_count ?? -1,
     size: (a) => a.statistics?.size_on_disk ?? -1,
@@ -81,7 +84,7 @@
     working[a.id] = 'unmonitor';
     try {
       await put(`/api/instances/${id}/albums/${a.id}/monitored`, { monitored: false });
-      albums = albums?.filter((x) => x.id !== a.id) ?? null;
+      albums = recent ? (albums?.map((x) => (x.id === a.id ? { ...x, monitored: false } : x)) ?? null) : (albums?.filter((x) => x.id !== a.id) ?? null);
       note = { ok: true, text: `Unmonitored ${a.title}.` };
     } catch (e) {
       note = { ok: false, text: message(e) };
@@ -98,14 +101,14 @@
   <p class="muted">Loading…</p>
 {:else}
   <div class="section-head">
-    <input type="search" class="filter" placeholder="Filter albums or artists" aria-label="Filter monitored albums" bind:value={filter} oninput={() => (page = 1)} />
-    <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${albums.length}` : albums.length} monitored albums</span>
+    <input type="search" class="filter" placeholder="Filter albums or artists" aria-label={recent ? 'Filter recently added albums' : 'Filter monitored albums'} bind:value={filter} oninput={() => (page = 1)} />
+    <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${albums.length}` : albums.length} {recent ? 'albums' : 'monitored albums'}</span>
   </div>
   <div class="card table-wrap">
     <table class="small">
       <thead>
         <tr>
-          {#each [['album', 'Album'], ['artist', 'Artist'], ['released', 'Released'], ['tracks', 'Tracks'], ['size', 'Size'], ['status', 'Status']] as [column, label] (column)}
+          {#each [['album', 'Album'], ['artist', 'Artist'], ...(recent ? [['added', 'Added']] : []), ['released', 'Released'], ['tracks', 'Tracks'], ['size', 'Size'], ['status', 'Status']] as [column, label] (column)}
             <th aria-sort={ariaSort(column as Column)} class:num={column === 'tracks' || column === 'size'}>
               <button type="button" class="link" onclick={() => sortBy(column as Column)}>{label}</button>
             </th>
@@ -119,6 +122,7 @@
           <tr aria-busy={a.id in working}>
             <td><a href={`/lidarr/${id}/${a.artist_id}/${a.id}`}>{a.title}</a></td>
             <td><a href={`/lidarr/${id}/${a.artist_id}`}>{a.artist_name ?? ''}</a></td>
+            {#if recent}<td class="muted">{date(a.added ?? null)}</td>{/if}
             <td class="muted">{date(a.release_date)}</td>
             <td class="muted num">{a.statistics ? `${a.statistics.track_file_count} / ${a.statistics.track_count}` : '—'}</td>
             <td class="muted num">{a.statistics?.size_on_disk ? bytes(a.statistics.size_on_disk) : '—'}</td>
@@ -128,12 +132,14 @@
                 onclick={() => search(a)} />
               <IconButton icon={icons.releases} text="Pick" label={`Interactive search for ${a.title}: pick the release`} disabled={a.id in working}
                 onclick={() => (picking = { url: `/api/instances/${id}/albums/${a.id}/releases`, title: `${a.artist_name ?? ''} – ${a.title}`, what: a.title })} />
-              <IconButton icon={icons.ignore} tone="danger" text="Unmonitor" label={`Unmonitor ${a.title} in Lidarr`} busy={working[a.id] === 'unmonitor'}
-                disabled={a.id in working} onclick={() => unmonitor(a)} />
+              {#if a.monitored}
+                <IconButton icon={icons.ignore} tone="danger" text="Unmonitor" label={`Unmonitor ${a.title} in Lidarr`} busy={working[a.id] === 'unmonitor'}
+                  disabled={a.id in working} onclick={() => unmonitor(a)} />
+              {/if}
             </td>
           </tr>
         {:else}
-          <tr><td colspan="7" class="muted">{albums.length ? 'No monitored album matches.' : 'No monitored albums.'}</td></tr>
+          <tr><td colspan={recent ? 8 : 7} class="muted">{albums.length ? `No ${recent ? '' : 'monitored '}album matches.` : `No ${recent ? '' : 'monitored '}albums.`}</td></tr>
         {/each}
       </tbody>
     </table>

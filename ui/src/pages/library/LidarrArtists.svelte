@@ -1,6 +1,6 @@
 <script module lang="ts">
   export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-  type Tab = 'browser' | 'monitored' | 'missing' | 'encode';
+  type Tab = 'browser' | 'recent' | 'monitored' | 'missing' | 'encode';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
 
@@ -49,7 +49,7 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs = $derived<[Tab, string][]>([['browser', 'Browser'], ['monitored', 'Monitored'], ['missing', 'Missing'],
+  const tabs = $derived<[Tab, string][]>([['browser', 'Browser'], ['recent', 'Recently added'], ['monitored', 'Monitored'], ['missing', 'Missing'],
     ...(encoding.enabled ? [['encode', 'Encode candidates'] as [Tab, string]] : [])]);
   $effect(() => {
     if (tab === 'encode' && !encoding.enabled) tab = 'browser';
@@ -57,7 +57,7 @@
   let refreshed = $state(0); // Reload on a table tab reloads that tab
   let missingKey = $state(0);
   const reload = () => {
-    if (tab === 'monitored' || tab === 'encode') return void refreshed++;
+    if (tab === 'recent' || tab === 'monitored' || tab === 'encode') return void refreshed++;
     if (tab === 'missing') return void missingKey++;
     Promise.all([data.load(true), encoding.enabled ? fmt.load(true) : null]).catch((e) => (error = message(e)));
   };
@@ -136,7 +136,9 @@
 </div>
 <Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
 
-{#if tab === 'monitored'}
+{#if tab === 'recent'}
+  <div role="tabpanel" id="lib-panel-recent" aria-labelledby="lib-tab-recent"><LidarrMonitored {id} refresh={refreshed} recent /></div>
+{:else if tab === 'monitored'}
   <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored"><LidarrMonitored {id} refresh={refreshed} /></div>
 {:else if tab === 'missing'}
   <div role="tabpanel" id="lib-panel-missing" aria-labelledby="lib-tab-missing">
