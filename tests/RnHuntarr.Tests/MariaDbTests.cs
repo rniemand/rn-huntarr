@@ -70,17 +70,14 @@ public sealed class MariaDbTests
     {
         await using var db = await MariaDb.Fresh("roundtrip");
         var types = db.Model.GetEntityTypes().ToList();
-        var rows = types.ToDictionary(t => t, Sample);
+        var rows = types.ToDictionary(t => t, t => Sample(t));
         foreach (var row in rows.Values) db.Add(row);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
         foreach (var (type, row) in rows)
         {
-            var read = Assert.Single(await Query(db, type.ClrType));
-            foreach (var p in type.GetProperties().Where(p => p.PropertyInfo is not null))
-                Assert.True(Same(p.PropertyInfo!.GetValue(row), p.PropertyInfo.GetValue(read)),
-                    $"{type.ClrType.Name}.{p.Name}: wrote {p.PropertyInfo.GetValue(row)}, read {p.PropertyInfo.GetValue(read)}");
+            AssertSame(type, row, Assert.Single(await Query(db, type.ClrType)));
         }
         var job = await db.EncodeJobs.SingleAsync();
         Assert.Equal(DateTimeKind.Utc, job.CreatedAt.Kind);
@@ -121,25 +118,42 @@ public sealed class MariaDbTests
         Assert.Equal(501, next.Id);
     }
 
-    private static Task<List<object>> Query(DbContext db, Type type) =>
+    /// <summary>Every mapped property of <paramref name="read"/> equals <paramref name="wrote"/>'s.</summary>
+    internal static void AssertSame(Microsoft.EntityFrameworkCore.Metadata.IEntityType type, object wrote, object read)
+    {
+        foreach (var p in type.GetProperties().Where(p => p.PropertyInfo is not null))
+            Assert.True(Same(p.PropertyInfo!.GetValue(wrote), p.PropertyInfo.GetValue(read)),
+                $"{type.ClrType.Name}.{p.Name}: wrote {p.PropertyInfo.GetValue(wrote)}, read {p.PropertyInfo.GetValue(read)}");
+    }
+
+    internal static Task<List<object>> Query(DbContext db, Type type) =>
         (Task<List<object>>)typeof(MariaDbTests).GetMethod(nameof(QueryOf), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .MakeGenericMethod(type).Invoke(null, [db])!;
 
     private static async Task<List<object>> QueryOf<T>(DbContext db) where T : class => [.. await db.Set<T>().AsNoTracking().ToListAsync()];
 
-    /// <summary>An entity with every mapped property set to a value that would show a lossy round trip.</summary>
-    private static object Sample(Microsoft.EntityFrameworkCore.Metadata.IEntityType type)
+    /// <summary>
+    /// An entity with every mapped property set to a value that would show a lossy round trip. Variant 1 is the other
+    /// extreme: nulls, short strings, a second key. Identity ids are explicit, with a gap (7, then 1000).
+    /// </summary>
+    internal static object Sample(Microsoft.EntityFrameworkCore.Metadata.IEntityType type, int variant = 0)
     {
         var row = Activator.CreateInstance(type.ClrType)!;
         foreach (var p in type.GetProperties().Where(p => p.PropertyInfo is { CanWrite: true }))
         {
-            if (p.ValueGenerated != Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.Never && p.IsPrimaryKey() && p.ClrType == typeof(long)) continue;
             var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
+            if (variant == 1 && p.IsNullable && !p.IsKey())
+            {
+                p.PropertyInfo!.SetValue(row, null);
+                continue;
+            }
             object? value = t switch
             {
+                _ when t == typeof(string) && variant == 1 => $"v{variant}",
                 _ when t == typeof(string) => p.GetMaxLength() is { } max ? new string('é', Math.Min(max, 300) - 2) + "😀" : "Ünïcödé 😀 'quote' \"dq\" \\ back",
                 _ when t == typeof(Guid) => Guid.NewGuid(),
-                _ when t == typeof(int) => p.IsPrimaryKey() ? 1 : 123456,
+                _ when t == typeof(int) => p.IsPrimaryKey() ? 1 + variant : 123456 + variant,
+                _ when t == typeof(long) && p.IsPrimaryKey() => variant == 0 ? 7L : 1000L,
                 _ when t == typeof(long) => 9_000_000_000L,
                 _ when t == typeof(bool) => true,
                 _ when t == typeof(double) => 1.5,
@@ -147,7 +161,7 @@ public sealed class MariaDbTests
                 _ when t == typeof(DateTimeOffset) => new DateTimeOffset(2026, 12, 17, 13, 45, 12, TimeSpan.Zero).AddTicks(1234560),
                 _ when t == typeof(DateOnly) => new DateOnly(2026, 12, 17),
                 _ when t == typeof(TimeOnly) => new TimeOnly(22, 30, 15),
-                _ when t == typeof(ArrApp) => ArrApp.Radarr,
+                _ when t == typeof(ArrApp) => variant == 0 ? ArrApp.Radarr : ArrApp.Lidarr,
                 _ when t.IsEnum => Enum.GetValues(t).GetValue(Enum.GetValues(t).Length - 1),
                 _ when t == typeof(List<string>) => new List<string> { "monday", "ü" },
                 _ => throw new InvalidOperationException($"No sample for {type.ClrType.Name}.{p.Name} ({t})"),

@@ -62,7 +62,8 @@ public sealed class DatabaseConfig
 
     /// <summary>
     /// Brings the database to the current schema (DB-04): for MariaDB, after waiting for the server (DB-03) and creating
-    /// the database if it's missing. Seeding is left to the caller (DB-07 copies in between).
+    /// the database if it's missing, then copying rn-huntarr.db into it while it is empty (DB-07). Seeding is left to the
+    /// caller: seeded rows would make the database look in use.
     /// </summary>
     public void Migrate(HuntarrDb db, ILogger log)
     {
@@ -73,6 +74,9 @@ public sealed class DatabaseConfig
         }
         db.Database.Migrate();
         log.LogInformation("Using {Database}", Describe());
+        if (!IsMariaDb || !File.Exists(SqlitePath)) return;
+        if (SqliteImport.IsEmpty(db)) SqliteImport.Copy(SqlitePath, db, log);
+        else log.LogInformation("MariaDB already holds RnHuntarr's data, so {File} is not used.", SqlitePath); // DB-10
     }
 
     /// <summary>DB-03: the server may start alongside RnHuntarr (one compose file). Wrong credentials fail at once.</summary>
