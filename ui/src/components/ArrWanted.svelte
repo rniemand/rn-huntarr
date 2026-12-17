@@ -3,6 +3,7 @@
   import { get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
+  import Pager from './Pager.svelte';
   import Modal from './Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
@@ -174,18 +175,13 @@
       </table>
     </div>
   {/if}
-  <div class="pager small">
-    <IconButton icon={icons.first} label="First page" onclick={() => (page = 1)} disabled={current <= 1} />
-    <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
-    <span class="muted">Page {current} of {pages}</span>
-    <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />
-    <IconButton icon={icons.last} label="Last page" onclick={() => (page = pages)} disabled={current >= pages} />
+  <Pager bind:page {pages}>
     {#if note}<span class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     <span class="spacer"></span>
     <span class="muted" role="status">
       {search.trim() ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} {words.pending}
     </span>
-  </div>
+  </Pager>
 {/if}
 
 <ReleasePicker instanceId={id} app={appTitles[app] as 'Sonarr' | 'Radarr' | 'Lidarr'} bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
@@ -222,6 +218,4 @@
   .item-name { word-break: break-word; }
   .nr { margin-left: 0.4rem; }
   .num { text-align: right; }
-  .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
-  .spacer { flex: 1; }
 </style>

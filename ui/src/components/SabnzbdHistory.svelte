@@ -3,6 +3,7 @@
   import { api, get, message } from '../lib/api';
   import type { SabHistoryItem, SabHistoryResult, SabInstance } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
+  import Pager from './Pager.svelte';
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
   import { poller } from '../lib/poll';
@@ -148,12 +149,7 @@
       </tbody>
     </table>
   </div>
-  <div class="pager small">
-    <button onclick={() => load(1)} disabled={loading || data.current_page <= 1}>First</button>
-    <button onclick={() => load(data!.current_page - 1)} disabled={loading || data.current_page <= 1}>Previous</button>
-    <span class="muted">Page {data.current_page} of {data.total_pages}</span>
-    <button onclick={() => load(data!.current_page + 1)} disabled={loading || data.current_page >= data.total_pages}>Next</button>
-  </div>
+  <Pager page={data.current_page} pages={data.total_pages} onpage={load} disabled={loading} />
 {/if}
 
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete history entry">
@@ -175,5 +171,4 @@
   .table-wrap.busy { opacity: 0.6; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .filters input[type='search'] { flex: 1 1 12rem; min-width: 0; }
-  .pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
 </style>

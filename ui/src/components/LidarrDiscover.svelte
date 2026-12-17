@@ -3,6 +3,7 @@
   import { getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
+  import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
 
   // LDISC-01/02/03: the Discover tab of the Lidarr card: ListenBrainz's artists similar to the ones last added to Lidarr; add
@@ -116,15 +117,10 @@
       </table>
     </div>
   {/if}
-  <div class="pager small">
-    <IconButton icon={icons.first} label="First page" onclick={() => (page = 1)} disabled={current <= 1} />
-    <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
-    <span class="muted">Page {current} of {pages}</span>
-    <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />
-    <IconButton icon={icons.last} label="Last page" onclick={() => (page = pages)} disabled={current >= pages} />
+  <Pager bind:page {pages}>
     <span class="spacer"></span>
     <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(artists.length)}` : plural(artists.length)}</span>
-  </div>
+  </Pager>
 {/if}
 {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
@@ -144,6 +140,4 @@
     .disc .name { flex: 1; }
     .disc .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }
-  .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
-  .spacer { flex: 1; }
 </style>

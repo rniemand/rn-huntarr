@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import Tabs from '../components/Tabs.svelte';
+  import Pager from '../components/Pager.svelte';
   import Modal from '../components/Modal.svelte';
   import HistoryTable, { type HistoryPage as Page } from '../components/HistoryTable.svelte';
 
@@ -121,12 +122,9 @@
   <div class="table-wrap card" class:busy={loading}>
     <HistoryTable entries={data.entries} />
   </div>
-  <div class="pager">
-    <button onclick={() => go(1)} disabled={loading || data.current_page <= 1}>First</button>
-    <button onclick={() => go(data!.current_page - 1)} disabled={loading || data.current_page <= 1}>Previous</button>
-    <span class="muted small">Page {data.current_page} of {data.total_pages} · {data.total_entries} {data.total_entries === 1 ? 'entry' : 'entries'}</span>
-    <button onclick={() => go(data!.current_page + 1)} disabled={loading || data.current_page >= data.total_pages}>Next</button>
-  </div>
+  <Pager page={data.current_page} pages={data.total_pages} onpage={go} disabled={loading}>
+    <span class="muted">{data.total_entries} {data.total_entries === 1 ? 'entry' : 'entries'}</span>
+  </Pager>
 {/if}
 </div>
 
@@ -145,5 +143,4 @@
   .history-controls .grow { flex: 1; min-width: 14rem; }
   .table-wrap { padding: 0; }
   .table-wrap.busy { opacity: 0.6; }
-  .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 1rem; }
 </style>

@@ -2,6 +2,7 @@
   import { get, message } from '../lib/api';
   import { appTitles, type AppName } from '../lib/settings';
   import HistoryTable, { type HistoryPage } from './HistoryTable.svelte';
+  import Pager from './Pager.svelte';
 
   // STAT-06: the History tab of a Home app card. Mounted only while the tab is open, so it loads on first view
   // and again each time the tab is reopened.
@@ -33,18 +34,12 @@
   <p class="muted small">No {appTitles[app]} history yet. Searches show up here once a cycle has run.</p>
 {:else}
   <div class="table-wrap" class:busy={loading}><HistoryTable entries={data.entries} /></div>
-  <div class="pager small">
-    <button onclick={() => load(1)} disabled={loading || data.current_page <= 1}>First</button>
-    <button onclick={() => load(data!.current_page - 1)} disabled={loading || data.current_page <= 1}>Previous</button>
-    <span class="muted">Page {data.current_page} of {data.total_pages}</span>
-    <button onclick={() => load(data!.current_page + 1)} disabled={loading || data.current_page >= data.total_pages}>Next</button>
+  <Pager page={data.current_page} pages={data.total_pages} onpage={load} disabled={loading}>
     <span class="spacer"></span>
     <a href="/history">All history</a>
-  </div>
+  </Pager>
 {/if}
 
 <style>
   .table-wrap.busy { opacity: 0.6; }
-  .pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
-  .spacer { flex: 1; }
 </style>
