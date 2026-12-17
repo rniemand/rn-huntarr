@@ -94,20 +94,6 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         Assert.Equal("Portishead", JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!["artist_name"]!.GetValue<string>());
     }
 
-    [Fact]
-    public async Task Albums_cached_without_their_added_date_are_read_again() // LIB-47
-    {
-        var id = await Create();
-        var instance = await Db().Instances.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(id));
-        await _app.Services.GetRequiredService<ArrCache>().Get(instance, "albums", false,
-            _ => Task.FromResult(new List<LidarrAlbum> { new(20, "Dummy", null, null, true, null, null, ArtistId: 2) }), CancellationToken.None);
-
-        var album = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!;
-        Assert.Equal(DateTimeOffset.Parse("2026-12-01T10:00:00Z"), album["added"]!.GetValue<DateTimeOffset>());
-        await _http.GetStringAsync($"/api/instances/{id}/albums");
-        Assert.Equal(1, Reads("album")); // once, then from the cache
-    }
-
     public static TheoryData<string, string, string[]> Writes => new()
     {
         { "PUT", "artists/2/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },

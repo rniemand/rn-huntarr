@@ -324,8 +324,6 @@ public static partial class LibraryEndpoints
                 var albums = cache.Get(instance, "albums", refresh == true, t => client.Get<List<LidarrAlbum>>("album", t), ct);
                 var artists = Artists(cache, instance, client, refresh == true, ct);
                 await Task.WhenAll(albums, artists);
-                if (albums.Result.Value.Count > 0 && albums.Result.Value.All(a => a.Added is null)) // LIB-47: cached before albums kept their added date
-                    await (albums = cache.Get(instance, "albums", true, t => client.Get<List<LidarrAlbum>>("album", t), ct));
                 ArrCache.Describe(response, albums.Result, artists.Result);
                 var names = artists.Result.Value.ToDictionary(a => a.Id, a => a.ArtistName);
                 return Results.Ok(albums.Result.Value.Select(a => a with { ArtistName = names.GetValueOrDefault(a.ArtistId) })
