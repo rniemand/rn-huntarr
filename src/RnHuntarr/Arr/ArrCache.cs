@@ -28,7 +28,7 @@ public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset Fe
 /// CACHE-01..08: *arr answers kept in the database per instance and key. Rule 1: once an entry is invalidated, nothing
 /// fetched before the invalidation is served or stored. Rule 2: only what the *arr said goes in; callers overlay the rest.
 /// </summary>
-public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null)
+public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null, CoverCache? covers = null)
 {
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
     public const int Shape = 6;
@@ -134,6 +134,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         var seq = Interlocked.Increment(ref _seq);
         if (instanceId is { } id) _dropped[id] = seq; else Interlocked.Exchange(ref _droppedAll, seq);
         search?.Drop(instanceId); // CACHE-12
+        covers?.Drop(instanceId); // LIB-45
         foreach (var flight in _flights.Keys.Where(k => instanceId is null || k.Item1 == instanceId))
             _flights.TryRemove(flight, out _);
         return Write(db => db.ArrCache.Where(e => instanceId == null || e.InstanceId == instanceId).ExecuteDeleteAsync());

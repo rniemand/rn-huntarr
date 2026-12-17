@@ -843,7 +843,7 @@ public static partial class LibraryEndpoints
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
         // The 500 px copy the *arr keeps first, then the original.
-        app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, HuntarrDb db, ArrClientFactory arr,
+        app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, HuntarrDb db, ArrClientFactory arr, CoverCache covers,
                 CancellationToken ct) =>
         {
             if (CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
@@ -860,17 +860,16 @@ public static partial class LibraryEndpoints
                 if (folder is null) return Results.NotFound();
                 var (number, name) = (m.Groups[2].Value, m.Groups[3].Value);
                 var dot = name.LastIndexOf('.');
-                (byte[] Bytes, string? ContentType) file;
-                try
+                // LIB-45: from the disk cache when it has it.
+                var file = await covers.Get(id, path, async () =>
                 {
-                    file = await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-500{name[dot..]}", ct);
-                }
-                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
-                {
-                    file = await client.GetFile($"mediacover/{folder}{number}/{name}", ct);
-                }
-                if (file.ContentType?.StartsWith("image/") != true) return Results.NotFound(); // SEC-09: serve images only
-                return Results.File(file.Bytes, file.ContentType, lastModified: null, entityTag: null);
+                    try { return await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-500{name[dot..]}", ct); }
+                    catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+                    {
+                        return await client.GetFile($"mediacover/{folder}{number}/{name}", ct);
+                    }
+                }, ct);
+                return file is { } f ? Results.File(f.Bytes, f.ContentType, lastModified: null, entityTag: null) : Results.NotFound();
             }, cache: true);
         });
     }

@@ -17,7 +17,7 @@ public sealed class SearchTests : IAsyncLifetime
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
-            "series" => Json("""[{"id": 7, "title": "Firefly", "year": 2002, "titleSlug": "firefly"}, {"id": 8, "title": "Dark", "year": 2017}]"""),
+            "series" => Json("""[{"id": 7, "title": "Firefly", "year": 2002, "titleSlug": "firefly", "images": [{"coverType": "poster", "url": "/MediaCover/7/poster.jpg?lastWrite=1"}]}, {"id": 8, "title": "Dark", "year": 2017}]"""),
             "episode?seriesId=7" => Json("""[{"seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "title": "Serenity"}, {"seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "The Train Job"}]"""),
             "episodefile?seriesId=7" or "episodefile?seriesId=8" => Json("[]"),
             "episode?seriesId=8" => Json("""[{"seriesId": 8, "seasonNumber": 1, "episodeNumber": 1, "title": "Secrets"}, {"seriesId": 8, "seasonNumber": 1, "episodeNumber": 2, "title": null}]"""),
@@ -62,6 +62,8 @@ public sealed class SearchTests : IAsyncLifetime
         Assert.Equal("http://radarr:8989/movie/serenity-2005", serenity[0]!["link"]!.GetValue<string>());
         Assert.Equal($"/sonarr/{sonarr}/7/1", serenity[1]!["path"]!.GetValue<string>());
         Assert.Equal("Firefly · S01E01", serenity[1]!["subtitle"]!.GetValue<string>());
+        Assert.Null(serenity[0]!["image"]); // LIB-45: the movie has none; the episode shows its show's poster
+        Assert.Equal($"/api/instances/{sonarr}/cover/7/poster.jpg", serenity[1]!["image"]!.GetValue<string>());
 
         var dark = await Search("dark");
         Assert.Equal(["Dark", "Dark City", "Dark Train", "Secrets"], dark.Select(h => h!["title"]!.GetValue<string>()));

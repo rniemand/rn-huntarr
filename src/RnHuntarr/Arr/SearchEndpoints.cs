@@ -4,9 +4,10 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Arr;
 
-/// <summary>LIB-26: one global search hit. <c>Path</c> is its RnHuntarr library page, <c>Link</c> its page in the *arr.</summary>
+/// <summary>LIB-26: one global search hit. <c>Path</c> is its RnHuntarr library page, <c>Link</c> its page in the *arr,
+/// <c>Image</c> its poster or cover through the cover endpoint (LIB-45; an episode's show, a track's album).</summary>
 public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName, string Kind, string Title, string? Subtitle,
-    string Path, string? Link, int Score = 0);
+    string Path, string? Link, string? Image = null, int Score = 0);
 
 /// <summary>LIB-26: every Sonarr show and episode, Radarr movie and Lidarr artist, album and track, kept per instance for a while.
 /// LIB-44: read through the library cache (CACHE-01), so a show or artist already cached costs no *arr call, and split in two
@@ -42,8 +43,8 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
         // The library pages' own cache entries, so search and pages share one copy (and a stale one is still good enough to search).
         async Task<T> Cached<T>(string key, string path) => (await cache.Get(i, key, false, t => client.Get<T>(path, t), ct)).Value;
         string? Link(string page, string? key) => key is { Length: > 0 } ? $"{url}/{page}/{Uri.EscapeDataString(key)}" : null;
-        SearchHit Hit(string kind, string title, string? subtitle, string path, string? link) =>
-            new(i.App, i.Id, i.Name, kind, title, subtitle, $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}{path}", link);
+        SearchHit Hit(string kind, string title, string? subtitle, string path, string? link, List<ArrImage>? images, string type) =>
+            new(i.App, i.Id, i.Name, kind, title, subtitle, $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}{path}", link, Cover(i.Id, images, type));
         if (deep) await For(i, general, cache, false); // the lists it needs are then in the cache; asked of the *arr once
         var hits = new ConcurrentBag<SearchHit>();
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct };
@@ -54,7 +55,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                 case ArrApp.Sonarr:
                     var series = await Cached<List<SonarrSeries>>("series", "series");
                     if (!deep)
-                        foreach (var s in series) hits.Add(Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug)));
+                        foreach (var s in series) hits.Add(Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug), s.Images, "poster"));
                     else
                         await Parallel.ForEachAsync(series, parallel, async (s, token) =>
                         {
@@ -67,22 +68,22 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             foreach (var e in episodes.Value.Episodes)
                                 if (!string.IsNullOrWhiteSpace(e.Title))
                                     hits.Add(Hit("Episode", e.Title, $"{s.Title} · S{e.SeasonNumber:00}E{e.EpisodeNumber:00}",
-                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug)));
+                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug), s.Images, "poster"));
                         });
                     break;
                 case ArrApp.Radarr:
                     if (!deep)
                         foreach (var m in await Cached<List<RadarrMovieIn>>("movies", "movie"))
-                            hits.Add(Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug)));
+                            hits.Add(Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster"));
                     break;
                 case ArrApp.Lidarr:
                     var artists = (await Cached<List<LidarrArtist>>("artists", "artist")).ToDictionary(a => a.Id);
                     var albums = (await Cached<List<LidarrAlbum>>("albums", "album")).ToDictionary(a => a.Id);
                     if (!deep)
                     {
-                        foreach (var a in artists.Values) hits.Add(Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId)));
+                        foreach (var a in artists.Values) hits.Add(Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId), a.Images, "poster"));
                         foreach (var a in albums.Values)
-                            hits.Add(Hit("Album", a.Title, artists.GetValueOrDefault(a.ArtistId)?.ArtistName, $"/{a.ArtistId}/{a.Id}", Link("album", a.ForeignAlbumId)));
+                            hits.Add(Hit("Album", a.Title, artists.GetValueOrDefault(a.ArtistId)?.ArtistName, $"/{a.ArtistId}/{a.Id}", Link("album", a.ForeignAlbumId), a.Images, "cover"));
                     }
                     else
                         await Parallel.ForEachAsync(artists.Values, parallel, async (artist, token) =>
@@ -92,7 +93,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             foreach (var t in tracks.Value)
                                 if (!string.IsNullOrWhiteSpace(t.Title) && albums.TryGetValue(t.AlbumId, out var album))
                                     hits.Add(Hit("Track", t.Title, $"{artist.ArtistName} · {album.Title}", $"/{artist.Id}/{album.Id}",
-                                        Link("album", album.ForeignAlbumId)));
+                                        Link("album", album.ForeignAlbumId), album.Images, "cover"));
                         });
                     break;
             }
@@ -103,6 +104,14 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
             throw; // faulted: a search a minute later tries again
         }
         return [.. hits];
+    }
+
+    /// <summary>The cover endpoint's URL for the image of <paramref name="type"/>, as the UI's <c>cover()</c> builds it; null when the *arr has none.</summary>
+    public static string? Cover(Guid instanceId, List<ArrImage>? images, string type)
+    {
+        var url = images?.FirstOrDefault(m => m.CoverType == type)?.Url;
+        var at = url?.IndexOf("MediaCover/", StringComparison.Ordinal) ?? -1;
+        return url is null || at < 0 ? null : $"/api/instances/{instanceId}/cover/{url[(at + "MediaCover/".Length)..].Split('?')[0]}";
     }
 
     /// <summary>How well <paramref name="query"/> matches a hit, best first; 0 = no match. The title counts most; the subtitle

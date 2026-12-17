@@ -6,7 +6,7 @@
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
   // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape, Cancel or a click on the backdrop closes it.
-  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null }
+  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null; image: string | null }
   const icons = { sonarr: tv, radarr: film, lidarr: music };
 
   // LIB-44: which libraries to search, and whether episodes and tracks (the slow part) are included; both kept in this browser.
@@ -51,6 +51,7 @@
   let error = $state('');
   let seq = 0;
   let timer: ReturnType<typeof setTimeout>;
+  let broken = $state(new Set<string>()); // covers that failed to load: their hits fall back to the app icon
 
   /** MOB-04: also opened from the search buttons in the layout, for touch devices. */
   export function show() {
@@ -150,7 +151,14 @@
       {#each hits as hit, i (hit.path + hit.kind + hit.title + i)}
         <li id="global-search-{i}" role="option" aria-selected={i === selected} class:selected={i === selected} onmousemove={() => (selected = i)}>
           <a class="hit" href={hit.path} onclick={(e) => { e.preventDefault(); go(hit); }} tabindex="-1">
-            <span class="icon" aria-hidden="true" style:mask-image={`url("${icons[hit.app]}")`}></span>
+            <!-- LIB-45: the poster or cover (an episode's show, a track's album); music is square -->
+            <span class="thumb" class:square={hit.app === 'lidarr'} aria-hidden="true">
+              {#if hit.image && !broken.has(hit.image)}
+                <img src={hit.image} alt="" loading="lazy" decoding="async" onerror={() => (broken = new Set(broken).add(hit.image!))} />
+              {:else}
+                <span class="icon" style:mask-image={`url("${icons[hit.app]}")`}></span>
+              {/if}
+            </span>
             <span class="text">
               <span class="title">{hit.title}</span>
               <span class="muted small">{hit.kind}{hit.subtitle ? ` · ${hit.subtitle}` : ''} · {hit.instance_name}</span>
@@ -188,6 +196,10 @@
   li { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.5rem; }
   li.selected { background: var(--hover); }
   .hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 1rem; color: inherit; text-decoration: none; }
+  .thumb { flex: none; display: grid; place-items: center; width: 2.25rem; height: 3.375rem; border-radius: var(--radius-sm);
+    overflow: hidden; background: var(--panel-2); color: var(--muted); }
+  .thumb.square { height: 2.25rem; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
   .text { display: flex; flex-direction: column; min-width: 0; }
   .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--border); }

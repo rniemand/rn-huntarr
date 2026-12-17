@@ -279,6 +279,16 @@ public sealed class LibraryTests : IAsyncLifetime
         using var poster = await _http.GetAsync($"/api/instances/{sonarr}/cover/5/poster.jpg");
         Assert.Equal("sonarr", await poster.Content.ReadAsStringAsync());
         Assert.Contains(_app.Arr.Requests, r => r.Url == "http://sonarr:8989/api/v3/mediacover/5/poster-500.jpg");
+
+        // LIB-45: kept on disk, so asking again costs no *arr call, until the library cache is cleared
+        var asked = _app.Arr.Requests.Count;
+        using (var again = await _http.GetAsync($"/api/instances/{id}/cover/1/poster.jpg"))
+            Assert.Equal(("small", "image/jpeg"), (await again.Content.ReadAsStringAsync(), again.Content.Headers.ContentType!.MediaType));
+        Assert.Equal(asked, _app.Arr.Requests.Count);
+        Assert.True(File.Exists(Path.Combine(_app.ConfigDir, "covers", Guid.Parse(id).ToString("N"), "1_poster.jpg")));
+        using (var clear = await _http.DeleteAsync("/api/library-cache")) Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
+        using (var fresh = await _http.GetAsync($"/api/instances/{id}/cover/1/poster.jpg")) Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+        Assert.Equal(asked + 1, _app.Arr.Requests.Count);
     }
 
     [Theory]
