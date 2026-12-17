@@ -45,6 +45,7 @@ export { default as ignore } from 'bootstrap-icons/icons/eye-slash.svg?url';
 export { default as first } from 'bootstrap-icons/icons/chevron-double-left.svg?url';
 export { default as previous } from 'bootstrap-icons/icons/chevron-left.svg?url';
 export { default as next } from 'bootstrap-icons/icons/chevron-right.svg?url';
+export { default as last } from 'bootstrap-icons/icons/chevron-double-right.svg?url';
 export { default as moveUp } from 'bootstrap-icons/icons/chevron-up.svg?url';
 export { default as moveDown } from 'bootstrap-icons/icons/chevron-down.svg?url';
 export { default as collapse } from 'bootstrap-icons/icons/arrows-collapse.svg?url';

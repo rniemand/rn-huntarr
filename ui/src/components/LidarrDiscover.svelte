@@ -121,6 +121,7 @@
     <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
     <span class="muted">Page {current} of {pages}</span>
     <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />
+    <IconButton icon={icons.last} label="Last page" onclick={() => (page = pages)} disabled={current >= pages} />
     <span class="spacer"></span>
     <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(artists.length)}` : plural(artists.length)}</span>
   </div>

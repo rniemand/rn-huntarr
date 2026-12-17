@@ -179,6 +179,7 @@
     <IconButton icon={icons.previous} label="Previous page" onclick={() => (page = current - 1)} disabled={current <= 1} />
     <span class="muted">Page {current} of {pages}</span>
     <IconButton icon={icons.next} label="Next page" onclick={() => (page = current + 1)} disabled={current >= pages} />
+    <IconButton icon={icons.last} label="Last page" onclick={() => (page = pages)} disabled={current >= pages} />
     {#if note}<span class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     <span class="spacer"></span>
     <span class="muted" role="status">
