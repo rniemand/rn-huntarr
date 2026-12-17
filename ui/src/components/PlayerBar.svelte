@@ -136,6 +136,7 @@
       win.document.title = 'RnHuntarr player';
       const theme = document.documentElement.dataset.theme;
       if (theme) win.document.documentElement.dataset.theme = theme;
+      win.document.documentElement.classList.add('mini-player'); // MiniPlayer's page styles apply to this window only
       const app = mount(MiniPlayer, { target: win.document.body, props: { ctl: controls } });
       win.addEventListener('pagehide', () => { unmount(app); popped = null; }, { once: true });
       popped = win;

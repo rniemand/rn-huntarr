@@ -21,12 +21,45 @@
     data.load(refresh > 0).catch((e) => (error = message(e)));
   });
 
-  const PAGE_SIZE = 25;
+  // LIB-46: sortable columns (ascending first, a second click reverses) and a page size, kept in this browser.
+  type Column = 'album' | 'artist' | 'released' | 'tracks' | 'size' | 'status';
+  const sizes = [25, 50, 100];
+  const sizeKey = 'rn-huntarr.library.lidarr-monitored-size';
+  let pageSize = $state(sizes.includes(Number(localStorage.getItem(sizeKey))) ? Number(localStorage.getItem(sizeKey)) : 25);
+  let sort = $state<Column>('artist');
+  let desc = $state(false);
   let filter = $state('');
   let page = $state(1);
-  const shown = $derived((albums ?? []).filter((a) => matches(`${a.artist_name ?? ''} ${a.title}`, filter)));
-  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
-  const rows = $derived(shown.slice((Math.min(page, pages) - 1) * PAGE_SIZE, Math.min(page, pages) * PAGE_SIZE));
+  const text = (a: string | null | undefined) => (a ?? '').toLocaleLowerCase();
+  const done = (a: Row) => (a.statistics?.track_count ? a.statistics.track_file_count / a.statistics.track_count : -1);
+  const key: Record<Column, (a: Row) => string | number> = {
+    album: (a) => text(a.title),
+    artist: (a) => text(a.artist_name),
+    released: (a) => (a.release_date ? Date.parse(a.release_date) : 0),
+    tracks: (a) => a.statistics?.track_file_count ?? -1,
+    size: (a) => a.statistics?.size_on_disk ?? -1,
+    status: done,
+  };
+  const shown = $derived.by(() => {
+    const k = key[sort];
+    const by = (a: Row, b: Row) => {
+      const [x, y] = [k(a), k(b)];
+      return typeof x === 'string' ? x.localeCompare(y as string) : x - (y as number);
+    };
+    // ties keep artist, then album order
+    return (albums ?? [])
+      .filter((a) => matches(`${a.artist_name ?? ''} ${a.title}`, filter))
+      .sort((a, b) => (desc ? -by(a, b) : by(a, b)) || text(a.artist_name).localeCompare(text(b.artist_name)) || text(a.title).localeCompare(text(b.title)));
+  });
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
+  const rows = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
+
+  function sortBy(column: Column) {
+    desc = sort === column ? !desc : false;
+    sort = column;
+    page = 1;
+  }
+  const ariaSort = (column: Column) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
 
   let working = $state<Record<number, 'search' | 'unmonitor'>>({});
   let note = $state<{ ok: boolean; text: string } | null>(null);
@@ -70,7 +103,16 @@
   </div>
   <div class="card table-wrap">
     <table class="small">
-      <thead><tr><th>Album</th><th>Artist</th><th>Released</th><th class="num">Tracks</th><th class="num">Size</th><th>Status</th><th></th></tr></thead>
+      <thead>
+        <tr>
+          {#each [['album', 'Album'], ['artist', 'Artist'], ['released', 'Released'], ['tracks', 'Tracks'], ['size', 'Size'], ['status', 'Status']] as [column, label] (column)}
+            <th aria-sort={ariaSort(column as Column)} class:num={column === 'tracks' || column === 'size'}>
+              <button type="button" class="link" onclick={() => sortBy(column as Column)}>{label}</button>
+            </th>
+          {/each}
+          <th></th>
+        </tr>
+      </thead>
       <tbody>
         {#each rows as a (a.id)}
           {@const [label, tone] = albumState(a)}
@@ -96,12 +138,25 @@
       </tbody>
     </table>
   </div>
-  <Pager bind:page pages={pages} />
+  <div class="foot">
+    <Pager bind:page pages={pages} />
+    <label class="inline small">Per page
+      <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); }}>
+        {#each sizes as n (n)}<option value={n}>{n}</option>{/each}
+      </select>
+    </label>
+  </div>
   {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 {/if}
 
 <ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
 
 <style>
-  .filter { width: min(20rem, 100%); }
+  .filter { flex: 1 1 16rem; min-width: 0; max-width: 32rem; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+  .foot label { margin-top: 0.6rem; }
+  .foot select { min-height: 0; padding-block: 0.15rem; }
 </style>

@@ -64,8 +64,9 @@
 {/if}
 
 <style>
-  :global(html), :global(body) { height: 100%; margin: 0; }
-  :global(body) { overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--panel)), var(--bg) 70%); }
+  /* Only the pop-out window's page (PlayerBar marks it): Svelte puts these in the main app's stylesheet too. */
+  :global(html.mini-player), :global(html.mini-player body) { height: 100%; margin: 0; }
+  :global(html.mini-player body) { overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--panel)), var(--bg) 70%); }
   .mini { box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 0.85rem; padding: 0.75rem; }
   .empty { justify-content: center; }
   .art { flex: none; height: min(100%, 7.5rem); aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2);
