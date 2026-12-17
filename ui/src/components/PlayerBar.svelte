@@ -6,13 +6,16 @@
   import { dislike } from '../lib/likes.svelte';
   import { message } from '../lib/api';
   import Modal from './Modal.svelte';
+  import { tip } from '../lib/tooltip';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { route } from '../lib/router.svelte';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
   let audio = $state<HTMLAudioElement>();
   let showQueue = $state(false);
   let savedAt = 0;
-  // PLAY-08: phones get a slim seek bar in place of the browser's audio controls.
+  // PLAY-14: the player draws its own controls; the <audio> element only plays.
   let time = $state(0); // read from <audio>, never bound to it: a binding would carry it into the next song's element
   let duration = $state(0);
   $effect(() => {
@@ -80,60 +83,166 @@
       player.error = "Can't reach RnHuntarr.";
     }
   }
+
+  // PLAY-14: phones get a mini player at the bottom of the screen that opens into a full card.
+  const phone = new MediaQuery('max-width: 600px');
+  let expanded = $state(false);
+  let sheet = $state<HTMLDialogElement>();
+  $effect(() => {
+    if (!track || !phone.current) expanded = false;
+  });
+  $effect(() => {
+    void route.path;
+    expanded = false; // a link in the card went to another page
+  });
+  $effect(() => {
+    if (expanded && sheet && !sheet.open) sheet.showModal();
+    else if (!expanded && sheet?.open) sheet.close();
+  });
+  // The volume (desktop only; phones use their own buttons) is remembered in this browser.
+  const volumeKey = 'rn-huntarr.volume';
+  const storedVolume = Number(localStorage.getItem(volumeKey) ?? 1);
+  let volume = $state(Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 1);
+  let muted = $state(false);
+  $effect(() => {
+    if (!audio) return; // a new element per song: it gets the volume too
+    audio.volume = volume;
+    audio.muted = muted;
+  });
+  $effect(() => localStorage.setItem(volumeKey, String(volume)));
+  const percent = $derived(duration ? Math.min(100, (time / duration) * 100) : 0);
+  const togglePlay = () => (player.paused = !player.paused);
 </script>
 
-{#snippet dislikeButton()}
+{#snippet likes()}
+  <LikeButton item={track!} onerror={(text) => (player.error = text)} />
   {#if track?.trackId != null}
     <IconButton plain icon={icons.dislike} label={`Dislike ${track.title}: skip it and leave it out of Shuffle`} onclick={dislikeCurrent} />
   {/if}
 {/snippet}
 
-{#if track}
+{#snippet playButton(big: boolean)}
+  <button type="button" class="play" class:big aria-label={player.paused ? 'Play' : 'Pause'} use:tip={player.paused ? 'Play' : 'Pause'} onclick={togglePlay}>
+    <span class="icon" aria-hidden="true" style:mask-image={`url("${player.paused ? icons.play : icons.pause}")`}></span>
+  </button>
+{/snippet}
+
+{#snippet transport(big: boolean)}
+  <div class="transport" class:big>
+    <IconButton plain icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
+    {@render playButton(big)}
+    <IconButton plain icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
+  </div>
+{/snippet}
+
+{#snippet seek()}
+  <div class="seek">
+    <span class="time">{clock(time)}</span>
+    <input type="range" min="0" max={duration || 0} step="any" value={time} disabled={!duration} aria-label="Seek"
+      aria-valuetext={`${clock(time)} of ${clock(duration || 0)}`} style:--p={`${percent}%`}
+      oninput={(e) => audio && (audio.currentTime = Number(e.currentTarget.value))} />
+    <span class="time">{clock(duration || 0)}</span>
+  </div>
+{/snippet}
+
+{#snippet queueTools()}
+  <IconButton plain icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
+  <span class:on={player.continuous}>
+    <IconButton plain icon={icons.continuous}
+      label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked ' : ''}songs keep playing. Turn it off` : 'Continuous play: keep playing random songs when the queue runs out'}
+      onclick={() => setContinuous(player.continuous ? null : track!.instanceId)} />
+  </span>
+{/snippet}
+
+{#snippet links()}
+  <IconButton plain icon={icons.saveFile} label={`Download ${track!.title}`} href={`/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`} />
+  <span class="nav-links">
+    <IconButton plain icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track!.instanceId}`} sameTab />
+    <IconButton plain icon={icons.playlist} label="My songs" href="/liked" sameTab />
+  </span>
+{/snippet}
+
+{#snippet cover(cls: string)}
+  {#if track?.cover}<img class={cls} src={track.cover} alt="" />{:else}<span class="{cls} blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
+{/snippet}
+
+{#if track && !phone.current}
+  <!-- PLAY-14: desktop, three zones: the song, the transport over the seek bar, then the tools. -->
   <div class="card player" role="region" aria-label="Player">
-    <div class="now">
-      {#if track.cover}<img src={track.cover} alt="" />{/if}
-      <div class="row">
-      <div class="what small">
-        <strong>{track.title}</strong>
-        <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
+    <div class="song">
+      {@render cover('cover')}
+      <div class="what">
+        <strong title={track.title}>{track.title}</strong>
+        <a class="muted small" href={track.albumUrl}>{track.artist} – {track.album}</a>
       </div>
-      <div class="controls like"><LikeButton item={track} onerror={(text) => (player.error = text)} />{@render dislikeButton()}</div>
-      <div class="controls main">
-        <IconButton icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
-        <IconButton icon={player.paused ? icons.play : icons.pause} label={player.paused ? 'Play' : 'Pause'} onclick={() => (player.paused = !player.paused)} />
-        <IconButton icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
-        <IconButton icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
-        <IconButton icon={icons.continuous} tone={player.continuous ? 'primary' : ''}
-          label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked ' : ''}songs keep playing. Turn it off` : 'Continuous play: keep playing random songs when the queue runs out'}
-          onclick={() => setContinuous(player.continuous ? null : track.instanceId)} />
+      <div class="likes">{@render likes()}</div>
+    </div>
+    <div class="centre">
+      {@render transport(false)}
+      {@render seek()}
+    </div>
+    <div class="tools">
+      <div class="volume">
+        <IconButton plain icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
+        <input type="range" min="0" max="1" step="0.01" bind:value={volume} oninput={() => (muted = false)} aria-label="Volume"
+          style:--p={`${(muted ? 0 : volume) * 100}%`} />
       </div>
-      </div>
-      <div class="row">
-      <div class="seek small muted">
-        <span>{clock(time)}</span>
-        <input type="range" min="0" max={duration || 0} step="1" value={time} disabled={!duration} aria-label="Seek"
-          oninput={(e) => audio && (audio.currentTime = Number(e.currentTarget.value))} />
-        <span>{clock(duration || 0)}</span>
-      </div>
-      <div class="controls side">
-        <span class="narrow-only"><LikeButton item={track} onerror={(text) => (player.error = text)} />{@render dislikeButton()}</span>
-        <IconButton icon={icons.saveFile} label={`Download ${track.title}`} href={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`} />
-        <span class="wide-only">
-          <IconButton icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track.instanceId}`} sameTab />
-          <IconButton icon={icons.playlist} label="My songs" href="/liked" sameTab />
-        </span>
-        <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
-        <IconButton icon={icons.clear} label="Close the player" onclick={clear} />
-      </div>
-      </div>
-      {#key track.key}
-        <audio bind:this={audio} bind:paused={player.paused} bind:duration controls preload="metadata" autoplay={!player.paused}
-          src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
-          onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={finished} onerror={failed}></audio>
-      {/key}
+      {@render queueTools()}
+      <span class="sep" aria-hidden="true"></span>
+      {@render links()}
+      <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
+      <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
     </div>
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
   </div>
+{:else if track}
+  <!-- PLAY-14: phones, a mini player docked at the bottom; tapping the song opens the full card. -->
+  <div class="mini" role="region" aria-label="Player">
+    <div class="line" style:--p={`${percent}%`} aria-hidden="true"></div>
+    <button type="button" class="open" onclick={() => (expanded = true)} aria-label={`Open the player: ${track.title}, ${track.artist}`}>
+      {@render cover('thumb')}
+      <span class="what">
+        <strong>{track.title}</strong>
+        <span class="muted small">{track.artist} – {track.album}</span>
+      </span>
+    </button>
+    {@render playButton(false)}
+    <IconButton plain icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
+    {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+  </div>
+
+  <dialog class="sheet" bind:this={sheet} aria-label="Player" onclose={() => (expanded = false)}>
+    {#if expanded}
+      <header>
+        <IconButton plain icon={icons.minimise} label="Minimise the player" onclick={() => (expanded = false)} />
+        <span class="small muted">Now playing · {player.index + 1} of {player.queue.length}</span>
+        <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
+      </header>
+      {@render cover('art')}
+      <div class="title-row">
+        <div class="what">
+          <strong>{track.title}</strong>
+          <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
+        </div>
+        <div class="likes">{@render likes()}</div>
+      </div>
+      {@render seek()}
+      {@render transport(true)}
+      <div class="tools">
+        {@render queueTools()}
+        {@render links()}
+      </div>
+      {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+    {/if}
+  </dialog>
+{/if}
+
+{#if track}
+  {#key track.key}
+    <audio bind:this={audio} bind:paused={player.paused} bind:duration preload="metadata" autoplay={!player.paused}
+      src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
+      onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={finished} onerror={failed}></audio>
+  {/key}
 {/if}
 
 <!-- The queue, in a modal. -->
@@ -162,31 +271,113 @@
 </Modal>
 
 <style>
-  /* PLAY-07: it sticks to the top while the page scrolls, below the phone top bar. */
-  .player { position: sticky; top: var(--topbar-height, 0px); z-index: 1; margin: 0 0 1rem; display: grid; gap: 0.5rem;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 0.15); }
-  .now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
-  .now img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; }
-  .what { display: grid; min-width: 8rem; flex: 1; }
+  /* PLAY-14 desktop: it sticks to the top while the page scrolls (PLAY-07). */
+  .player { position: sticky; top: var(--topbar-height, 0px); z-index: 1; margin: 0 0 1rem; padding: 0.75rem 1rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 1.4fr) minmax(0, 1fr); align-items: center; gap: 0.5rem 1.25rem;
+    background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 9%, var(--panel)), var(--panel) 55%);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
+  .player > .error { grid-column: 1 / -1; margin: 0; }
+  .song { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+  .cover, .thumb, .art { flex: none; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+  .cover { width: 3.25rem; height: 3.25rem; }
+  .blank { display: grid; place-items: center; color: var(--muted); }
+  .blank .icon { width: 40%; height: 40%; }
+  .what { display: grid; min-width: 0; line-height: 1.3; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .controls { display: flex; align-items: center; gap: 0.25rem; }
-  .like { margin-right: -0.5rem; } /* as close to previous as the other controls are to each other */
-  .seek, .narrow-only { display: none; }
-  .row, .wide-only { display: contents; } /* on desktop one line; on phones each .row is a line of its own */
-  /* PLAY-08: on phones two rows, the track and its main controls, then a slim seek bar with like and download. The cover,
-     the browser's audio controls (the element still plays) and the Liked songs link (it's in the menu) are left out. */
-  @media (max-width: 600px) {
-    .player { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; gap: 0.25rem; }
-    .now { display: grid; gap: 0; }
-    .row { display: flex; align-items: center; gap: 0.25rem; }
-    .now img, audio, .like, .wide-only { display: none; }
-    .narrow-only { display: contents; }
-    .what { min-width: 0; }
-    .main, .side { gap: 0; }
-    .seek { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
-    .seek input { flex: 1; min-width: 0; min-height: 0; padding: 0; border: none; background: none; accent-color: var(--accent); }
+  .what a { color: var(--muted); text-decoration: none; }
+  .what a:hover { color: var(--accent); }
+  .likes { display: flex; flex: none; }
+  .likes :global(.icon-btn) { width: 2rem; height: 2rem; }
+  .centre { display: grid; gap: 0.15rem; }
+  .transport { display: flex; justify-content: center; align-items: center; gap: 0.5rem; }
+  .transport :global(.icon-btn) { width: 2.1rem; height: 2.1rem; color: var(--text); }
+  .transport :global(.icon-btn .icon) { width: 1.2rem; height: 1.2rem; }
+  .transport.big { gap: 1.5rem; }
+  .transport.big :global(.icon-btn) { width: 3rem; height: 3rem; border-radius: 50%; }
+  .transport.big :global(.icon-btn .icon) { width: 1.6rem; height: 1.6rem; }
+  .play { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; min-height: 0; padding: 0; border-radius: 50%; border: none;
+    background: var(--accent); color: var(--accent-text); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .play .icon { width: 1.25rem; height: 1.25rem; }
+  .play.big { width: 4.25rem; height: 4.25rem; }
+  .play.big .icon { width: 2rem; height: 2rem; }
+  @media not ((hover: none) and (pointer: coarse)) { .play:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); border: none; } }
+  .seek { display: flex; align-items: center; gap: 0.6rem; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .time { min-width: 2.5rem; text-align: center; }
+  /* Our own slider: a rounded track filled to --p, with a thumb that shows on hover (always on touch screens). */
+  input[type='range'] { flex: 1; min-width: 0; height: 1rem; min-height: 0; margin: 0; padding: 0; border: none; background: none;
+    appearance: none; cursor: pointer; --fill: var(--accent); --rail: color-mix(in srgb, var(--muted) 30%, transparent); }
+  input[type='range']:disabled { cursor: default; --fill: var(--muted); }
+  input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--fill) var(--p, 0%), var(--rail) var(--p, 0%)); }
+  input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: var(--rail); }
+  input[type='range']::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--fill); }
+  input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%;
+    background: var(--text); border: none; opacity: 0; transition: opacity var(--ease); }
+  input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: none; opacity: 0; transition: opacity var(--ease); }
+  input[type='range']:is(:hover, :focus-visible)::-webkit-slider-thumb { opacity: 1; }
+  input[type='range']:is(:hover, :focus-visible)::-moz-range-thumb { opacity: 1; }
+  input[type='range']:focus-visible { outline: none; box-shadow: none; }
+  input[type='range']:focus-visible::-webkit-slider-runnable-track { box-shadow: var(--ring); }
+  @media (pointer: coarse) {
+    input[type='range']::-webkit-slider-thumb { opacity: 1; width: 16px; height: 16px; margin-top: -6px; }
+    input[type='range']::-moz-range-thumb { opacity: 1; width: 16px; height: 16px; }
   }
-  audio { flex: 2 1 16rem; min-width: 12rem; height: 2.25rem; }
+  .tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.1rem; flex-wrap: wrap; }
+  .tools :global(.icon-btn) { width: 2rem; height: 2rem; }
+  .on :global(.icon-btn) { color: var(--accent); }
+  .nav-links { display: contents; }
+  .sep { width: 1px; height: 1.25rem; margin: 0 0.35rem; background: var(--border); }
+  .volume { display: flex; align-items: center; margin-right: 0.35rem; }
+  .volume input { width: 5.5rem; flex: none; }
+  /* Narrow desktops (and tablets): the volume slider and the two page links give way to the song and the seek bar. */
+  @media (max-width: 1100px) {
+    .player { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1.3fr) auto; gap: 0.5rem 0.75rem; }
+    .volume input, .player .nav-links, .sep { display: none; }
+  }
+
+  /* PLAY-14 phones: the mini player, docked above the bottom edge with a progress hairline. */
+  :global(.content:has(> .mini)) { padding-bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+  .mini { position: fixed; z-index: 2; left: calc(0.5rem + env(safe-area-inset-left)); right: calc(0.5rem + env(safe-area-inset-right));
+    bottom: calc(0.5rem + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem;
+    padding: 0.5rem 0.6rem 0.5rem 0.5rem; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius);
+    background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(14px);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+  .mini .line { position: absolute; left: 0; right: 0; top: 0; height: 2px;
+    background: linear-gradient(to right, var(--accent) var(--p), transparent var(--p)); }
+  .mini .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0; min-height: 0; border: none;
+    background: none; color: inherit; text-align: left; font: inherit; }
+  .mini .open:hover { background: none; }
+  .thumb { width: 2.75rem; height: 2.75rem; }
+  .mini .play { width: 2.4rem; height: 2.4rem; box-shadow: none; }
+  .mini :global(.icon-btn) { width: 2.4rem; height: 2.4rem; color: var(--text); }
+  .mini :global(.icon-btn .icon) { width: 1.25rem; height: 1.25rem; }
+  .mini > .error { flex-basis: 100%; margin: 0; }
+
+  /* The full card: a sheet over the page, the cover large. */
+  .sheet { width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; padding: calc(0.75rem + env(safe-area-inset-top)) 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+    border: none; border-radius: 0; color: var(--text);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 22%, var(--panel)), var(--bg) 70%); }
+  .sheet[open] { display: flex; flex-direction: column; gap: 1rem; animation: rise 0.22s ease-out; }
+  .sheet::backdrop { background: rgb(0 0 0 / 0.5); }
+  @keyframes rise { from { transform: translateY(12%); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .sheet[open] { animation: none; } }
+  .sheet header { display: flex; align-items: center; justify-content: space-between; }
+  .sheet header :global(.icon-btn) { width: 2.5rem; height: 2.5rem; color: var(--text); }
+  .sheet header :global(.icon-btn .icon) { width: 1.25rem; height: 1.25rem; }
+  .art { width: min(100%, 22rem, 42vh); aspect-ratio: 1; height: auto; margin: auto auto 0; border-radius: var(--radius); box-shadow: 0 14px 40px rgb(0 0 0 / 0.45); }
+  .art.blank .icon { width: 30%; height: 30%; }
+  .title-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+  .title-row .what { flex: 1; }
+  .title-row strong { font-size: 1.2rem; }
+  .title-row .likes :global(.icon-btn) { width: 2.5rem; height: 2.5rem; }
+  .title-row .likes :global(.icon-btn .icon) { width: 1.3rem; height: 1.3rem; }
+  .sheet .seek input { height: 1.5rem; }
+  .sheet .tools { justify-content: space-around; margin-bottom: auto; }
+  .sheet .tools :global(.icon-btn) { width: 2.75rem; height: 2.75rem; }
+  .sheet .tools :global(.icon-btn .icon) { width: 1.25rem; height: 1.25rem; }
+  .sheet > .error { margin: 0; }
+  audio { display: none; }
   .queue { max-height: 60vh; overflow-y: auto; margin: 0; padding-left: 1.75rem; }
   .queue-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
   .queue li { display: flex; align-items: center; gap: 0.5rem; }
