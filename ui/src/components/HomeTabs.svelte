@@ -33,9 +33,11 @@
     <div class="tile" role="presentation">
     <button type="button" role="tab" id={`home-tab-${t.id}`} aria-controls={`home-panel-${t.id}`} aria-selected={active === t.id}
       tabindex={active === t.id ? 0 : -1} aria-label={spoken(t)} class:dim={t.dim} class:linked={!!t.href} onclick={() => (active = t.id)} onkeydown={key}>
-      <span class="icon" aria-hidden="true" style:mask-image={`url("${t.icon}")`}></span>
+      <span class="glyph">
+        <span class="icon" aria-hidden="true" style:mask-image={`url("${t.icon}")`}></span>
+        {#if t.tone}<span class="dot {t.tone}" title={t.status}></span>{/if}
+      </span>
       <span class="name">{t.label}</span>
-      {#if t.tone}<span class="dot {t.tone}" title={t.status}></span>{/if}
       {#if t.wanted || t.upgrades}
         <span class="pills">
           {#if t.wanted}<span class="pill wanted" title={`${t.wanted.toLocaleString()} wanted (missing)`}>{t.wanted.toLocaleString()}</span>{/if}
@@ -56,7 +58,7 @@
 <style>
   .home-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
   [role='tab'] {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.35rem 0.55rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
+    display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted);
     transition: color var(--ease), border-color var(--ease), background var(--ease);
   }
@@ -67,7 +69,7 @@
   }
   .dim { opacity: 0.55; }
   .tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); } /* minmax: the tile may shrink below its contents, so it never spills into the next one */
-  .linked { padding-right: 2rem; }
+  .linked { padding-right: 1.9rem; }
   .open { position: absolute; top: 50%; right: 0.4rem; transform: translateY(-50%); display: grid; place-items: center; width: 1.6rem; height: 1.6rem;
     border-radius: var(--radius-sm); color: var(--muted); transition: color var(--ease), background var(--ease); }
   .open .icon { width: 0.95rem; height: 0.95rem; }
@@ -75,13 +77,15 @@
   @media not ((hover: none) and (pointer: coarse)) { .open:hover { color: var(--accent); background: var(--hover); } }
   .icon { flex: none; width: 1.25rem; height: 1.25rem; background: currentColor; mask: no-repeat center / contain; }
   [aria-selected='true'] .icon { background: var(--accent); }
-  .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); }
+  .name { font-weight: 600; min-width: 2.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* the status dot sits on the icon's corner, so one line holds the name and both counts */
+  .glyph { position: relative; flex: none; display: grid; }
+  .dot { position: absolute; right: -0.2rem; bottom: -0.15rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 2px var(--panel); }
   .dot.good { background: var(--good); }
   .dot.warn { background: var(--warning); }
   .dot.bad { background: var(--error); }
-  .pills { margin-left: auto; display: flex; gap: 0.25rem; }
-  .pill { padding: 0 0.4rem; border-radius: 999px; font-size: 0.72rem; line-height: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pills { flex: none; margin-left: auto; display: flex; gap: 0.2rem; }
+  .pill { padding: 0 0.3rem; border-radius: 999px; font-size: 0.72rem; line-height: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .pill.wanted { background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--warning); }
   .pill.upgrades { background: color-mix(in srgb, var(--upgrade) 22%, transparent); color: var(--upgrade); }
   @media (max-width: 480px) { .home-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
