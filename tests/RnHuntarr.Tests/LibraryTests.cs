@@ -6,7 +6,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>LIB-01/03/05: a Sonarr instance's series and episodes, a Radarr instance's movies and a Lidarr instance's artists and albums, read through RnHuntarr (fixtures from Sonarr 4.0.20).</summary>
-public sealed class LibraryTests : IAsyncDisposable
+public sealed class LibraryTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     // Lidarr 2.x shapes, trimmed.
@@ -120,7 +120,10 @@ public sealed class LibraryTests : IAsyncDisposable
             : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app)
     {

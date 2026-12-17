@@ -8,7 +8,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Tests;
 
 /// <summary>S21: GET /api/state/summary (STATE-06), POST /api/state/reset (STATE-05) and the STATE-07 prune.</summary>
-public sealed class StateApiTests : IAsyncDisposable
+public sealed class StateApiTests : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
     private readonly FakeTimeProvider _clock = new(Now);
@@ -21,7 +21,10 @@ public sealed class StateApiTests : IAsyncDisposable
         _http = _app.Api();
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();

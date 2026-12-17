@@ -8,7 +8,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Tests;
 
 /// <summary>S15: GET /api/stats, POST /api/stats/reset (STAT-02) and GET /api/hourly-caps (CAP-04).</summary>
-public sealed class StatsEndpointsTests : IAsyncDisposable
+public sealed class StatsEndpointsTests : IAsyncLifetime
 {
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 9, 10, 40, 0, TimeSpan.Zero));
     private readonly TestApp _app;
@@ -120,7 +120,10 @@ public sealed class StatsEndpointsTests : IAsyncDisposable
         Assert.Empty((await Json("/api/stats")).GetProperty("apps").GetProperty("sonarr").GetProperty("instances").EnumerateObject());
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private const string Key = "0123456789abcdef0123456789abcdef";
 

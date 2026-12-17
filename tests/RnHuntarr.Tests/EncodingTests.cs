@@ -12,7 +12,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>ENC-01..07: queuing an album, encoding with backups or without, skipping, failing safely, restoring, pausing and cancelling.</summary>
-public sealed class EncodingTests : IAsyncDisposable
+public sealed class EncodingTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
 
@@ -73,7 +73,10 @@ public sealed class EncodingTests : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
         Directory.Delete(_music, recursive: true);

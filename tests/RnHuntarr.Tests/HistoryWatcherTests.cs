@@ -13,7 +13,7 @@ namespace RnHuntarr.Tests;
 
 /// <summary>CACHE-05 (§7): the history watcher invalidates what changed outside RnHuntarr. CACHE-08: instance edits and
 /// deletes drop the instance's entries. CACHE-12: invalidating a list drops global search's snapshot.</summary>
-public sealed class HistoryWatcherTests : IAsyncDisposable
+public sealed class HistoryWatcherTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
@@ -30,7 +30,10 @@ public sealed class HistoryWatcherTests : IAsyncDisposable
             : path == "album/20" ? Json("""{"id": 20, "artistId": 2}""") : Json("{}"));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<Guid> Create(string app)
     {

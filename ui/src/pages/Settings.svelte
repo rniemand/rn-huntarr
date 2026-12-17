@@ -58,7 +58,7 @@
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
-  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number }
+  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number; database: 'sqlite' | 'mariadb' }
 
   type Key = keyof General;
   const system: Field<Key>[] = [
@@ -349,6 +349,7 @@
       {#if info}
         <p class="muted small">
           Server time {new Date(info.server_time).toLocaleString()} · time zone {info.timezone} · version {info.version}
+          · database {info.database === 'mariadb' ? 'MariaDB' : 'SQLite'}
         </p>
       {/if}
     </fieldset>

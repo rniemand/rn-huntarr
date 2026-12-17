@@ -3,9 +3,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace RnHuntarr.Data;
 
-/// <summary>ARCH-08: the single SQLite database. Schema changes go through EF Core migrations (Data/Migrations).</summary>
-public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(options)
+/// <summary>
+/// ARCH-08: the single database, SQLite by default. Schema changes go through EF Core migrations (Data/Migrations);
+/// MariaDB has its own set on <see cref="MariaDbHuntarrDb"/> (DB-04).
+/// </summary>
+public class HuntarrDb : DbContext
 {
+    public HuntarrDb(DbContextOptions<HuntarrDb> options) : base(options) { }
+
+    /// <summary>For <see cref="MariaDbHuntarrDb"/>.</summary>
+    protected HuntarrDb(DbContextOptions options) : base(options) { }
+
     public DbSet<GeneralSettings> GeneralSettings => Set<GeneralSettings>();
     public DbSet<AppDefaults> AppDefaults => Set<AppDefaults>();
     public DbSet<Instance> Instances => Set<Instance>();
@@ -77,6 +85,12 @@ public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(o
     public void Initialize()
     {
         Database.Migrate();
+        Seed();
+    }
+
+    /// <summary>CFG-02: adds any missing settings rows with built-in defaults. Apart from migrating, so DB-07's copy runs in between.</summary>
+    public void Seed()
+    {
         if (!GeneralSettings.Any()) GeneralSettings.Add(new());
         if (!ProfilarrSettings.Any()) ProfilarrSettings.Add(new());
         if (!ProwlarrSettings.Any()) ProwlarrSettings.Add(new());

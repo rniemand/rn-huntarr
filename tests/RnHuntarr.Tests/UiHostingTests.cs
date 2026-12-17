@@ -3,7 +3,7 @@ using System.Net;
 namespace RnHuntarr.Tests;
 
 /// <summary>S13: the built UI is served from wwwroot; pages fall back to index.html; assets are public.</summary>
-public sealed class UiHostingTests : IAsyncDisposable
+public sealed class UiHostingTests : IAsyncLifetime
 {
     private readonly string _webRoot = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", "web-" + Guid.NewGuid().ToString("N"));
     private readonly TestApp _app;
@@ -59,7 +59,10 @@ public sealed class UiHostingTests : IAsyncDisposable
         Assert.Empty(offenders);
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
         Directory.Delete(_webRoot, recursive: true);

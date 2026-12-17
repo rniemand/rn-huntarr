@@ -61,12 +61,15 @@ public sealed class ClientAddressTests
 }
 
 /// <summary>S22: the modes end to end (AUTH-01, AUTH-02, AUTH-05). The socket address comes from a test header.</summary>
-public sealed class AuthModeTests : IAsyncDisposable
+public sealed class AuthModeTests : IAsyncLifetime
 {
     private const string TestIp = TestSocket.Header;
     private readonly TestApp _app = new(s => s.AddSingleton<IStartupFilter, TestSocket>());
 
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public Task DisposeAsync() => _app.DisposeAsync().AsTask();
 
     private void Settings(string mode, params string[] trusted)
     {

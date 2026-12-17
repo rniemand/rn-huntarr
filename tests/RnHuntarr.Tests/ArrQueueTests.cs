@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>QUEUE-01: an instance's download queue, read through RnHuntarr, with why an item is stuck.</summary>
-public sealed class ArrQueueTests : IAsyncDisposable
+public sealed class ArrQueueTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string Blocked = """
@@ -25,7 +25,10 @@ public sealed class ArrQueueTests : IAsyncDisposable
         _app.Arr.Respond = (path, _) => Task.FromResult(path.StartsWith("queue?") ? Json(_queue) : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app, object body)
     {

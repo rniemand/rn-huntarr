@@ -5,11 +5,14 @@ using System.Text.Json;
 namespace RnHuntarr.Tests;
 
 /// <summary>S28: §16 /api/openapi.json.</summary>
-public sealed class OpenApiTests : IAsyncDisposable
+public sealed class OpenApiTests : IAsyncLifetime
 {
     private readonly TestApp _app = new();
 
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public Task DisposeAsync() => _app.DisposeAsync().AsTask();
 
     [Fact]
     public async Task Describes_the_api_with_snake_case_names()

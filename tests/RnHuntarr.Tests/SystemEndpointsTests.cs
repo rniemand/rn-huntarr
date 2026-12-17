@@ -5,7 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace RnHuntarr.Tests;
 
-public sealed class SystemEndpointsTests : IAsyncDisposable
+public sealed class SystemEndpointsTests : IAsyncLifetime
 {
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero));
     private readonly TestApp _factory;
@@ -44,5 +44,8 @@ public sealed class SystemEndpointsTests : IAsyncDisposable
         Assert.Equal(_clock.LocalTimeZone.Id, root.GetProperty("timezone").GetString());
     }
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public Task DisposeAsync() => _factory.DisposeAsync().AsTask();
 }

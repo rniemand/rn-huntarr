@@ -200,6 +200,41 @@ Everything is configured in the UI and saved in `./config`; there are no config 
 Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as `./config` is already writable by
 that user. The image has a `/ping` health check.
 
+### Using MariaDB
+
+RnHuntarr keeps its data in an SQLite file, `./config/rn-huntarr.db`, unless you point it at a MariaDB server (10.11
+and 11.4 are tested; MySQL is not). Two variables switch it over:
+
+| Variable | Value |
+|---|---|
+| `DB_ENGINE` | `mariadb` (`sqlite`, the default, keeps the file) |
+| `DB_CONNECTION_STRING` | e.g. `Server=mariadb;Port=3306;Database=rnhuntarr;User=rnhuntarr;Password=secret` |
+
+Give RnHuntarr a database of its own. It creates the database itself if its user may; otherwise create it first,
+with the binary collation RnHuntarr needs (names and paths compare case-sensitively, as in SQLite):
+
+```sql
+CREATE DATABASE rnhuntarr CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE USER 'rnhuntarr'@'%' IDENTIFIED BY 'secret';
+GRANT ALL PRIVILEGES ON rnhuntarr.* TO 'rnhuntarr'@'%';
+```
+
+On start, RnHuntarr waits up to a minute for the server, then sets up the tables. **The first time**, while the
+MariaDB database is empty, it copies everything from `rn-huntarr.db` into it (settings, instances, your account,
+history, the library cache), all or nothing, before it starts. From then on it uses only MariaDB. The log shows
+`Using MariaDB …` and the Settings page's info line says `database MariaDB`.
+
+- **The copy is one way.** `rn-huntarr.db` is left as it was, as a backup. Turning MariaDB off again goes back to
+  that file, without anything that changed since. To copy the file over again later, drop and recreate the MariaDB
+  database: a database that already holds RnHuntarr's data is never copied into.
+- **If the copy fails**, nothing is kept in MariaDB, the log says which table and why, and RnHuntarr stops; the next
+  start tries again. A large library cache row may need a bigger `max_allowed_packet` on the server (e.g.
+  `--max-allowed-packet=64M`).
+- **`./config` is still needed**: logs and the keys that keep you signed in live there.
+- The password in `DB_CONNECTION_STRING` is never logged.
+
+[`docker-compose.yml`](docker-compose.yml) has a commented-out MariaDB service to start from.
+
 ### Hunting, per instance (Sonarr, Radarr, Lidarr)
 
 Each instance has these settings. **App defaults** holds the values new instances start with.
@@ -343,7 +378,8 @@ applies to everything, one app or one instance. Times use the container's `TZ`.
 docker compose pull && docker compose up -d
 ```
 
-Database changes are applied automatically on start. To back up, copy `./config` while the container is stopped.
+Database changes are applied automatically on start. To back up, copy `./config` while the container is stopped
+(with MariaDB, back up its database too, e.g. with `mariadb-dump`).
 
 ## Running from source
 
@@ -370,4 +406,6 @@ behaviour specification ([docs/SPEC.md](docs/SPEC.md)).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The MariaDB support uses Oracle's MySQL Connector for Entity Framework Core
+(`MySql.EntityFrameworkCore`), licensed GPL-2.0 with the Universal FOSS Exception, which allows its use in MIT
+projects.

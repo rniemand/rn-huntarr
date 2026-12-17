@@ -5,7 +5,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-public sealed class ProwlarrTests : IAsyncDisposable
+public sealed class ProwlarrTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly TestApp _app = new();
@@ -41,7 +41,10 @@ public sealed class ProwlarrTests : IAsyncDisposable
           "categories": [{"id": 100050, "name": "Emulation"}]}]
         """;
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<JsonArray> Search(string query)
     {

@@ -7,7 +7,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>MISS-01/02: the missing candidates of an instance, and unmonitoring one.</summary>
-public sealed class MissingTests : IAsyncDisposable
+public sealed class MissingTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string SonarrMissing = """
@@ -35,7 +35,10 @@ public sealed class MissingTests : IAsyncDisposable
             : Status(HttpStatusCode.NotFound));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create(string app, string url)
     {

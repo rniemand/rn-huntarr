@@ -1,0 +1,125 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using MySql.EntityFrameworkCore.Extensions;
+using System.Text.Json;
+
+namespace RnHuntarr.Data;
+
+/// <summary>
+/// DB-02: <see cref="HuntarrDb"/> on MariaDB, with its own migration set (Data/Migrations/MariaDb, DB-04). Adds what
+/// MariaDB needs on top of the shared model: utf8mb4 with binary collation everywhere (DB-05, SQLite's exact
+/// <c>=</c> and ordering) and a length on every string that is part of a key or index (DB-06).
+/// </summary>
+public sealed class MariaDbHuntarrDb(DbContextOptions<MariaDbHuntarrDb> options) : HuntarrDb(options)
+{
+    public const string Collation = "utf8mb4_bin";
+
+    /// <summary>DB-06: InnoDB can't index unbounded text. Checked against what writes them (docs/DATABASE.md §5.4).</summary>
+    public static readonly IReadOnlyDictionary<(Type Entity, string Property), int> KeyLengths = new Dictionary<(Type, string), int>
+    {
+        [(typeof(AppDefaults), nameof(Data.AppDefaults.App))] = 16,
+        [(typeof(SearchedEntity), nameof(SearchedEntity.EntityType))] = 32,
+        [(typeof(SearchedEntity), nameof(SearchedEntity.EntityKey))] = 255,
+        [(typeof(ArrCacheEntry), nameof(ArrCacheEntry.Key))] = 255, // "movie/42", "tracks/artist/7"
+        [(typeof(HealthHidden), nameof(Data.HealthHidden.Key))] = 255, // a SHA-256 in hex: 64
+        [(typeof(ProwlarrGrab), nameof(ProwlarrGrab.Title))] = 700, // release names
+    };
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        // The Oracle provider has no primitive collections: store List<string> as the same JSON text SQLite holds.
+        // First, so the shared model snake-cases these columns like the rest.
+        foreach (var (type, name) in new[] { (typeof(GeneralSettings), nameof(Data.GeneralSettings.TrustedProxies)),
+                     (typeof(Schedule), nameof(Schedule.Days)), (typeof(NotificationTarget), nameof(NotificationTarget.Events)) })
+            b.Entity(type).Property(typeof(List<string>), name).HasConversion(new ValueConverter<List<string>, string>(
+                    v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null), v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new()),
+                new ValueComparer<List<string>>((x, y) => x!.SequenceEqual(y!), v => v.Aggregate(0, (h, s) => HashCode.Combine(h, s)), v => v.ToList()));
+        b.Ignore<List<string>>(); // discovered as an entity before the lines above made them properties
+        base.OnModelCreating(b);
+        MySQLModelBuilderExtensions.UseCollation(b, Collation);
+        foreach (var entity in b.Model.GetEntityTypes().ToList())
+        {
+            // Collation only (here and on the model): utf8mb4_bin implies utf8mb4, and a charset makes the provider generate
+            // migration code that calls its extension classes without importing them (or internal ones): it doesn't compile.
+            b.Entity(entity.ClrType).ForMySQLHasCollation(Collation);
+            foreach (var p in entity.GetProperties())
+            {
+                if (KeyLengths.TryGetValue((entity.ClrType, p.Name), out var max)) p.SetMaxLength(max);
+                // The provider stores DateTimeOffset to the whole second; stored as a UTC DateTime it keeps microseconds.
+                if ((Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateTimeOffset))
+                    p.SetValueConverter(new ValueConverter<DateTimeOffset, DateTime>(v => v.UtcDateTime, v => new DateTimeOffset(DateTime.SpecifyKind(v, DateTimeKind.Utc))));
+                // It reads time and date columns back as TimeSpan and DateTime, and can't make a TimeOnly or DateOnly of them.
+                if ((Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(TimeOnly))
+                    p.SetValueConverter(new ValueConverter<TimeOnly, TimeSpan>(v => v.ToTimeSpan(), v => TimeOnly.FromTimeSpan(v)));
+                if ((Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateOnly))
+                {
+                    p.SetValueConverter(new ValueConverter<DateOnly, DateTime>(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v)));
+                    p.SetColumnType("date");
+                }
+            }
+        }
+    }
+}
+
+public static partial class MariaDbOptions
+{
+    /// <summary>
+    /// The Oracle provider, made to work on MariaDB: every MariaDB context is configured through this. The connection
+    /// talks utf8mb4 (emoji survive) and counts matched rows, as SQLite does (DB-05, docs/DATABASE.md §5.1).
+    /// </summary>
+    public static T UseMariaDb<T>(this T o, string connectionString) where T : DbContextOptionsBuilder
+    {
+        o.UseMySQL(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connectionString) { CharacterSet = "utf8mb4", UseAffectedRows = false }.ConnectionString)
+            .AddInterceptors(SqlFixes.Instance);
+        return o;
+    }
+
+    /// <summary>
+    /// SQL the provider writes for MySQL that MariaDB rejects, rewritten before it is sent:
+    /// <list type="bullet">
+    /// <item>The migration lock, <c>GET_LOCK(…, -1)</c>: MySQL's "wait forever", read as a BIGINT. MariaDB answers a
+    /// negative timeout with NULL, and any answer as an INT (even through CAST … AS SIGNED). A year is forever enough;
+    /// NULL becomes 0 ("not locked"); adding a BIGINT zero makes it a BIGINT. Its name is the same for every database,
+    /// so installs sharing a server would wait for each other's migrations: it is made one per database.</item>
+    /// <item><c>ExecuteDelete</c>'s <c>DELETE FROM `t` AS `x` …</c>: MariaDB takes no alias in a single-table DELETE, so
+    /// it becomes the multi-table form <c>DELETE `x` FROM `t` AS `x` …</c>, which both accept.</item>
+    /// </list>
+    /// </summary>
+    private sealed partial class SqlFixes : DbCommandInterceptor
+    {
+        public static readonly SqlFixes Instance = new();
+        private const string Lock = "'__EFMigrationsLock'", LockOfThisDatabase = "CONCAT('__EFMigrationsLock_', MD5(DATABASE()))"; // names are at most 64 characters
+        private const string Forever = "GET_LOCK('__EFMigrationsLock',-1)", Year = "COALESCE(GET_LOCK('__EFMigrationsLock',31536000), 0) + 9223372036854775807 * 0";
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^DELETE FROM (`[^`]+`) AS (`[^`]+`)", System.Text.RegularExpressions.RegexOptions.Multiline)]
+        private static partial System.Text.RegularExpressions.Regex AliasedDelete();
+
+        private static void Fix(DbCommand c)
+        {
+            if (c.CommandText.Contains(Lock, StringComparison.Ordinal))
+                c.CommandText = c.CommandText.Replace(Forever, Year, StringComparison.Ordinal).Replace(Lock, LockOfThisDatabase, StringComparison.Ordinal);
+            if (c.CommandText.Contains("DELETE FROM", StringComparison.Ordinal)) c.CommandText = AliasedDelete().Replace(c.CommandText, "DELETE $2 FROM $1 AS $2");
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(DbCommand c, CommandEventData e, InterceptionResult<object> r) { Fix(c); return r; }
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<object> r,
+            CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand c, CommandEventData e, InterceptionResult<DbDataReader> r) { Fix(c); return r; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<DbDataReader> r,
+            CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand c, CommandEventData e, InterceptionResult<int> r) { Fix(c); return r; }
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<int> r,
+            CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
+    }
+}
+
+/// <summary>For <c>dotnet ef migrations add X --context MariaDbHuntarrDb</c>: no server is contacted.</summary>
+public sealed class MariaDbDesignFactory : IDesignTimeDbContextFactory<MariaDbHuntarrDb>
+{
+    public MariaDbHuntarrDb CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb("Server=localhost;Database=rnhuntarr").Options);
+}

@@ -10,7 +10,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>NOTIFY-04/05 (phase N2): grouping and debounce, on a fake clock, seen as webhook posts.</summary>
-public sealed class NotifyRulesTests : IAsyncDisposable
+public sealed class NotifyRulesTests : IAsyncLifetime
 {
     private const string Hook = "https://hooks.example/in";
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
@@ -26,7 +26,10 @@ public sealed class NotifyRulesTests : IAsyncDisposable
             path == "health" ? _health == "down" ? Status(HttpStatusCode.ServiceUnavailable) : Json(_health) : Status(HttpStatusCode.NoContent));
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private NotifyRules Rules => _app.Services.GetRequiredService<NotifyRules>();
 

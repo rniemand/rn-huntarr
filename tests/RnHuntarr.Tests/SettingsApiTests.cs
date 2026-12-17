@@ -9,7 +9,7 @@ using Serilog.Events;
 
 namespace RnHuntarr.Tests;
 
-public sealed class SettingsApiTests : IAsyncDisposable
+public sealed class SettingsApiTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly TestApp _app = new();
@@ -297,7 +297,10 @@ public sealed class SettingsApiTests : IAsyncDisposable
         Assert.Equal(["A"], names);
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();

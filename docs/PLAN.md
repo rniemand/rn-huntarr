@@ -107,6 +107,11 @@ The MVP for spec §20 phase 1 is complete after S17. Phase 2 = M3, phase 3 = M4.
 - **Tests:** every new piece of non-trivial logic gets xUnit tests (OPS-06). Use recorded *arr JSON fixtures in `tests/Fixtures/<app>/` with a fake `HttpMessageHandler`, and a fake clock (`TimeProvider`) for anything time-based.
 - **Definition of done:** `dotnet build` with no warnings, `dotnet test` green, `npm run build` (once `ui/` exists) green, this file's status and Notes updated, and the spec updated if behaviour was decided or changed.
 - **No upstream code** (OPS-07): implement from the spec only.
+- **Two migrations per model change** (DB-13): one per context, same name:
+  `dotnet ef migrations add <Name> --project src/RnHuntarr --context HuntarrDb --output-dir Data/Migrations` and
+  `dotnet ef migrations add <Name> --project src/RnHuntarr --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb`. Fix
+  `defaultValue:` and hand-written `Sql(...)` in both (MariaDB quotes with backticks; `key`, `primary` and `user` are
+  reserved). Key or index strings need a length in `MariaDbHuntarrDb.KeyLengths`. A test fails when either is missing.
 
 ---
 

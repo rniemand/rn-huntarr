@@ -9,7 +9,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Tests;
 
 /// <summary>S12: setup, login, sessions, 401 vs redirect, CSRF, rate limit, headers, RESET_AUTH.</summary>
-public sealed class AuthTests : IAsyncDisposable
+public sealed class AuthTests : IAsyncLifetime
 {
     private TestApp _app = new();
 
@@ -245,5 +245,8 @@ public sealed class AuthTests : IAsyncDisposable
         Assert.Equal(7, settings.GetProperty("research_after_hours").GetInt32());
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 }

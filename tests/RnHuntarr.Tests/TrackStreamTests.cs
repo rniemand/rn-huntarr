@@ -8,7 +8,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>PLAY-01: streaming a Lidarr track file from disk, by the path Lidarr reports; PLAY-03/04 track lists; LIKE-01/02 likes; LIKE-03 dislikes; QUEUE-01 saved queues.</summary>
-public sealed class TrackStreamTests : IAsyncDisposable
+public sealed class TrackStreamTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
 
@@ -59,7 +59,10 @@ public sealed class TrackStreamTests : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
         Directory.Delete(_dir, recursive: true);

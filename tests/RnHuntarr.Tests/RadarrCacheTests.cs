@@ -11,7 +11,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>CACHE-01..07 for Radarr: the movie list and movie page come from the cache, and every Radarr write invalidates what it touched.</summary>
-public sealed class RadarrCacheTests : IAsyncDisposable
+public sealed class RadarrCacheTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
@@ -35,7 +35,10 @@ public sealed class RadarrCacheTests : IAsyncDisposable
             });
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
 
     private async Task<string> Create()
     {

@@ -47,9 +47,15 @@ public static partial class Logging
     private static string? AppOf(LogEvent e) =>
         e.Properties.TryGetValue(AppProperty, out var v) && v is ScalarValue { Value: string s } && Apps.Contains(s) ? s : null;
 
-    /// <summary>LOG-05: masks *arr API keys (32 hex chars), any api_key=/X-Api-Key: value and Discord webhook tokens (NOTIFY-03).</summary>
+    /// <summary>
+    /// LOG-05: masks *arr API keys (32 hex chars), any api_key=/X-Api-Key: value, Discord webhook tokens (NOTIFY-03) and
+    /// connection-string passwords (DB-11).
+    /// </summary>
     public static string Redact(string text) =>
-        DiscordToken().Replace(HexKey().Replace(KeyValue().Replace(text, "$1[REDACTED]"), "[REDACTED]"), "$1[REDACTED]");
+        Password().Replace(DiscordToken().Replace(HexKey().Replace(KeyValue().Replace(text, "$1[REDACTED]"), "[REDACTED]"), "$1[REDACTED]"), "$1[REDACTED]");
+
+    [GeneratedRegex(@"(?i)\b((?:password|pwd)\s*=\s*)[^;\s""']+")]
+    private static partial Regex Password();
 
     [GeneratedRegex(@"(/api/webhooks/\d+/)[\w-]+")]
     private static partial Regex DiscordToken();

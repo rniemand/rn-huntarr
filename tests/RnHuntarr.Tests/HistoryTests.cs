@@ -8,7 +8,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Tests;
 
 /// <summary>S20: GET/DELETE /api/history (HIST-02, HIST-03) and the retention prune (HIST-05).</summary>
-public sealed class HistoryApiTests : IAsyncDisposable
+public sealed class HistoryApiTests : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
     private readonly FakeTimeProvider _clock = new(Now);
@@ -21,7 +21,10 @@ public sealed class HistoryApiTests : IAsyncDisposable
         _http = _app.Api();
     }
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();

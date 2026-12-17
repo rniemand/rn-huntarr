@@ -10,7 +10,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Tests;
 
 /// <summary>CACHE-01..08: the cache service on a real (throw-away) database and a fake clock.</summary>
-public sealed class ArrCacheTests : IAsyncDisposable
+public sealed class ArrCacheTests : IAsyncLifetime
 {
     private readonly TestApp _app = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
@@ -20,7 +20,10 @@ public sealed class ArrCacheTests : IAsyncDisposable
 
     public ArrCacheTests() => _cache = new ArrCache(_app.Services.GetRequiredService<IServiceScopeFactory>(), _clock);
 
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public Task DisposeAsync() => _app.DisposeAsync().AsTask();
 
     private Func<CancellationToken, Task<List<string>>> Answer(params string[] titles) => _ =>
     {
@@ -96,8 +99,9 @@ public sealed class ArrCacheTests : IAsyncDisposable
     [Fact]
     public async Task Fetch_started_before_an_invalidation_is_neither_stored_nor_joined()
     {
-        var gate = new TaskCompletionSource<List<string>>();
-        var old = Get(fetch: _ => gate.Task);
+        var (gate, fetching) = (new TaskCompletionSource<List<string>>(), new TaskCompletionSource());
+        var old = Get(fetch: _ => { fetching.SetResult(); return gate.Task; });
+        await fetching.Task; // the cache is read first: on MariaDB that takes a while
         await _cache.Invalidate(_radarr.Id, "movies");
 
         var after = await Get(fetch: Answer("new")); // rule 1: not the fetch already in flight
@@ -111,8 +115,9 @@ public sealed class ArrCacheTests : IAsyncDisposable
     [Fact]
     public async Task Drop_during_fetch_discards_its_answer()
     {
-        var gate = new TaskCompletionSource<List<string>>();
-        var old = Get(fetch: _ => gate.Task);
+        var (gate, fetching) = (new TaskCompletionSource<List<string>>(), new TaskCompletionSource());
+        var old = Get(fetch: _ => { fetching.SetResult(); return gate.Task; });
+        await fetching.Task;
         await _cache.Drop(null);
         gate.SetResult(["old"]);
         await old;

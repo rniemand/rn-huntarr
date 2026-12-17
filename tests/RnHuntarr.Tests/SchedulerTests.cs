@@ -215,14 +215,17 @@ public sealed class SchedulerTests : IDisposable
 }
 
 /// <summary>S26: /api/schedules CRUD and history (SCHED-06, SCHED-07) and DELETE /api/instances/{id}/cap-override.</summary>
-public sealed class ScheduleApiTests : IAsyncDisposable
+public sealed class ScheduleApiTests : IAsyncLifetime
 {
     private readonly TestApp _app = new(clock: new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 10, 15, 0, TimeSpan.Zero)), jitterMs: () => 30_000);
     private readonly HttpClient _http;
 
     public ScheduleApiTests() => _http = _app.Api();
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+
+    public async Task DisposeAsync()
     {
         _http.Dispose();
         await _app.DisposeAsync();
