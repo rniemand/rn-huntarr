@@ -1,6 +1,7 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
   import { api, post, message } from '../../lib/api';
+  import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -28,7 +29,6 @@
   let { id, movieId }: { id: string; movieId: string } = $props();
   let movie = $state<Movie | null>(null);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let picking = $state<ReleaseSearch | null>(null);
 
   // CACHE-02: painted from RnHuntarr's cache, then from Radarr when that was stale. After an action the server has
@@ -68,7 +68,7 @@
       await setFavorite(id, movie.id, on);
     } catch (err) {
       movie.favorite = !on;
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     }
   }
 
@@ -76,9 +76,9 @@
     searching = true;
     try {
       await post(`/api/instances/${id}/movies/${movieId}/search`);
-      note = { ok: true, text: 'Search finished.' };
+      toast(`Search finished for ${movie?.title ?? 'the movie'}.`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       searching = false;
     }
@@ -92,10 +92,10 @@
     encodingBusy = true;
     try {
       const r = await post<{ queued: number }>(`${fileUrl}/encode`);
-      note = { ok: true, text: r.queued ? 'Queued to encode.' : 'Nothing to encode: already encoded or queued.' };
+      toast(r.queued ? 'Queued to encode.' : 'Nothing to encode: already encoded or queued.');
       await load();
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       encodingBusy = false;
     }
@@ -106,7 +106,7 @@
     busy = true;
     try {
       await api('DELETE', `${fileUrl}/encoded`);
-      note = { ok: true, text: 'Deleted the encoded copy.' };
+      toast('Deleted the encoded copy.');
       removingEncoded = false;
       await load();
     } catch (err) {
@@ -125,7 +125,7 @@
     busy = true;
     try {
       await api('DELETE', `/api/instances/${id}/movies/${movieId}/file`);
-      note = { ok: true, text: 'Deleted the movie file.' };
+      toast('Deleted the movie file.');
       deleting = false;
       await load(); // Radarr may also unmonitor it, depending on its settings
     } catch (err) {
@@ -159,7 +159,7 @@
   {@const [label, tone] = movieState(movie)}
   <CacheNotice meta={data.meta} app="Radarr" />
   <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]} prev={around.prev} next={around.next}
-    reload={{ run: () => data.load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: data.reloading }}>
+    reload={{ run: () => data.load(true).catch((e) => toast(message(e), false)), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
@@ -174,7 +174,6 @@
       <IconButton plain icon={icons.search} text="Search" label={`Search for ${movie.title}`} busy={searching} onclick={search} />
       <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${movie.title}: pick the release`}
         onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
-      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </div>
     {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}
   </LibraryHead>
@@ -214,7 +213,7 @@
   </div>
 {/if}
 
-<ReleasePicker instanceId={id} app="Radarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+<ReleasePicker instanceId={id} app="Radarr" bind:search={picking} ongrabbed={(text) => toast(text)} />
 
 <Modal bind:open={deleting} title="Delete movie file">
   <form onsubmit={confirmDelete}>

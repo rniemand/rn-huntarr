@@ -1,6 +1,7 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
   import { api, post, message } from '../../lib/api';
+  import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { encoding } from '../../lib/encoding.svelte';
@@ -41,16 +42,15 @@
   });
 
   // VENC-02: encode every downloaded episode of a season, from its tile.
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let encodingSeason = $state<number | null>(null);
   async function encodeSeason(s: Season) {
     const what = s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`;
     encodingSeason = s.season_number;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/seasons/${s.season_number}/encode`);
-      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.` };
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       encodingSeason = null;
     }
@@ -61,9 +61,9 @@
     encodingShow = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/encode`);
-      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.` : `Nothing to encode in ${series?.title}: already encoded or queued.` };
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.` : `Nothing to encode in ${series?.title}: already encoded or queued.`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       encodingShow = false;
     }
@@ -95,7 +95,7 @@
   {@const poster = cover(id, series.images, 'poster')}
   <CacheNotice meta={data.meta} app="Sonarr" />
   <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster} link={['Sonarr', series.link]}
-    reload={{ run: () => data.load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: data.reloading }}>
+    reload={{ run: () => data.load(true).catch((e) => toast(message(e), false)), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>
       {#if series.status}<span class="badge muted">{series.status}</span>{/if}
@@ -109,7 +109,6 @@
     {#if series.overview}<p class="overview">{series.overview}</p>{/if}
   </LibraryHead>
   <div class="section-head"><h2>Seasons</h2><UnmonitoredToggle /></div>
-  {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="gallery small-tiles">
     {#each visible(seasons) as s (s.season_number)}
       {@const name = s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`}

@@ -1,14 +1,17 @@
 <script lang="ts">
-  import { toasts, dismiss } from '../lib/toast.svelte';
+  import { onDestroy } from 'svelte';
+  import { toasts, dismiss, hold, release } from '../lib/toast.svelte';
+  onDestroy(release); // a dialog closed under the pointer
 </script>
 
-<!-- UI-22: the app-wide messages, bottom right (above the phone mini player). -->
-<div class="toasts" aria-live="polite">
+<!-- UI-22: the app-wide messages, bottom right (above the phone mini player).
+     UI-47: an open dialog shows its own copy, as the page behind it can't be clicked. -->
+<div class="toasts" role="presentation" aria-live="polite" onpointerenter={hold} onpointerleave={release} onfocusin={hold} onfocusout={release}>
   {#each toasts as t (t.id)}
     <div class="toast" class:bad={!t.ok} role={t.ok ? 'status' : 'alert'}>
       <span>{t.text}</span>
       {#if t.action}<button type="button" class="act" onclick={() => { dismiss(t.id); t.action!.run(); }}>{t.action.label}</button>{/if}
-      <button type="button" class="close" aria-label="Dismiss" onclick={() => dismiss(t.id)}>×</button>
+      <button type="button" class="dismiss" aria-label="Dismiss" onclick={() => dismiss(t.id)}>×</button>
     </div>
   {/each}
 </div>
@@ -22,8 +25,8 @@
   .toast.bad { border-left-color: var(--error); }
   .toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .act { flex: none; min-height: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; font-weight: 600; color: var(--accent); }
-  .close { flex: none; min-height: 0; padding: 0 0.35rem; border: none; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; }
-  .close:hover { color: var(--text); background: none; }
+  .dismiss { flex: none; min-height: 0; padding: 0 0.35rem; border: none; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; }
+  .dismiss:hover { color: var(--text); background: none; }
   @keyframes in { from { transform: translateY(0.5rem); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
   /* Phones: above the docked mini player (PLAY-14). */

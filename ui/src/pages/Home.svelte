@@ -2,6 +2,7 @@
   import LoadError from '../components/LoadError.svelte';
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { api, get, post, message } from '../lib/api';
+  import { connection as server } from '../lib/connection.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { isBadLabel, type SabInstance } from '../lib/sabnzbd';
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
@@ -295,7 +296,10 @@
 </div>
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
-{#if error}
+{#if error && statuses && stats && !server.lost}
+  <p class="error small" role="alert">Couldn't refresh: {error} Showing the last known state.</p><!-- UI-48 -->
+{/if}
+{#if error && (statuses === null || stats === null)}
   <LoadError text={error} />
 {:else if statuses === null || stats === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>

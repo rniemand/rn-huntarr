@@ -1,9 +1,12 @@
 <script module lang="ts">
   export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-  type Sortable = { statistics?: { size_on_disk: number; album_count: number } | null };
+  export const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
+  type Sortable = { statistics?: { size_on_disk: number; album_count: number; track_count: number; track_file_count: number } | null };
+  export const gaps = (a: Sortable) => Math.max(0, (a.statistics?.track_count ?? 0) - (a.statistics?.track_file_count ?? 0));
   // UI-43: the gallery's sorts (the artist page's Next follows the same order)
   export const sorts: Record<string, [string, (a: Sortable) => number]> = {
     size: ['Largest', (a) => a.statistics?.size_on_disk ?? 0], albums: ['Most albums', (a) => a.statistics?.album_count ?? 0],
+    missing: ['Most missing', gaps],
   };
   type Tab = 'browser' | 'recent' | 'monitored' | 'missing' | 'encode';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
@@ -14,6 +17,7 @@
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
+  import { toast } from '../../lib/toast.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { cover, gallerySortKey, instanceName, matches, savedGallerySort, sortGallery, type ArrImage, type LidarrStats } from '../../lib/library';
@@ -44,6 +48,11 @@
   $effect(() => {
     filters[id] = filter;
   });
+  let missing = $state(urlParam('missing') !== null || untrack(() => missingOnly[id] ?? false)); // LIB-48
+  $effect(() => {
+    setUrlParam('missing', missing ? 1 : null);
+    missingOnly[id] = missing;
+  });
   let sort = $state(savedGallerySort('lidarr', sorts, urlParam('sort')));
   $effect(() => {
     setUrlParam('sort', sort);
@@ -52,7 +61,7 @@
 
   $effect(() => {
     instanceName(id, 'Lidarr').then((n) => (name = n)).catch(() => {});
-    data.load().catch((e) => (error = message(e)));
+    data.load().catch(failed);
   });
   // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale.
   const data = new Cached<Artist[]>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
@@ -69,10 +78,12 @@
   });
   let refreshed = $state(0); // Reload on a table tab reloads that tab
   let missingKey = $state(0);
+  // a gallery already shown stays when a reload fails (UI-48)
+  const failed = (e: unknown) => (artists ? toast(message(e), false) : (error = message(e)));
   const reload = () => {
     if (tab === 'recent' || tab === 'monitored' || tab === 'encode') return void refreshed++;
     if (tab === 'missing') return void missingKey++;
-    Promise.all([data.load(true), encoding.enabled ? fmt.load(true) : null]).catch((e) => (error = message(e)));
+    Promise.all([data.load(true), encoding.enabled ? fmt.load(true) : null]).catch(failed);
   };
   // ENC-14: which artists have every file in the encoding format; asked for after the gallery shows (one Lidarr call per artist).
   let formats = $state<Record<string, boolean> | null>(null);
@@ -82,7 +93,7 @@
     untrack(() => fmt.load().catch(() => {}));
   });
   const todo = (a: Artist) => formats?.[a.id] === false;
-  const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a))), sorts[sort]?.[1], (a) => a.artist_name));
+  const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a)) && (!missing || gaps(a) > 0)), sorts[sort]?.[1], (a) => a.artist_name));
   const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
 
   // LIB-40: the library in numbers, above the gallery.
@@ -101,20 +112,18 @@
   const countKey = 'rn-huntarr.shuffle-count';
   let count = $state(Number(localStorage.getItem(countKey)) || 25);
   let shuffling = $state(false);
-  let note = $state<{ ok: boolean; text: string } | null>(null);
 
   async function shuffle() {
     const n = Math.min(200, Math.max(1, Math.round(count) || 25));
-    [count, shuffling, note] = [n, true, null];
+    [count, shuffling] = [n, true];
     localStorage.setItem(countKey, String(n));
     try {
       const tracks = await randomTracks(id, n);
       enqueue(tracks);
-      note = tracks.length
-        ? { ok: true, text: `Added ${tracks.length} random ${tracks.length === 1 ? 'track' : 'tracks'} to the queue.` }
-        : { ok: false, text: 'No downloaded tracks to shuffle.' };
+      if (tracks.length) toast(`Added ${tracks.length} random ${tracks.length === 1 ? 'track' : 'tracks'} to the queue.`);
+      else toast('No downloaded tracks to shuffle.', false);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       shuffling = false;
     }
@@ -123,11 +132,11 @@
   // PLAY-11: Continuous play: a random song now, then random songs for as long as it's on.
   let starting = $state(false);
   async function continuous() {
-    [starting, note] = [true, null];
+    starting = true;
     try {
-      if (!(await startContinuous(id))) note = { ok: false, text: 'No downloaded tracks to play.' };
+      if (!(await startContinuous(id))) toast('No downloaded tracks to play.', false);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       starting = false;
     }
@@ -139,6 +148,7 @@
   <div class="tools">
     {#if artists && tab === 'browser'}
       <UnmonitoredToggle />
+      <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
       {#if formats}<label class="check small"><input type="checkbox" bind:checked={todoOnly} /> Not all {encoding.format.toUpperCase()}</label>{/if}
       <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
       <select aria-label="Sort artists" bind:value={sort}>
@@ -187,10 +197,9 @@
       <button type="button" disabled={starting} onclick={continuous} title="Play random songs from random artists, non-stop, until you turn it off in the player">
         {starting ? 'Starting…' : player.continuous === id ? 'Restart continuous play' : 'Continuous play'}
       </button>
-      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </form>
   {/if}
-  <p class="muted small">{filter.trim() || todoOnly || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
+  <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as a (a.id)}
@@ -214,7 +223,7 @@
   .stats dd { margin: 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stats dd.small { font-size: 0.75rem; font-weight: normal; }
 
-  /* A row, not the app's column form; wraps only on narrow screens, the note going last. */
+  /* A row, not the app's column form; wraps only on narrow screens. */
   .shuffle { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-bottom: 0.75rem; }
   .shuffle input { width: 4.5rem; text-align: right; }
 </style>

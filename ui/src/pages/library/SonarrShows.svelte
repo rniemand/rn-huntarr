@@ -1,9 +1,12 @@
 <script module lang="ts">
   const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-  type Sortable = { year: number; statistics: { episode_file_count: number } | null };
+  const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
+  type Sortable = { year: number; statistics: { episode_file_count: number; episode_count: number } | null };
+  const gaps = (s: Sortable) => Math.max(0, (s.statistics?.episode_count ?? 0) - (s.statistics?.episode_file_count ?? 0));
   // UI-43: the gallery's sorts
   const sorts: Record<string, [string, (s: Sortable) => number]> = {
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
+    missing: ['Most missing', gaps],
   };
 </script>
 
@@ -12,6 +15,7 @@
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
+  import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { cover, gallerySortKey, instanceName, matches, savedGallerySort, sortGallery, type ArrImage } from '../../lib/library';
@@ -43,6 +47,11 @@
   $effect(() => {
     filters[id] = filter;
   });
+  let missing = $state(urlParam('missing') !== null || untrack(() => missingOnly[id] ?? false)); // LIB-48
+  $effect(() => {
+    setUrlParam('missing', missing ? 1 : null);
+    missingOnly[id] = missing;
+  });
   let sort = $state(savedGallerySort('sonarr', sorts, urlParam('sort')));
   $effect(() => {
     setUrlParam('sort', sort);
@@ -51,13 +60,15 @@
 
   $effect(() => {
     instanceName(id, 'Sonarr').then((n) => (name = n)).catch(() => {});
-    data.load().catch((e) => (error = message(e)));
+    data.load().catch(failed);
   });
   // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
   const data = new Cached<Series[]>(() => `/api/instances/${id}/series`, (s) => (series = s));
-  const reload = () => data.load(true).catch((e) => (error = message(e)));
+  // a gallery already shown stays when a reload fails (UI-48)
+  const failed = (e: unknown) => (series ? toast(message(e), false) : (error = message(e)));
+  const reload = () => data.load(true).catch(failed);
   let gallery = $state<HTMLDivElement>();
-  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter)), sorts[sort]?.[1], (s) => s.title));
+  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0)), sorts[sort]?.[1], (s) => s.title));
 </script>
 
 <div class="page-head">
@@ -65,6 +76,7 @@
   <div class="tools">
     {#if series}
       <UnmonitoredToggle />
+      <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
       <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
       <select aria-label="Sort shows" bind:value={sort}>
       <option value="">A–Z</option>
@@ -82,7 +94,7 @@
 {:else if series === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
-  <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
+  <p class="muted small">{filter.trim() || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
   <Scrubber names={sort ? [] : shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as s (s.id)}

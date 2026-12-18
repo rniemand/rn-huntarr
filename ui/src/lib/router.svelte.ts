@@ -26,7 +26,7 @@ export const leaving = $state<{ go: (() => void) | null }>({ go: null });
 
 /** `force` skips the unsaved-changes question (used for auth redirects). */
 export function navigate(path: string, replace = false, force = false) {
-  const page = path.split('#')[0]; // a #fragment stays in the address (a page may read it) but isn't part of the route
+  const page = path.split(/[?#]/)[0]; // a ?query or #fragment stays in the address (a page may read it) but isn't part of the route
   if (page === route.path) return;
   if (force) clearAll();
   else if (anyDirty()) {

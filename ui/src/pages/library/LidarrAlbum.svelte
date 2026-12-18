@@ -35,7 +35,6 @@
   let album = $state<Album | null>(null);
   let tracks = $state<Track[] | null>(null);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let picking = $state<ReleaseSearch | null>(null);
 
   // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale. After an action the server has
@@ -65,10 +64,10 @@
     encodingBusy = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${albumId}/encode`);
-      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: no lossless tracks that aren\'t queued or encoded already.' };
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: no lossless tracks that aren\'t queued or encoded already.');
       loadEncoding().catch(() => {});
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       encodingBusy = false;
       loadEncodeInfo();
@@ -81,9 +80,9 @@
     encodingBusy = true;
     try {
       const r = await post<{ restored: number }>(`/api/instances/${id}/albums/${albumId}/restore`);
-      note = { ok: true, text: `Restored ${r.restored} original ${r.restored === 1 ? 'file' : 'files'}. Lidarr is rescanning the folder.` };
+      toast(`Restored ${r.restored} original ${r.restored === 1 ? 'file' : 'files'}. Lidarr is rescanning the folder.`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       encodingBusy = false;
       loadEncodeInfo();
@@ -97,10 +96,10 @@
     restoringJob = t.backup.job_id;
     try {
       await post(`/api/encoding/jobs/${t.backup.job_id}/restore`);
-      note = { ok: true, text: `Restored the original of ${t.title ?? 'the track'}. Lidarr is rescanning the folder.` };
+      toast(`Restored the original of ${t.title ?? 'the track'}. Lidarr is rescanning the folder.`);
       await load();
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       restoringJob = 0;
       loadEncodeInfo();
@@ -122,9 +121,9 @@
     searching = true;
     try {
       await post(`/api/instances/${id}/albums/${albumId}/search`);
-      note = { ok: true, text: 'Search finished.' };
+      toast(`Search finished for ${album?.title ?? 'the album'}.`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       searching = false;
     }
@@ -139,7 +138,7 @@
     busy = true;
     try {
       await api('DELETE', `/api/instances/${id}/albums/${albumId}/files`);
-      note = { ok: true, text: 'Deleted the album\'s files.' };
+      toast('Deleted the album\'s files.');
       deleting = false;
       await load(); // Lidarr may also unmonitor it, depending on its settings
     } catch (err) {
@@ -168,7 +167,7 @@
     else playNow(playable.map(toItem), playable.indexOf(t));
   }
   function queued(text: string) {
-    note = { ok: true, text };
+    toast(text);
   }
 
   const length = (ms: number) => (ms > 0 ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}` : '—');
@@ -184,7 +183,7 @@
   <CacheNotice meta={worst(...reads.map((r) => r.meta))} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`], [artistName, `/lidarr/${id}/${artistId}`]]} title={album.title}
     src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]}
-    reload={{ run: () => load(true).catch((e) => (note = { ok: false, text: message(e) })), busy: reads.some((r) => r.reloading) }}>
+    reload={{ run: () => load(true).catch((e) => toast(message(e), false)), busy: reads.some((r) => r.reloading) }}>
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
@@ -212,7 +211,6 @@
         onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
       <IconButton plain icon={icons.trash} text="Delete" label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
         onclick={() => { deleteError = ''; deleting = true; }} />
-      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     </div>
   </LibraryHead>
   <div class="card table-wrap">
@@ -277,7 +275,7 @@
   </div>
 {/if}
 
-<ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+<ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => toast(text)} />
 
 <Modal wide bind:open={() => finding !== null, (v) => { if (!v) finding = null; }} title={`Search Prowlarr for ${finding?.title ?? ''}`}>
   {#if sab && finding}<ProwlarrSearch {sab} track={trackQuery(finding)} />{/if}

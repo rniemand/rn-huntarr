@@ -15,7 +15,8 @@
   let app = $state<(typeof apps)[number][0]>('all');
   let search = $state(urlParam('q') ?? ''); // UI-27
   $effect(() => setUrlParam('q', search.trim()));
-  let pageSize = $state(20);
+  const sizeKey = 'rn-huntarr.history.page-size'; // UI-51
+  let pageSize = $state(sizes.find((n) => n === Number(localStorage.getItem(sizeKey))) ?? 20);
   let pageNo = $state(1);
   let data = $state<Page | null>(null);
   let loading = $state(true);
@@ -109,7 +110,7 @@
   </label>
   <label>
     <span class="small muted">Per page</span>
-    <select bind:value={pageSize} onchange={refilter}>
+    <select bind:value={pageSize} onchange={() => { localStorage.setItem(sizeKey, String(pageSize)); refilter(); }}>
       {#each sizes as size (size)}<option value={size}>{size}</option>{/each}
     </select>
   </label>

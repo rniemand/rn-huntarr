@@ -14,6 +14,7 @@
   import { scrollFade } from '../lib/poll';
   import { every, setRefresh } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
+  import { pickPage, pickRows } from '../lib/pick';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
   let { instance }: { instance: SabInstance } = $props();
@@ -184,14 +185,18 @@
   }
 
   // SAB-12: delete one download, with what it has downloaded so far, after a confirmation modal.
-  let deleting = $state<SabItem | null>(null);
+  let deleting = $state<SabItem[] | null>(null); // one row's, or the ticked ones (SAB-18)
   let deleteError = $state('');
   async function confirmDelete(event: SubmitEvent) {
     event.preventDefault();
     if (!deleting) return;
     busy = true;
     try {
-      await api('DELETE', `/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(deleting.id)}`);
+      for (const item of deleting) {
+        await api('DELETE', `/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(item.id)}`);
+        if (!deleting) break; // closed meanwhile: stop there
+        deleting = deleting.filter((i) => i.id !== item.id); // what failed stays, to try again
+      }
       deleting = null;
       await refresh();
     } catch (e) {
@@ -200,6 +205,18 @@
       busy = false;
     }
   }
+  // SAB-18: tick downloads on this page (shift-click ticks a range) to pause, resume or delete them together.
+  let picked = $state(new Set<string>());
+  let lastPick: string | null = null;
+  const ids = $derived((result?.queue?.items ?? []).map((i) => i.id));
+  const pickedItems = $derived((result?.queue?.items ?? []).filter((i) => picked.has(i.id)));
+  function pick(item: SabItem, e: MouseEvent) {
+    [picked, lastPick] = [pickRows(picked, ids, item.id, lastPick, e.shiftKey), item.id];
+  }
+  const pausePicked = (paused: boolean) => run(async () => {
+    for (const i of pickedItems.filter((i) => (i.status === 'Paused') !== paused))
+      await post(`/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(i.id)}/${paused ? 'pause' : 'resume'}`);
+  });
   // SAB-12: the labels SABnzbd puts on a job; the ones that stop it (or will fail it) in red.
   const labelTone = (l: string) => (isBadLabel(l) ? 'bad' : 'warn');
   const labelTip: Record<string, string> = {
@@ -299,10 +316,21 @@
     {#if queue.items.length === 0}
       <p class="muted small">The queue is empty.</p>
     {:else}
+      {#if pickedItems.length}
+        <div class="bulk" role="toolbar" aria-label="Selected downloads">
+          <strong class="small">{pickedItems.length} selected</strong>
+          <IconButton plain icon={icons.pause} text="Pause" label="Pause the selected downloads" disabled={busy || pickedItems.every((i) => i.status === 'Paused')} onclick={() => pausePicked(true)} />
+          <IconButton plain icon={icons.play} text="Resume" label="Resume the selected downloads" disabled={busy || pickedItems.every((i) => i.status !== 'Paused')} onclick={() => pausePicked(false)} />
+          <IconButton plain icon={icons.trash} tone="danger" text="Delete" label="Delete the selected downloads and their files" disabled={busy}
+            onclick={() => { deleteError = ''; deleting = pickedItems; }} />
+          <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
+        </div>
+      {/if}
       <div class="table-wrap">
         <table class="small queue stack">
           <thead>
-            <tr><th class="act" aria-label="Drag to reorder"></th><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
+            <tr><th class="act" aria-label="Drag to reorder"></th><th class="act"><input type="checkbox" checked={pickedItems.length === queue.items.length}
+              onclick={() => (picked = pickPage(picked, ids))} aria-label="Select the downloads on this page" /></th><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
           </thead>
           <tbody>
             {#each queue.items as item, index (item.id)}
@@ -314,6 +342,7 @@
                 ondrop={(e) => { e.preventDefault(); drop(item); }}
                 ondragend={() => { dragging = null; over = null; }}>
                 <td class="act grip" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.grip}")`}></span></td>
+                <td class="act lead"><input type="checkbox" checked={picked.has(item.id)} onclick={(e) => pick(item, e)} aria-label={`Select ${item.name}`} /></td>
                 <td class="name primary">{item.name}</td>
                 <td>
                   {item.status}
@@ -341,7 +370,7 @@
                   <IconButton icon={icons.moveBottom} label="Move this download to the bottom" disabled={busy || start + index === queue.total_items - 1}
                     onclick={() => move(item, queue!.total_items - 1)} />
                   <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
-                    onclick={() => { deleteError = ''; deleting = item; }} />
+                    onclick={() => { deleteError = ''; deleting = [item]; }} />
                 </td>
               </tr>
             {/each}
@@ -349,7 +378,7 @@
         </table>
       </div>
       {#if queue.total_items > sizes[0]}
-        <Pager {page} pages={Math.ceil(queue.total_items / pageSize)} onpage={(p) => { page = p; refresh(); }}>
+        <Pager {page} pages={Math.ceil(queue.total_items / pageSize)} onpage={(p) => { page = p; picked = new Set(); refresh(); }}>
           <span class="spacer"></span>
           <label class="inline small">Per page
             <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); refresh(); }}>
@@ -372,10 +401,10 @@
   {/if}
 </section>
 
-<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete download">
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? 'Delete downloads' : 'Delete download'}>
   <form onsubmit={confirmDelete}>
-    <p>Delete <strong class="item-name">{deleting?.name}</strong> from {instance.name}'s queue?</p>
-    <p class="muted small">What it has downloaded so far ({deleting ? `${deleting.percentage}% of ${deleting.size}` : ''}) is deleted too. This can't be undone.</p>
+    <p>Delete <strong class="item-name">{deleting?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{#if deleting && deleting.length > 5} and {deleting.length - 5} more{/if} from {instance.name}'s queue?</p>
+    <p class="muted small">What {deleting?.length === 1 ? `it has downloaded so far (${deleting[0].percentage}% of ${deleting[0].size})` : 'they have downloaded so far'} is deleted too. This can't be undone.</p>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
@@ -391,6 +420,7 @@
   .row-action { white-space: nowrap; }
   .sort-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .act { width: 1%; white-space: nowrap; }
+  .act input { margin: 0; vertical-align: middle; }
   .grip { cursor: grab; color: var(--muted); }
   tr[draggable='true'] { cursor: grab; }
   tr.dragged { opacity: 0.5; }

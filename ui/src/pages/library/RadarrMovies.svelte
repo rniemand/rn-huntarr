@@ -31,6 +31,7 @@
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
+  import { toast } from '../../lib/toast.svelte';
   import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, type ArrImage, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
@@ -82,7 +83,7 @@
       await setFavorite(id, m.id, on);
     } catch (e) {
       m.favorite = !on;
-      error = message(e);
+      toast(message(e), false);
     }
   }
   // The ratings this library has, most common first.
@@ -95,11 +96,13 @@
 
   $effect(() => {
     instanceName(id, 'Radarr').then((n) => (name = n)).catch(() => {});
-    data.load().catch((e) => (error = message(e)));
+    data.load().catch(failed);
   });
   // CACHE-02: painted from RnHuntarr's cache, then from Radarr when that was stale.
   const data = new Cached<Movie[]>(() => `/api/instances/${id}/movies`, (m) => (movies = m));
-  const reload = () => data.load(true).catch((e) => (error = message(e)));
+  // a gallery already shown stays when a reload fails (UI-48)
+  const failed = (e: unknown) => (movies ? toast(message(e), false) : (error = message(e)));
+  const reload = () => data.load(true).catch(failed);
 
   // Downloaded is the usual case, so only the others get a badge on the poster.
   function badge(m: Movie): [string, Tone] | null {

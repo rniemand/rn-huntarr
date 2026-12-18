@@ -45,7 +45,5 @@
 {/if}
 
 <style>
-  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0.5rem 0; padding: 0.4rem 0.75rem;
-    border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
   .bulk select { width: auto; margin-left: 0.3rem; }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Toasts from './Toasts.svelte';
 
   // UI-11: a static modal. Only its close button (or a Cancel in the content setting open = false) shuts it; Escape and
   // clicks outside do nothing. The content is created on each open, so forms inside start fresh.
@@ -19,5 +20,5 @@
     <h2 {id}>{title}</h2>
     <button type="button" class="close" aria-label="Close" onclick={() => (open = false)}>×</button>
   </header>
-  {#if open}{@render children()}{/if}
+  {#if open}{@render children()}<Toasts />{/if}
 </dialog>

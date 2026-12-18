@@ -80,6 +80,8 @@
     </table>
   </div>
   {#if queue.total > queue.items.length}<p class="muted small">Showing the first {queue.items.length} of {queue.total} items.</p>{/if}
+{:else if queue}
+  <p class="muted small">Nothing is downloading.</p><!-- UI-34 -->
 {/if}
 
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete download">

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, moveTo, upNext, restore, clear, finished, topUp, setContinuous, startContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, moveTo, upNext, restore, clearQueue, finished, topUp, setContinuous, startContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -8,6 +8,7 @@
   import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
   import Modal from './Modal.svelte';
+  import Toasts from './Toasts.svelte';
   import { tip } from '../lib/tooltip';
   import { MediaQuery } from 'svelte/reactivity';
   import Lyrics from './Lyrics.svelte';
@@ -442,7 +443,7 @@
       {@render links()}
       <IconButton plain icon={icons.keyboard} label="Keyboard shortcuts (?)" onclick={() => (showKeys = true)} />
       <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
-      <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
+      <IconButton plain icon={icons.clear} label="Close the player" onclick={clearQueue} />
     </div>
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
     {@render endPrompt()}
@@ -470,7 +471,7 @@
       <header>
         <IconButton plain icon={icons.minimise} label="Minimise the player" onclick={() => (expanded = false)} />
         <span class="small muted">Now playing · {player.index + 1} of {player.queue.length}</span>
-        <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
+        <IconButton plain icon={icons.clear} label="Close the player" onclick={clearQueue} />
       </header>
       {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{:else}{@render cover('art')}{/if}
       <div class="title-row">
@@ -489,6 +490,7 @@
       </div>
       {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
       {@render endPrompt()}
+      <Toasts />
     {/if}
   </dialog>
 {/if}
@@ -528,7 +530,7 @@
     <span class="head-actions">
       <button type="button" class="small" disabled={!savable.length} onclick={() => saver?.show()}>Save as playlist…</button>
       <a class="small" href="/queues" onclick={() => (showQueue = false)}>Playlists</a>
-      <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
+      <button type="button" class="small" onclick={() => { clearQueue(); showQueue = false; }}>Clear queue</button>
     </span>
   </div>
   <ol class="queue">

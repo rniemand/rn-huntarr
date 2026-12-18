@@ -1,6 +1,7 @@
 <script lang="ts">
   import { urlParam, setUrlParam } from '../lib/url';
   import { post, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
   import IconButton from './IconButton.svelte';
@@ -33,17 +34,16 @@
   const size = $derived((files ?? []).reduce((n, f) => n + f.size, 0));
 
   let busy = $state<string | null>(null); // 'all', 'album:{id}' or 'file:{id}' while queuing
-  let note = $state<{ ok: boolean; text: string } | null>(null);
 
   async function queue(key: string, url: string, gone: (f: File) => boolean) {
     busy = key;
     try {
       const r = await post<{ queued: number }>(url);
       files = files?.filter((f) => !gone(f)) ?? null;
-      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.' };
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.');
       loadEncoding().catch(() => {});
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       busy = null;
     }
@@ -94,7 +94,6 @@
   </div>
   <Pager bind:page pages={pages} />
 {/if}
-{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
 <style>
   .filter { width: min(20rem, 100%); }

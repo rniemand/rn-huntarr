@@ -21,6 +21,7 @@
     ...limits.map((n): [string, string] => [`api-${n}`, `API limit ${n}`]),
     ['restore-cap', 'Restore configured API limit'],
   ];
+  const actionLabel = (a: string) => actions.find(([v]) => v === a)?.[1] ?? (a.startsWith('api-') ? `API limit ${a.slice(4)}` : a);
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
   const fieldNames: Record<string, string> = { hour: 'Time', minute: 'Time', days: 'Days', action: 'Action', target: 'Applies to' };
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -48,7 +49,21 @@
   const tabs = [['schedules', 'Schedules'], ['history', 'History']] as const;
   let tab = $state<'schedules' | 'history'>('schedules');
 
+  // SCHED-11: the same form edits a schedule.
+  let editing = $state<Schedule | null>(null);
+  const formTitle = $derived(editing ? 'Edit schedule' : 'Add a schedule');
+  // an API limit set outside this page (D-25: any from 1 to 500) is offered as it is
+  const formActions = $derived(editing && !actions.some(([v]) => v === editing!.action) ? [...actions, [editing.action, actionLabel(editing.action)]] : actions);
   function openAdd() {
+    if (editing) [hour, minute, picked, action, target] = [(serverNow.getUTCHours() + 1) % 24, 0, [], 'pause', 'global'];
+    open(null);
+  }
+  function openEdit(s: Schedule) {
+    [hour, minute, picked, action, target] = [s.hour, s.minute, [...s.days], s.action, s.target];
+    open(s);
+  }
+  function open(s: Schedule | null) {
+    editing = s;
     [errors, formError, addNote] = [{}, '', ''];
     adding = true;
   }
@@ -98,7 +113,6 @@
     const i = byId[t.slice(9)];
     return i ? `${appTitles[i.app]} · ${i.name}` : 'Deleted instance';
   }
-  const actionLabel = (a: string) => actions.find(([v]) => v === a)?.[1] ?? (a.startsWith('api-') ? `API limit ${a.slice(4)}` : a);
   const dayLabel = (d: string[]) => (d.length === 0 || d.length === 7 ? 'Every day' : d.map(dayShort).join(', '));
   const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 
@@ -107,8 +121,9 @@
     busy = true;
     [errors, formError] = [{}, ''];
     try {
-      await post('/api/schedules', { hour, minute, days: picked, action, target });
-      addNote = `Added: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`;
+      const body = { hour, minute, days: picked, action, target };
+      await (editing ? put(`/api/schedules/${editing.id}`, body) : post('/api/schedules', body));
+      addNote = `${editing ? 'Saved' : 'Added'}: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`;
       closeAdd();
       await load();
     } catch (e) {
@@ -178,7 +193,8 @@
                   <td>{targetLabel(s.target)}</td>
                   <td data-label="Last run">{s.last_fired_on ?? '—'}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
-                  <td><button type="button" class="link danger" onclick={() => (deleting = s)}>Delete</button></td>
+                  <td class="row-acts"><button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>
+                    <button type="button" class="link danger" onclick={() => (deleting = s)}>Delete</button></td>
                 </tr>
               {/each}
             </tbody>
@@ -232,7 +248,7 @@
   </div>
 {/if}
 
-<Modal bind:open={adding} title="Add a schedule">
+<Modal bind:open={adding} title={formTitle}>
   <form onsubmit={add}>
     {@render serverTime()}
     <div class="row">
@@ -249,7 +265,7 @@
       </label>
       <label>Action
         <select bind:value={action}>
-          {#each actions as [value, label] (value)}<option {value}>{label}</option>{/each}
+          {#each formActions as [value, label] (value)}<option {value}>{label}</option>{/each}
         </select>
       </label>
       <label>Applies to
@@ -263,6 +279,7 @@
               {#each instances as i (i.instance_id)}<option value={`instance:${i.instance_id}`}>{appTitles[i.app]} · {i.name}</option>{/each}
             </optgroup>
           {/if}
+          {#if editing && targetLabel(editing.target) === 'Deleted instance'}<option value={editing.target}>Deleted instance</option>{/if}
         </select>
       </label>
     </div>
@@ -276,7 +293,7 @@
     {#if formError}<p class="error small" role="alert">{formError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={closeAdd}>Cancel</button>
-      <button class="primary" disabled={busy}>Add</button>
+      <button class="primary" disabled={busy}>{editing ? 'Save' : 'Add'}</button>
     </div>
   </form>
 </Modal>
@@ -298,6 +315,7 @@
   .days { display: flex; flex-wrap: wrap; gap: 0.75rem; border: none; padding: 0; margin: 0; }
   /* A field caption, not a section: styled like a label. */
   .days legend { margin-bottom: 0.1rem; font-size: 0.85rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
+  .row-acts { white-space: nowrap; }
   .heading { display: flex; align-items: center; gap: 0.75rem; }
   tr.off td { opacity: 0.55; }
   .overrides { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; }

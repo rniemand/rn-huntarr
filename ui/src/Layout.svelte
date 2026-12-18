@@ -102,6 +102,15 @@
     menuButton.focus();
   }
 
+  // UI-50: a new page takes the focus, so the keyboard and a screen reader start there and not at the link that went away.
+  let content: HTMLElement;
+  let lastPath = route.path;
+  $effect(() => {
+    if (route.path === lastPath) return;
+    lastPath = route.path;
+    tick().then(() => content?.focus({ preventScroll: true }));
+  });
+
   let topbarHeight = $state(0); // the phone top bar (0 on desktop, where it's hidden): the player sticks just below it
   $effect(() => (downloadAlerts.on ? watchDownloads() : undefined)); // UI-39
 
@@ -109,6 +118,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && menuOpen && closeMenu()} />
 
+<button type="button" class="skip" onclick={() => content.focus()}>Skip to content</button>
 <div class="shell">
   <header class="topbar" bind:offsetHeight={topbarHeight}>
     <button class="menu" bind:this={menuButton} aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen ? closeMenu() : openMenu())}>☰</button>
@@ -185,7 +195,7 @@
   <SongMenu />
   <HealthDialog />
 
-  <main class="content" inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
+  <main class="content" tabindex="-1" bind:this={content} inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
     <ConnectionBanner />
     <PlayerBar />
     {@render children()}

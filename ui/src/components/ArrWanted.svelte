@@ -1,13 +1,15 @@
 <script lang="ts">
   import { urlParam, setUrlParam } from '../lib/url';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { get, post, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import Modal from './Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
+  import { pickPage, pickRows } from '../lib/pick';
 
   // UPG-01/02 and MISS-01/02: the Upgrades and Missing tabs of a Home app card (the card's primary instance, HOME-01):
   // every item that hunt will search at some point, searched, sorted and paged here (the API returns the whole list).
@@ -76,7 +78,7 @@
   const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}`;
 
   // UPG-02 / MISS-02: unmonitor one item, after a confirmation modal.
-  let ignoring = $state<Item | null>(null);
+  let ignoring = $state<Item[] | null>(null); // one row's, or the ticked ones (MISS-04)
   let ignoreError = $state('');
   let busy = $state(false);
   // Rows with an action in flight: a spinner and that row's actions disabled until it finishes. id → what is happening.
@@ -85,38 +87,74 @@
   async function confirmIgnore(event: SubmitEvent) {
     event.preventDefault();
     if (!ignoring) return;
-    const row = ignoring.id;
     busy = true;
-    working[row] = 'Ignoring…';
-    try {
-      await post(`${path}/${ignoring.id}/ignore`);
-      const gone = ignoring.id;
-      items = items?.filter((i) => i.id !== gone) ?? null;
-      ignoring = null;
-    } catch (e) {
-      ignoreError = message(e);
-    } finally {
-      busy = false;
-      delete working[row];
+    ignoreError = '';
+    for (const { id: row } of ignoring) {
+      working[row] = 'Ignoring…';
+      try {
+        await post(`${path}/${row}/ignore`);
+        items = items?.filter((i) => i.id !== row) ?? null;
+        if (!ignoring) break; // closed meanwhile: stop there
+        ignoring = ignoring.filter((i) => i.id !== row); // what failed stays, to try again
+      } catch (e) {
+        ignoreError = message(e);
+      } finally {
+        delete working[row];
+      }
     }
+    busy = false;
+    if (!ignoring?.length) ignoring = null;
   }
 
   // UPG-03: search for one item now, as the *arrs offer it: an automatic search (the *arr grabs the best release) or a
   // manual one (the release list, LIB-17/19/21). Manual searches: not capped, not in History.
   const kind: Record<AppName, string> = { sonarr: 'episodes', radarr: 'movies', lidarr: 'albums' };
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let picking = $state<ReleaseSearch | null>(null);
 
   async function searchNow(item: Item) {
     working[item.id] = 'Searching…';
     try {
       await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
-      note = { ok: true, text: `Search finished for ${item.name}.` };
+      toast(`Search finished for ${item.name}.`);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       delete working[item.id];
     }
+  }
+
+  // MISS-04: tick rows (shift-click ticks a range) to search or ignore them together. Searches run one after another.
+  let picked = $state(new Set<number>());
+  let lastPick: number | null = null;
+  const pickedItems = $derived((items ?? []).filter((i) => picked.has(i.id)));
+  const allPicked = $derived(pageItems.length > 0 && pageItems.every((i) => picked.has(i.id)));
+  function pick(item: Item, e: MouseEvent) {
+    [picked, lastPick] = [pickRows(picked, shown.map((i) => i.id), item.id, lastPick, e.shiftKey), item.id];
+  }
+  let batch = $state<{ at: number; of: number } | null>(null);
+  let stop = false;
+  onDestroy(() => (stop = true)); // leaving the tab: the search under way finishes, no more start
+  async function searchPicked() {
+    const list = pickedItems;
+    let [done, failed, reason] = [0, 0, ''];
+    stop = false;
+    for (const item of list) {
+      if (stop) break;
+      batch = { at: ++done, of: list.length };
+      working[item.id] = 'Searching…';
+      try {
+        await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
+        picked = new Set([...picked].filter((i) => i !== item.id)); // what's left ticked wasn't searched, or failed
+      } catch (e) {
+        failed++;
+        reason = message(e);
+      } finally {
+        delete working[item.id];
+      }
+    }
+    batch = null;
+    const all = `${done - failed} of ${plural(list.length)} searched`;
+    toast(failed ? `${all}; ${failed} failed: ${reason}` : `${all}.`, !failed);
   }
 
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
@@ -131,6 +169,21 @@
 {:else}
   <input type="search" class="upg-search small" bind:value={search} oninput={() => (page = 1)} placeholder="Search"
     aria-label={`Search ${words.what}s`} />
+  {#if pickedItems.length || batch}
+    <div class="bulk" role="toolbar" aria-label="Selected items">
+      {#if batch}
+        <span class="spinner" aria-hidden="true"></span>
+        <strong class="small" role="status">Searching {batch.at} of {batch.of}…</strong>
+        <button type="button" class="small" onclick={() => (stop = true)}>Stop after this one</button>
+      {:else}
+        <strong class="small">{pickedItems.length} selected</strong>
+        <IconButton plain icon={icons.search} text="Search" label={`Search for the selected ${words.what}s, one after another`} disabled={busy} onclick={searchPicked} />
+        <IconButton plain icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore} the selected ${words.what}s: unmonitor them in ${appTitles[app]}`} disabled={busy}
+          onclick={() => { ignoreError = ''; ignoring = pickedItems; }} />
+        <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
+      {/if}
+    </div>
+  {/if}
   {#if shown.length === 0}
     <p class="muted small">No {words.what} matches this search.</p>
   {:else}
@@ -138,6 +191,7 @@
       <table class="small upg">
         <thead>
           <tr>
+            <th class="tick"><input type="checkbox" checked={allPicked} onclick={() => (picked = pickPage(picked, pageItems.map((i) => i.id)))} aria-label="Select the items on this page" /></th>
             <th aria-sort={ariaSort('name')}><button type="button" class="link" onclick={() => sortBy('name')}>Name</button></th>
             <th aria-sort={ariaSort('date')}><button type="button" class="link" onclick={() => sortBy('date')}>{dateLabel[app]}</button></th>
             {#if showTracks}<th class="num" title="Tracks downloaded / tracks on the album">Tracks</th>{/if}
@@ -150,6 +204,7 @@
         <tbody>
           {#each pageItems as item (item.id)}
             <tr aria-busy={item.id in working}>
+              <td class="tick"><input type="checkbox" checked={picked.has(item.id)} onclick={(e) => pick(item, e)} aria-label={`Select ${item.name}`} /></td>
               <td class="name">
                 {#if item.link}
                   <a href={item.link} target="_blank" rel="noopener noreferrer" title={`Open in ${instance.name}`}>{item.name}</a>
@@ -170,7 +225,7 @@
                 <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release" disabled={item.id in working}
                   onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
                 <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore}: unmonitor in ${appTitles[app]}`}
-                  disabled={busy || item.id in working} onclick={() => { ignoreError = ''; ignoring = item; }} />
+                  disabled={busy || item.id in working} onclick={() => { ignoreError = ''; ignoring = [item]; }} />
               </td>
             </tr>
           {/each}
@@ -179,7 +234,6 @@
     </div>
   {/if}
   <Pager bind:page {pages}>
-    {#if note}<span class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
     <span class="spacer"></span>
     <span class="muted" role="status">
       {search.trim() ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} {words.pending}
@@ -187,13 +241,13 @@
   </Pager>
 {/if}
 
-<ReleasePicker instanceId={id} app={appTitles[app] as 'Sonarr' | 'Radarr' | 'Lidarr'} bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+<ReleasePicker instanceId={id} app={appTitles[app] as 'Sonarr' | 'Radarr' | 'Lidarr'} bind:search={picking} ongrabbed={(text) => toast(text)} />
 
 <Modal bind:open={() => ignoring !== null, (v) => { if (!v) ignoring = null; }} title={words.title}>
   <form onsubmit={confirmIgnore}>
-    <p>{words.ignore} <strong class="item-name">{ignoring?.name}</strong>?</p>
-    <p class="muted small">This unmonitors it in {instance.name}, so neither RnHuntarr nor {appTitles[app]} will search for it again.
-      Monitor it in {appTitles[app]} to undo.</p>
+    <p>{words.ignore} <strong class="item-name">{ignoring?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{#if ignoring && ignoring.length > 5} and {ignoring.length - 5} more{/if}?</p>
+    <p class="muted small">This unmonitors {ignoring?.length === 1 ? 'it' : 'them'} in {instance.name}, so neither RnHuntarr nor {appTitles[app]} will search for {ignoring?.length === 1 ? 'it' : 'them'} again.
+      Monitor {ignoring?.length === 1 ? 'it' : 'them'} in {appTitles[app]} to undo.</p>
     {#if ignoreError}<p class="error small" role="alert">{ignoreError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (ignoring = null)}>Cancel</button>
@@ -209,6 +263,8 @@
   th[aria-sort='descending'] button::after { content: ' ▼'; }
   /* Compact rows: the icon button sets the row height, so shrink it here. */
   .upg td { padding-block: 0.15rem; }
+  .tick { width: 1%; }
+  .tick input { margin: 0; vertical-align: middle; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
   /* MOB-05: on narrow screens the labelled actions go on their own line under the name and date. */

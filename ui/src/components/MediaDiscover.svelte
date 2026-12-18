@@ -126,7 +126,7 @@
               <td class="row-action">
                 {#if working[m.tmdb_id]}<span class="spinner" role="status" aria-label={`${working[m.tmdb_id]} ${name(m)}`}></span>{/if}
                 <IconButton icon={icons.download} text="Download" disabled={!profile || m.tmdb_id in working}
-                  label={`Add ${name(m)} to {arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for it`}
+                  label={`Add ${name(m)} to ${arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for it`}
                   onclick={() => act(m, 'add')} />
                 <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={m.tmdb_id in working}
                   label={`Ignore ${name(m)}: add it to ${arr}'s import list exclusions`} onclick={() => act(m, 'ignore')} />

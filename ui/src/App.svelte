@@ -2,7 +2,7 @@
   import { setUnauthorizedHandler, message } from './lib/api';
   import { route, navigate, interceptLinks, leaving, pageKey } from './lib/router.svelte';
   import Modal from './components/Modal.svelte';
-  import { session, refreshSession } from './lib/session.svelte';
+  import { session, refreshSession, returnKey } from './lib/session.svelte';
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import Login from './pages/Login.svelte';
@@ -57,9 +57,14 @@
     if (session.setupRequired) {
       if (path !== '/setup') navigate('/setup', true, true);
     } else if (!session.authenticated) {
-      if (path !== '/login') navigate('/login', true, true);
+      if (path !== '/login') {
+        sessionStorage.setItem(returnKey, location.pathname + location.search + location.hash);
+        navigate('/login', true, true);
+      }
     } else if (path === '/login' || (path === '/setup' && !session.wizard)) {
-      navigate('/', true, true);
+      const back = sessionStorage.getItem(returnKey) ?? '/';
+      sessionStorage.removeItem(returnKey);
+      navigate(back, true, true);
     }
   });
 

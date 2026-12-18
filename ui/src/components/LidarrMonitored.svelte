@@ -2,6 +2,7 @@
   import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { post, put, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
   import IconButton from './IconButton.svelte';
@@ -68,16 +69,15 @@
   const ariaSort = (column: Column) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
 
   let working = $state<Record<number, 'search' | 'unmonitor'>>({});
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let picking = $state<ReleaseSearch | null>(null);
 
   async function search(a: Row) {
     working[a.id] = 'search';
     try {
       await post(`/api/instances/${id}/albums/${a.id}/search`);
-      note = { ok: true, text: `Search finished for ${a.title}.` };
+      toast(`Search finished for ${a.title}.`);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       delete working[a.id];
     }
@@ -88,9 +88,9 @@
     try {
       await put(`/api/instances/${id}/albums/${a.id}/monitored`, { monitored: false });
       albums = recent ? (albums?.map((x) => (x.id === a.id ? { ...x, monitored: false } : x)) ?? null) : (albums?.filter((x) => x.id !== a.id) ?? null);
-      note = { ok: true, text: `Unmonitored ${a.title}.` };
+      toast(`Unmonitored ${a.title}.`);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       delete working[a.id];
     }
@@ -155,10 +155,9 @@
       </select>
     </label>
   </div>
-  {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 {/if}
 
-<ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+<ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => toast(text)} />
 
 <style>
   .filter { flex: 1 1 16rem; min-width: 0; max-width: 32rem; }

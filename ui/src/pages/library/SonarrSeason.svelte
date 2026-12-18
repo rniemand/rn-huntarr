@@ -1,6 +1,7 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
   import { api, post, message } from '../../lib/api';
+  import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { bySeason, cover, date, episodeState, gb, type ArrImage } from '../../lib/library';
@@ -22,7 +23,6 @@
   let series = $state<Series | null>(null);
   let episodes = $state<Episode[] | null>(null);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
 
   // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale. After an action the server has
   // invalidated the show's episodes, so loadEpisodes() is live (CACHE-04).
@@ -47,11 +47,27 @@
     searching[e.id] = true;
     try {
       await post(`/api/instances/${id}/episodes/${e.id}/search`);
-      note = { ok: true, text: `Search finished for ${code(e)}.` };
+      toast(`Search finished for ${code(e)}.`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       delete searching[e.id];
+    }
+  }
+
+  // LIB-49: one search for the whole season, so Sonarr can take a season pack.
+  let searchingSeason = $state(false);
+  async function searchSeason() {
+    const what = `${series?.title} ${title}`;
+    searchingSeason = true;
+    try {
+      await post(`/api/instances/${id}/series/${seriesId}/seasons/${season}/search`);
+      toast(`Search finished for ${what}.`);
+      await loadEpisodes();
+    } catch (err) {
+      toast(message(err), false);
+    } finally {
+      searchingSeason = false;
     }
   }
 
@@ -63,10 +79,10 @@
     encodingBusy[key] = true;
     try {
       const r = await post<{ queued: number }>(url);
-      note = { ok: true, text: r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.` };
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
       await loadEpisodes();
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       delete encodingBusy[key];
     }
@@ -81,7 +97,7 @@
     busy = true;
     try {
       await api('DELETE', `${fileUrl(removingEncoded)}/encoded`);
-      note = { ok: true, text: `Deleted the encoded copy of ${code(removingEncoded)}.` };
+      toast(`Deleted the encoded copy of ${code(removingEncoded)}.`);
       removingEncoded = null;
       await loadEpisodes();
     } catch (err) {
@@ -101,7 +117,7 @@
     busy = true;
     try {
       await api('DELETE', `/api/instances/${id}/episodes/${deleting.id}/file`);
-      note = { ok: true, text: `Deleted the file for ${code(deleting)}.` };
+      toast(`Deleted the file for ${code(deleting)}.`);
       deleting = null;
       await loadEpisodes(); // Sonarr may also unmonitor it, depending on its settings
     } catch (err) {
@@ -121,10 +137,11 @@
   {@const art = cover(id, current?.images, 'poster') ?? cover(id, series.images, 'poster')}
   <CacheNotice {meta} app="Sonarr" />
   <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art} link={['Sonarr', series.link]}
-    reload={{ run: () => loadAll(true).catch((e) => (note = { ok: false, text: message(e) })), busy: show.reloading || eps.reloading }}>
+    reload={{ run: () => loadAll(true).catch((e) => toast(message(e), false)), busy: show.reloading || eps.reloading }}>
     <div class="facts">
       <span class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</span>
       {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}
+      <IconButton icon={icons.search} text="Search season" label={`Search for the monitored episodes of ${title}`} busy={searchingSeason} onclick={searchSeason} />
       {#if encoding.sonarr && episodes.some((e) => e.has_file && !e.encoded && !e.encoding)}
         <IconButton icon={icons.encodeVideo} text="Encode season" label={`Encode every downloaded episode of ${title}`} busy={encodingBusy.season}
           onclick={() => encode('season', `/api/instances/${id}/series/${seriesId}/seasons/${season}/encode`, title)} />
@@ -141,7 +158,6 @@
       {/each}
     </nav>
   {/if}
-  {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
   <div class="card table-wrap">
     <table class="stack">
       <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>File</th><th></th></tr></thead>
@@ -185,7 +201,7 @@
   </div>
 {/if}
 
-<ReleasePicker instanceId={id} app="Sonarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+<ReleasePicker instanceId={id} app="Sonarr" bind:search={picking} ongrabbed={(text) => toast(text)} />
 
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete episode file">
   <form onsubmit={confirmDelete}>

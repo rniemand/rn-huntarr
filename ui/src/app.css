@@ -54,6 +54,13 @@ h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 1
 /* One heading size inside cards and dialogs. */
 .card h2, dialog h2 { font-size: 1.05rem; font-weight: 600; margin: 0; }
 a { color: var(--accent); }
+/* UI-50: the first Tab stop, shown only while focused; the page itself takes focus without a ring. */
+.skip { position: fixed; z-index: 30; top: 0.5rem; left: 0.5rem; }
+.skip:not(:focus) { transform: translateY(-200%); }
+main:focus { outline: none; }
+/* The bar over a table while rows are ticked (QUEUE-09, MISS-04, SAB-18). */
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0.5rem 0; padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
 .error { color: var(--error); }

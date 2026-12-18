@@ -413,6 +413,17 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "EpisodeSearch", "episodeIds": [101]}"""), JsonNode.Parse(post.Body!)), post.Body);
     }
 
+    [Fact] // LIB-49
+    public async Task Season_search_posts_a_season_search()
+    {
+        var id = await Create("sonarr");
+        using var res = await _http.PostAsync($"/api/instances/{id}/series/5/seasons/2/search", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "SeasonSearch", "seriesId": 5, "seasonNumber": 2}"""), JsonNode.Parse(post.Body!)), post.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/series/5/seasons/2/search", null)).StatusCode);
+    }
+
     [Fact] // LIB-22
     public async Task Calendar_lists_episodes_in_the_range_with_their_show_in_air_order()
     {
@@ -573,6 +584,7 @@ public sealed class LibraryTests : IAsyncLifetime
 
     [Theory] // LPROF-01
     [InlineData("sonarr", "episodes/101", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
+    [InlineData("sonarr", "series/7/seasons/1", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
     [InlineData("radarr", "movies/1", "movie/editor", """{"movieIds":[1],"qualityProfileId":9}""")]
     public async Task A_search_first_moves_its_show_or_movie_to_the_chosen_quality_profile(string app, string item, string editor, string body)
     {

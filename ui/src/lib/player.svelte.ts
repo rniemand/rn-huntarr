@@ -2,6 +2,7 @@
 // saved in this browser (with the position in the current track), so a reload brings it back, paused.
 import { get, message } from './api';
 import { cover, type ArrImage } from './library';
+import { toast } from './toast.svelte';
 
 export interface QueueItem {
   key: string; // unique per queue entry: the same track can be queued twice
@@ -61,10 +62,27 @@ function go(index: number, play = true) {
   save(0);
 }
 
-/** Replaces the queue with these tracks and plays the one at `start`. */
+/** QUEUE-13: says the queue went, with an Undo that brings it back as it was, at the same place in the song. */
+function undoable(change: () => void, text: string) {
+  const { index, position, continuous, paused } = player;
+  const queue = [...player.queue];
+  change();
+  toast(text, true, { label: 'Undo', run: () => {
+    Object.assign(player, { queue, index, continuous, paused, error: '', ended: false });
+    save(position);
+  } });
+}
+
+/** Replaces the queue with these tracks and plays the one at `start`; Undo is offered when that loses queued songs. */
 export function playNow(items: QueueItem[], start = 0) {
-  player.queue = items;
-  go(start);
+  const replace = () => {
+    player.queue = items;
+    go(start);
+  };
+  const same = (a: QueueItem) => (b: QueueItem) => a.instanceId === b.instanceId && a.trackFileId === b.trackFileId;
+  const loses = player.queue.length > 1 && player.queue.some((q) => !items.some(same(q)));
+  if (loses) undoable(replace, `Replaced the queue (${player.queue.length} songs).`);
+  else replace();
 }
 
 /** Adds tracks to the end of the queue; an empty queue starts playing them. */
@@ -150,6 +168,11 @@ export function restore(index: number, item: QueueItem) {
 export function clear() {
   [player.queue, player.index, player.paused, player.error, player.continuous, player.ended] = [[], 0, true, '', null, false];
   save(0);
+}
+
+/** QUEUE-13: empties the queue (which closes the player) at the user's request, with Undo. */
+export function clearQueue() {
+  if (player.queue.length) undoable(clear, 'Cleared the queue.');
 }
 
 /** QUEUE-10: moves an entry to another place (drag and drop), keeping the current track current. */

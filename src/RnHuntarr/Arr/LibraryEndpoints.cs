@@ -596,6 +596,16 @@ public static partial class LibraryEndpoints
                 return await Search(client, new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
             }));
 
+        // LIB-49: the same for a whole season; Sonarr searches its monitored episodes and may take a season pack.
+        app.MapPost("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/search", (Guid id, int seriesId, int season, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                if (instance.QualityProfileId is not null)
+                    await SearchProfile.Apply(client, instance, SonarrStrategy.Profile(await client.Get<SonarrStrategy.Series>($"series/{seriesId}", ct)), ct);
+                return await Search(client, new { name = "SeasonSearch", seriesId, seasonNumber = season }, ct);
+            }));
+
         // LIB-17: an interactive search. Sonarr asks its indexers now (it can take a while) and keeps the results for 30 minutes;
         // a grab names one of them by guid and indexer. Like LIB-11's search, neither touches the hourly cap or History.
         app.MapGet("/api/instances/{id:guid}/episodes/{episodeId:int}/releases", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
