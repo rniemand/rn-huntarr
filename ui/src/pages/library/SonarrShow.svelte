@@ -89,7 +89,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if series === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {@const poster = cover(id, series.images, 'poster')}
   <CacheNotice meta={data.meta} app="Sonarr" />

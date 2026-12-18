@@ -63,7 +63,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if series === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
   <Scrubber names={shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">

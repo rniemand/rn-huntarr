@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, upNext, clear, finished, topUp, setContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, upNext, restore, clear, finished, topUp, setContinuous, startContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -44,7 +44,7 @@
     const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
       ['play', () => (player.paused = false)],
       ['pause', () => (player.paused = true)],
-      ['previoustrack', () => player.index > 0 && previous()],
+      ['previoustrack', back],
       ['nexttrack', () => player.index < player.queue.length - 1 && next()],
       ['seekto', (d) => { if (audio && d.seekTime !== undefined) audio.currentTime = d.seekTime; }],
     ];
@@ -122,6 +122,23 @@
   let showLyrics = $state(false);
   const percent = $derived(duration ? Math.min(100, (time / duration) * 100) : 0);
   const togglePlay = () => (player.paused = !player.paused);
+  // PLAY-19: Previous restarts the song once it's more than 3 seconds in; at the start it goes to the song before.
+  const restarts = () => time > 3;
+  function back() {
+    if (audio && restarts()) audio.currentTime = 0;
+    else if (player.index > 0) previous();
+  }
+  $effect(() => {
+    if (!player.paused) player.ended = false; // playing again
+  });
+  // PLAY-20: after the last song, keep the music going with continuous play.
+  async function keepPlaying(source: string) {
+    try {
+      if (!(await startContinuous(source))) toast('No downloaded songs to play.', false);
+    } catch (e) {
+      toast(message(e), false);
+    }
+  }
 
   // PLAY-17: repeat (off / the queue / this song) and shuffle the songs still to come.
   const repeatNames = { off: 'Repeat is off', all: 'Repeating the queue', one: 'Repeating this song' } as const;
@@ -154,7 +171,7 @@
     const seekBy = (s: number) => audio && (audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + s)));
     const actions: Record<string, () => unknown> = {
       ' ': togglePlay, k: togglePlay, ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
-      p: () => player.index > 0 && previous(), n: () => player.index < player.queue.length - 1 && next(),
+      p: back, n: () => player.index < player.queue.length - 1 && next(),
       m: () => (muted = !muted), r: repeat, s: shuffleRest,
       l: () => song.trackId != null && toggleLike(song).then(
         () => toast(isLiked(song) ? `Liked ${song.title}.` : `Unliked ${song.title}.`), (err) => toast(message(err), false)),
@@ -175,6 +192,7 @@
     get duration() { return duration || 0; },
     seek: (t) => { if (audio) audio.currentTime = t; },
     dislike: dislikeCurrent,
+    back,
     get volume() { return volume; },
     set volume(v) { volume = v; },
     get muted() { return muted; },
@@ -219,10 +237,19 @@
 
 {#snippet transport(big: boolean)}
   <div class="transport" class:big>
-    <IconButton plain icon={icons.skipBack} label="Previous track" disabled={player.index === 0} onclick={previous} />
+    <IconButton plain icon={icons.skipBack} label={restarts() ? 'Restart the song' : 'Previous track'} disabled={player.index === 0 && !restarts()} onclick={back} />
     {@render playButton(big)}
     <IconButton plain icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
   </div>
+{/snippet}
+
+{#snippet endPrompt()}
+  {#if player.ended}
+    <p class="ended small" role="status">End of the queue. Keep playing:
+      <button type="button" class="link" onclick={() => keepPlaying(LIKED)}>random liked songs</button> ·
+      <button type="button" class="link" onclick={() => keepPlaying(track!.instanceId)}>random from the library</button>
+    </p>
+  {/if}
 {/snippet}
 
 {#snippet seek()}
@@ -306,6 +333,7 @@
       <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
     </div>
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+    {@render endPrompt()}
     {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{/if}
   </div>
 {:else if track}
@@ -322,6 +350,7 @@
     {@render playButton(false)}
     <IconButton plain icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+    {@render endPrompt()}
   </div>
 
   <dialog class="sheet" bind:this={sheet} aria-label="Player" onclose={() => (expanded = false)}>
@@ -347,6 +376,7 @@
         {@render links()}
       </div>
       {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+      {@render endPrompt()}
     {/if}
   </dialog>
 {/if}
@@ -389,7 +419,7 @@
           <IconButton plain icon={icons.playNext} label={`Play ${q.title} next`} disabled={i === player.index || i === player.index + 1} onclick={() => upNext(i)} />
           <IconButton plain icon={icons.moveUp} label={`Move ${q.title} up`} disabled={i === 0} onclick={() => move(i, -1)} />
           <IconButton plain icon={icons.moveDown} label={`Move ${q.title} down`} disabled={i === player.queue.length - 1} onclick={() => move(i, 1)} />
-          <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => remove(i)} />
+          <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => { remove(i); toast(`Removed ${q.title} from the queue.`, true, { label: 'Undo', run: () => restore(i, q) }); }} />
         </span>
       </li>
     {/each}
@@ -402,7 +432,10 @@
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 1.4fr) minmax(0, 1fr); align-items: center; gap: 0.5rem 1.25rem;
     background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 9%, var(--panel)), var(--panel) 55%);
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
-  .player > .error { grid-column: 1 / -1; margin: 0; }
+  .player > .error, .player > .ended { grid-column: 1 / -1; margin: 0; }
+  .mini > .ended { flex-basis: 100%; margin: 0; }
+  .sheet > .ended { margin: 0; }
+  .ended .link { padding: 0; min-height: 0; border: none; background: none; color: var(--accent); font: inherit; cursor: pointer; }
   .lyrics-pane { display: grid; grid-template-rows: minmax(0, 1fr); }
   .player > .lyrics-pane { grid-column: 1 / -1; height: min(20rem, 40vh); text-align: center; }
   .sheet > .lyrics-pane { flex: 1; min-height: 0; }

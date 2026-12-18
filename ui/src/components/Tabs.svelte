@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+  import { untrack } from 'svelte';
   // A tab strip (WAI-ARIA tabs: arrow keys move between tabs). Panels use id `{prefix}panel-{id}` and aria-labelledby
   // `{prefix}tab-{id}`; `prefix` keeps ids unique when a page has more than one strip.
   // `counts` shows a number pill on a tab while it is above zero; `alerts` turns a tab's pill red; `icons` puts an
@@ -6,6 +7,18 @@
   let { tabs, active = $bindable(), label, flagged = [], prefix = '', counts = {}, alerts = [], icons = {} }:
     { tabs: readonly (readonly [T, string])[]; active: T; label: string; flagged?: T[]; prefix?: string; counts?: Partial<Record<T, number>>; alerts?: T[];
       icons?: Partial<Record<T, string>> } = $props();
+
+  // UI-26: the open tab is in the address (`?{prefix or tab}={id}`), so a reload or a shared link opens it.
+  // Read once, on creation: the strip's name and the tab the address asks for.
+  const param = untrack(() => prefix.replace(/-$/, '') || 'tab');
+  const fromUrl = new URLSearchParams(location.search).get(param);
+  untrack(() => { if (fromUrl && tabs.some(([id]) => id === fromUrl)) active = fromUrl as T; });
+  $effect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.get(param) === active) return;
+    url.searchParams.set(param, active);
+    history.replaceState(history.state, '', url);
+  });
 
   // MOB-22: a strip wider than its box scrolls with no scrollbar, so the clipped edge fades out to show there's more
   let strip: HTMLDivElement;

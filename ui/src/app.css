@@ -427,3 +427,11 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .gallery.small-tiles { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
 .overview { max-width: 70ch; line-height: 1.5; }
+
+/* UI-25: a page or panel still loading: placeholder rows that pulse, instead of a "Loading…" line. */
+.skeleton { height: 9rem; margin: 0.5rem 0; border-radius: var(--radius-sm);
+  background: repeating-linear-gradient(to bottom, var(--panel-2) 0 1.5rem, transparent 1.5rem 2.25rem);
+  mask-image: linear-gradient(to right, #000 55%, rgb(0 0 0 / 0.35)); animation: skeleton 1.4s ease-in-out infinite; }
+.skeleton.small { height: 3.75rem; }
+@keyframes skeleton { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }

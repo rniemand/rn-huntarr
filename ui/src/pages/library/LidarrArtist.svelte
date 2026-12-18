@@ -155,7 +155,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if artist === null || albums === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <CacheNotice meta={worst(one.meta, list.meta)} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square link={['Lidarr', artist.link]}

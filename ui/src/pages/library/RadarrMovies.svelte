@@ -165,7 +165,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if movies === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if tab === 'encoded'}
   <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
     <p class="muted small">{encoded.length} encoded {encoded.length === 1 ? 'movie' : 'movies'}</p>

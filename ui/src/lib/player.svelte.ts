@@ -41,6 +41,7 @@ export const player = $state({
   error: '',
   continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, LIKED, or null
   repeat: saved?.repeat ?? ('off' as Repeat),
+  ended: false, // PLAY-20: the last song played to the end (not saved): the player offers to keep the music going
 });
 
 let counter = 0;
@@ -55,7 +56,7 @@ export function save(position = player.position) {
 }
 
 function go(index: number, play = true) {
-  [player.index, player.position, player.error] = [index, 0, ''];
+  [player.index, player.position, player.error, player.ended] = [index, 0, '', false];
   if (play) player.paused = false;
   save(0);
 }
@@ -101,6 +102,7 @@ export function finished(keep = player.repeat === 'all') {
   else {
     player.paused = true;
     go(0, false);
+    player.ended = !player.continuous;
   }
 }
 
@@ -136,8 +138,17 @@ export function shuffleUpcoming() {
   return rest.length;
 }
 
+/** UI-23: puts a removed entry back where it was (Undo), keeping the current song current. */
+export function restore(index: number, item: QueueItem) {
+  const at = Math.min(index, player.queue.length);
+  if (!player.queue.length) return playNow([item]);
+  player.queue.splice(at, 0, item);
+  if (at <= player.index) player.index++;
+  save();
+}
+
 export function clear() {
-  [player.queue, player.index, player.paused, player.error, player.continuous] = [[], 0, true, '', null];
+  [player.queue, player.index, player.paused, player.error, player.continuous, player.ended] = [[], 0, true, '', null, false];
   save(0);
 }
 

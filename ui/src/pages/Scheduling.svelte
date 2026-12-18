@@ -155,7 +155,7 @@
 {#if loadError}
   <p class="error">{loadError}</p>
 {:else if !schedules}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if tab === 'schedules'}
   <div class="sched" role="tabpanel" id="panel-schedules" aria-labelledby="tab-schedules">
     <section class="card">

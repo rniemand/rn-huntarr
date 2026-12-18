@@ -115,7 +115,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if !data}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if data.total_entries === 0}
   <p class="muted card">{search.trim() ? 'No history matches this search.' : `No ${app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run.`}</p>
 {:else}

@@ -76,7 +76,7 @@
 {#if error}
   <p class="error small">{error}</p>
 {:else if !movies}
-  <p class="muted small">Loading…</p>
+  <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if !configured}
   <p class="muted small">Discover suggests shows like the ones you added last, from TMDB. Add a TMDB API key in <a href="/settings">Settings</a> to turn it on.</p>
 {:else if movies.length === 0}

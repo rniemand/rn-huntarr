@@ -74,7 +74,7 @@
 {#if error && !entries.length}
   <p class="error small">{error}</p>
 {:else if !loaded}
-  <p class="muted small">Loading…</p>
+  <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else}
   <pre class="arr-log" bind:this={view} aria-label={`${appTitles[app]} log`}>{#each entries as e (e.id)}<span class={tone(e.level)}><span class="muted">{time(e.time)}</span> {(e.level ?? '').toUpperCase().padEnd(5)} <span class="muted">{e.logger}:</span> {e.message}{#if e.exception}
 <span class="exception">{e.exception}</span>{/if}

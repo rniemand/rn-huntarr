@@ -1,6 +1,6 @@
 <script module lang="ts">
   /** What the mini player needs from the player bar, which owns the <audio> element. */
-  export interface MiniControls { readonly time: number; readonly duration: number; seek: (t: number) => void; dislike: () => void;
+  export interface MiniControls { readonly time: number; readonly duration: number; seek: (t: number) => void; dislike: () => void; back: () => void;
     volume: number; muted: boolean }
   const MINI_HEIGHT = 175, LYRICS_HEIGHT = 520;
   const openKey = 'rn-huntarr.mini-lyrics'; // LYR-02: whether the lyrics were open, kept in this browser
@@ -10,7 +10,7 @@
 </script>
 
 <script lang="ts">
-  import { player, current, next, previous } from '../lib/player.svelte';
+  import { player, current, next } from '../lib/player.svelte';
   import { isLiked, toggleLike } from '../lib/likes.svelte';
   import { message } from '../lib/api';
   import * as icons from '../lib/icons';
@@ -92,7 +92,7 @@
         {#if track.trackId != null}
           {@render button(icons.dislike, `Dislike ${track.title}: skip it and leave it out of Shuffle`, ctl.dislike)}
         {/if}
-        {@render button(icons.skipBack, 'Previous track', previous, player.index === 0)}
+        {@render button(icons.skipBack, ctl.time > 3 ? 'Restart the song' : 'Previous track', ctl.back, player.index === 0 && ctl.time <= 3)}<!-- PLAY-19 -->
         <button type="button" class="play" title={player.paused ? 'Play' : 'Pause'} aria-label={player.paused ? 'Play' : 'Pause'}
           onclick={() => (player.paused = !player.paused)}>
           <span class="icon" aria-hidden="true" style:mask-image={`url("${player.paused ? icons.play : icons.pause}")`}></span>

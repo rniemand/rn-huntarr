@@ -30,7 +30,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if songs === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if songs.length === 0}
   <p class="muted">No disliked songs. Use the thumbs down in the player to skip a song and leave it out of Shuffle.</p>
 {:else}

@@ -4,6 +4,7 @@
   import Modal from './components/Modal.svelte';
   import { session, refreshSession } from './lib/session.svelte';
   import Layout from './Layout.svelte';
+  import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import Login from './pages/Login.svelte';
   import Setup from './pages/Setup.svelte';
   import Home from './pages/Home.svelte';
@@ -41,6 +42,12 @@
   });
 
   refreshSession().catch((e) => (loadError = message(e)));
+  // UI-24: signed in on this page (not when it loaded): bring in the user's prefs, reloading if they differ from this browser's.
+  $effect(() => {
+    if (!session.ready) return;
+    if (!session.authenticated) forgetPrefs();
+    else if (!prefsPulled()) pullPrefs().then((changed) => changed && location.reload(), () => {});
+  });
 
   // Where the current session may be: setup until an account exists, login until signed in (AUTH-02, AUTH-03).
   $effect(() => {
@@ -113,7 +120,7 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
-    {:else if route.path === '/liked' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
+    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
       <MySongs path={route.path} />
     {:else if route.path === '/encoder'}
       <Encoder />

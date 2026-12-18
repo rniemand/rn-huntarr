@@ -9,6 +9,7 @@
   import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
   import DislikedSongs from './DislikedSongs.svelte';
+  import RatedSongs from './RatedSongs.svelte';
   import PlaylistView from '../components/PlaylistView.svelte';
 
   // LIKE-04 / QUEUE-02: My Songs: a side panel of Liked songs, Disliked songs (always first, fixed) and the playlists, and the
@@ -36,6 +37,7 @@
 
   // Replace the queue with a list, or add it to the end: its songs that can be played now.
   const playableOf = (tracks: SavedTrack[]) => tracks.filter((t) => t.track_file_id > 0).map(toItem);
+  const ratedSongs = async () => playableOf((await get<{ tracks: SavedTrack[] }>(`/api/ratings/tracks?min=${Number(localStorage.getItem('rn-huntarr.rated.min')) || 4}`)).tracks);
   const likedSongs = async () => playableOf((await get<{ tracks: SavedTrack[] }>('/api/likes/tracks')).tracks);
   const playlistSongs = async (p: Playlist) => playableOf((await get<{ tracks: SavedTrack[] }>(`/api/saved-queues/${p.id}`)).tracks);
   const replace = (name: string, songs: () => ReturnType<typeof likedSongs>) => run(async () => {
@@ -101,6 +103,13 @@
           <IconButton plain icon={icons.queue} label="Add the liked songs to the end of the queue" disabled={busy} onclick={() => append('Liked songs', likedSongs)} />
         </span>
       </li>
+      <li class:on={path === '/rated'}><!-- RATE-03 -->
+        <a href="/rated"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.starFill}")`}></span>Top rated</a>
+        <span class="acts">
+          <IconButton plain icon={icons.play} label="Replace the queue with the top rated songs" disabled={busy} onclick={() => replace('Top rated', ratedSongs)} />
+          <IconButton plain icon={icons.queue} label="Add the top rated songs to the end of the queue" disabled={busy} onclick={() => append('Top rated', ratedSongs)} />
+        </span>
+      </li>
       <li class:on={path === '/disliked'}>
         <a href="/disliked"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.dislike}")`}></span>Disliked songs</a>
       </li>
@@ -123,7 +132,9 @@
       {/each}
     </ul>
     {#if playlists.error}<p class="error small">{playlists.error}</p>{/if}
-    {#if playlists.list?.length === 0}<p class="muted small">No playlists yet.</p>{/if}
+    {#if playlists.list?.length === 0}
+      <p class="muted small">No playlists yet. <button type="button" class="link" onclick={() => { [createError, newName, creating] = ['', '', true]; }}>Make one</button></p>
+    {/if}
   </aside>
 
   <div class="card main">
@@ -131,6 +142,9 @@
     {#if path === '/liked'}
       <h2>Liked songs</h2>
       <LikedSongs />
+    {:else if path === '/rated'}
+      <h2>Top rated</h2>
+      <RatedSongs />
     {:else if path === '/disliked'}
       <h2>Disliked songs</h2>
       <DislikedSongs />
@@ -169,7 +183,7 @@
   .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
-  li:nth-child(2) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  li:nth-child(3) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
   li.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   li.over { box-shadow: inset 0 0 0 2px var(--accent); }
   li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; color: var(--text); text-decoration: none; }

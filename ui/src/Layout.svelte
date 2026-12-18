@@ -147,7 +147,7 @@
       </div>
     {/if}
     {#each links as [href, label, icon] (href)}
-      <a class="item" {href} class:active={route.path === href || (href === mySongs.path && /^\/(liked|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mySongs.path && /^\/(liked|rated|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
       <LoadWidget /><!-- SYS-01 -->

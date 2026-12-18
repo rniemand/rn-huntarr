@@ -153,7 +153,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if artists === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <dl class="stats card">
     <div><dt>Artists</dt><dd>{stats.artists.toLocaleString()}</dd><dd class="muted small">{stats.monitored.toLocaleString()} monitored</dd></div>

@@ -49,7 +49,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if instances === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {#if instances.length === 0 && !newDraft}
     <p class="muted">SABnzbd is not configured. Add an instance to see its download queue on Home.</p>

@@ -116,6 +116,7 @@ app.MapArrLogEndpoints();
 app.MapArrQueueEndpoints();
 app.MapLibraryEndpoints();
 app.MapLikeEndpoints();
+app.MapPrefEndpoints();
 app.MapLyricsEndpoints();
 app.MapSavedQueueEndpoints();
 app.MapSearchEndpoints();

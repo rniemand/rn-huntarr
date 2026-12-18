@@ -44,7 +44,7 @@ public sealed class TrackStreamTests : IAsyncLifetime
                 [{"id": 1, "albumId": 20, "title": "B (remaster)", "hasFile": true, "trackFileId": 12},
                  {"id": 2, "albumId": 10, "title": "Missing", "hasFile": false, "trackFileId": 0}]
                 """),
-            "album?albumIds=10&albumIds=20" => Json("""[{"id": 10, "title": "Ten"}, {"id": 20, "title": "Twenty", "images": [{"coverType": "cover", "url": "/MediaCover/Albums/20/cover.jpg"}]}]"""),
+            "album?albumIds=10&albumIds=20" => Json("""[{"id": 10, "title": "Ten", "artistId": 7}, {"id": 20, "title": "Twenty", "artistId": 7, "images": [{"coverType": "cover", "url": "/MediaCover/Albums/20/cover.jpg"}]}]"""),
             "album/30" => Json("""{"id": 30, "title": "Thirty: Live", "artist": {"id": 7, "artistName": "Seven"}}"""),
             "trackfile?albumId=30" => Json(JsonSerializer.Serialize(new[]
             {
@@ -202,6 +202,38 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal("1=2,3=5", Ratings(JsonNode.Parse(await _http.GetStringAsync("/api/ratings"))!));
         Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}/ratings/1")).StatusCode);
         Assert.Equal("3=5", Ratings(JsonNode.Parse(await _http.GetStringAsync("/api/ratings"))!));
+    }
+
+    [Fact] // RATE-03
+    public async Task Top_rated_songs_are_looked_up_best_first()
+    {
+        var id = await Create("lidarr");
+        await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/2", new { rating = 5 });
+        await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/1", new { rating = 4 });
+        await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/3", new { rating = 2 });
+
+        var list = JsonNode.Parse(await _http.GetStringAsync("/api/ratings/tracks"))!; // 4 and up by default
+        Assert.Empty(list["errors"]!.AsArray());
+        var tracks = list["tracks"]!.AsArray();
+        Assert.Equal([2, 1], tracks.Select(t => t!["track_id"]!.GetValue<int>()));
+        var b = tracks[1]!; // saved with no names: the title and album from Lidarr's track and album, the artist from its artist list
+        Assert.Equal((12, "B (remaster)", "Twenty", "Seven", 7, 4), (b["track_file_id"]!.GetValue<int>(), b["title"]!.GetValue<string>(),
+            b["album"]!.GetValue<string>(), b["artist"]!.GetValue<string>(), b["artist_id"]!.GetValue<int>(), b["rating"]!.GetValue<int>()));
+        Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/ratings/tracks?min=5"))!["tracks"]!.AsArray());
+    }
+
+    [Fact] // UI-24
+    public async Task Preferences_are_saved_per_user_and_removed_with_null()
+    {
+        var put = await _http.PutAsJsonAsync("/api/prefs", new Dictionary<string, string?> { ["rn-huntarr.a"] = "1", ["rn-huntarr.b"] = "x" });
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        await _http.PutAsJsonAsync("/api/prefs", new Dictionary<string, string?> { ["rn-huntarr.a"] = "2", ["rn-huntarr.b"] = null });
+        var prefs = JsonNode.Parse(await _http.GetStringAsync("/api/prefs"))!;
+        Assert.Equal(1, prefs["user"]!.GetValue<int>());
+        Assert.Equal("{\"rn-huntarr.a\":\"2\"}", prefs["prefs"]!.ToJsonString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/prefs", new Dictionary<string, string?> { ["other"] = "1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/prefs",
+            new Dictionary<string, string?> { ["rn-huntarr.big"] = new string('x', PrefEndpoints.MaxValueLength + 1) })).StatusCode);
     }
 
     [Fact] // LIKE-03

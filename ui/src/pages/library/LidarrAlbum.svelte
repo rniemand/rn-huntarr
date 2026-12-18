@@ -176,7 +176,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if album === null || tracks === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {@const [label, tone] = albumState(album)}
   <CacheNotice meta={worst(...reads.map((r) => r.meta))} app="Lidarr" />

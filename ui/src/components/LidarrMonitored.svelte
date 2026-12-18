@@ -98,7 +98,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if albums === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <div class="section-head">
     <input type="search" class="filter" placeholder="Filter albums or artists" aria-label={recent ? 'Filter recently added albums' : 'Filter monitored albums'} bind:value={filter} oninput={() => (page = 1)} />

@@ -7,6 +7,7 @@
   {#each toasts as t (t.id)}
     <div class="toast" class:bad={!t.ok} role={t.ok ? 'status' : 'alert'}>
       <span>{t.text}</span>
+      {#if t.action}<button type="button" class="act" onclick={() => { dismiss(t.id); t.action!.run(); }}>{t.action.label}</button>{/if}
       <button type="button" class="close" aria-label="Dismiss" onclick={() => dismiss(t.id)}>×</button>
     </div>
   {/each}
@@ -20,6 +21,7 @@
     background: var(--panel); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); font-size: 0.875rem; animation: in 0.18s ease-out; }
   .toast.bad { border-left-color: var(--error); }
   .toast span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .act { flex: none; min-height: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; font-weight: 600; color: var(--accent); }
   .close { flex: none; min-height: 0; padding: 0 0.35rem; border: none; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; }
   .close:hover { color: var(--text); background: none; }
   @keyframes in { from { transform: translateY(0.5rem); opacity: 0; } }

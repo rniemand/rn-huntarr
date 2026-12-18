@@ -122,7 +122,7 @@
 {#if error}
   <p class="error small">{error}</p>
 {:else if !items}
-  <p class="muted small">Loading…</p>
+  <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if items.length === 0}
   <p class="muted small">{words.empty}</p>
 {:else}

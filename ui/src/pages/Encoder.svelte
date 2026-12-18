@@ -147,7 +147,7 @@
 {#if error && !queue}
   <p class="error">{error}</p>
 {:else if !queue}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {#if !queue.enabled && !queue.sonarr && !queue.radarr}
     <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
@@ -254,7 +254,7 @@
       </div>
       {#if historyError}<p class="error small">{historyError}</p>{/if}
       {#if !history}
-        <p class="muted small">Loading…</p>
+        <div class="skeleton small" role="status" aria-label="Loading"></div>
       {:else}
         <div class="table-wrap">
           <table class="small stack">
@@ -307,7 +307,7 @@
     {#if reportError}
       <p class="error small">{reportError}</p>
     {:else if !report}
-      <p class="muted small">Loading…</p>
+      <div class="skeleton small" role="status" aria-label="Loading"></div>
     {:else if report.files === 0}
       <p class="muted small">No music encoded yet.</p>
     {:else}

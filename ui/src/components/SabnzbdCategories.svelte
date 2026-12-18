@@ -78,7 +78,7 @@
 
 {#if error}<p class="error small">{error}</p>{/if}
 {#if categories === null}
-  {#if !error}<p class="muted small">Loading…</p>{/if}
+  {#if !error}<div class="skeleton small" role="status" aria-label="Loading"></div>{/if}
 {:else}
   <div class="table-wrap">
     <table class="small cats stack">

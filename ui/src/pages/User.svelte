@@ -107,7 +107,7 @@
 {#if loadError}
   <p class="error">{loadError}</p>
 {:else if !user}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <Tabs {tabs} bind:active={tab} label="User" />
   <div class="user-page" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>

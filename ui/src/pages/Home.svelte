@@ -297,7 +297,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if statuses === null || stats === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if shown}
   <HomeTabs tabs={homeTabs} bind:active={() => shown, pick} />
   <div role="tabpanel" id={`home-panel-${shown}`} aria-labelledby={`home-tab-${shown}`}>
@@ -345,7 +345,7 @@
           {@const list = profiles[i.instance_id]}
           <h3 class="group">{i.name} quality profiles</h3>
           {#if typeof list === 'string'}<p class="error small">{list}</p>
-          {:else if !list}<p class="muted small">Loading…</p>
+          {:else if !list}<div class="skeleton small" role="status" aria-label="Loading"></div>
           {:else if !list.length}<p class="muted small">None.</p>
           {:else}<ul class="profiles">{#each list as p (p.id)}<li class="badge">{p.name}</li>{/each}</ul>{/if}
         {/each}

@@ -29,7 +29,7 @@
 {#if error}
   <p class="error small">{error}</p>
 {:else if !data}
-  <p class="muted small">Loading…</p>
+  <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if data.total_entries === 0}
   <p class="muted small">No {appTitles[app]} history yet. Searches show up here once a cycle has run.</p>
 {:else}

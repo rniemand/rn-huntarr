@@ -114,7 +114,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if series === null || episodes === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {@const current = series.seasons?.find((s) => s.season_number === Number(season))}
   {@const art = cover(id, current?.images, 'poster') ?? cover(id, series.images, 'poster')}

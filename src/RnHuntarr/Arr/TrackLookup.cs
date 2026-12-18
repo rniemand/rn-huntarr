@@ -22,6 +22,7 @@ public static class TrackLookup
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         var tracks = new Dictionary<(Guid, int), LidarrTrack>();
         var albums = new Dictionary<(Guid, int), LidarrAlbum>();
+        var artists = new Dictionary<(Guid, int), string>();
         var errors = new List<string>();
         foreach (var instance in instances)
         {
@@ -33,9 +34,15 @@ public static class TrackLookup
                 foreach (var batch in mine.Select(r => r.TrackId).Distinct().Chunk(100))
                     foreach (var t in await client.Get<List<LidarrTrack>>("track?" + string.Join('&', batch.Select(id => $"trackIds={id}")), ct))
                         tracks[(instance.Id, t.Id)] = t;
-                foreach (var batch in mine.Select(r => r.AlbumId).Where(id => id > 0).Distinct().Chunk(100))
+                // RATE-03: a ref saved without its album (a rating) takes the track's
+                var albumIds = mine.Select(r => r.AlbumId > 0 ? r.AlbumId : tracks.GetValueOrDefault((instance.Id, r.TrackId))?.AlbumId ?? 0);
+                foreach (var batch in albumIds.Where(id => id > 0).Distinct().Chunk(100))
                     foreach (var a in await client.Get<List<LidarrAlbum>>("album?" + string.Join('&', batch.Select(id => $"albumIds={id}")), ct))
                         albums[(instance.Id, a.Id)] = a;
+                // RATE-03: and without its artist's name, the artist list's (one call, only when needed)
+                if (mine.Any(r => r.Artist.Length == 0))
+                    foreach (var a in await client.Get<List<LidarrArtist>>("artist", ct))
+                        artists[(instance.Id, a.Id)] = a.ArtistName;
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
@@ -48,8 +55,10 @@ public static class TrackLookup
             if (!live.Contains(r.InstanceId)) return null;
             var t = tracks.GetValueOrDefault((r.InstanceId, r.TrackId));
             var a = albums.GetValueOrDefault((r.InstanceId, t?.AlbumId ?? r.AlbumId));
-            return new ResolvedTrack(r.InstanceId, r.TrackId, t is { HasFile: true } ? t.TrackFileId : 0, t?.Title ?? r.Title, r.Artist,
-                a?.Title ?? r.Album, r.ArtistId, t?.AlbumId ?? r.AlbumId, a?.Images);
+            var artistId = r.ArtistId > 0 ? r.ArtistId : a?.ArtistId ?? 0;
+            var artist = r.Artist.Length > 0 ? r.Artist : artists.GetValueOrDefault((r.InstanceId, artistId)) ?? "";
+            return new ResolvedTrack(r.InstanceId, r.TrackId, t is { HasFile: true } ? t.TrackFileId : 0, t?.Title ?? r.Title, artist,
+                a?.Title ?? r.Album, artistId, t?.AlbumId ?? r.AlbumId, a?.Images);
         }).ToList(), errors);
     }
 }

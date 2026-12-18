@@ -11,7 +11,8 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
-  import { ratingOf } from '../lib/ratings.svelte';
+  import { ratingOf, rate } from '../lib/ratings.svelte';
+  import AddToPlaylist from './AddToPlaylist.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import SongSearch from './SongSearch.svelte';
@@ -60,7 +61,13 @@
     }
   }
   const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && (note = { ok: true, text: 'Renamed.' })); };
-  const remove = (row: Row) => rows && save(rows.filter((r) => r !== row));
+  // UI-23: a removal can be undone from its toast (the playlist saved as it was).
+  function remove(row: Row) {
+    if (!rows) return;
+    const before = rows;
+    save(rows.filter((r) => r !== row)).then((ok) => ok && toast(`Removed ${row.song.title || 'the song'} from “${savedName}”.`, true,
+      { label: 'Undo', run: () => save(before) }));
+  }
   function addCurrent() {
     if (!rows) return;
     const have = new Set(rows.map((r) => `${r.song.instance_id}:${r.song.track_id}`));
@@ -143,6 +150,42 @@
     save(next);
   }
 
+  // QUEUE-09: tick rows (shift-click ticks a range) for Play next, Add to playlist, Rate or Remove on them all.
+  let picked = $state(new Set<number>());
+  let lastPick: number | null = null;
+  const pickedRows = $derived((rows ?? []).filter((r) => picked.has(r.key)));
+  function pick(row: Row, e: MouseEvent) {
+    const next = new Set(picked);
+    const on = !next.has(row.key);
+    const from = lastPick === null ? -1 : shown.findIndex((r) => r.key === lastPick);
+    const to = shown.indexOf(row);
+    const range = e.shiftKey && from >= 0 ? shown.slice(Math.min(from, to), Math.max(from, to) + 1) : [row];
+    for (const r of range) if (on) next.add(r.key); else next.delete(r.key);
+    [picked, lastPick] = [next, row.key];
+  }
+  const allPicked = $derived(paged.length > 0 && paged.every((r) => picked.has(r.key)));
+  const pickPage = () => (picked = allPicked ? new Set([...picked].filter((k) => !paged.some((r) => r.key === k))) : new Set([...picked, ...paged.map((r) => r.key)]));
+  function playPickedNext() {
+    const songs = pickedRows.filter((r) => r.song.track_file_id > 0).map((r) => toItem(r.song));
+    playNext(songs);
+    toast(`${songCount(songs.length)} play next.`);
+  }
+  async function ratePicked(n: number) {
+    const list = pickedRows;
+    const results = await Promise.allSettled(list.map((r) => rate(toItem(r.song), n)));
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    toast(failed ? `${failed} of ${songCount(list.length)} couldn't be rated.` : `Rated ${songCount(list.length)} ${n} ${n === 1 ? 'star' : 'stars'}.`, !failed);
+  }
+  function removePicked() {
+    if (!rows) return;
+    const [before, count] = [rows, pickedRows.length];
+    save(rows.filter((r) => !picked.has(r.key))).then((ok) => {
+      if (!ok) return;
+      picked = new Set();
+      toast(`Removed ${songCount(count)} from “${savedName}”.`, true, { label: 'Undo', run: () => save(before) });
+    });
+  }
+
   let adding = $state(false);
   const have = $derived(new Set((rows ?? []).map((r) => `${r.song.instance_id}:${r.song.track_id}`)));
 </script>
@@ -150,7 +193,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if rows === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <form class="head" onsubmit={rename}>
     <input class="name" bind:value={name} maxlength="100" aria-label="Playlist name" />
@@ -183,11 +226,26 @@
     <span class="muted small">{query ? `${shown.length} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
   </div>
 
+  {#if picked.size}
+    <div class="bulk" role="toolbar" aria-label="Selected songs">
+      <strong class="small">{picked.size} selected</strong>
+      <IconButton plain icon={icons.playNext} text="Play next" label="Play the selected songs next" onclick={playPickedNext} />
+      <AddToPlaylist text="Add to playlist" label="Add the selected songs to a playlist" songs={() => pickedRows.map((r) => savedOf(r.song))} />
+      <label class="small">Rate <select aria-label="Rate the selected songs" value="" onchange={(e) => { const n = Number(e.currentTarget.value); e.currentTarget.value = ''; if (n) ratePicked(n); }}>
+        <option value="">…</option>{#each [5, 4, 3, 2, 1] as n (n)}<option value={n}>{'★'.repeat(n)}</option>{/each}
+      </select></label>
+      <IconButton plain icon={icons.clear} text="Remove" label="Remove the selected songs from this playlist" disabled={busy} onclick={removePicked} />
+      <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
+    </div>
+  {/if}
+
   <div class="card table-wrap">
     <table class="songs">
       <thead>
         <tr>
-          <th class="act" aria-label="Drag to reorder"></th><th class="num">#</th>{#if art}<th class="art" aria-label="Album art"></th>{/if}
+          <th class="act" aria-label="Drag to reorder"></th>
+          <th class="act"><input type="checkbox" checked={allPicked} onclick={pickPage} aria-label="Select the songs on this page" /></th>
+          <th class="num">#</th>{#if art}<th class="art" aria-label="Album art"></th>{/if}
           {#each [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']] as const as [c, label] (c)}
             <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
           {/each}
@@ -211,6 +269,7 @@
             <td class="act grip" title={sort ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
               <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
             </td>
+            <td class="act"><input type="checkbox" checked={picked.has(row.key)} onclick={(e) => pick(row, e)} aria-label={`Select ${s.title}`} /></td>
             <td class="num muted">{rows.indexOf(row) + 1}</td>
             {#if art}
               <td class="art">{#if cover(s.instance_id, s.album_images, 'cover')}<img src={cover(s.instance_id, s.album_images, 'cover')} alt="" loading="lazy" />{/if}</td>
@@ -228,7 +287,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan={art ? 8 : 7} class="muted">{rows.length ? 'No songs match the search.' : 'No songs yet. Use Add song, add them from an album page, or drag them here from another playlist.'}</td></tr>
+          <tr><td colspan={art ? 9 : 8} class="muted">{#if rows.length}No songs match the search.{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -265,6 +324,10 @@
   .add { display: inline-flex; align-items: center; gap: 0.4rem; }
   .add .icon { width: 0.9rem; height: 0.9rem; background: currentColor; mask: no-repeat center / contain; }
   .num, .act { width: 1%; white-space: nowrap; }
+  .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
+  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0.5rem 0; padding: 0.4rem 0.75rem;
+    border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+  .bulk select { width: auto; margin-left: 0.3rem; }
   .grip { cursor: grab; color: var(--muted); }
   .grip .icon { display: inline-block; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; vertical-align: middle; }
   .art { width: 1%; padding-block: 0.2rem; }

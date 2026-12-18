@@ -121,7 +121,7 @@
 {/if}
 
 {#if !result}
-  <p class="muted small">Loading…</p>
+  <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if !data}
   <p class="error small">{result.error ?? 'SABnzbd could not be read.'}</p>
 {:else if data.total_entries === 0}

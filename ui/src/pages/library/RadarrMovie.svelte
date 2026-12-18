@@ -153,7 +153,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if movie === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {@const [label, tone] = movieState(movie)}
   <CacheNotice meta={data.meta} app="Radarr" />

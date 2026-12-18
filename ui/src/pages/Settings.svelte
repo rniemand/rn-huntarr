@@ -343,7 +343,7 @@
 {#if loadError}
   <p class="error">{loadError}</p>
 {:else if !draft}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <Tabs {tabs} bind:active={tab} label="Settings" {flagged} />
   <!-- NOTIFY-01: targets have their own forms, so they sit outside the settings form -->

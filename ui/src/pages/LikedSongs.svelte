@@ -7,7 +7,7 @@
   import { player, current, playNow, enqueue, playNext, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
-  import { ratingOf } from '../lib/ratings.svelte';
+  import { ratingOf, loadRatings } from '../lib/ratings.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
   // LIKE-02: the Liked songs playlist, newest like first. Songs whose track has no file (or whose Lidarr didn't answer) are
@@ -26,11 +26,26 @@
     })
     .catch((e) => (error = message(e)));
 
+  // RATE-03: show only some of the liked songs: by rating, or the latest likes.
+  type Filter = 'all' | 'unrated' | '3' | '4' | '5' | 'recent';
+  const filterKey = 'rn-huntarr.liked.filter';
+  const filters: [Filter, string][] = [['all', 'All'], ['unrated', 'Not rated yet'], ['5', 'Rated 5 stars'], ['4', 'Rated 4 stars and up'],
+    ['3', 'Rated 3 stars and up'], ['recent', 'Liked in the last 30 days']];
+  let filter = $state<Filter>(filters.find(([f]) => f === localStorage.getItem(filterKey))?.[0] ?? 'all');
+  $effect(() => localStorage.setItem(filterKey, filter));
+  loadRatings();
+  const monthAgo = Date.now() - 30 * 86_400_000;
+  const keep = (s: { song: Song; item: QueueItem }) => filter === 'all' ? true
+    : filter === 'unrated' ? ratingOf(s.item) === 0
+    : filter === 'recent' ? Date.parse(s.song.liked_at) >= monthAgo
+    : ratingOf(s.item) >= Number(filter);
+  const filtered = $derived((songs ?? []).filter(keep));
+
   // RATE-01: the Rating heading sorts: best rated first, then lowest first, then newest like first again (unrated count as 0).
   let byRating = $state<'descending' | 'ascending' | null>(null);
   const sortRating = () => (byRating = byRating === null ? 'descending' : byRating === 'descending' ? 'ascending' : null);
-  const shown = $derived(byRating === null ? (songs ?? [])
-    : [...(songs ?? [])].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
+  const shown = $derived(byRating === null ? filtered
+    : [...filtered].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
 
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
@@ -56,12 +71,18 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if songs === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {#each errors as e (e)}<p class="error small">{e}</p>{/each}
-  {#if songs.length}<p class="muted small">{songs.length} {songs.length === 1 ? 'song' : 'songs'}</p>{/if}
+  {#if songs.length}
+    <p class="muted small count">
+      <span>{filter === 'all' ? songs.length : `${shown.length} of ${songs.length}`} {songs.length === 1 ? 'song' : 'songs'}</span>
+      <select bind:value={filter} aria-label="Which liked songs to show">{#each filters as [f, text] (f)}<option value={f}>{text}</option>{/each}</select>
+    </p>
+  {/if}
   {#if songs.length === 0}
     <p class="muted">No liked songs yet. Use the heart in the player, or next to a track on an album page.</p>
+    <p><a href="/apps/lidarr">Browse your music in Lidarr</a></p>
   {:else}
     <div class="icon-row tight">
       <IconButton plain icon={icons.play} text="Play" label="Play the liked songs" disabled={!playable.length} onclick={() => playNow(fresh(playable))} />
@@ -99,6 +120,8 @@
               <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
               <td class="muted">{date(song.liked_at)}</td>
             </tr>
+          {:else}
+            <tr><td colspan="6" class="muted">No liked songs match. <button type="button" class="link" onclick={() => (filter = 'all')}>Show all</button></td></tr>
           {/each}
         </tbody>
       </table>
@@ -111,6 +134,8 @@
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; } /* play and play next */
   tr.current td { font-weight: 600; }
+  .count { display: flex; align-items: center; gap: 0.75rem; }
+  .count select { width: auto; }
   tr.gone td { color: var(--muted); }
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
   th[aria-sort='ascending'] button::after { content: ' ▲'; }

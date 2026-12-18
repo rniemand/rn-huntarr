@@ -31,7 +31,7 @@
 {#if error}
   <p class="error">{error}</p>
 {:else if targets === null}
-  <p class="muted">Loading…</p>
+  <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <div class="targets">
     {#if targets.length === 0 && !newDraft}

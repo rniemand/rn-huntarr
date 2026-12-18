@@ -11,6 +11,10 @@ public sealed record LikeIn(string? Title, string? Artist, string? Album, int Ar
 public sealed record LikedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
     List<ArrImage>? AlbumImages, DateTime LikedAt);
 public sealed record LikedSongs(List<LikedSong> Tracks, List<string> Errors);
+/// <summary>RATE-03: a rated song with what playing it needs now (as a LikedSong).</summary>
+public sealed record RatedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
+    List<ArrImage>? AlbumImages, int Rating, DateTime RatedAt);
+public sealed record RatedSongs(List<RatedSong> Tracks, List<string> Errors);
 
 /// <summary>LIKE-01: liked Lidarr tracks, saved in RnHuntarr (not Lidarr), so every browser sees the same likes.</summary>
 public static class LikeEndpoints
@@ -90,6 +94,20 @@ public static class LikeEndpoints
                 .Select(r => new RatingOut(r.InstanceId, r.TrackId, r.Rating)).ToList();
         });
 
+        // RATE-03: the Top rated list: the user's songs rated `min` (1–5, default 4) or more, best first, then the latest rated.
+        app.MapGet("/api/ratings/tracks", async (int? min, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        {
+            var (user, floor) = (UserId(ctx), Math.Clamp(min ?? 4, 1, 5));
+            var rated = await db.TrackRatings.AsNoTracking().Where(r => r.UserId == user && r.Rating >= floor)
+                .OrderByDescending(r => r.Rating).ThenByDescending(r => r.RatedAt).ThenByDescending(r => r.Id).ToListAsync(ct);
+            var (found, errors) = await TrackLookup.Resolve(rated.Select(r => new TrackRef(r.InstanceId, r.TrackId, 0, 0, "", "", "")).ToList(), db, arr, ct);
+            return Results.Ok(new RatedSongs(rated.Zip(found).Where(x => x.Second is not null).Select(x =>
+            {
+                var t = x.Second!;
+                return new RatedSong(t.InstanceId, t.TrackId, t.TrackFileId, t.Title, t.Artist, t.Album, t.ArtistId, t.AlbumId, t.AlbumImages, x.First.Rating, x.First.RatedAt);
+            }).ToList(), errors));
+        });
+
         app.MapPut("/api/instances/{id:guid}/ratings/{trackId:int}", (Guid id, int trackId, RatingIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
             if (body.Rating is < 1 or > 5)
@@ -128,7 +146,7 @@ public static class LikeEndpoints
     }
 
     /// <summary>The signed-in account's id; a bypass request (no account) counts as the single account (AUTH-02).</summary>
-    private static int UserId(HttpContext ctx) =>
+    internal static int UserId(HttpContext ctx) =>
         int.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : User.SingleId;
 
     private static string Clip(string? s) => (s ?? "").Trim() is var t && t.Length > 300 ? t[..300] : t;

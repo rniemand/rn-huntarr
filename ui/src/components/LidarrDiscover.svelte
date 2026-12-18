@@ -74,7 +74,7 @@
 {#if error}
   <p class="error small">{error}</p>
 {:else if !artists}
-  <p class="muted small">Loading…</p>
+  <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if artists.length === 0}
   <p class="muted small">No suggestions: ListenBrainz found nothing like your latest artists that isn't in Lidarr or ignored already.</p>
 {:else}
