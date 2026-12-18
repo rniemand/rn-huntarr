@@ -318,11 +318,12 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .app-card header .icon-row::-webkit-scrollbar { display: none; }
 .app-card .spacer { flex: 1; }
 .app-card:not(.sab) h2 a { color: inherit; text-decoration: none; }
-/* Card tabs are a compact segmented control, so they read as tabs inside the card rather than another rule. */
-.app-card .tabs { display: inline-flex; width: fit-content; max-width: 100%; gap: 2px; margin: 0 0 0.6rem; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); }
+/* Home's sub-tabs are a compact segmented control in a card of their own, above the app's card. */
+.app-card .tabs { display: inline-flex; width: fit-content; max-width: 100%; gap: 2px; margin: 0; border: none; }
 .app-card .tabs [role='tab'] { border: none; border-radius: calc(var(--radius-sm) - 2px); margin: 0; padding: 0.3rem 0.85rem; font-size: 0.85rem; transition: color var(--ease), background var(--ease); }
 @media not ((hover: none) and (pointer: coarse)) { .app-card .tabs [role='tab']:hover { background: var(--hover); } }
 .app-card .tabs [role='tab'][aria-selected='true'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.tab-card { padding: 0.4rem; margin-bottom: 1rem; display: flex; }
 .app-card [role='tabpanel'] { margin-top: 0.75rem; }
 .app-card.unconfigured { opacity: 0.55; }
 .sab .daily-limit { margin: 0.4rem 0 0.9rem; } /* clear of the tab bar below */
@@ -385,7 +386,7 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   .icon-row.tight { gap: 0.35rem; }
   .menu { min-height: 44px; min-width: 44px; }
   .tabs [role='tab'] { min-height: 44px; }
-  .app-card .tabs [role='tab'] { min-height: 40px; padding-inline: 0.9rem; } /* + the 3 px tab-bar padding = 46 px */
+  .app-card .tabs [role='tab'] { min-height: 40px; padding-inline: 0.9rem; } /* + the card's padding */
   /* Text links used as buttons: a taller hit area without moving the text. */
   button.link { position: relative; }
   button.link::before { content: ''; position: absolute; inset: calc(50% - 22px) -0.25rem; } /* 44 px tall */

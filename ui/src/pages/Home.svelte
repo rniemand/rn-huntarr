@@ -323,48 +323,48 @@
   {:else if shown === 'prowlarr'}
     {#if prowlarr?.configured}
       {@const p = prowlarr}
-      <section class="card app-card">
-        {#snippet head()}
-          <header>
-            <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
-            {#if p.online}
-              <span class="badge good">Online</span>
-              {#if p.version}<span class="muted small">v{p.version}</span>{/if}
-              <HealthBadge id={PROWLARR_ID} />
-            {:else}
-              <span class="badge bad" title={p.error ?? ''}>Offline</span>
-            {/if}
-            <span class="spacer"></span>
-            <div class="icon-row" use:scrollFade>
-              {#if p.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={p.api_url} />{/if}
-            </div>
-          </header>
-          {#if p.error}<p class="last muted small">{p.error}</p>{/if}
-          {#if p.indexers !== null && p.enabled_indexers !== null}
-            <dl class="summary" aria-label="Prowlarr indexers">
-              <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
-              <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
-              <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
-            </dl>
+      {#snippet head()}
+        <header>
+          <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
+          {#if p.online}
+            <span class="badge good">Online</span>
+            {#if p.version}<span class="muted small">v{p.version}</span>{/if}
+            <HealthBadge id={PROWLARR_ID} />
+          {:else}
+            <span class="badge bad" title={p.error ?? ''}>Offline</span>
           {/if}
-        {/snippet}
-        <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
-        {#if sabPrimary}
-          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary}>{@render head()}</ProwlarrSearch>{/key}
-        {:else}
-          {@render head()}
+          <span class="spacer"></span>
+          <div class="icon-row" use:scrollFade>
+            {#if p.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={p.api_url} />{/if}
+          </div>
+        </header>
+        {#if p.error}<p class="last muted small">{p.error}</p>{/if}
+        {#if p.indexers !== null && p.enabled_indexers !== null}
+          <dl class="summary" aria-label="Prowlarr indexers">
+            <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
+            <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
+            <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
+          </dl>
         {/if}
-      </section>
+      {/snippet}
+      <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
+      {#if sabPrimary}
+        {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary}>{@render head()}</ProwlarrSearch>{/key}
+      {:else}
+        <section class="card app-card">{@render head()}</section>
+      {/if}
     {/if}
   {:else}
     {@const app = shown}
     {@const i = primary(app)}
-    <section class="card app-card">
-      {#if i}
-        {@const lib = library[i.instance_id]}
+    {#if i}
+      {@const lib = library[i.instance_id]}
+      <div class="card app-card tab-card">
         <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
           counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
-      {/if}
+      </div>
+    {/if}
+    <section class="card app-card">
       <header>
         {#if i}
           {@const [label, tone] = connection(i)}

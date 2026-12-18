@@ -9,7 +9,7 @@
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
-  // `children` goes between the tabs and their panel: the Home card's header and numbers.
+  // `children` is the Home card's header and numbers: with it, the tabs get their own card and it heads the one below.
   let { sab, children }: { sab: SabInstance; children?: Snippet } = $props();
 
   // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
@@ -205,8 +205,8 @@
   }
 </script>
 
-<Tabs tabs={searchTabs} bind:active={searchTab} label="Prowlarr search" prefix="prowlarr-" />
-{@render children?.()}
+{#snippet strip()}<Tabs tabs={searchTabs} bind:active={searchTab} label="Prowlarr search" prefix="prowlarr-" />{/snippet}
+{#snippet panels()}
 {#if searchTab === 'search'}
 <div role="tabpanel" id="prowlarr-panel-search" aria-labelledby="prowlarr-tab-search">
 <form class="psearch" onsubmit={search}>
@@ -312,6 +312,18 @@
     <p class="muted small">No searches yet.</p>
   {/if}
 </div>
+{/if}
+{/snippet}
+
+{#if children}
+  <div class="card app-card tab-card">{@render strip()}</div>
+  <section class="card app-card">
+    {@render children()}
+    {@render panels()}
+  </section>
+{:else}
+  {@render strip()}
+  {@render panels()}
 {/if}
 
 <style>

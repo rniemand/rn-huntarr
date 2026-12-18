@@ -181,9 +181,11 @@
   });
 </script>
 
-<section class="card app-card sab" bind:this={card}>
+<div class="card app-card tab-card">
   <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ queue: queue?.total_items, history: historyCount }}
     alerts={historyFailed ? ['history'] : []} />
+</div>
+<section class="card app-card sab" bind:this={card}>
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
     <span class="status small" class:error={result?.online === false && instance.enabled}>{statusLine}</span>
