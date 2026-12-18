@@ -10,7 +10,7 @@
   import { isLiked, toggleLike } from '../lib/likes.svelte';
   import { message } from '../lib/api';
   import * as icons from '../lib/icons';
-  import { playingLyrics } from '../lib/lyrics.svelte';
+  import { playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
   import Lyrics from './Lyrics.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
@@ -65,6 +65,9 @@
         {@render button(icons.skipForward, 'Next track', next, player.index >= player.queue.length - 1)}
         {#if track.trackId != null}
           {@render button(liked ? icons.liked : icons.like, `${liked ? 'Unlike' : 'Like'} ${track.title}`, like, false, liked ? 'on' : '')}
+        {/if}
+        {#if open && lyrics.length}
+          {@render button(icons.refresh, 'Wrong lyrics? Search for others', () => replaceLyrics(track, ctl.duration), searchingLyrics())}
         {/if}
         {#if lyrics.length || open}
           {@render button(open ? icons.moveUp : icons.moveDown, open ? 'Hide the lyrics' : 'Show the lyrics', toggleLyrics)}

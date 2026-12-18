@@ -9,7 +9,7 @@
   import { tip } from '../lib/tooltip';
   import { MediaQuery } from 'svelte/reactivity';
   import Lyrics from './Lyrics.svelte';
-  import { loadPlaying, playingLyrics } from '../lib/lyrics.svelte';
+  import { loadPlaying, playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
   import { route } from '../lib/router.svelte';
   import { mount, unmount } from 'svelte';
   import MiniPlayer, { MINI_HEIGHT, type MiniControls } from './MiniPlayer.svelte';
@@ -204,6 +204,9 @@
     <span class:on={showLyrics}>
       <IconButton plain icon={icons.lyrics} label={showLyrics ? 'Hide the lyrics' : 'Show the lyrics'} onclick={() => (showLyrics = !showLyrics)} />
     </span>
+    {#if showLyrics}
+      <IconButton plain icon={icons.refresh} label="Wrong lyrics? Search for others" busy={searchingLyrics()} onclick={() => replaceLyrics(track!, duration)} />
+    {/if}
   {/if}
 {/snippet}
 

@@ -5,8 +5,9 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Arr;
 
-/// <summary>What to look up: Duration is in seconds (0 = unknown). Force asks LRCLIB even when the lyrics were deleted or not found.</summary>
-public sealed record LyricsLookupIn(string? Title, string? Artist, string? Album, int Duration = 0, bool Force = false);
+/// <summary>What to look up: Duration is in seconds (0 = unknown). Force asks LRCLIB even when the lyrics were deleted or not found;
+/// Replace swaps the stored lyrics for LRCLIB's next ones (LYR-04).</summary>
+public sealed record LyricsLookupIn(string? Title, string? Artist, string? Album, int Duration = 0, bool Force = false, bool Replace = false);
 public sealed record LyricsIn(string? Text);
 /// <summary>One line to show; Time is in seconds, null in plain (unsynced) lyrics.</summary>
 public sealed record LyricLine(double? Time, string Text);
@@ -27,7 +28,7 @@ public static partial class LyricsEndpoints
             TimeProvider clock, CancellationToken ct) =>
         {
             if (!IsLidarr(db, id)) return Results.NotFound();
-            bool Settled(TrackLyrics? l) => l is not null
+            bool Settled(TrackLyrics? l) => !body.Replace && l is not null
                 && (l.Text.Length > 0 || (!body.Force && (l.Removed || clock.GetUtcNow().UtcDateTime - l.UpdatedAt < Retry)));
             Task<TrackLyrics?> Stored() => db.TrackLyrics.AsNoTracking().SingleOrDefaultAsync(l => l.InstanceId == id && l.TrackId == trackId, ct);
 
@@ -40,9 +41,11 @@ public static partial class LyricsEndpoints
             {
                 if (Settled(row = await Stored())) return Results.Ok(Out(row!.Text)); // looked up while this waited
                 var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var text = await lrclib.Find(title, artist, body.Album?.Trim() ?? "", body.Duration, general, ct);
-                if (text.Length > MaxLength) text = "";
-                if (await Stored() is { Text.Length: > 0 } typed) return Results.Ok(Out(typed.Text)); // saved by hand meanwhile
+                var before = row?.Text ?? "";
+                var found = (await lrclib.Find(title, artist, body.Album?.Trim() ?? "", body.Duration, body.Replace, general, ct)).Where(t => t.Length <= MaxLength).ToList();
+                // The one after the stored lyrics, round to the first again, so asking repeatedly goes through them all.
+                var text = found.Count > 0 ? found[(found.IndexOf(before) + 1) % found.Count] : before;
+                if (await Stored() is { Text.Length: > 0 } typed && typed.Text != before) return Results.Ok(Out(typed.Text)); // saved by hand meanwhile
                 return Results.Ok(Save(db, id, trackId, text, false, clock));
             }
             catch (Exception e) when (e is HttpRequestException or TimeoutException or System.Text.Json.JsonException)

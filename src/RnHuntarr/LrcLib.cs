@@ -18,8 +18,9 @@ public sealed partial class LrcLib(IHttpClientFactory factory, TimeProvider cloc
     public SemaphoreSlim Turn { get; } = new(1, 1);
     private DateTimeOffset _notBefore; // LRCLIB bans clients that ignore Retry-After
 
-    /// <summary>The track's lyrics, synced (LRC) if there are any, else plain; empty when LRCLIB has none. Call while holding <see cref="Turn"/>.</summary>
-    public async Task<string> Find(string title, string artist, string album, int seconds, GeneralSettings general, CancellationToken ct)
+    /// <summary>The track's lyrics, best first: synced (LRC) ones, then plain; empty when LRCLIB has none. <paramref name="all"/> looks for
+    /// others even when the exact track has synced ones. Call while holding <see cref="Turn"/>.</summary>
+    public async Task<List<string>> Find(string title, string artist, string album, int seconds, bool all, GeneralSettings general, CancellationToken ct)
     {
         var timed = seconds is >= 1 and <= 3600;
         var found = new List<JsonElement>();
@@ -27,11 +28,12 @@ public sealed partial class LrcLib(IHttpClientFactory factory, TimeProvider cloc
                 general, ct) is { ValueKind: JsonValueKind.Object } exact)
             found.Add(exact);
         // Other albums and "(Remastered 2011)" titles: any recording of the same length. Without a length it could be another version.
-        if (timed && !found.Any(f => Str(f, "syncedLyrics").Length > 0)
+        if (timed && (all || !found.Any(f => Str(f, "syncedLyrics").Length > 0))
             && await Get($"search?{Query(Suffix().Replace(title, ""), artist)}", general, ct) is { ValueKind: JsonValueKind.Array } others)
             found.AddRange(others.EnumerateArray().Where(o => o.ValueKind == JsonValueKind.Object
                 && o.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number && Math.Abs(d.GetDouble() - seconds) <= 2.5));
-        return found.Select(f => Str(f, "syncedLyrics")).Concat(found.Select(f => Str(f, "plainLyrics"))).FirstOrDefault(t => t.Length > 0) ?? "";
+        return found.Select(f => (Synced: Str(f, "syncedLyrics"), Plain: Str(f, "plainLyrics"))).OrderBy(f => f.Synced.Length == 0)
+            .Select(f => f.Synced.Length > 0 ? f.Synced : f.Plain).Where(t => t.Length > 0).Distinct().ToList();
     }
 
     /// <summary>A friendly message for the UI.</summary>

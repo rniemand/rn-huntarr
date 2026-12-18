@@ -65,6 +65,27 @@ public sealed class LyricsTests : IAsyncLifetime
         Assert.Equal("[00:01.00] Studio", await Lookup(url));
     }
 
+    [Fact] // LYR-04
+    public async Task Replacing_goes_through_the_other_lyrics_and_keeps_the_only_ones()
+    {
+        var url = await Url();
+        var again = new { title = "Song", artist = "Band", duration = 200, replace = true };
+        _lrclib = path => path.StartsWith("/api/get?") ? Json("""{"syncedLyrics": "[00:01.00] A"}""") : Json("""
+            [{"duration": 200, "plainLyrics": "C"}, {"duration": 200, "syncedLyrics": "[00:01.00] A", "plainLyrics": "A"},
+             {"duration": 201, "syncedLyrics": "[00:01.00] B"}, {"duration": 300, "syncedLyrics": "[00:01.00] Other length"}]
+            """);
+        Assert.Equal("[00:01.00] A", await Lookup(url));
+        Assert.Equal("[00:01.00] B", await Lookup(url, again));
+        Assert.Equal("[00:01.00] B", await Lookup(url)); // stored
+        Assert.Equal("C", await Lookup(url, again));
+        Assert.Equal("[00:01.00] A", await Lookup(url, again));
+
+        _lrclib = path => path.StartsWith("/api/get?") ? Json("""{"syncedLyrics": "[00:01.00] A"}""") : Json("[]");
+        Assert.Equal("[00:01.00] A", await Lookup(url, again));
+        _lrclib = _ => Status(HttpStatusCode.NotFound);
+        Assert.Equal("[00:01.00] A", await Lookup(url, again)); // nothing found doesn't lose what there is
+    }
+
     [Fact]
     public async Task None_found_is_remembered_but_an_error_is_not()
     {
