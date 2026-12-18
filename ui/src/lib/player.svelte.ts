@@ -18,12 +18,15 @@ export interface QueueItem {
 }
 
 const storageKey = 'rn-huntarr.player';
+/** PLAY-17: off, repeat the queue (a finished song goes to the end instead of leaving), or repeat the current song. */
+export type Repeat = 'off' | 'all' | 'one';
 const saved = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     return Array.isArray(s?.queue)
       ? { queue: s.queue as QueueItem[], index: Number(s.index) || 0, position: Number(s.position) || 0,
-          continuous: typeof s.continuous === 'string' ? (s.continuous as string) : null }
+          continuous: typeof s.continuous === 'string' ? (s.continuous as string) : null,
+          repeat: (['all', 'one'].includes(s.repeat) ? s.repeat : 'off') as Repeat }
       : null;
   } catch {
     return null;
@@ -37,6 +40,7 @@ export const player = $state({
   position: saved?.position ?? 0, // where to start the current track when it loads (a restored queue)
   error: '',
   continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, LIKED, or null
+  repeat: saved?.repeat ?? ('off' as Repeat),
 });
 
 let counter = 0;
@@ -47,7 +51,7 @@ export const current = () => player.queue[player.index] ?? null;
 
 export function save(position = player.position) {
   player.position = position;
-  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position, continuous: player.continuous }));
+  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position, continuous: player.continuous, repeat: player.repeat }));
 }
 
 function go(index: number, play = true) {
@@ -71,9 +75,11 @@ export function enqueue(items: QueueItem[]) {
 }
 
 /** PLAY-06: the current song finished: it leaves the queue and the one after it plays. After the last, any songs skipped
- *  past (earlier in the queue) stay, paused at the first; an empty queue closes the player. */
-export function finished() {
-  player.queue.splice(player.index, 1);
+ *  past (earlier in the queue) stay, paused at the first; an empty queue closes the player. PLAY-17: with `keep` (repeat
+ *  all) it goes to the end of the queue instead, with a fresh key so a one-song queue plays it again. */
+export function finished(keep = player.repeat === 'all') {
+  const [done] = player.queue.splice(player.index, 1);
+  if (keep && done) player.queue.push(entry((({ key: _, ...rest }) => rest)(done)));
   if (player.queue.length === 0) clear();
   else if (player.index < player.queue.length) go(player.index);
   else {
@@ -93,6 +99,25 @@ export function remove(index: number) {
   if (player.queue.length === 0) return clear();
   if (wasCurrent) go(Math.min(player.index, player.queue.length - 1), !player.paused);
   else save();
+}
+
+/** PLAY-17: the next repeat mode: off → all → one → off. */
+export function cycleRepeat() {
+  player.repeat = player.repeat === 'off' ? 'all' : player.repeat === 'all' ? 'one' : 'off';
+  save();
+  return player.repeat;
+}
+
+/** PLAY-17: shuffles the songs after the current one; returns how many. */
+export function shuffleUpcoming() {
+  const rest = player.queue.splice(player.index + 1);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  player.queue.push(...rest);
+  save();
+  return rest.length;
 }
 
 export function clear() {
@@ -141,7 +166,7 @@ async function randomLiked(): Promise<QueueItem[]> {
 let topping = false;
 export async function topUp() {
   const from = player.continuous;
-  if (!from || topping || player.index < player.queue.length - 1) return;
+  if (!from || topping || player.repeat === 'all' || player.index < player.queue.length - 1) return; // repeat all never runs out
   topping = true;
   try {
     const items = from === LIKED ? await randomLiked() : await randomTracks(from, 1);

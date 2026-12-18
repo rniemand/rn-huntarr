@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
   import { undislike } from '../lib/likes.svelte';
@@ -44,7 +45,7 @@
             <td>{song.title || 'Track'}</td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}/${song.album_id}`}>{song.album}</a></td>
-            <td class="rate"><RatingStars item={{ instanceId: song.instance_id, trackId: song.track_id }} onerror={(text) => (note = text)} /></td><!-- RATE-01 -->
+            <td class="rate"><RatingStars item={{ instanceId: song.instance_id, trackId: song.track_id }} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
             <td class="muted">{date(song.disliked_at)}</td>
             <td class="row-actions">
               <IconButton plain icon={icons.clear} text="Remove" label={`Remove the dislike from ${song.title}`} onclick={() => remove(song)} />

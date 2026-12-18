@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, clear, finished, topUp, setContinuous, LIKED } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, clear, finished, topUp, setContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
-  import { dislike } from '../lib/likes.svelte';
+  import { dislike, toggleLike, isLiked } from '../lib/likes.svelte';
+  import { toast } from '../lib/toast.svelte';
   import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
   import Modal from './Modal.svelte';
@@ -55,7 +56,7 @@
     const item = track;
     if (!item) return;
     player.paused = false;
-    finished();
+    finished(false); // never back into the queue, even on repeat all
     dislike(item).catch((e) => (player.error = message(e)));
   }
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -122,6 +123,48 @@
   const percent = $derived(duration ? Math.min(100, (time / duration) * 100) : 0);
   const togglePlay = () => (player.paused = !player.paused);
 
+  // PLAY-17: repeat (off / the queue / this song) and shuffle the songs still to come.
+  const repeatNames = { off: 'Repeat is off', all: 'Repeating the queue', one: 'Repeating this song' } as const;
+  const repeat = () => toast(repeatNames[cycleRepeat()]);
+  function shuffleRest() {
+    const n = shuffleUpcoming();
+    toast(n > 1 ? `Shuffled the next ${n} songs.` : 'Nothing to shuffle: no songs after this one.', n > 1);
+  }
+  function ended() {
+    if (player.repeat !== 'one' || !audio) return finished();
+    audio.currentTime = 0;
+    audio.play().catch(() => (player.paused = true));
+  }
+
+  // PLAY-18: keyboard shortcuts, anywhere but in a text field, a tab strip, a slider or a dialog.
+  let showKeys = $state(false);
+  const shortcuts: [string, string][] = [
+    ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 5 seconds'], ['P / N', 'Previous / next song'], ['M', 'Mute / unmute'],
+    ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
+  ];
+  function onkey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
+    const t = e.target;
+    if ((t instanceof HTMLElement && t.isContentEditable) || t.closest('input, textarea, select, dialog, [role=tab], [role=slider]')) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === '?') return void ((showKeys = true), e.preventDefault());
+    const song = track;
+    if (!song) return;
+    if (k === ' ' && t.closest('button, a, summary')) return; // Space presses the focused button
+    const seekBy = (s: number) => audio && (audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + s)));
+    const actions: Record<string, () => unknown> = {
+      ' ': togglePlay, k: togglePlay, ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
+      p: () => player.index > 0 && previous(), n: () => player.index < player.queue.length - 1 && next(),
+      m: () => (muted = !muted), r: repeat, s: shuffleRest,
+      l: () => song.trackId != null && toggleLike(song).then(
+        () => toast(isLiked(song) ? `Liked ${song.title}.` : `Unliked ${song.title}.`), (err) => toast(message(err), false)),
+    };
+    const run = actions[k];
+    if (!run) return;
+    e.preventDefault();
+    run();
+  }
+
   // PLAY-15: pop the player out into a floating window (Document Picture-in-Picture: Chrome and Edge on desktop). The window
   // gets the page's styles and theme, and a MiniPlayer mounted in it; the <audio> stays here, so this tab keeps playing.
   type PipApi = { requestWindow(o: { width: number; height: number }): Promise<Window>; window: Window | null };
@@ -164,8 +207,8 @@
   {#if track?.trackId != null}
     <IconButton plain icon={icons.dislike} label={`Dislike ${track.title}: skip it and leave it out of Shuffle`} onclick={dislikeCurrent} />
   {/if}
-  <LikeButton item={track!} onerror={(text) => (player.error = text)} />
-  {#if track?.trackId != null}<RatingStars item={track} onerror={(text) => (player.error = text)} />{/if}<!-- RATE-01 -->
+  <LikeButton item={track!} onerror={(text) => toast(text, false)} />
+  {#if track?.trackId != null}<RatingStars item={track} onerror={(text) => toast(text, false)} />{/if}<!-- RATE-01 -->
 {/snippet}
 
 {#snippet playButton(big: boolean)}
@@ -194,6 +237,10 @@
 
 {#snippet queueTools()}
   <IconButton plain icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
+  <IconButton plain icon={icons.shuffle} label="Shuffle the songs after this one (S)" disabled={player.queue.length - player.index < 3} onclick={shuffleRest} />
+  <span class:on={player.repeat !== 'off'}>
+    <IconButton plain icon={player.repeat === 'one' ? icons.repeatOne : icons.repeat} label={`${repeatNames[player.repeat]}. Change (R)`} onclick={repeat} />
+  </span>
   <span class:on={player.continuous}>
     <IconButton plain icon={icons.continuous}
       label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked ' : ''}songs keep playing. Turn it off` : 'Continuous play: keep playing random songs when the queue runs out'}
@@ -254,6 +301,7 @@
         </span>
       {/if}
       {@render links()}
+      <IconButton plain icon={icons.keyboard} label="Keyboard shortcuts (?)" onclick={() => (showKeys = true)} />
       <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
       <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
     </div>
@@ -307,9 +355,20 @@
   {#key track.key}
     <audio bind:this={audio} bind:paused={player.paused} bind:duration preload="metadata" autoplay={!player.paused}
       src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
-      onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={finished} onerror={failed}></audio>
+      onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={ended} onerror={failed}></audio>
   {/key}
 {/if}
+
+<svelte:window onkeydown={onkey} />
+
+<Modal bind:open={showKeys} title="Keyboard shortcuts">
+  <p class="muted small">They work anywhere in RnHuntarr while a song is loaded, except while typing or in a dialog.</p>
+  <table class="keys">
+    <tbody>
+      {#each shortcuts as [key, what] (key)}<tr><th scope="row"><kbd>{key}</kbd></th><td>{what}</td></tr>{/each}
+    </tbody>
+  </table>
+</Modal>
 
 <!-- The queue, in a modal. -->
 <Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
@@ -454,4 +513,6 @@
   .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; font: inherit; cursor: pointer; }
   .row-actions { display: flex; white-space: nowrap; }
   .head-actions { display: flex; align-items: center; gap: 0.75rem; }
+  .keys th { text-align: left; white-space: nowrap; padding-right: 1rem; font-weight: normal; }
+  kbd { padding: 0.1rem 0.4rem; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--panel-2); font: inherit; font-size: 0.85em; }
 </style>

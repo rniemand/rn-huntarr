@@ -14,6 +14,7 @@
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
+  import Toasts from './components/Toasts.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
 
@@ -175,6 +176,7 @@
   {/if}
 
   <GlobalSearch bind:this={globalSearch} />
+  <Toasts />
   <HealthDialog />
 
   <main class="content" inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>

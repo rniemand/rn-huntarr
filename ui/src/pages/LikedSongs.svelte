@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
@@ -87,13 +88,13 @@
                   {:else}
                     <span class="spacer" title="No file in Lidarr, or Lidarr didn't answer"></span>
                   {/if}
-                  <LikeButton {item} onerror={(text) => (note = { ok: false, text })} />
+                  <LikeButton {item} onerror={(text) => toast(text, false)} />
                 </span>
               </td>
               <td>{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
               <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
               <td><a href={item.albumUrl}>{song.album}</a></td>
-              <td class="rate"><RatingStars {item} onerror={(text) => (note = { ok: false, text })} /></td><!-- RATE-01 -->
+              <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
               <td class="muted">{date(song.liked_at)}</td>
             </tr>
           {/each}

@@ -74,3 +74,6 @@ export { default as star } from 'bootstrap-icons/icons/star.svg?url'; // RATE-01
 export { default as starFill } from 'bootstrap-icons/icons/star-fill.svg?url';
 export { default as minimise } from 'bootstrap-icons/icons/chevron-down.svg?url';
 export { default as warning } from 'bootstrap-icons/icons/exclamation-triangle-fill.svg?url';
+export { default as repeat } from 'bootstrap-icons/icons/repeat.svg?url';
+export { default as repeatOne } from 'bootstrap-icons/icons/repeat-1.svg?url';
+export { default as keyboard } from 'bootstrap-icons/icons/keyboard.svg?url';

@@ -4,10 +4,11 @@
   import { playlists, loadPlaylists, addToPlaylist, songCount, type Playlist, type SongIn } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
+  import { toast } from '../lib/toast.svelte';
 
   // QUEUE-06: an Add to playlist button: a modal lists the playlists (or makes a new one) and adds `songs` to the end of the
-  // one picked; songs already in it are skipped. `onresult` gets what happened, for the page's note.
-  let { songs, label, text, onresult }: { songs: () => SongIn[]; label: string; text?: string; onresult: (ok: boolean, text: string) => void } = $props();
+  // one picked; songs already in it are skipped. What happened shows as a toast (UI-22), or goes to `onresult`.
+  let { songs, label, text, onresult = (ok, text) => toast(text, ok) }: { songs: () => SongIn[]; label: string; text?: string; onresult?: (ok: boolean, text: string) => void } = $props();
 
   let open = $state(false);
   let busy = $state(false);

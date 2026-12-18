@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../../lib/toast.svelte';
   import { api, get, post, message } from '../../lib/api';
   import { cover, date, albumState, type Album } from '../../lib/library';
   import * as icons from '../../lib/icons';
@@ -188,8 +189,7 @@
         <IconButton plain icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
         <IconButton plain icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
           onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
-        <AddToPlaylist text="Add to playlist" label={`Add ${album.title} to a playlist`} songs={() => playable.map((t) => toSaved(toItem(t))!)}
-          onresult={(ok, text) => (note = { ok, text })} />
+        <AddToPlaylist text="Add to playlist" label={`Add ${album.title} to a playlist`} songs={() => playable.map((t) => toSaved(toItem(t))!)} />
         <IconButton plain icon={icons.saveFile} text="Download" label={`Download ${album.title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
       {/if}
       {#if encoding.enabled && playable.length}
@@ -222,10 +222,9 @@
                   <IconButton plain icon={icons.add} label={`Add ${t.title ?? 'this track'} to the queue`}
                     onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
                   <IconButton plain icon={icons.saveFile} label={`Download ${t.title ?? 'this track'}`} href={`/api/instances/${id}/trackfiles/${t.track_file_id}/stream?download=true`} />
-                  <LikeButton item={toItem(t)} onerror={(text) => (note = { ok: false, text })} />
+                  <LikeButton item={toItem(t)} onerror={(text) => toast(text, false)} />
                   <!-- QUEUE-06: on the track's own row, not its original's (ENC-17) -->
-                  <AddToPlaylist label={`Add ${t.title ?? 'this track'} to a playlist`} songs={() => [toSaved(toItem(t))!]}
-                    onresult={(ok, text) => (note = { ok, text })} />
+                  <AddToPlaylist label={`Add ${t.title ?? 'this track'} to a playlist`} songs={() => [toSaved(toItem(t))!]} />
                 {:else if sab && t.title && !t.has_file}
                   <IconButton plain icon={icons.search} label={`Search Prowlarr for ${t.title}`} onclick={() => (finding = t)} />
                 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../lib/toast.svelte';
   import { api, get, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
   import { cover } from '../lib/library';
@@ -217,11 +218,11 @@
             <td><a href={albumUrl}>{s.title || 'Track'}</a>{#if s.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
             <td><a href={`/lidarr/${s.instance_id}/${s.artist_id}`}>{s.artist}</a></td>
             <td><a href={albumUrl}>{s.album}</a></td>
-            <td class="rate"><RatingStars item={toItem(s)} onerror={(text) => (note = { ok: false, text })} /></td><!-- RATE-01 -->
+            <td class="rate"><RatingStars item={toItem(s)} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
             <td class="row-actions">
               <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
               <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
-              <LikeButton item={toItem(s)} onerror={(text) => (note = { ok: false, text })} />
+              <LikeButton item={toItem(s)} onerror={(text) => toast(text, false)} />
             </td>
           </tr>
         {:else}
