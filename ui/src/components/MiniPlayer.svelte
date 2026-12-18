@@ -46,7 +46,7 @@
 {/snippet}
 
 {#if track}
-  <main class="mini" class:open={open && lyrics.length}>
+  <main class="mini" class:open>
     {#if track.cover}<img class="art" src={track.cover} alt="" />{:else}<span class="art blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
     <div class="body">
       <div class="what">
@@ -130,7 +130,7 @@
     .body { width: 100%; }
     .what { text-align: center; }
   }
-  /* LYR-02: the song on top, the lyrics in the rest of the window */
+  /* LYR-02: the song on top, the lyrics in the rest of the window; the same without lyrics, so it stays put between songs */
   .mini.open { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr); align-items: center; }
   .open .art { width: auto; height: 6.5rem; }
   .open .what { text-align: left; }
