@@ -12,7 +12,7 @@
   import { loadPlaying, playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
   import { route } from '../lib/router.svelte';
   import { mount, unmount } from 'svelte';
-  import MiniPlayer, { MINI_HEIGHT, type MiniControls } from './MiniPlayer.svelte';
+  import MiniPlayer, { miniHeight, type MiniControls } from './MiniPlayer.svelte';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
@@ -141,7 +141,7 @@
     if (!pip) return;
     if (popped) return popped.close();
     try {
-      const win = await pip.requestWindow({ width: 380, height: MINI_HEIGHT });
+      const win = await pip.requestWindow({ width: 380, height: miniHeight() });
       for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) win.document.head.append(node.cloneNode(true));
       win.document.title = 'RnHuntarr player';
       const theme = document.documentElement.dataset.theme;

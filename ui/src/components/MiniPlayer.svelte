@@ -2,7 +2,11 @@
   /** What the mini player needs from the player bar, which owns the <audio> element. */
   export interface MiniControls { readonly time: number; readonly duration: number; seek: (t: number) => void; dislike: () => void;
     volume: number; muted: boolean }
-  export const MINI_HEIGHT = 175;
+  const MINI_HEIGHT = 175, LYRICS_HEIGHT = 520;
+  const openKey = 'rn-huntarr.mini-lyrics'; // LYR-02: whether the lyrics were open, kept in this browser
+  const wasOpen = () => localStorage.getItem(openKey) === 'true';
+  /** The height to open the window at: room for the lyrics when they were open last time. */
+  export const miniHeight = () => (wasOpen() ? LYRICS_HEIGHT : MINI_HEIGHT);
 </script>
 
 <script lang="ts">
@@ -26,11 +30,12 @@
 
   // LYR-02: the expander grows the window (browsers allow that only from a click in it) and shows the lyrics under the song.
   const lyrics = $derived(playingLyrics(track));
-  let open = $state(false);
+  let open = $state(wasOpen());
   function toggleLyrics(e: MouseEvent) {
     open = !open;
+    localStorage.setItem(openKey, String(open));
     const win = (e.currentTarget as HTMLElement).ownerDocument.defaultView!;
-    const height = open ? Math.max(win.innerHeight, 520) : MINI_HEIGHT;
+    const height = open ? Math.max(win.innerHeight, LYRICS_HEIGHT) : MINI_HEIGHT;
     try {
       win.resizeTo(win.outerWidth, height + win.outerHeight - win.innerHeight);
     } catch {
