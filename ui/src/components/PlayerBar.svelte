@@ -4,6 +4,7 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import { dislike } from '../lib/likes.svelte';
+  import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
   import Modal from './Modal.svelte';
   import { tip } from '../lib/tooltip';
@@ -164,6 +165,7 @@
     <IconButton plain icon={icons.dislike} label={`Dislike ${track.title}: skip it and leave it out of Shuffle`} onclick={dislikeCurrent} />
   {/if}
   <LikeButton item={track!} onerror={(text) => (player.error = text)} />
+  {#if track?.trackId != null}<RatingStars item={track} onerror={(text) => (player.error = text)} />{/if}<!-- RATE-01 -->
 {/snippet}
 
 {#snippet playButton(big: boolean)}
@@ -354,7 +356,7 @@
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .what a { color: var(--muted); text-decoration: none; }
   .what a:hover { color: var(--accent); }
-  .likes { display: flex; flex: none; }
+  .likes { display: flex; flex: none; align-items: center; }
   .likes :global(.icon-btn) { width: 2rem; height: 2rem; }
   .centre { display: grid; gap: 0.15rem; }
   .transport { display: flex; justify-content: center; align-items: center; gap: 0.5rem; }

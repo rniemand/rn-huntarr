@@ -18,7 +18,7 @@
   import Lyrics from './Lyrics.svelte';
   import { toSaved } from '../lib/savedTracks';
   import { playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
-  import { loadRatings, ratingOf, rate } from '../lib/ratings.svelte';
+  import RatingStars from './RatingStars.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
   // shares the app's player state; the music keeps playing in the RnHuntarr tab. Plain buttons with titles: the app's
@@ -50,10 +50,6 @@
     }
   }
 
-  // RATE-01: 1–5 stars over the cover; clicking the current rating clears it.
-  loadRatings();
-  const rating = $derived(track ? ratingOf(track) : 0);
-  const setRating = (n: number) => track && rate(track, n === rating ? 0 : n).catch((e) => (player.error = message(e)));
 
   // LYR-02: the expander grows the window (browsers allow that only from a click in it) and shows the lyrics under the song.
   const lyrics = $derived(playingLyrics(track));
@@ -84,14 +80,7 @@
     <div class="art" class:blank={!track.cover}>
       {#if track.cover}<img src={track.cover} alt="" />{:else}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons.music}")`}></span>{/if}
       {#if track.trackId != null}
-        <div class="stars" class:rated={rating > 0} role="group" aria-label={rating ? `Rated ${rating} of 5` : 'Not rated'}>
-          {#each [1, 2, 3, 4, 5] as n (n)}
-            <button type="button" class:on={n <= rating} title={n === rating ? 'Clear the rating' : `Rate ${n} of 5`}
-              aria-label={n === rating ? 'Clear the rating' : `Rate ${n} of 5`} aria-pressed={n === rating} onclick={() => setRating(n)}>
-              <span class="icon" aria-hidden="true" style:mask-image={`url("${n <= rating ? icons.starFill : icons.star}")`}></span>
-            </button>
-          {/each}
-        </div>
+        <div class="stars"><RatingStars overlay item={track} onerror={(text) => (player.error = text)} /></div><!-- RATE-01 -->
       {/if}
     </div>
     <div class="body">
@@ -175,15 +164,9 @@
   .art img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .blank { display: grid; place-items: center; color: var(--muted); }
   .blank > .icon { width: 40%; height: 40%; }
-  /* RATE-01: the rating centred on the cover; unrated, the empty stars show only on hover */
-  .stars { position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: flex; padding: 0.15rem 0.3rem; border-radius: 999px;
-    background: rgb(0 0 0 / 0.55); color: #ffc83d; opacity: 0; transition: opacity 0.15s; }
-  .stars.rated, .art:hover .stars, .stars:focus-within { opacity: 1; }
-  .stars button { display: grid; place-items: center; width: 1.15rem; height: 1.15rem; min-height: 0; padding: 0; border: none; background: none; color: inherit; }
-  .stars button:not(.on) { color: rgb(255 255 255 / 0.8); }
-  .stars .icon { width: 0.85rem; height: 0.85rem; }
-  .stars:hover button { color: #ffc83d; }
-  .stars button:hover ~ button { color: rgb(255 255 255 / 0.8); } /* the stars up to the pointer light up */
+  /* RATE-01: the rating centred on the cover; unrated, it shows on hover */
+  .stars { position: absolute; top: 50%; left: 50%; translate: -50% -50%; }
+  .art:hover .stars :global(.rating) { opacity: 1; }
   .body { flex: 1; min-width: 0; display: grid; gap: 0.35rem; }
   .what { display: grid; min-width: 0; line-height: 1.3; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
