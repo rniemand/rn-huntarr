@@ -1,6 +1,6 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
   import { refreshSession } from '../lib/session.svelte';
@@ -337,6 +337,27 @@
     : k.startsWith('encoding_') ? 'lidarr' : k.endsWith('_sonarr') ? 'sonarr' : k.endsWith('_radarr') ? 'radarr' : 'video';
   const encFlagged = $derived([...new Set(Object.keys(fieldErrors).map(encTabOf).filter((t) => t !== null))]);
   const flagged = $derived([...new Set(Object.keys(fieldErrors).map((k) => tabOf[k]).filter(Boolean))]);
+
+  // UI-41: find a setting by its name or help text: picking one opens its tab (and Encoding sub-tab), then scrolls to it.
+  let find = $state('');
+  const findable = $derived([system, downloads, retention, encodingOn, encodingFormat, encodingAuto, encodingBackup, sonarrVideo, radarrVideo,
+    videoTracks, stateful, security, notify, advanced].flat().map((f) => ({ key: f.key as string, label: f.label, help: f.help }))
+    .concat([{ key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' }]));
+  const found = $derived.by(() => {
+    const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    return findable.filter((f) => tabOf[f.key] && words.every((w) => `${f.label} ${f.help}`.toLowerCase().includes(w))).slice(0, 8);
+  });
+  const tabName = (k: string) => tabs.find(([id]) => id === tabOf[k])?.[1] ?? '';
+  async function goTo(key: string) {
+    tab = tabOf[key];
+    encTab = encTabOf(key) ?? encTab;
+    find = '';
+    await tick();
+    const field = document.getElementById(`settings-${key}`);
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+  }
 </script>
 
 <h1>Settings</h1>
@@ -346,6 +367,19 @@
 {:else if !draft}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
+  <div class="find">
+    <input type="search" bind:value={find} placeholder="Find a setting" aria-label="Find a setting"
+      onkeydown={(e) => { if (e.key === 'Enter' && found.length) { e.preventDefault(); goTo(found[0].key); } }} />
+    {#if find.trim()}
+      <ul class="found card" aria-label="Matching settings">
+        {#each found as f (f.key)}
+          <li><button type="button" class="link" onclick={() => goTo(f.key)}>{f.label} <span class="muted small">· {tabName(f.key)}</span></button></li>
+        {:else}
+          <li class="muted small">No setting matches.</li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
   <Tabs {tabs} bind:active={tab} label="Settings" {flagged} />
   <!-- NOTIFY-01: targets have their own forms, so they sit outside the settings form -->
   {#if tab === 'notifications'}<NotifyTargets />{/if}
@@ -586,4 +620,9 @@
   .panel:not([hidden]) { display: grid; gap: 1rem; }
   .tab-card { margin-bottom: 0; }
   .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom)); /* MOB-20 */ border-top: 1px solid var(--border); }
+  .find { position: relative; max-width: 28rem; margin-bottom: 0.75rem; }
+  .find input { width: 100%; }
+  .found { position: absolute; z-index: 5; left: 0; right: 0; margin: 0.25rem 0 0; padding: 0.4rem 0.75rem; list-style: none; }
+  .found li { padding: 0.15rem 0; }
+  .found button { text-align: left; }
 </style>

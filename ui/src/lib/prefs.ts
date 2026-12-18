@@ -5,7 +5,7 @@ import { put } from './api';
 
 const PREFIX = 'rn-huntarr.';
 const USER_KEY = 'rn-huntarr.prefs-user'; // whose prefs this browser holds
-const DEVICE = new Set([USER_KEY, 'rn-huntarr.volume', 'rn-huntarr.sidebar.apps-collapsed', 'rn-huntarr.mini-lyrics']);
+const DEVICE = new Set([USER_KEY, 'rn-huntarr.volume', 'rn-huntarr.sidebar.apps-collapsed', 'rn-huntarr.mini-lyrics', 'rn-huntarr.download-alerts']);
 export const syncs = (key: string) => key.startsWith(PREFIX) && !DEVICE.has(key) && !key.endsWith('.results'); // Prowlarr's cached results: too big
 
 const proto = Storage.prototype;

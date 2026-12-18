@@ -136,7 +136,7 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
-    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
+    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
       <MySongs path={route.path} />
     {:else if route.path === '/encoder'}
       <Encoder />

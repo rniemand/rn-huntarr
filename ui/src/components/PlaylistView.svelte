@@ -1,4 +1,6 @@
 <script lang="ts">
+  import SongBulk from './SongBulk.svelte';
+  import { pickRows, pickPage } from '../lib/pick';
   import LoadError from './LoadError.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
@@ -14,8 +16,7 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
-  import { ratingOf, rate } from '../lib/ratings.svelte';
-  import AddToPlaylist from './AddToPlaylist.svelte';
+  import { ratingOf } from '../lib/ratings.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import SongSearch from './SongSearch.svelte';
@@ -163,27 +164,10 @@
   let lastPick: number | null = null;
   const pickedRows = $derived((rows ?? []).filter((r) => picked.has(r.key)));
   function pick(row: Row, e: MouseEvent) {
-    const next = new Set(picked);
-    const on = !next.has(row.key);
-    const from = lastPick === null ? -1 : shown.findIndex((r) => r.key === lastPick);
-    const to = shown.indexOf(row);
-    const range = e.shiftKey && from >= 0 ? shown.slice(Math.min(from, to), Math.max(from, to) + 1) : [row];
-    for (const r of range) if (on) next.add(r.key); else next.delete(r.key);
-    [picked, lastPick] = [next, row.key];
+    [picked, lastPick] = [pickRows(picked, shown.map((r) => r.key), row.key, lastPick, e.shiftKey), row.key];
   }
   const allPicked = $derived(paged.length > 0 && paged.every((r) => picked.has(r.key)));
-  const pickPage = () => (picked = allPicked ? new Set([...picked].filter((k) => !paged.some((r) => r.key === k))) : new Set([...picked, ...paged.map((r) => r.key)]));
-  function playPickedNext() {
-    const songs = pickedRows.filter((r) => r.song.track_file_id > 0).map((r) => toItem(r.song));
-    playNext(songs);
-    toast(`${songCount(songs.length)} play next.`);
-  }
-  async function ratePicked(n: number) {
-    const list = pickedRows;
-    const results = await Promise.allSettled(list.map((r) => rate(toItem(r.song), n)));
-    const failed = results.filter((r) => r.status === 'rejected').length;
-    toast(failed ? `${failed} of ${songCount(list.length)} couldn't be rated.` : `Rated ${songCount(list.length)} ${n} ${n === 1 ? 'star' : 'stars'}.`, !failed);
-  }
+  const pickAll = () => (picked = pickPage(picked, paged.map((r) => r.key)));
   function removePicked() {
     if (!rows) return;
     const [before, count] = [rows, pickedRows.length];
@@ -234,25 +218,16 @@
     <span class="muted small">{query ? `${shown.length} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
   </div>
 
-  {#if picked.size}
-    <div class="bulk" role="toolbar" aria-label="Selected songs">
-      <strong class="small">{picked.size} selected</strong>
-      <IconButton plain icon={icons.playNext} text="Play next" label="Play the selected songs next" onclick={playPickedNext} />
-      <AddToPlaylist text="Add to playlist" label="Add the selected songs to a playlist" songs={() => pickedRows.map((r) => savedOf(r.song))} />
-      <label class="small">Rate <select aria-label="Rate the selected songs" value="" onchange={(e) => { const n = Number(e.currentTarget.value); e.currentTarget.value = ''; if (n) ratePicked(n); }}>
-        <option value="">…</option>{#each [5, 4, 3, 2, 1] as n (n)}<option value={n}>{'★'.repeat(n)}</option>{/each}
-      </select></label>
-      <IconButton plain icon={icons.clear} text="Remove" label="Remove the selected songs from this playlist" disabled={busy} onclick={removePicked} />
-      <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
-    </div>
-  {/if}
+  <SongBulk items={pickedRows.map((r) => toItem(r.song))} onclear={() => (picked = new Set())}>
+    <IconButton plain icon={icons.clear} text="Remove" label="Remove the selected songs from this playlist" disabled={busy} onclick={removePicked} />
+  </SongBulk>
 
   <div class="card table-wrap">
     <table class="songs">
       <thead>
         <tr>
           <th class="act" aria-label="Drag to reorder"></th>
-          <th class="act"><input type="checkbox" checked={allPicked} onclick={pickPage} aria-label="Select the songs on this page" /></th>
+          <th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th>
           <th class="num">#</th>{#if art}<th class="art" aria-label="Album art"></th>{/if}
           {#each [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']] as const as [c, label] (c)}
             <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
@@ -334,9 +309,6 @@
   .add .icon { width: 0.9rem; height: 0.9rem; background: currentColor; mask: no-repeat center / contain; }
   .num, .act { width: 1%; white-space: nowrap; }
   .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
-  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0.5rem 0; padding: 0.4rem 0.75rem;
-    border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-  .bulk select { width: auto; margin-left: 0.3rem; }
   .grip { cursor: grab; color: var(--muted); }
   .grip .icon { display: inline-block; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; vertical-align: middle; }
   .art { width: 1%; padding-block: 0.2rem; }

@@ -10,6 +10,7 @@
   import LikedSongs from './LikedSongs.svelte';
   import DislikedSongs from './DislikedSongs.svelte';
   import RatedSongs from './RatedSongs.svelte';
+  import RecentSongs from './RecentSongs.svelte';
   import PlaylistView from '../components/PlaylistView.svelte';
 
   // LIKE-04 / QUEUE-02: My Songs: a side panel of Liked songs, Disliked songs (always first, fixed) and the playlists, and the
@@ -110,6 +111,9 @@
           <IconButton plain icon={icons.queue} label="Add the top rated songs to the end of the queue" disabled={busy} onclick={() => append('Top rated', ratedSongs)} />
         </span>
       </li>
+      <li class:on={path === '/recent'}><!-- UI-40 -->
+        <a href="/recent"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.history}")`}></span>Recently played</a>
+      </li>
       <li class:on={path === '/disliked'}>
         <a href="/disliked"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.dislike}")`}></span>Disliked songs</a>
       </li>
@@ -145,6 +149,9 @@
     {:else if path === '/rated'}
       <h2>Top rated</h2>
       <RatedSongs />
+    {:else if path === '/recent'}
+      <h2>Recently played</h2>
+      <RecentSongs />
     {:else if path === '/disliked'}
       <h2>Disliked songs</h2>
       <DislikedSongs />
@@ -183,7 +190,7 @@
   .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
-  li:nth-child(3) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  li:nth-child(4) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
   li.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   li.over { box-shadow: inset 0 0 0 2px var(--accent); }
   li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; color: var(--text); text-decoration: none; }

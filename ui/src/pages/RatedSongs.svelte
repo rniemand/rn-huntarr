@@ -1,5 +1,7 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
+  import SongBulk from '../components/SongBulk.svelte';
+  import { pickRows, pickPage } from '../lib/pick';
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
@@ -39,6 +41,18 @@
     if (playingHere(item)) player.paused = !player.paused;
     else playNow(fresh(playable), playable.indexOf(item));
   }
+
+  // QUEUE-12: tick songs (shift-click ticks a range) for Play next, Add to queue, Add to playlist or Rate on them all.
+  const keyOf = (i: QueueItem) => `${i.instanceId}:${i.trackId}`;
+  let picked = $state(new Set<string>());
+  let lastPick: string | null = null;
+  const order = $derived((songs ?? []).map((s) => keyOf(s.item)));
+  const pickedItems = $derived((songs ?? []).map((s) => s.item).filter((i) => picked.has(keyOf(i))));
+  function pick(item: QueueItem, e: MouseEvent) {
+    [picked, lastPick] = [pickRows(picked, order, keyOf(item), lastPick, e.shiftKey), keyOf(item)];
+  }
+  const allPicked = $derived(order.length > 0 && order.every((k) => picked.has(k)));
+  const pickAll = () => (picked = pickPage(picked, order));
 </script>
 
 <div class="icon-row tight">
@@ -63,14 +77,16 @@
     <p><a href="/liked">Go to Liked songs</a></p>
   {:else}
     <p class="muted small">{songs.length} {songs.length === 1 ? 'song' : 'songs'}</p>
+    <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Rated</th></tr></thead>
+        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Rated</th></tr></thead>
         <tbody>
           {#each songs as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
             <tr class:current={here} class:gone={song.track_file_id === 0} oncontextmenu={(e) => openSongMenu(e, item)}>
+              <td class="act"><input type="checkbox" checked={picked.has(keyOf(item))} onclick={(e) => pick(item, e)} aria-label={`Select ${item.title}`} /></td>
               <td class="play">
                 <span class="track-actions">
                   {#if song.track_file_id > 0}
@@ -98,7 +114,8 @@
 {/if}
 
 <style>
-  .play, .rate { width: 1%; white-space: nowrap; }
+  .play, .rate, .act { width: 1%; white-space: nowrap; }
+  .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; }
   tr.gone td { color: var(--muted); }

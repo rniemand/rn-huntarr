@@ -5,6 +5,8 @@
   import SabnzbdCard from '../components/SabnzbdCard.svelte';
   import Tabs from '../components/Tabs.svelte';
   import RefreshForm from '../components/RefreshForm.svelte';
+  import { downloadAlerts, setDownloadAlerts } from '../lib/downloadAlerts.svelte';
+  import { toast } from '../lib/toast.svelte';
 
   const MAX_INSTANCES = 9;
   let instances = $state<SabInstance[] | null>(null);
@@ -38,6 +40,10 @@
 
 <div class="page-head">
   <h1>SABnzbd</h1>
+  <!-- UI-39 -->
+  <label class="check small"><input type="checkbox" checked={downloadAlerts.on}
+    onchange={async (e) => { const box = e.currentTarget; const why = await setDownloadAlerts(box.checked); if (why) { box.checked = false; toast(why, false); } }} />
+    Notify me in this browser when a download finishes</label>
   {#if instances && !newDraft}
     {#if instances.length < MAX_INSTANCES}
       <button class="primary" onclick={add}>Add SABnzbd</button>

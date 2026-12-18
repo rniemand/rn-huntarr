@@ -4,6 +4,23 @@ import { anyDirty, clearAll } from './dirty.svelte';
 
 export const route = $state({ path: location.pathname });
 
+// UI-36: each history entry remembers how far down its page was scrolled; Back and Forward go back there (once the page
+// is tall enough again: its data loads after it opens). A new page starts at the top. Kept for this tab, not a reload.
+history.scrollRestoration = 'manual';
+const newEntry = () => crypto.randomUUID();
+let entry: string = history.state?.entry ?? newEntry();
+if (!history.state?.entry) history.replaceState({ ...history.state, entry }, '');
+const scrolled = new Map<string, number>();
+addEventListener('scroll', () => scrolled.set(entry, scrollY), { passive: true });
+function restoreScroll(y: number) {
+  const until = Date.now() + 3000;
+  const step = () => {
+    if (document.documentElement.scrollHeight - innerHeight >= y || Date.now() > until) scrollTo(0, y);
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 /** The held navigation: App.svelte calls it on Leave and clears it on Cancel. */
 export const leaving = $state<{ go: (() => void) | null }>({ go: null });
 
@@ -16,21 +33,24 @@ export function navigate(path: string, replace = false, force = false) {
     leaving.go = () => navigate(path, replace, true);
     return;
   }
-  if (replace) history.replaceState(null, '', path);
-  else history.pushState(null, '', path);
+  entry = newEntry();
+  if (replace) history.replaceState({ entry }, '', path);
+  else history.pushState({ entry }, '', path);
   route.path = page;
   window.scrollTo(0, 0);
 }
 
 window.addEventListener('popstate', () => {
-  if (location.pathname === route.path) return;
+  if (location.pathname === route.path) return void (entry = history.state?.entry ?? entry);
   if (anyDirty()) {
     const path = location.pathname;
-    history.pushState(null, '', route.path); // undo the back/forward step until the Modal is answered
+    history.pushState({ entry }, '', route.path); // undo the back/forward step until the Modal is answered
     leaving.go = () => navigate(path, false, true);
     return;
   }
+  entry = history.state?.entry ?? newEntry();
   route.path = location.pathname;
+  restoreScroll(scrolled.get(entry) ?? 0);
 });
 
 /** Same-origin <a href="/..."> clicks navigate in place instead of reloading the page. */

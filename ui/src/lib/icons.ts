@@ -82,3 +82,4 @@ export { default as sleep } from 'bootstrap-icons/icons/moon.svg?url';
 export { default as speed } from 'bootstrap-icons/icons/speedometer2.svg?url';
 export { default as more } from 'bootstrap-icons/icons/three-dots-vertical.svg?url';
 export { default as nowPlaying } from 'bootstrap-icons/icons/soundwave.svg?url';
+export { default as themeSystem } from 'bootstrap-icons/icons/circle-half.svg?url';

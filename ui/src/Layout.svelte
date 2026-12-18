@@ -5,7 +5,7 @@
   import { route } from './lib/router.svelte';
   import { mySongs } from './lib/playlists.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -14,6 +14,8 @@
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
+  import ConnectionBanner from './components/ConnectionBanner.svelte';
+  import { downloadAlerts, watchDownloads } from './lib/downloadAlerts.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import Toasts from './components/Toasts.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
@@ -101,6 +103,8 @@
   }
 
   let topbarHeight = $state(0); // the phone top bar (0 on desktop, where it's hidden): the player sticks just below it
+  $effect(() => (downloadAlerts.on ? watchDownloads() : undefined)); // UI-39
+
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && menuOpen && closeMenu()} />
@@ -148,7 +152,7 @@
       </div>
     {/if}
     {#each links as [href, label, icon] (href)}
-      <a class="item" {href} class:active={route.path === href || (href === mySongs.path && /^\/(liked|rated|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mySongs.path && /^\/(liked|rated|recent|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
       <LoadWidget /><!-- SYS-01 -->
@@ -159,9 +163,9 @@
         {/each}
         <span class="version muted small">v{version}</span>
       </div>
-      <!-- UI-13: light/dark toggle; the label names the theme it switches to. -->
-      <button class="theme" onclick={toggleTheme}>
-        <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.light ? moon : sun}")`}></span>{theme.light ? 'Dark mode' : 'Light mode'}
+      <!-- UI-13/37: the theme (System, Light, Dark); a click moves to the next. -->
+      <button class="theme" onclick={toggleTheme} aria-label={`Theme: ${theme.mode}. Change`}>
+        <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.mode === 'system' ? themeSystem : theme.mode === 'light' ? sun : moon}")`}></span>Theme: {theme.mode === 'system' ? 'System' : theme.mode === 'light' ? 'Light' : 'Dark'}
       </button>
       {#if session.mode === 'login' && session.username}
         <div class="user">
@@ -182,6 +186,7 @@
   <HealthDialog />
 
   <main class="content" inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
+    <ConnectionBanner />
     <PlayerBar />
     {@render children()}
   </main>

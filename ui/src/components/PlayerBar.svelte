@@ -12,13 +12,20 @@
   import { MediaQuery } from 'svelte/reactivity';
   import Lyrics from './Lyrics.svelte';
   import { loadPlaying, playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
-  import { route } from '../lib/router.svelte';
-  import { mount, unmount } from 'svelte';
+  import { route, navigate } from '../lib/router.svelte';
+  import { mySongs } from '../lib/playlists.svelte';
+  import { mount, unmount, untrack } from 'svelte';
   import MiniPlayer, { miniHeight, type MiniControls } from './MiniPlayer.svelte';
+  import AddToPlaylist from './AddToPlaylist.svelte';
+  import { toSaved } from '../lib/savedTracks';
+  import { played } from '../lib/recent.svelte';
+  import { swipe, type Swipe } from '../lib/swipe';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
-  let audio = $state<HTMLAudioElement>();
+  // PLAY-25: one <audio> per queue entry: the current song's, and 30 seconds before it ends, the next song's, which loads
+  // ahead so the next song starts without a pause. The element that becomes current is the one that preloaded.
+  let elements = $state<Record<string, HTMLAudioElement | null>>({});
   let showQueue = $state(false);
   let savedAt = 0;
   // PLAY-14: the player draws its own controls; the <audio> element only plays.
@@ -61,6 +68,20 @@
   }
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());
+  const audio = $derived(track ? elements[track.key] ?? undefined : undefined);
+  const upcoming = $derived(player.repeat !== 'one' && duration > 0 && duration - time < 30 ? player.queue[player.index + 1] ?? null : null);
+  // The current element plays or pauses as player.paused says (an element that preloaded starts when it becomes current).
+  $effect(() => {
+    const a = audio;
+    if (!a) return;
+    if (player.paused) { if (!a.paused) a.pause(); }
+    else if (a.paused) a.play().catch((e) => { if (e?.name === 'NotAllowedError') player.paused = true; }); // the browser wants a click first
+  });
+  // A preloaded element already has its metadata when it becomes current.
+  $effect(() => {
+    const a = audio;
+    if (a && a.readyState >= 1) untrack(() => { duration = a.duration || 0; loaded(); });
+  });
   $effect(() => {
     if (!track) showQueue = false; // the queue emptied
   });
@@ -188,6 +209,9 @@
   const artistUrl = $derived(track?.artistId != null ? `/lidarr/${track.instanceId}/${track.artistId}` : '');
 
   // QUEUE-10: drag songs in the queue to reorder them.
+  let lastPlayed = ''; // UI-40: a song goes into Recently played when it starts, once per queue entry
+  let saver = $state<AddToPlaylist>(); // QUEUE-11: save the queue as a playlist (or add it to one) from the queue window
+  const savable = $derived(player.queue.map(toSaved).filter((t) => t !== null));
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
   function dropAt(i: number) {
@@ -205,17 +229,32 @@
     audio.play().catch(() => (player.paused = true));
   }
 
+  // PLAY-26: on phones, swipe the mini player or the full card left for the next song, right for the previous; swipe the card down to close it.
+  function swiped(d: Swipe) {
+    if (d === 'left' && player.index < player.queue.length - 1) next();
+    else if (d === 'right') back();
+    else if (d === 'down') expanded = false;
+  }
+
   // PLAY-18: keyboard shortcuts, anywhere but in a text field, a tab strip, a slider or a dialog.
   let showKeys = $state(false);
   const shortcuts: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 5 seconds'], ['P / N', 'Previous / next song'], ['M', 'Mute / unmute'],
-    ['/ or Ctrl+Space', 'Search'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
+    ['/ or Ctrl+Space', 'Search'], ['G then H, M, E, Y, L or S', 'Go to Home, My Songs, Encoder, History, Logs or Settings'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
   ];
+  const goKeys: Record<string, () => string> = { h: () => '/', m: () => mySongs.path, e: () => '/encoder', y: () => '/history', l: () => '/logs', s: () => '/settings' };
+  let goAt = 0;
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
     const t = e.target;
     if ((t instanceof HTMLElement && t.isContentEditable) || t.closest('input, textarea, select, dialog, [role=tab], [role=slider]')) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    // UI-42: G then a letter goes to a page; the letter after G is not a player shortcut.
+    if (Date.now() - goAt < 1500) {
+      goAt = 0;
+      const to = goKeys[k]?.();
+      if (to) return void (e.preventDefault(), navigate(to));
+    } else if (k === 'g') return void (goAt = Date.now());
     if (k === '?') return void ((showKeys = true), e.preventDefault());
     const song = track;
     if (!song) return;
@@ -400,7 +439,7 @@
   </div>
 {:else if track}
   <!-- PLAY-14: phones, a mini player docked at the bottom; tapping the song opens the full card. -->
-  <div class="mini" role="region" aria-label="Player">
+  <div class="mini" role="region" aria-label="Player" use:swipe={swiped}>
     <div class="line" style:--p={`${percent}%`} aria-hidden="true"></div>
     <button type="button" class="open" onclick={() => (expanded = true)} aria-label={`Open the player: ${track.title}, ${track.artist}`}>
       {@render cover('thumb')}
@@ -415,7 +454,7 @@
     {@render endPrompt()}
   </div>
 
-  <dialog class="sheet" bind:this={sheet} aria-label="Player" onclose={() => (expanded = false)}>
+  <dialog class="sheet" bind:this={sheet} aria-label="Player" onclose={() => (expanded = false)} use:swipe={swiped}>
     {#if expanded}
       <header>
         <IconButton plain icon={icons.minimise} label="Minimise the player" onclick={() => (expanded = false)} />
@@ -444,17 +483,24 @@
 {/if}
 
 {#if track}
-  {#key track.key}
-    <audio bind:this={audio} bind:paused={player.paused} bind:duration preload="metadata" autoplay={!player.paused}
-      src={`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`}
-      onloadedmetadata={loaded} ontimeupdate={progress} onpause={() => audio && save(audio.currentTime)} onended={ended} onerror={failed}></audio>
-  {/key}
+  {#each upcoming ? [track, upcoming] : [track] as q (q.key)}
+    {@const live = q.key === track.key}
+    <audio bind:this={elements[q.key]} preload={live ? 'metadata' : 'auto'}
+      src={`/api/instances/${q.instanceId}/trackfiles/${q.trackFileId}/stream`}
+      onloadedmetadata={(e) => { if (live) { duration = e.currentTarget.duration || 0; loaded(); } }}
+      ondurationchange={(e) => { if (live) duration = e.currentTarget.duration || 0; }}
+      ontimeupdate={() => live && progress()}
+      onplay={() => { if (live) player.paused = false; }}
+      onplaying={() => { if (live && track && track.key !== lastPlayed) { lastPlayed = track.key; played(track); } }}
+      onpause={(e) => { if (live) { player.paused = true; save(e.currentTarget.currentTime); } }}
+      onended={() => live && ended()} onerror={() => live && failed()}></audio>
+  {/each}
 {/if}
 
 <svelte:window onkeydown={onkey} />
 
 <Modal bind:open={showKeys} title="Keyboard shortcuts">
-  <p class="muted small">They work anywhere in RnHuntarr while a song is loaded, except while typing or in a dialog.</p>
+  <p class="muted small">They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded.</p>
   <table class="keys">
     <tbody>
       {#each shortcuts as [key, what] (key)}<tr><th scope="row"><kbd>{key}</kbd></th><td>{what}</td></tr>{/each}
@@ -462,12 +508,15 @@
   </table>
 </Modal>
 
+<AddToPlaylist bind:this={saver} button={false} songs={() => savable} />
+
 <!-- The queue, in a modal. -->
 <Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
   <div class="queue-head">
     <span class="muted small">Click a song to play it, or drag it to move it. A song leaves the queue once it has played.{#if player.continuous} Continuous play is on: when the queue runs out, a random song is added.{/if}</span>
     <span class="head-actions">
-      <a class="small" href="/queues" onclick={() => (showQueue = false)}>Save or load a playlist…</a>
+      <button type="button" class="small" disabled={!savable.length} onclick={() => saver?.show()}>Save as playlist…</button>
+      <a class="small" href="/queues" onclick={() => (showQueue = false)}>Playlists</a>
       <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
     </span>
   </div>
