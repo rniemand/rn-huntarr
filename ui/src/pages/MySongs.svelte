@@ -123,7 +123,7 @@
     {#if playlists.list?.length === 0}<p class="muted small">No playlists yet.</p>{/if}
   </aside>
 
-  <div class="main">
+  <div class="card main">
     {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
     {#if path === '/liked'}
       <h2>Liked songs</h2>
@@ -176,7 +176,10 @@
   .acts { display: flex; flex: none; }
   .icon { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; }
   li.on .icon { background: var(--accent); }
-  .main h2 { margin-top: 0; }
+  /* One bordered panel, top-aligned with the side panel; the lists inside drop their own card border so it isn't doubled. */
+  .main { padding: 1rem; min-width: 0; }
+  .main :global(h2:first-of-type) { margin-top: 0; }
+  .main :global(.card) { border: 0; padding: 0; background: none; }
   .save { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
   .save input { flex: 0 1 16rem; min-width: 8rem; }
 </style>

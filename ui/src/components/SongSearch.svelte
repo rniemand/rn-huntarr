@@ -12,6 +12,17 @@
     image: string | null; has_file: boolean }
   const keyOf = (s: { instance_id: string; track_id: number }) => `${s.instance_id}:${s.track_id}`;
 
+  // What the words must match: anything, or just the title, artist or album. Artist and album list every song they match.
+  const fields = [{ id: '', label: 'All', hint: 'Song, artist or album' }, { id: 'title', label: 'Title', hint: 'Song title' },
+    { id: 'artist', label: 'Artist', hint: 'Artist: lists all their songs' }, { id: 'album', label: 'Album', hint: 'Album: lists all its songs' }];
+  let field = $state('');
+  let input = $state<HTMLInputElement>();
+  function pick(id: string) {
+    field = id;
+    input?.focus();
+    search();
+  }
+
   let query = $state('');
   let results = $state<Song[] | null>(null);
   let complete = $state(true);
@@ -33,7 +44,7 @@
     if (!q) { [results, error] = [null, '']; return; }
     searching = true;
     try {
-      const r = await get<{ songs: Song[]; complete: boolean }>(`/api/songs?q=${encodeURIComponent(q)}`);
+      const r = await get<{ songs: Song[]; complete: boolean }>(`/api/songs?q=${encodeURIComponent(q)}${field ? `&field=${field}` : ''}`);
       if (mine === latest) [results, complete, error] = [r.songs, r.complete, ''];
     } catch (e) {
       if (mine === latest) error = message(e);
@@ -72,13 +83,22 @@
 
 <Modal wide bind:open title={`Add songs to “${playlist.name}”`}>
   <!-- svelte-ignore a11y_autofocus -->
-  <input type="search" autofocus bind:value={query} oninput={changed} placeholder="Song, artist or album" aria-label="Search for songs" />
+  <div class="fields" role="radiogroup" aria-label="Search in">
+    {#each fields as f (f.id)}
+      <label class:on={field === f.id}>
+        <input type="radio" name="song-search-field" value={f.id} checked={field === f.id} onchange={() => pick(f.id)} />{f.label}
+      </label>
+    {/each}
+  </div>
+  <input type="search" autofocus bind:this={input} bind:value={query} oninput={changed} placeholder={fields.find((f) => f.id === field)!.hint}
+    aria-label="Search for songs" />
   {#if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if searching && !results}<p class="muted small">Searching…</p>{/if}
   {#if results}
     {#if !results.length}
       <p class="muted small">{complete ? 'No songs found.' : 'Still reading Lidarr\'s songs: try again in a moment.'}</p>
     {:else}
+      <p class="muted small found">{songCount(results.length)} found</p>
       <div class="table-wrap results">
         <table class="small">
           <thead>
@@ -116,7 +136,15 @@
 
 <style>
   input[type='search'] { width: 100%; margin-bottom: 0.5rem; }
-  .results { max-height: 50vh; overflow: auto; }
+  .fields { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
+  .fields label { display: inline-flex; flex-direction: row; align-items: center; color: var(--text); padding: 0.2rem 0.7rem; border: 1px solid var(--border);
+    border-radius: 999px; cursor: pointer; font-size: 0.85rem; }
+  .fields label:hover { background: var(--hover); }
+  .fields label.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .fields label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .fields input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .found { margin: 0 0 0.25rem; }
+  .results { max-height: 50vh; overflow: auto; } /* a whole discography scrolls inside the modal */
   .results thead th { position: sticky; top: 0; background: var(--panel); }
   .pick { width: 1%; }
   .picked { margin-right: auto; align-self: center; }

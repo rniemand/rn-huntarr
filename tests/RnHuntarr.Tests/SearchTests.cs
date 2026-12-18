@@ -82,7 +82,9 @@ public sealed class SearchTests : IAsyncLifetime
     {
         await Create("sonarr");
         var lidarr = await Create("lidarr");
-        async Task<JsonNode> Songs(string q) => JsonNode.Parse(await _http.GetStringAsync($"/api/songs?q={Uri.EscapeDataString(q)}"))!;
+        async Task<JsonNode> Songs(string q, string field = "") =>
+            JsonNode.Parse(await _http.GetStringAsync($"/api/songs?q={Uri.EscapeDataString(q)}{(field == "" ? "" : $"&field={field}")}"))!;
+        string[] Titles(JsonNode r) => r["songs"]!.AsArray().Select(s => s!["title"]!.GetValue<string>()).ToArray();
 
         var byArtist = await Songs("portishead");
         Assert.True(byArtist["complete"]!.GetValue<bool>());
@@ -95,6 +97,12 @@ public sealed class SearchTests : IAsyncLifetime
         Assert.Equal(2, (await Songs("dummy"))["songs"]!.AsArray().Count); // by album
         Assert.Empty((await Songs("serenity"))["songs"]!.AsArray()); // not a song
         Assert.Empty((await Songs(" "))["songs"]!.AsArray());
+        // a field narrows the match: artist and album list all their songs, title matches the title alone
+        Assert.Equal(["Dark Train", "Sour Times"], Titles(await Songs("portis", "artist")));
+        Assert.Empty(Titles(await Songs("sour", "artist")));
+        Assert.Equal(["Dark Train", "Sour Times"], Titles(await Songs("dum", "album")));
+        Assert.Empty(Titles(await Songs("portishead", "title")));
+        Assert.Equal(["Dark Train"], Titles(await Songs("dark", "title")));
     }
 
     [Fact]

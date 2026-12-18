@@ -173,8 +173,10 @@ public static class SearchEndpoints
         });
 
         // QUEUE-05: Lidarr songs for a playlist, matched on title, artist and album (every word somewhere), best first.
-        // complete is false while some instance's tracks are still being read (the next search may find more).
-        app.MapGet("/api/songs", async (string? q, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
+        // field narrows it to the title, artist or album; artist and album list every song they match (up to ListLimit),
+        // grouped by artist and album, so a whole discography can be ticked. complete is false while some instance's tracks
+        // are still being read (the next search may find more).
+        app.MapGet("/api/songs", async (string? q, string? field, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(q)) return Results.Ok(new { songs = Array.Empty<SongHit>(), complete = true });
             var instances = await db.Instances.AsNoTracking()
@@ -183,12 +185,21 @@ public static class SearchEndpoints
             var builds = instances.Select(i => index.For(i, general, cache, true)).ToList();
             await Task.WhenAny(Task.WhenAll(builds), Task.Delay(TimeSpan.FromSeconds(5), ct));
             ct.ThrowIfCancellationRequested();
-            var songs = builds.Where(b => b.IsCompletedSuccessfully).SelectMany(b => b.Result)
-                .Where(h => h.Song is not null)
-                .Select(h => (Hit: h, Score: SearchIndex.Score(q, h.Title, h.Subtitle)))
-                .Where(x => x.Score > 0)
-                .OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
-                .Take(SongLimit)
+            var tracks = builds.Where(b => b.IsCompletedSuccessfully).SelectMany(b => b.Result).Where(h => h.Song is not null);
+            var scored = field switch
+            {
+                "title" => tracks.Select(h => (Hit: h, Score: SearchIndex.Score(q, h.Title, null))),
+                "artist" => tracks.Select(h => (Hit: h, Score: SearchIndex.Score(q, h.Song!.Artist, null))),
+                "album" => tracks.Select(h => (Hit: h, Score: SearchIndex.Score(q, h.Song!.Album, null))),
+                _ => tracks.Select(h => (Hit: h, Score: SearchIndex.Score(q, h.Title, h.Subtitle))),
+            };
+            scored = scored.Where(x => x.Score > 0);
+            var ordered = field is "artist" or "album"
+                ? scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Song!.Artist, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.Hit.Song!.Album, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
+                    .Take(ListLimit)
+                : scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase).Take(SongLimit);
+            var songs = ordered
                 .Select(x => new SongHit(x.Hit.InstanceId, x.Hit.Song!.TrackId, x.Hit.Song.ArtistId, x.Hit.Song.AlbumId, x.Hit.Title,
                     x.Hit.Song.Artist, x.Hit.Song.Album, x.Hit.Image, x.Hit.Song.HasFile))
                 .ToList();
@@ -197,4 +208,5 @@ public static class SearchEndpoints
     }
 
     private const int SongLimit = 100;
+    private const int ListLimit = 2000; // shortcut: a cap on an artist/album listing; page it if a match ever tops this
 }
