@@ -1,7 +1,8 @@
 <script module lang="ts">
   /** What the mini player needs from the player bar, which owns the <audio> element. */
-  export interface MiniControls { readonly time: number; readonly duration: number; seek: (t: number) => void; dislike: () => void }
-  export const MINI_HEIGHT = 150;
+  export interface MiniControls { readonly time: number; readonly duration: number; seek: (t: number) => void; dislike: () => void;
+    volume: number; muted: boolean }
+  export const MINI_HEIGHT = 175;
 </script>
 
 <script lang="ts">
@@ -76,6 +77,11 @@
           oninput={(e) => ctl.seek(Number(e.currentTarget.value))} />
         <span>{clock(ctl.duration)}</span>
       </div>
+      <div class="seek volume">
+        {@render button(ctl.muted || ctl.volume === 0 ? icons.volumeMute : icons.volume, ctl.muted ? 'Unmute' : 'Mute', () => (ctl.muted = !ctl.muted))}
+        <input type="range" min="0" max="1" step="0.01" value={ctl.muted ? 0 : ctl.volume} aria-label="Volume" style:--p={`${(ctl.muted ? 0 : ctl.volume) * 100}%`}
+          oninput={(e) => { ctl.volume = Number(e.currentTarget.value); ctl.muted = false; }} />
+      </div>
       {#if player.error}<p class="error" role="alert">{player.error}</p>{/if}
     </div>
     {#if open && lyrics.length}<Lyrics lines={lyrics} time={ctl.time} seek={ctl.seek} />{/if}
@@ -110,6 +116,8 @@
   .play .icon { width: 1.25rem; height: 1.25rem; }
   .seek { display: flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .seek span { min-width: 2.2rem; text-align: center; }
+  .volume { justify-self: center; width: min(100%, 11rem); }
+  .volume .btn { width: 1.5rem; height: 1.5rem; }
   input[type='range'] { flex: 1; min-width: 0; height: 1rem; min-height: 0; margin: 0; padding: 0; border: none; background: none; appearance: none; cursor: pointer; }
   input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
     background: linear-gradient(to right, var(--accent) var(--p, 0%), color-mix(in srgb, var(--muted) 30%, transparent) var(--p, 0%)); }
@@ -118,7 +126,7 @@
   /* a tall window: the cover on top, large */
   @media (min-height: 300px) {
     .mini { flex-direction: column; justify-content: center; }
-    .art { height: auto; width: min(100%, calc(100vh - 11rem)); }
+    .art { height: auto; width: min(100%, calc(100vh - 13rem)); }
     .body { width: 100%; }
     .what { text-align: center; }
   }

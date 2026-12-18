@@ -131,6 +131,10 @@
     get duration() { return duration || 0; },
     seek: (t) => { if (audio) audio.currentTime = t; },
     dislike: dislikeCurrent,
+    get volume() { return volume; },
+    set volume(v) { volume = v; },
+    get muted() { return muted; },
+    set muted(m) { muted = m; },
   };
   async function popOut() {
     const pip = pipApi();
