@@ -10,6 +10,8 @@
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { player, current, entry, playNow, enqueue, playNext } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
+  import RatingStars from '../../components/RatingStars.svelte';
+  import { summary } from '../../lib/ratings.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import { toSaved } from '../../lib/savedTracks';
   import LyricsEditor from '../../components/LyricsEditor.svelte';
@@ -146,6 +148,9 @@
   }
 
   const playable = $derived(tracks?.filter((t) => t.has_file && t.track_file_id > 0) ?? []);
+  // RATE-02: the album's rating, from the user's ratings of its downloaded tracks.
+  const downloaded = $derived((tracks ?? []).filter((t) => t.has_file));
+  const rated = $derived(summary(id, downloaded.map((t) => t.id)));
   const toItem = (t: Track) => entry({
     instanceId: id, trackFileId: t.track_file_id, trackId: t.id, artistId: Number(artistId), albumId: Number(albumId), title: t.title ?? 'Track', artist: artistName, album: album?.title ?? '',
     albumUrl: `/lidarr/${id}/${artistId}/${albumId}`, cover: album ? cover(id, album.images, 'cover') : null,
@@ -182,6 +187,7 @@
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
       <MonitorToggle bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
+      {#if rated.n}<span class="small rated">★ {rated.avg.toFixed(1)} <span class="muted">average · {rated.n} of {downloaded.length} rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded{album.statistics?.size_on_disk ? ` · ${bytes(album.statistics.size_on_disk)}` : ''}</p>
     <div class="icon-row tight">
@@ -209,7 +215,7 @@
   </LibraryHead>
   <div class="card table-wrap">
     <table>
-      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Length</th><th>Quality</th><th>Bitrate</th><th>Size</th><th>Status</th></tr></thead>
+      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Length</th><th>Quality</th><th>Bitrate</th><th>Size</th><th>Status</th></tr></thead>
       <tbody>
         {#each tracks as t (t.id)}
           {@const here = playingHere(t)}
@@ -235,6 +241,7 @@
             </td>
             <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
             <td>{t.title ?? ''}</td>
+            <td class="rate">{#if t.has_file && t.track_file_id > 0}<RatingStars item={toItem(t)} onerror={(text) => toast(text, false)} />{/if}</td><!-- RATE-02 -->
             <td class="muted">{length(t.duration)}</td>
             <td class="muted">{t.quality ?? '—'}</td>
             <td class="muted">{t.bitrate ?? '—'}</td>
@@ -253,6 +260,7 @@
               <td></td>
               <td class="muted">↳ {t.backup.name}</td>
               <td></td>
+              <td></td>
               <td class="muted">{t.backup.name.split('.').pop()?.toUpperCase()}</td>
               <td></td>
               <td class="muted">{t.backup.size ? bytes(t.backup.size) : '—'}</td>
@@ -260,7 +268,7 @@
             </tr>
           {/if}
         {:else}
-          <tr><td colspan="8" class="muted">No tracks.</td></tr>
+          <tr><td colspan="9" class="muted">No tracks.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -304,6 +312,8 @@
 <style>
   .play { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
+  .rate { width: 1%; white-space: nowrap; }
+  .rated { color: #ffc83d; }
   tr.current td { font-weight: 600; }
   tr.backup td { border-top: none; font-size: 0.9em; }
 </style>

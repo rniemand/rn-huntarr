@@ -19,6 +19,19 @@ export function loadRatings() {
 export const ratingOf = (item: Pick<QueueItem, 'instanceId' | 'trackId'>) =>
   item.trackId == null ? 0 : (ratings[key(item.instanceId, item.trackId)] ?? 0);
 
+/** RATE-02: whether the user has rated any song of this instance (so a page knows whether to fetch tracks to summarise). */
+export const ratedIn = (instanceId: string) => Object.keys(ratings).some((k) => k.startsWith(`${instanceId}:`));
+
+/** RATE-02: how many of these tracks are rated, and their average rating (0 when none). */
+export function summary(instanceId: string, trackIds: number[]) {
+  let [sum, n] = [0, 0];
+  for (const t of trackIds) {
+    const r = ratings[key(instanceId, t)];
+    if (r) [sum, n] = [sum + r, n + 1];
+  }
+  return { n, avg: n ? sum / n : 0 };
+}
+
 /** Rates the track 1–5, or clears it with 0; on failure it goes back and the error is thrown. */
 export async function rate(item: Pick<QueueItem, 'instanceId' | 'trackId'>, rating: number) {
   if (item.trackId == null) return;

@@ -13,6 +13,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { filters } from './LidarrArtists.svelte';
+  import { loadRatings, ratedIn, summary } from '../../lib/ratings.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
   interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null }
@@ -83,6 +84,22 @@
     }
   }
 
+  // RATE-02: the artist's and each album's average rating. Its tracks (cached by RnHuntarr) are fetched only when the user has
+  // rated songs in this Lidarr, so most visits cost nothing extra.
+  let ratedTracks = $state<Track[] | null>(null);
+  $effect(() => {
+    const [inst, url] = [id, `/api/instances/${id}/artists/${artistId}/tracks`];
+    ratedTracks = null;
+    loadRatings().then(() => {
+      if (ratedIn(inst)) get<Track[]>(url).then((t) => (ratedTracks = t), () => {});
+    });
+  });
+  const artistRating = $derived(summary(id, (ratedTracks ?? []).map((t) => t.id)));
+  const albumRating = (a: Album) => {
+    const r = summary(id, (ratedTracks ?? []).filter((t) => t.album_id === a.id).map((t) => t.id));
+    return r.n ? `★ ${r.avg.toFixed(1)} · ${r.n} rated` : '';
+  };
+
   // Downloaded is the usual case, so only the others get a badge on the cover.
   const badge = (a: Album) => (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
   // ENC-11: Encode is offered while encoding is on for an album with lossless files (Lidarr's quality name) not already in the
@@ -148,6 +165,7 @@
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
       <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
       {#if artist.statistics}<span class="muted small">{artist.statistics.track_file_count} / {artist.statistics.track_count} tracks downloaded</span>{/if}
+      {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}
     {#if artist.statistics?.track_file_count}
@@ -172,7 +190,7 @@
     {#each visible(albums) as a (a.id)}
       <div class="album">
         <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
-          subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} corner={format(a)}
+          subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} corner={format(a)} detail={albumRating(a)}
           check={encoding.enabled && a.in_format ? `Every file is ${encoding.format.toUpperCase()}` : ''} />
         <!-- ENC-11: per-album actions -->
         <div class="icon-row tight">
@@ -192,5 +210,6 @@
 {/if}
 
 <style>
+  .rated { color: #ffc83d; }
   .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 </style>
