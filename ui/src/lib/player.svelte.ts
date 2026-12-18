@@ -77,6 +77,22 @@ export function enqueue(items: QueueItem[]) {
 /** PLAY-06: the current song finished: it leaves the queue and the one after it plays. After the last, any songs skipped
  *  past (earlier in the queue) stay, paused at the first; an empty queue closes the player. PLAY-17: with `keep` (repeat
  *  all) it goes to the end of the queue instead, with a fresh key so a one-song queue plays it again. */
+/** QUEUE-08: puts tracks straight after the current song; an empty queue starts playing them. */
+export function playNext(items: QueueItem[]) {
+  if (!player.queue.length) return playNow(items);
+  player.queue.splice(player.index + 1, 0, ...items);
+  save();
+}
+
+/** QUEUE-08: moves a queued song to straight after the current one. */
+export function upNext(index: number) {
+  if (index === player.index || index < 0 || index >= player.queue.length) return;
+  const [item] = player.queue.splice(index, 1);
+  if (index < player.index) player.index--;
+  player.queue.splice(player.index + 1, 0, item);
+  save();
+}
+
 export function finished(keep = player.repeat === 'all') {
   const [done] = player.queue.splice(player.index, 1);
   if (keep && done) player.queue.push(entry((({ key: _, ...rest }) => rest)(done)));

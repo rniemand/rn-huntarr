@@ -4,7 +4,7 @@
   import * as icons from '../lib/icons';
   import { cover } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
-  import { player, current, playNow, enqueue } from '../lib/player.svelte';
+  import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
   import { songCount, SONG_DRAG } from '../lib/playlists.svelte';
@@ -221,6 +221,8 @@
             <td class="rate"><RatingStars item={toItem(s)} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
             <td class="row-actions">
               <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
+              <IconButton plain icon={icons.playNext} label={`Play ${s.title} next`} disabled={s.track_file_id === 0}
+                onclick={() => { playNext([toItem(s)]); toast(`${s.title || 'The song'} plays next.`); }} />
               <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
               <LikeButton item={toItem(s)} onerror={(text) => toast(text, false)} />
             </td>

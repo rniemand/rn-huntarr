@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, clear, finished, topUp, setContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, upNext, clear, finished, topUp, setContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -386,6 +386,7 @@
           {q.title} <span class="muted">· {q.artist} – {q.album}</span>
         </button>
         <span class="row-actions">
+          <IconButton plain icon={icons.playNext} label={`Play ${q.title} next`} disabled={i === player.index || i === player.index + 1} onclick={() => upNext(i)} />
           <IconButton plain icon={icons.moveUp} label={`Move ${q.title} up`} disabled={i === 0} onclick={() => move(i, -1)} />
           <IconButton plain icon={icons.moveDown} label={`Move ${q.title} down`} disabled={i === player.queue.length - 1} onclick={() => move(i, 1)} />
           <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => remove(i)} />

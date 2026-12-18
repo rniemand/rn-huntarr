@@ -4,7 +4,7 @@
   import { date } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
-  import { player, current, playNow, enqueue, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
+  import { player, current, playNow, enqueue, playNext, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import { ratingOf } from '../lib/ratings.svelte';
@@ -85,6 +85,8 @@
                 <span class="track-actions">
                   {#if song.track_file_id > 0}
                     <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${item.title}`} onclick={() => play(item)} />
+                    <IconButton plain icon={icons.playNext} label={`Play ${item.title} next`}
+                      onclick={() => { playNext(fresh([item])); toast(`${item.title} plays next.`); }} />
                   {:else}
                     <span class="spacer" title="No file in Lidarr, or Lidarr didn't answer"></span>
                   {/if}
@@ -107,7 +109,7 @@
 <style>
   .play, .rate { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
-  .spacer { display: inline-block; width: 1.6rem; }
+  .spacer { display: inline-block; width: 3.2rem; } /* play and play next */
   tr.current td { font-weight: 600; }
   tr.gone td { color: var(--muted); }
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }

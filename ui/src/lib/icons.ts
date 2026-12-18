@@ -77,3 +77,4 @@ export { default as warning } from 'bootstrap-icons/icons/exclamation-triangle-f
 export { default as repeat } from 'bootstrap-icons/icons/repeat.svg?url';
 export { default as repeatOne } from 'bootstrap-icons/icons/repeat-1.svg?url';
 export { default as keyboard } from 'bootstrap-icons/icons/keyboard.svg?url';
+export { default as playNext } from 'bootstrap-icons/icons/arrow-return-right.svg?url';

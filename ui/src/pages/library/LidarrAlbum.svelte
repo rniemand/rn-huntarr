@@ -8,7 +8,7 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
-  import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
+  import { player, current, entry, playNow, enqueue, playNext } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import { toSaved } from '../../lib/savedTracks';
@@ -221,6 +221,8 @@
                   <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`} onclick={() => play(t)} />
                   <IconButton plain icon={icons.add} label={`Add ${t.title ?? 'this track'} to the queue`}
                     onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
+                  <IconButton plain icon={icons.playNext} label={`Play ${t.title ?? 'this track'} next`}
+                    onclick={() => { playNext([toItem(t)]); toast(`${t.title ?? 'The track'} plays next.`); }} />
                   <IconButton plain icon={icons.saveFile} label={`Download ${t.title ?? 'this track'}`} href={`/api/instances/${id}/trackfiles/${t.track_file_id}/stream?download=true`} />
                   <LikeButton item={toItem(t)} onerror={(text) => toast(text, false)} />
                   <!-- QUEUE-06: on the track's own row, not its original's (ENC-17) -->
