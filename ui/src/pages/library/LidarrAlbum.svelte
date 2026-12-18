@@ -9,6 +9,8 @@
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
+  import AddToPlaylist from '../../components/AddToPlaylist.svelte';
+  import { toSaved } from '../../lib/savedTracks';
   import LyricsEditor from '../../components/LyricsEditor.svelte';
   import ProwlarrSearch from '../../components/ProwlarrSearch.svelte';
   import { bytes, type SabInstance } from '../../lib/sabnzbd';
@@ -186,6 +188,8 @@
         <IconButton plain icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
         <IconButton plain icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
           onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
+        <AddToPlaylist text="Add to playlist" label={`Add ${album.title} to a playlist`} songs={() => playable.map((t) => toSaved(toItem(t))!)}
+          onresult={(ok, text) => (note = { ok, text })} />
         <IconButton plain icon={icons.saveFile} text="Download" label={`Download ${album.title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
       {/if}
       {#if encoding.enabled && playable.length}
@@ -219,6 +223,9 @@
                     onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
                   <IconButton plain icon={icons.saveFile} label={`Download ${t.title ?? 'this track'}`} href={`/api/instances/${id}/trackfiles/${t.track_file_id}/stream?download=true`} />
                   <LikeButton item={toItem(t)} onerror={(text) => (note = { ok: false, text })} />
+                  <!-- QUEUE-06: on the track's own row, not its original's (ENC-17) -->
+                  <AddToPlaylist label={`Add ${t.title ?? 'this track'} to a playlist`} songs={() => [toSaved(toItem(t))!]}
+                    onresult={(ok, text) => (note = { ok, text })} />
                 {:else if sab && t.title && !t.has_file}
                   <IconButton plain icon={icons.search} label={`Search Prowlarr for ${t.title}`} onclick={() => (finding = t)} />
                 {/if}

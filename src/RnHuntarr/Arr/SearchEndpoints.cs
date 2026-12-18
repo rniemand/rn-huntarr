@@ -7,7 +7,13 @@ namespace RnHuntarr.Arr;
 /// <summary>LIB-26: one global search hit. <c>Path</c> is its RnHuntarr library page, <c>Link</c> its page in the *arr,
 /// <c>Image</c> its poster or cover through the cover endpoint (LIB-45; an episode's show, a track's album).</summary>
 public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName, string Kind, string Title, string? Subtitle,
-    string Path, string? Link, string? Image = null, int Score = 0);
+    string Path, string? Link, string? Image = null, int Score = 0, SongRef? Song = null);
+
+/// <summary>QUEUE-05: what a Lidarr track hit needs to be added to a playlist (null on every other hit).</summary>
+public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Artist, string Album, bool HasFile);
+
+/// <summary>QUEUE-05: one song found for a playlist.</summary>
+public sealed record SongHit(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string Title, string Artist, string Album, string? Image, bool HasFile);
 
 /// <summary>LIB-26: every Sonarr show and episode, Radarr movie and Lidarr artist, album and track, kept per instance for a while.
 /// LIB-44: read through the library cache (CACHE-01), so a show or artist already cached costs no *arr call, and split in two
@@ -93,7 +99,8 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             foreach (var t in tracks.Value)
                                 if (!string.IsNullOrWhiteSpace(t.Title) && albums.TryGetValue(t.AlbumId, out var album))
                                     hits.Add(Hit("Track", t.Title, $"{artist.ArtistName} · {album.Title}", $"/{artist.Id}/{album.Id}",
-                                        Link("album", album.ForeignAlbumId), album.Images, "cover"));
+                                        Link("album", album.ForeignAlbumId), album.Images, "cover")
+                                        with { Song = new(t.Id, artist.Id, album.Id, artist.ArtistName, album.Title, t.HasFile) });
                         });
                     break;
             }
@@ -164,5 +171,30 @@ public static class SearchEndpoints
                 .OrderByDescending(h => h.Score).ThenBy(h => SearchIndex.Rank(h.Kind)).ThenBy(h => h.Title, StringComparer.OrdinalIgnoreCase)
                 .Take(Limit).ToList());
         });
+
+        // QUEUE-05: Lidarr songs for a playlist, matched on title, artist and album (every word somewhere), best first.
+        // complete is false while some instance's tracks are still being read (the next search may find more).
+        app.MapGet("/api/songs", async (string? q, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(q)) return Results.Ok(new { songs = Array.Empty<SongHit>(), complete = true });
+            var instances = await db.Instances.AsNoTracking()
+                .Where(i => i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "" && i.App == ArrApp.Lidarr).ToListAsync(ct);
+            var general = await db.GeneralSettings.SingleAsync(ct);
+            var builds = instances.Select(i => index.For(i, general, cache, true)).ToList();
+            await Task.WhenAny(Task.WhenAll(builds), Task.Delay(TimeSpan.FromSeconds(5), ct));
+            ct.ThrowIfCancellationRequested();
+            var songs = builds.Where(b => b.IsCompletedSuccessfully).SelectMany(b => b.Result)
+                .Where(h => h.Song is not null)
+                .Select(h => (Hit: h, Score: SearchIndex.Score(q, h.Title, h.Subtitle)))
+                .Where(x => x.Score > 0)
+                .OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
+                .Take(SongLimit)
+                .Select(x => new SongHit(x.Hit.InstanceId, x.Hit.Song!.TrackId, x.Hit.Song.ArtistId, x.Hit.Song.AlbumId, x.Hit.Title,
+                    x.Hit.Song.Artist, x.Hit.Song.Album, x.Hit.Image, x.Hit.Song.HasFile))
+                .ToList();
+            return Results.Ok(new { songs, complete = builds.All(b => b.IsCompleted) });
+        });
     }
+
+    private const int SongLimit = 100;
 }

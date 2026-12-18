@@ -49,6 +49,19 @@ public static class SavedQueueEndpoints
             return Results.Ok(SavedQueueSummary.From(queue));
         });
 
+        // QUEUE-03: songs added to the end (the Add Song modal, a drop on a playlist, the album page); a song already in it is skipped.
+        app.MapPost("/api/saved-queues/{id:long}/tracks", (long id, List<SavedQueueTrackIn> body, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (db.SavedQueues.SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
+            var tracks = Read(queue).Select(t => new SavedQueueTrackIn(t.InstanceId, t.TrackId, t.ArtistId, t.AlbumId, t.Title, t.Artist, t.Album)).ToList();
+            var have = tracks.Select(t => (t.InstanceId, t.TrackId)).ToHashSet();
+            var added = body.Where(t => have.Add((t.InstanceId, t.TrackId))).ToList();
+            if (added.Count == 0) return Results.Ok(new { added = 0, skipped = body.Count });
+            if (Apply(queue, new SavedQueueIn(queue.Name, [.. tracks, .. added]), db, clock) is { } problem) return problem;
+            db.SaveChanges();
+            return Results.Ok(new { added = added.Count, skipped = body.Count - added.Count });
+        });
+
         app.MapDelete("/api/saved-queues/{id:long}", (long id, HuntarrDb db) =>
             db.SavedQueues.Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
     }

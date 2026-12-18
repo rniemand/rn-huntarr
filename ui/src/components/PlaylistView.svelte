@@ -1,0 +1,272 @@
+<script lang="ts">
+  import { api, get, put, message } from '../lib/api';
+  import * as icons from '../lib/icons';
+  import { cover } from '../lib/library';
+  import { navigate } from '../lib/router.svelte';
+  import { player, current, playNow, enqueue } from '../lib/player.svelte';
+  import { toItem, toSaved, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
+  import { isDisliked, loadLikes } from '../lib/likes.svelte';
+  import { songCount, SONG_DRAG } from '../lib/playlists.svelte';
+  import IconButton from './IconButton.svelte';
+  import LikeButton from './LikeButton.svelte';
+  import Modal from './Modal.svelte';
+  import Pager from './Pager.svelte';
+  import SongSearch from './SongSearch.svelte';
+
+  loadLikes(); // LIKE-03: Shuffle leaves disliked songs out
+
+  // QUEUE-04: one playlist in My Songs' main panel: its songs in a searchable, sortable, paged table. Every change (drag to
+  // reorder, remove, rename, add) is saved at once; `onchange` refreshes the side panel's counts.
+  let { id, onchange }: { id: number; onchange: () => void } = $props();
+  interface Row { key: number; song: SavedTrack }
+
+  let savedName = $state('');
+  let name = $state('');
+  let rows = $state<Row[] | null>(null);
+  let errors = $state<string[]>([]);
+  let error = $state('');
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  let busy = $state(false);
+  let n = 0;
+
+  function load() {
+    return get<{ name: string; tracks: SavedTrack[]; errors: string[] }>(`/api/saved-queues/${id}`)
+      .then((q) => {
+        [savedName, name, errors, error] = [q.name, q.name, q.errors, ''];
+        rows = q.tracks.map((song) => ({ key: n++, song }));
+      })
+      .catch((e) => (error = message(e)));
+  }
+  load();
+
+  /** Saves the playlist as `next` (shown at once; reloaded if the save fails). */
+  async function save(next: Row[], newName = savedName) {
+    const before = rows;
+    rows = next;
+    busy = true;
+    try {
+      await put(`/api/saved-queues/${id}`, { name: newName, tracks: next.map((r) => savedOf(r.song)) });
+      [savedName, name] = [newName.trim(), newName.trim()];
+      onchange();
+      return true;
+    } catch (e) {
+      [rows, note] = [before, { ok: false, text: message(e) }];
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+  const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && (note = { ok: true, text: 'Renamed.' })); };
+  const remove = (row: Row) => rows && save(rows.filter((r) => r !== row));
+  function addCurrent() {
+    if (!rows) return;
+    const have = new Set(rows.map((r) => `${r.song.instance_id}:${r.song.track_id}`));
+    const added = player.queue.flatMap((q) => {
+      const s = toSaved(q);
+      if (!s || !have.add(`${s.instance_id}:${s.track_id}`)) return [];
+      return [{ key: n++, song: { ...s, track_file_id: q.trackFileId, album_images: null } }];
+    });
+    save([...rows, ...added]).then((ok) => ok && (note = { ok: true, text: `Added ${songCount(added.length)} from the current queue.` }));
+  }
+
+  let deleting = $state(false);
+  async function deletePlaylist() {
+    busy = true;
+    try {
+      await api('DELETE', `/api/saved-queues/${id}`);
+      deleting = false;
+      onchange();
+      navigate('/queues');
+    } catch (e) {
+      [note, deleting] = [{ ok: false, text: message(e) }, false];
+    } finally {
+      busy = false;
+    }
+  }
+
+  const playable = $derived((rows ?? []).filter((r) => r.song.track_file_id > 0).map((r) => r.song));
+  const playingHere = (s: SavedTrack) => current()?.instanceId === s.instance_id && current()?.trackFileId === s.track_file_id && s.track_file_id > 0;
+  function play(s: SavedTrack) {
+    if (playingHere(s)) player.paused = !player.paused;
+    else playNow(playable.map(toItem), playable.indexOf(s));
+  }
+
+  // Search (every word in the title, artist or album), sort by a heading (a third click goes back to the playlist's order), pages.
+  let query = $state('');
+  type Column = 'title' | 'artist' | 'album';
+  let sort = $state<Column | null>(null);
+  let desc = $state(false);
+  function sortBy(c: Column) {
+    if (sort !== c) [sort, desc] = [c, false];
+    else if (desc) sort = null;
+    else desc = true;
+  }
+  const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
+  const shown = $derived.by(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = (rows ?? []).filter((r) => words.every((w) => `${r.song.title} ${r.song.artist} ${r.song.album}`.toLowerCase().includes(w)));
+    if (!sort) return list;
+    const s = sort;
+    return [...list].sort((a, b) => a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }) * (desc ? -1 : 1));
+  });
+  const sizes = [25, 50, 100];
+  const sizeKey = 'rn-huntarr.playlist.page-size';
+  let pageSize = $state(sizes.find((s) => s === Number(localStorage.getItem(sizeKey))) ?? 25);
+  let page = $state(1);
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
+  const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
+  const artKey = 'rn-huntarr.playlist.art';
+  let art = $state(localStorage.getItem(artKey) === '1');
+  $effect(() => localStorage.setItem(artKey, art ? '1' : '0'));
+
+  // Drag a row onto another to move it there (in the playlist's own order only), or onto a playlist in the side panel to add it there.
+  let dragging = $state<Row | null>(null);
+  let over = $state<number | null>(null);
+  const canReorder = $derived(sort === null && !busy);
+  function start(e: DragEvent, row: Row) {
+    dragging = row;
+    e.dataTransfer?.setData(SONG_DRAG, JSON.stringify(savedOf(row.song)));
+    e.dataTransfer?.setData('text/plain', `${row.song.artist} – ${row.song.title}`);
+  }
+  function drop(target: Row) {
+    const from = dragging;
+    [dragging, over] = [null, null];
+    if (!rows || !from || from === target) return;
+    const next = rows.filter((r) => r !== from);
+    next.splice(rows.indexOf(target), 0, from); // to the target's place: after it when moving down, before it when moving up
+    save(next);
+  }
+
+  let adding = $state(false);
+  const have = $derived(new Set((rows ?? []).map((r) => `${r.song.instance_id}:${r.song.track_id}`)));
+</script>
+
+{#if error}
+  <p class="error">{error}</p>
+{:else if rows === null}
+  <p class="muted">Loading…</p>
+{:else}
+  <form class="head" onsubmit={rename}>
+    <input class="name" bind:value={name} maxlength="100" aria-label="Playlist name" />
+    {#if name.trim() !== savedName}
+      <button type="submit" class="primary" disabled={busy || !name.trim()}>Rename</button>
+      <button type="button" onclick={() => (name = savedName)}>Cancel</button>
+    {/if}
+    <span class="spacer"></span>
+    <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
+  </form>
+  {#each errors as e (e)}<p class="error small">{e}</p>{/each}
+
+  <div class="icon-row tight">
+    <IconButton plain icon={icons.play} text="Play" label={`Play “${savedName}”`} disabled={!playable.length} onclick={() => playNow(playable.map(toItem))} />
+    <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Play “${savedName}” in random order`} disabled={!playable.length}
+      onclick={() => playNow(shuffled(playable).map(toItem).filter((i) => !isDisliked(i)))} />
+    <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
+      onclick={() => { enqueue(fresh(playable.map(toItem))); note = { ok: true, text: `Added ${songCount(playable.length)} to the queue.` }; }} />
+    <IconButton plain icon={icons.savedQueues} text="Add current queue" label="Add the current queue's songs to this playlist" disabled={busy || !player.queue.length}
+      onclick={addCurrent} />
+    {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
+  </div>
+
+  <div class="tools">
+    <button type="button" class="primary small add" onclick={() => (adding = true)}>
+      <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>Add song
+    </button>
+    <input type="search" class="small" bind:value={query} oninput={() => (page = 1)} placeholder="Search title, artist or album" aria-label="Search this playlist" />
+    <label class="inline small"><input type="checkbox" bind:checked={art} /> Album art</label>
+    <span class="muted small">{query ? `${shown.length} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
+  </div>
+
+  <div class="card table-wrap">
+    <table class="songs">
+      <thead>
+        <tr>
+          <th class="act" aria-label="Drag to reorder"></th><th class="num">#</th>{#if art}<th class="art" aria-label="Album art"></th>{/if}
+          {#each [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']] as const as [c, label] (c)}
+            <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
+          {/each}
+          <th aria-label="Actions"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each paged as row (row.key)}
+          {@const s = row.song}
+          {@const here = playingHere(s)}
+          {@const on = here && !player.paused}
+          {@const albumUrl = `/lidarr/${s.instance_id}/${s.artist_id}/${s.album_id}`}
+          <tr draggable={!busy} class:current={here} class:gone={s.track_file_id === 0} class:dragged={dragging === row}
+            class:drop-target={over === row.key && dragging !== row}
+            ondragstart={(e) => start(e, row)}
+            ondragover={(e) => { if (dragging && canReorder) { e.preventDefault(); over = row.key; } }}
+            ondragleave={() => { if (over === row.key) over = null; }}
+            ondrop={(e) => { e.preventDefault(); drop(row); }}
+            ondragend={() => { [dragging, over] = [null, null]; }}>
+            <td class="act grip" title={sort ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
+              <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
+            </td>
+            <td class="num muted">{rows.indexOf(row) + 1}</td>
+            {#if art}
+              <td class="art">{#if cover(s.instance_id, s.album_images, 'cover')}<img src={cover(s.instance_id, s.album_images, 'cover')} alt="" loading="lazy" />{/if}</td>
+            {/if}
+            <td><a href={albumUrl}>{s.title || 'Track'}</a>{#if s.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
+            <td><a href={`/lidarr/${s.instance_id}/${s.artist_id}`}>{s.artist}</a></td>
+            <td><a href={albumUrl}>{s.album}</a></td>
+            <td class="row-actions">
+              <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
+              <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
+              <LikeButton item={toItem(s)} onerror={(text) => (note = { ok: false, text })} />
+            </td>
+          </tr>
+        {:else}
+          <tr><td colspan={art ? 7 : 6} class="muted">{rows.length ? 'No songs match the search.' : 'No songs yet. Use Add song, add them from an album page, or drag them here from another playlist.'}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+  {#if shown.length > sizes[0]}
+    <Pager bind:page {pages}>
+      <span class="spacer"></span>
+      <label class="inline small">Per page
+        <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); }}>
+          {#each sizes as size (size)}<option value={size}>{size}</option>{/each}
+        </select>
+      </label>
+    </Pager>
+  {/if}
+  {#if sort}<p class="muted small">Sorted by {sort}: drag to reorder works in the playlist's own order (click the heading again to go back to it).</p>{/if}
+{/if}
+
+<SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => { note = { ok: true, text }; load(); onchange(); }} />
+
+<Modal bind:open={deleting} title="Delete playlist">
+  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})? This can't be undone.</p>
+  <div class="actions">
+    <button type="button" onclick={() => (deleting = false)}>Cancel</button>
+    <button type="button" class="danger" disabled={busy} onclick={deletePlaylist}>Delete</button>
+  </div>
+</Modal>
+
+<style>
+  .head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+  .head .name { flex: 0 1 22rem; min-width: 10rem; font-size: 1.15rem; font-weight: 600; }
+  .head .spacer { flex: 1; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
+  .tools input[type='search'] { flex: 0 1 20rem; min-width: 10rem; }
+  .add { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .add .icon { width: 0.9rem; height: 0.9rem; background: currentColor; mask: no-repeat center / contain; }
+  .num, .act { width: 1%; white-space: nowrap; }
+  .grip { cursor: grab; color: var(--muted); }
+  .grip .icon { display: inline-block; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; vertical-align: middle; }
+  .art { width: 1%; padding-block: 0.2rem; }
+  .art img { display: block; width: 2.5rem; height: 2.5rem; object-fit: cover; border-radius: var(--radius-sm); }
+  .row-actions { white-space: nowrap; text-align: right; width: 1%; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
+  tr[draggable='true'] { cursor: grab; }
+  tr.dragged { opacity: 0.5; }
+  tr.drop-target td { box-shadow: inset 0 2px 0 var(--accent); }
+  tr.current td { font-weight: 600; }
+  tr.gone td { color: var(--muted); }
+  @media (max-width: 600px) { .grip { display: none; } }
+</style>

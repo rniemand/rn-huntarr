@@ -275,6 +275,27 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(["Other"], JsonNode.Parse(await _http.GetStringAsync("/api/saved-queues"))!.AsArray().Select(q => q!["name"]!.GetValue<string>()));
     }
 
+    [Fact] // QUEUE-03
+    public async Task Songs_are_added_to_the_end_of_a_playlist_skipping_ones_it_has()
+    {
+        var id = await Create("lidarr");
+        object Song(int track) => new { instance_id = id, track_id = track, artist_id = 7, album_id = 20, title = $"T{track}", artist = "Seven", album = "Saved" };
+        using var created = await _http.PostAsJsonAsync("/api/saved-queues", new { name = "Mix", tracks = new[] { Song(1) } });
+        var queueId = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<long>();
+
+        using var added = await _http.PostAsJsonAsync($"/api/saved-queues/{queueId}/tracks", new[] { Song(2), Song(1), Song(3), Song(2) });
+        var result = JsonNode.Parse(await added.Content.ReadAsStringAsync())!;
+        Assert.Equal((2, 2), (result["added"]!.GetValue<int>(), result["skipped"]!.GetValue<int>()));
+        var open = JsonNode.Parse(await _http.GetStringAsync($"/api/saved-queues/{queueId}"))!;
+        Assert.Equal([1, 2, 3], open["tracks"]!.AsArray().Select(t => t!["track_id"]!.GetValue<int>()));
+        Assert.Equal("Mix", open["name"]!.GetValue<string>());
+
+        var sonarr = await Create("sonarr");
+        var foreign = new { instance_id = sonarr, track_id = 9, artist_id = 0, album_id = 0, title = "x", artist = "x", album = "x" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync($"/api/saved-queues/{queueId}/tracks", new[] { foreign })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/api/saved-queues/999/tracks", new[] { Song(4) })).StatusCode);
+    }
+
     [Fact]
     public async Task Needs_a_signed_in_user()
     {

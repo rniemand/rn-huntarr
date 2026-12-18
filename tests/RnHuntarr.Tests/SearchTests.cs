@@ -24,7 +24,7 @@ public sealed class SearchTests : IAsyncLifetime
             "movie" => Json("""[{"id": 3, "title": "Serenity", "year": 2005, "titleSlug": "serenity-2005"}, {"id": 4, "title": "Dark City", "year": 1998}]"""),
             "artist" => Json("""[{"id": 2, "artistName": "Portishead", "foreignArtistId": "p-1"}]"""),
             "album" => Json("""[{"id": 20, "artistId": 2, "title": "Dummy", "foreignAlbumId": "d-1"}]"""),
-            "track?artistId=2" => Json("""[{"albumId": 20, "title": "Sour Times"}, {"albumId": 20, "title": "Dark Train"}]"""),
+            "track?artistId=2" => Json("""[{"id": 201, "albumId": 20, "title": "Sour Times", "hasFile": true}, {"id": 202, "albumId": 20, "title": "Dark Train"}]"""),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -75,6 +75,26 @@ public sealed class SearchTests : IAsyncLifetime
         Assert.Equal("Portishead", (await Search("portis"))[0]!["title"]!.GetValue<string>());
         Assert.Empty(await Search(""));
         Assert.Empty(await Search("zzz"));
+    }
+
+    [Fact] // QUEUE-05
+    public async Task Finds_songs_by_title_artist_or_album()
+    {
+        await Create("sonarr");
+        var lidarr = await Create("lidarr");
+        async Task<JsonNode> Songs(string q) => JsonNode.Parse(await _http.GetStringAsync($"/api/songs?q={Uri.EscapeDataString(q)}"))!;
+
+        var byArtist = await Songs("portishead");
+        Assert.True(byArtist["complete"]!.GetValue<bool>());
+        Assert.Equal(["Dark Train", "Sour Times"], byArtist["songs"]!.AsArray().Select(s => s!["title"]!.GetValue<string>()));
+        var sour = byArtist["songs"]![1]!;
+        Assert.Equal((lidarr, 201, 2, 20, "Portishead", "Dummy", true), (sour["instance_id"]!.GetValue<string>(), sour["track_id"]!.GetValue<int>(),
+            sour["artist_id"]!.GetValue<int>(), sour["album_id"]!.GetValue<int>(), sour["artist"]!.GetValue<string>(), sour["album"]!.GetValue<string>(),
+            sour["has_file"]!.GetValue<bool>()));
+        Assert.Equal(["Sour Times"], (await Songs("sour")).AsObject()["songs"]!.AsArray().Select(s => s!["title"]!.GetValue<string>()));
+        Assert.Equal(2, (await Songs("dummy"))["songs"]!.AsArray().Count); // by album
+        Assert.Empty((await Songs("serenity"))["songs"]!.AsArray()); // not a song
+        Assert.Empty((await Songs(" "))["songs"]!.AsArray());
     }
 
     [Fact]

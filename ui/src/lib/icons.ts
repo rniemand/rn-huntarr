@@ -28,6 +28,8 @@ export { default as dislike } from 'bootstrap-icons/icons/hand-thumbs-down.svg?u
 export { default as popOut } from 'bootstrap-icons/icons/pip.svg?url';
 export { default as playlist } from 'bootstrap-icons/icons/bookmark-heart.svg?url';
 export { default as savedQueues } from 'bootstrap-icons/icons/collection.svg?url';
+export { default as playlistAdd } from 'bootstrap-icons/icons/bookmark-plus.svg?url'; // QUEUE-06
+export { default as albumArt } from 'bootstrap-icons/icons/image.svg?url'; // QUEUE-04
 export { default as save } from 'bootstrap-icons/icons/floppy.svg?url';
 export { default as refresh } from 'bootstrap-icons/icons/arrow-repeat.svg?url';
 export { default as reset } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';

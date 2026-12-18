@@ -18,7 +18,6 @@
   import Profilarr from './pages/Profilarr.svelte';
   import Prowlarr from './pages/Prowlarr.svelte';
   import MySongs from './pages/MySongs.svelte';
-  import SavedQueue from './pages/SavedQueue.svelte';
   import Encoder from './pages/Encoder.svelte';
   import Performance from './pages/Performance.svelte';
   import SonarrShows from './pages/library/SonarrShows.svelte';
@@ -67,7 +66,6 @@
   const pages: Record<string, string> = {
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
-  const savedQueueMatch = $derived(route.path.match(/^\/queues\/(\d+)$/)); // QUEUE-01
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
   const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})(?:\/(\d+))?(?:\/(\d+))?$/)); // LIB-02, LIB-04, LIB-06
 </script>
@@ -115,10 +113,8 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       <User />
-    {:else if route.path === '/liked' || route.path === '/disliked' || route.path === '/queues'}
+    {:else if route.path === '/liked' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
       <MySongs path={route.path} />
-    {:else if savedQueueMatch}
-      {#key route.path}<SavedQueue id={savedQueueMatch[1]} />{/key}
     {:else if route.path === '/encoder'}
       <Encoder />
     {:else if route.path === '/performance'}

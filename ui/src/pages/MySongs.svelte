@@ -1,24 +1,182 @@
 <script lang="ts">
+  import { get, post, message } from '../lib/api';
+  import * as icons from '../lib/icons';
   import { navigate } from '../lib/router.svelte';
-  import Tabs from '../components/Tabs.svelte';
+  import { player, playNow, enqueue } from '../lib/player.svelte';
+  import { toItem, toSaved, fresh, type SavedTrack } from '../lib/savedTracks';
+  import { playlists, loadPlaylists, addToPlaylist, songCount, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
+  import IconButton from '../components/IconButton.svelte';
+  import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
   import DislikedSongs from './DislikedSongs.svelte';
-  import SavedQueues from './SavedQueues.svelte';
+  import PlaylistView from '../components/PlaylistView.svelte';
 
-  // LIKE-04: My Songs: liked songs, disliked songs and playlists (saved queues), a tab each. The tab is the path, so the
-  // old /liked and /queues links still land on their tab.
-  const tabs = [['/liked', 'Liked Songs'], ['/disliked', 'Disliked Songs'], ['/queues', 'Playlists']] as const;
-  let { path }: { path: (typeof tabs)[number][0] } = $props();
-  let tab = $derived(path); // follows a link to another tab (the menu, the player); a tab click sets it, then the path
-  $effect(() => navigate(tab, true));
+  // LIKE-04 / QUEUE-02: My Songs: a side panel of Liked songs, Disliked songs (always first, fixed) and the playlists, and the
+  // one picked in the main panel. The pick is the path (/liked, /disliked, /queues/{id}); /queues alone saves the current queue.
+  let { path }: { path: string } = $props();
+  const playlistId = $derived(Number(path.match(/^\/queues\/(\d+)$/)?.[1] ?? 0));
+
+  loadPlaylists();
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  let busy = $state(false);
+  async function run(action: () => Promise<string>) {
+    busy = true;
+    note = null;
+    try {
+      note = { ok: true, text: await action() };
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    } finally {
+      busy = false;
+    }
+  }
+
+  // Replace the queue with a list, or add it to the end: its songs that can be played now.
+  const playableOf = (tracks: SavedTrack[]) => tracks.filter((t) => t.track_file_id > 0).map(toItem);
+  const likedSongs = async () => playableOf((await get<{ tracks: SavedTrack[] }>('/api/likes/tracks')).tracks);
+  const playlistSongs = async (p: Playlist) => playableOf((await get<{ tracks: SavedTrack[] }>(`/api/saved-queues/${p.id}`)).tracks);
+  const replace = (name: string, songs: () => ReturnType<typeof likedSongs>) => run(async () => {
+    const items = await songs();
+    if (!items.length) throw new Error(`None of “${name}” can be played now.`);
+    playNow(items);
+    return `Playing “${name}”.`;
+  });
+  const append = (name: string, songs: () => ReturnType<typeof likedSongs>) => run(async () => {
+    const items = await songs();
+    if (!items.length) throw new Error(`None of “${name}” can be played now.`);
+    enqueue(fresh(items));
+    return `Added ${songCount(items.length)} from “${name}” to the queue.`;
+  });
+
+  // New playlist: empty, or (on /queues) the current queue's songs.
+  let creating = $state(false);
+  let newName = $state('');
+  let createError = $state('');
+  const current = $derived(player.queue.map(toSaved).filter((t) => t !== null));
+  async function create(e: SubmitEvent, tracks: SongIn[]) {
+    e.preventDefault();
+    busy = true;
+    createError = '';
+    try {
+      const p = await post<Playlist>('/api/saved-queues', { name: newName, tracks });
+      [creating, newName] = [false, ''];
+      await loadPlaylists();
+      navigate(`/queues/${p.id}`);
+    } catch (err) {
+      createError = message(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // QUEUE-04: a song row dropped on a playlist goes to its end.
+  let over = $state<number | null>(null);
+  const takes = (e: DragEvent) => e.dataTransfer?.types.includes(SONG_DRAG) ?? false;
+  function drop(e: DragEvent, p: Playlist) {
+    over = null;
+    const data = e.dataTransfer?.getData(SONG_DRAG);
+    if (!data) return;
+    e.preventDefault();
+    run(() => addToPlaylist(p, [JSON.parse(data) as SongIn]));
+  }
 </script>
 
 <div class="page-head">
   <h1>My Songs</h1>
 </div>
 
-<Tabs {tabs} bind:active={tab} label="My Songs" prefix="songs-" />
+<div class="songs">
+  <aside class="card side" aria-label="Playlists">
+    <button type="button" class="new" onclick={() => { [createError, newName, creating] = ['', '', true]; }}>
+      <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>New playlist
+    </button>
+    <ul>
+      <li class:on={path === '/liked'}>
+        <a href="/liked"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.liked}")`}></span>Liked songs</a>
+        <span class="acts">
+          <IconButton plain icon={icons.play} label="Replace the queue with the liked songs" disabled={busy} onclick={() => replace('Liked songs', likedSongs)} />
+          <IconButton plain icon={icons.queue} label="Add the liked songs to the end of the queue" disabled={busy} onclick={() => append('Liked songs', likedSongs)} />
+        </span>
+      </li>
+      <li class:on={path === '/disliked'}>
+        <a href="/disliked"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.dislike}")`}></span>Disliked songs</a>
+      </li>
+      {#each playlists.list ?? [] as p (p.id)}
+        <li class:on={p.id === playlistId} class:over={over === p.id}
+          ondragover={(e) => { if (takes(e)) { e.preventDefault(); over = p.id; } }}
+          ondragleave={() => { if (over === p.id) over = null; }}
+          ondrop={(e) => drop(e, p)}>
+          <a href={`/queues/${p.id}`} title={songCount(p.track_count)}>
+            <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.queue}")`}></span><span class="name">{p.name}</span>
+            <span class="count muted">{p.track_count}</span>
+          </a>
+          <span class="acts">
+            <IconButton plain icon={icons.play} label={`Replace the queue with “${p.name}”`} disabled={busy || !p.track_count}
+              onclick={() => replace(p.name, () => playlistSongs(p))} />
+            <IconButton plain icon={icons.queue} label={`Add “${p.name}” to the end of the queue`} disabled={busy || !p.track_count}
+              onclick={() => append(p.name, () => playlistSongs(p))} />
+          </span>
+        </li>
+      {/each}
+    </ul>
+    {#if playlists.error}<p class="error small">{playlists.error}</p>{/if}
+    {#if playlists.list?.length === 0}<p class="muted small">No playlists yet.</p>{/if}
+  </aside>
 
-<div role="tabpanel" id={`songs-panel-${tab}`} aria-labelledby={`songs-tab-${tab}`}>
-  {#if tab === '/liked'}<LikedSongs />{:else if tab === '/disliked'}<DislikedSongs />{:else}<SavedQueues />{/if}
+  <div class="main">
+    {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
+    {#if path === '/liked'}
+      <h2>Liked songs</h2>
+      <LikedSongs />
+    {:else if path === '/disliked'}
+      <h2>Disliked songs</h2>
+      <DislikedSongs />
+    {:else if playlistId}
+      {#key playlistId}<PlaylistView id={playlistId} onchange={loadPlaylists} />{/key}
+    {:else}
+      <h2>Playlists</h2>
+      <p class="muted">Pick a playlist on the left, make a new one, or save the current queue as one.</p>
+      <form class="save" onsubmit={(e) => create(e, current)}>
+        <input bind:value={newName} maxlength="100" placeholder="Name" aria-label="Name for the current queue" disabled={!current.length} />
+        <button type="submit" disabled={busy || !current.length || !newName.trim()}>Save current queue</button>
+        <span class="muted small">{current.length ? songCount(current.length) : 'The queue is empty: play or queue some music first.'}</span>
+      </form>
+      {#if !creating && createError}<p class="error small" role="alert">{createError}</p>{/if}
+    {/if}
+  </div>
 </div>
+
+<Modal bind:open={creating} title="New playlist">
+  <form onsubmit={(e) => create(e, [])}>
+    <!-- svelte-ignore a11y_autofocus -->
+    <input bind:value={newName} maxlength="100" placeholder="Name" aria-label="Playlist name" autofocus />
+    <p class="muted small">It starts empty: add songs with Add song, from an album page, or by dragging them onto it.</p>
+    {#if createError}<p class="error small" role="alert">{createError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (creating = false)}>Cancel</button>
+      <button type="submit" class="primary" disabled={busy || !newName.trim()}>Create</button>
+    </div>
+  </form>
+</Modal>
+
+<style>
+  .songs { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  @media (max-width: 800px) { .songs { grid-template-columns: minmax(0, 1fr); } }
+  .side { padding: 0.5rem; position: sticky; top: 0.5rem; }
+  .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+  li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
+  li:nth-child(2) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  li.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  li.over { box-shadow: inset 0 0 0 2px var(--accent); }
+  li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; color: var(--text); text-decoration: none; }
+  @media not ((hover: none) and (pointer: coarse)) { li:not(.on):hover { background: var(--hover); } }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { margin-left: auto; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .acts { display: flex; flex: none; }
+  .icon { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; }
+  li.on .icon { background: var(--accent); }
+  .main h2 { margin-top: 0; }
+  .save { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+  .save input { flex: 0 1 16rem; min-width: 8rem; }
+</style>
