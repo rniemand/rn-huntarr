@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { get, post, message } from '../lib/api';
   import { bytes, type SabInstance } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
@@ -9,7 +9,8 @@
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
-  let { sab }: { sab: SabInstance } = $props();
+  // `children` goes between the tabs and their panel: the Home card's header and numbers.
+  let { sab, children }: { sab: SabInstance; children?: Snippet } = $props();
 
   // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
   interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null;
@@ -205,6 +206,7 @@
 </script>
 
 <Tabs tabs={searchTabs} bind:active={searchTab} label="Prowlarr search" prefix="prowlarr-" />
+{@render children?.()}
 {#if searchTab === 'search'}
 <div role="tabpanel" id="prowlarr-panel-search" aria-labelledby="prowlarr-tab-search">
 <form class="psearch" onsubmit={search}>

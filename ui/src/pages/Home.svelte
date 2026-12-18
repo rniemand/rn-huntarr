@@ -322,32 +322,37 @@
     {/if}
   {:else if shown === 'prowlarr'}
     {#if prowlarr?.configured}
+      {@const p = prowlarr}
       <section class="card app-card">
-        <header>
-          <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
-          {#if prowlarr.online}
-            <span class="badge good">Online</span>
-            {#if prowlarr.version}<span class="muted small">v{prowlarr.version}</span>{/if}
-            <HealthBadge id={PROWLARR_ID} />
-          {:else}
-            <span class="badge bad" title={prowlarr.error ?? ''}>Offline</span>
+        {#snippet head()}
+          <header>
+            <h2><a href="/apps/prowlarr">Prowlarr</a></h2>
+            {#if p.online}
+              <span class="badge good">Online</span>
+              {#if p.version}<span class="muted small">v{p.version}</span>{/if}
+              <HealthBadge id={PROWLARR_ID} />
+            {:else}
+              <span class="badge bad" title={p.error ?? ''}>Offline</span>
+            {/if}
+            <span class="spacer"></span>
+            <div class="icon-row" use:scrollFade>
+              {#if p.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={p.api_url} />{/if}
+            </div>
+          </header>
+          {#if p.error}<p class="last muted small">{p.error}</p>{/if}
+          {#if p.indexers !== null && p.enabled_indexers !== null}
+            <dl class="summary" aria-label="Prowlarr indexers">
+              <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
+              <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
+              <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
+            </dl>
           {/if}
-          <span class="spacer"></span>
-          <div class="icon-row" use:scrollFade>
-            {#if prowlarr.api_url}<IconButton icon={icons.open} label="Open Prowlarr in a new tab" href={prowlarr.api_url} />{/if}
-          </div>
-        </header>
-        {#if prowlarr.error}<p class="last muted small">{prowlarr.error}</p>{/if}
-        {#if prowlarr.indexers !== null && prowlarr.enabled_indexers !== null}
-          <dl class="summary" aria-label="Prowlarr indexers">
-            <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(prowlarr.indexers)}</dd></div>
-            <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(prowlarr.enabled_indexers)}</dd></div>
-            <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(prowlarr.indexers - prowlarr.enabled_indexers)}</dd></div>
-          </dl>
-        {/if}
+        {/snippet}
         <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
         {#if sabPrimary}
-          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} />{/key}
+          {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary}>{@render head()}</ProwlarrSearch>{/key}
+        {:else}
+          {@render head()}
         {/if}
       </section>
     {/if}
@@ -355,6 +360,11 @@
     {@const app = shown}
     {@const i = primary(app)}
     <section class="card app-card">
+      {#if i}
+        {@const lib = library[i.instance_id]}
+        <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
+          counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
+      {/if}
       <header>
         {#if i}
           {@const [label, tone] = connection(i)}
@@ -423,8 +433,6 @@
           </div>
         {/if}
         {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
-        <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
-          counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
         {#if cardTab[app] === 'overview'}
           <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
             {#key i.instance_id}<ArrQueue instance={i} />{/key}
@@ -474,6 +482,5 @@
   .summary .wanted { border-left: 3px solid var(--warning); }
   .summary .upgrades { border-left: 3px solid var(--upgrade); }
   .group { margin: 0.75rem 0 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  .app-card :global(.tabs) { margin-top: 0.75rem; }
   @media (max-width: 480px) { .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } .summary dd { font-size: 1.1rem; } }
 </style>
