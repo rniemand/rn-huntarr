@@ -1,10 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, message } from '../lib/api';
+  import { api, get, message } from '../lib/api';
   import { poller } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
   import type { InstanceStatus } from '../lib/settings';
+  import IconButton from './IconButton.svelte';
+  import Modal from './Modal.svelte';
+  import * as icons from '../lib/icons';
 
   // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every {app}_queue_refresh seconds (REFRESH-01) while shown, so an
   // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
@@ -23,6 +26,26 @@
   poll.run();
   $effect(() => poll.start());
 
+  // Delete one download, from the *arr's queue and its download client, after a confirmation modal.
+  let deleting = $state<Item | null>(null);
+  let deleteError = $state('');
+  let busy = $state(false);
+  async function confirmDelete(event: SubmitEvent) {
+    event.preventDefault();
+    if (!deleting) return;
+    busy = true;
+    deleteError = '';
+    try {
+      await api('DELETE', `${url}/${deleting.id}`);
+      deleting = null;
+      await load();
+    } catch (e) {
+      deleteError = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   // "importBlocked" → "Import blocked"
   const words = (s: string | null) => (s ? s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c) => ` ${c.toLowerCase()}`) : '');
   const tone = (i: Item) => (i.tracked_status === 'error' ? 'bad' : i.tracked_status === 'warning' ? 'warn' : 'muted');
@@ -35,7 +58,7 @@
   <h3 class="small qhead">Download queue</h3>
   <div class="table-wrap aqueue">
     <table class="small stack">
-      <thead><tr><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th></tr></thead>
+      <thead><tr><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
       <tbody>
         {#each queue.items as i (i.id)}
           <tr>
@@ -47,6 +70,10 @@
             <td data-label="Progress" class="muted">{done(i)}% of {bytes(i.size)}</td>
             <td data-label="Left" class="muted">{i.time_left ?? '—'}</td>
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
+            <td class="row-action">
+              <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
+                onclick={() => { deleteError = ''; deleting = i; }} />
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -54,6 +81,18 @@
   </div>
   {#if queue.total > queue.items.length}<p class="muted small">Showing the first {queue.items.length} of {queue.total} items.</p>{/if}
 {/if}
+
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete download">
+  <form onsubmit={confirmDelete}>
+    <p>Delete <strong class="qtitle">{deleting?.title}</strong> from {instance.name}'s queue?</p>
+    <p class="muted small">It is removed from {deleting?.download_client ?? 'the download client'} too, with its downloaded files. This can't be undone.</p>
+    {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (deleting = null)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete</button>
+    </div>
+  </form>
+</Modal>
 
 <style>
   .qhead { margin: 0.75rem 0 0.25rem; }

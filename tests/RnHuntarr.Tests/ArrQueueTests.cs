@@ -74,6 +74,22 @@ public sealed class ArrQueueTests : IAsyncLifetime
         Assert.Single(body["items"]!.AsArray());
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NoContent)] // already gone
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway)]
+    public async Task Deletes_an_item_from_the_queue_and_its_client(HttpStatusCode answer, HttpStatusCode expected)
+    {
+        var id = await Create("lidarr", new { api_url = "http://lidarr:8686", api_key = Key });
+        _app.Arr.Respond = (_, _) => Task.FromResult(Status(answer));
+
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/arr-queue/7");
+
+        Assert.Equal(expected, res.StatusCode);
+        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Delete
+            && r.Url == "http://lidarr:8686/api/v1/queue/7?removeFromClient=true&blocklist=false");
+    }
+
     [Fact]
     public async Task Missing_connection_unknown_instance_and_arr_errors_are_reported()
     {

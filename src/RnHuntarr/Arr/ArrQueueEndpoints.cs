@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
@@ -11,7 +12,7 @@ public sealed record ArrQueueItem(int Id, string Title, string? Status, string? 
 /// <summary><paramref name="Total"/> is the whole queue; <paramref name="Items"/> its first <see cref="ArrQueueEndpoints.PageSize"/>.</summary>
 public sealed record ArrQueueResult(int Total, List<ArrQueueItem> Items);
 
-/// <summary>QUEUE-01: an instance's download queue (<c>GET /api/{v}/queue</c>), for the Home card's Overview tab.</summary>
+/// <summary>QUEUE-01: an instance's download queue (<c>/api/{v}/queue</c>), listed and deleted from, for the Home card's Overview tab.</summary>
 public static class ArrQueueEndpoints
 {
     public const int PageSize = 50;
@@ -23,7 +24,17 @@ public static class ArrQueueEndpoints
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static void MapArrQueueEndpoints(this IEndpointRouteBuilder app) =>
+    public static void MapArrQueueEndpoints(this IEndpointRouteBuilder app)
+    {
+        // Removes the download from its client too, with its files. Not blocklisted, so the *arr may grab the release again.
+        app.MapDelete("/api/instances/{id:guid}/arr-queue/{itemId:int}", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, _) =>
+            {
+                try { await client.Delete($"queue/{itemId}?removeFromClient=true&blocklist=false", ct); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // already gone, e.g. just imported
+                return Results.NoContent();
+            }));
+
         app.MapGet("/api/instances/{id:guid}/arr-queue", async (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
         {
             if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.DeletedAt == null, ct) is not { } i)
@@ -45,6 +56,7 @@ public static class ArrQueueEndpoints
                 return Results.Json(new { error = ArrErrors.Describe(e, i.App) }, statusCode: StatusCodes.Status502BadGateway);
             }
         });
+    }
 
     /// <summary>The *arr's reasons, flattened: its error, then each status message (a title, e.g. the file, and its lines).</summary>
     private static List<string> Messages(QueueRecord r)

@@ -115,7 +115,7 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   upgrades, upcoming, queued).
 - Each card has tabs for history, missing, upgrades and the app's own logs. You can search, ignore or open any item
   from there.
-- See each app's download queue, with the reason when an import is stuck.
+- See each app's download queue, with the reason when an import is stuck, and delete items from it.
 - Quick buttons to open the app, its release calendar or library, run a cycle now, pause, or start an import.
 - Reorder and collapse the cards; your layout is remembered in the browser.
 - Works on phones: the layout reflows and long button rows scroll sideways.
