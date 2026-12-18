@@ -55,11 +55,15 @@
     })
     .catch(() => {});
 
-  // LPROF-01: Lidarr's quality profiles, once the instance is saved (reloaded after a save: the connection may have changed)
+  // LPROF-01: what has a quality profile, and the qualities that make its downloads large
+  const profileOf: Record<AppName, [string, string]> = {
+    sonarr: ['show', '2160p or Remux qualities'], radarr: ['movie', '2160p or Remux qualities'], lidarr: ['artist', 'lossless (FLAC) qualities'],
+  };
+  // The app's quality profiles, once the instance is saved (reloaded after a save: the connection may have changed)
   let profiles = $state<{ id: number; name: string }[] | null>(null);
   let profilesError = $state('');
   function loadProfiles() {
-    if (app !== 'lidarr' || !base.id || !base.api_url || !base.has_api_key) return;
+    if (!base.id || !base.api_url || !base.has_api_key) return;
     get<{ id: number; name: string }[]>(`/api/instances/${base.id}/quality-profiles`)
       .then((list) => { profiles = list; profilesError = ''; })
       .catch((e) => (profilesError = message(e)));
@@ -262,25 +266,23 @@
 
   <fieldset>
     <legend>Search settings</legend>
-    {#if app === 'lidarr'}
-      <div class="fields">
-        <div class="field">
-          <label for={`${cardId}-profile`}>
-            <span>Quality profile for searches <Help text="Lidarr picks releases by each artist's quality profile. Choose one here and every artist RnHuntarr searches is moved to it first, and stays on it in Lidarr. To avoid very large albums, choose a profile without lossless (FLAC) qualities. Music you already have is not changed." /></span>
-            <select id={`${cardId}-profile`} bind:value={() => draft.quality_profile_id ?? '', (v) => (draft.quality_profile_id = v || null)} disabled={!profiles && draft.quality_profile_id === null}>
-              <option value="">Each artist's own profile</option>
-              {#each profiles ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-              {#if draft.quality_profile_id !== null && !profiles?.some((p) => p.id === draft.quality_profile_id)}
-                <option value={draft.quality_profile_id}>Profile {draft.quality_profile_id}{profiles ? ' (no longer in Lidarr)' : ''}</option>
-              {/if}
-            </select>
-          </label>
-          {#if errors.quality_profile_id}<p class="error small">{errors.quality_profile_id[0]}</p>
-          {:else if profilesError}<p class="error small">Could not read Lidarr's profiles: {profilesError}</p>
-          {:else if !profiles}<p class="muted small">{isNew || !base.has_api_key ? 'Save the connection first to load the profiles.' : 'Loading…'}</p>{/if}
-        </div>
+    <div class="fields">
+      <div class="field">
+        <label for={`${cardId}-profile`}>
+          <span>Quality profile for searches <Help text={`${appTitles[app]} picks releases by each ${profileOf[app][0]}'s quality profile. Choose one here and every ${profileOf[app][0]} RnHuntarr searches is moved to it first, and stays on it in ${appTitles[app]}. To avoid very large downloads, choose a profile without ${profileOf[app][1]}. What you already have is not changed.`} /></span>
+          <select id={`${cardId}-profile`} bind:value={() => draft.quality_profile_id ?? '', (v) => (draft.quality_profile_id = v || null)} disabled={!profiles && draft.quality_profile_id === null}>
+            <option value="">Each {profileOf[app][0]}'s own profile</option>
+            {#each profiles ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+            {#if draft.quality_profile_id !== null && !profiles?.some((p) => p.id === draft.quality_profile_id)}
+              <option value={draft.quality_profile_id}>Profile {draft.quality_profile_id}{profiles ? ` (no longer in ${appTitles[app]})` : ''}</option>
+            {/if}
+          </select>
+        </label>
+        {#if errors.quality_profile_id}<p class="error small">{errors.quality_profile_id[0]}</p>
+        {:else if profilesError}<p class="error small">Could not read {appTitles[app]}'s profiles: {profilesError}</p>
+        {:else if !profiles}<p class="muted small">{isNew || !base.has_api_key ? 'Save the connection first to load the profiles.' : 'Loading…'}</p>{/if}
       </div>
-    {/if}
+    </div>
     <SearchFields {fields} bind:value={draft} errors={{ ...local, ...errors }} idPrefix={cardId} />
   </fieldset>
 

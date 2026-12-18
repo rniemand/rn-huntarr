@@ -27,7 +27,7 @@ export interface Instance extends SearchSettings {
   paused: boolean;
   cap_override: number | null;
   import_path: string | null; // IMPORT-01
-  quality_profile_id: number | null; // LPROF-01 (Lidarr)
+  quality_profile_id: number | null; // LPROF-01
   primary: boolean; // HOME-01: shown on Home; set via POST .../primary
 }
 
@@ -135,7 +135,7 @@ export interface InstanceStatus {
   next_cycle_at: string | null;
   import_path: string | null;
   primary: boolean; // HOME-01
-  quality_profile_id: number | null; // LPROF-01 (Lidarr)
+  quality_profile_id: number | null; // LPROF-01
 }
 
 /** A new, unsaved instance (the server fills in nothing until it is saved). */

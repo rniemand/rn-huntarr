@@ -67,6 +67,32 @@ public sealed class RadarrStrategyTests : IDisposable
         Assert.Equal(["movie:2", "movie:3"], db.SearchedEntities.AsEnumerable().Select(s => $"{s.EntityType}:{s.EntityKey}").Order());
     }
 
+    [Fact] // LPROF-01
+    public async Task Each_movie_on_another_profile_is_moved_to_the_chosen_one_before_its_search()
+    {
+        _fixtures["qualityprofile"] = """[{"id": 4, "name": "HD"}, {"id": 9, "name": "Small"}]""";
+        _fixtures["movie/editor"] = "[]";
+        _h.Instance.QualityProfileId = 9;
+        EditMovie("wanted/missing", 3, m => m["qualityProfileId"] = 9); // already on it
+        await Missing();
+
+        Assert.Equal([2, 3], SearchedIds);
+        var sent = _h.Arr.Requests.ToList();
+        var move = sent.FindIndex(r => r.Method == HttpMethod.Put);
+        Assert.Equal("""{"movieIds":[2],"qualityProfileId":9}""", Assert.Single(sent, r => r.Method == HttpMethod.Put).Body);
+        Assert.InRange(move, 0, sent.FindIndex(r => r.Url.EndsWith("/command") && r.Body!.Contains("[2]")) - 1);
+    }
+
+    [Fact] // LPROF-01
+    public async Task No_movie_is_moved_when_the_hourly_cap_is_used_up()
+    {
+        _fixtures["movie/editor"] = "[]";
+        (_h.Instance.QualityProfileId, _h.Instance.HourlyCap) = (1, 1); // the recorded profiles include 1
+        await Missing();
+        Assert.Single(_h.Commands);
+        Assert.Single(_h.Arr.Requests, r => r.Method == HttpMethod.Put);
+    }
+
     [Fact]
     public async Task Missing_samples_missing_count()
     {

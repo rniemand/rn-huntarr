@@ -569,9 +569,28 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, search.StatusCode);
         Assert.Equal([HttpMethod.Put, HttpMethod.Post], _app.Arr.Requests.Where(r => r.Method != HttpMethod.Get).Select(r => r.Method));
         Assert.Equal("""{"artistIds":[2],"qualityProfileId":7}""", _app.Arr.Requests.Single(r => r.Method == HttpMethod.Put).Body);
+    }
 
-        using var sonarr = await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}", new { quality_profile_id = 7 });
-        Assert.Equal(HttpStatusCode.BadRequest, sonarr.StatusCode);
+    [Theory] // LPROF-01
+    [InlineData("sonarr", "episodes/101", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
+    [InlineData("radarr", "movies/1", "movie/editor", """{"movieIds":[1],"qualityProfileId":9}""")]
+    public async Task A_search_first_moves_its_show_or_movie_to_the_chosen_quality_profile(string app, string item, string editor, string body)
+    {
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "qualityprofile" ? Task.FromResult(Json("""[{"id": 4, "name": "HD"}, {"id": 9, "name": "Small"}]"""))
+            : path == "episode/101" ? Task.FromResult(Json("""{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "monitored": true}"""))
+            : path == editor ? Task.FromResult(Json("[]")) : old(path, ct);
+        var id = await Create(app);
+        Assert.Equal(HttpStatusCode.OK, (await Get($"/api/instances/{id}/quality-profiles")).Item1);
+        using var saved = await _http.PutAsJsonAsync($"/api/instances/{id}", new { quality_profile_id = 9 });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var search = await _http.PostAsync($"/api/instances/{id}/{item}/search", null);
+        Assert.Equal(HttpStatusCode.NoContent, search.StatusCode);
+        var sent = _app.Arr.Requests.Where(r => r.Method != HttpMethod.Get).ToList();
+        Assert.Equal([HttpMethod.Put, HttpMethod.Post], sent.Select(r => r.Method));
+        Assert.EndsWith(editor, sent[0].Url);
+        Assert.Equal(body, sent[0].Body);
     }
 
     [Fact]

@@ -564,8 +564,13 @@ public static partial class LibraryEndpoints
         // A manual search: not counted against the hourly cap and not written to History, like a search started in Sonarr.
         app.MapPost("/api/instances/{id:guid}/episodes/{episodeId:int}/search", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
+                if (instance.QualityProfileId is not null)
+                {
+                    var episode = await client.Get<SonarrStrategy.Episode>($"episode/{episodeId}", ct);
+                    await SearchProfile.Apply(client, instance, SonarrStrategy.Profile(await client.Get<SonarrStrategy.Series>($"series/{episode.SeriesId}", ct)), ct);
+                }
                 return await Search(client, new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
             }));
 
@@ -835,14 +840,16 @@ public static partial class LibraryEndpoints
 
         app.MapPost("/api/instances/{id:guid}/movies/{movieId:int}/search", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
+                if (instance.QualityProfileId is not null)
+                    await SearchProfile.Apply(client, instance, [(movieId, (await client.Get<RadarrStrategy.Movie>($"movie/{movieId}", ct)).QualityProfileId)], ct);
                 return await Search(client, new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
             }));
 
-        // LPROF-01: the profiles the Lidarr page offers.
+        // LPROF-01: the profiles the app's page offers.
         app.MapGet("/api/instances/{id:guid}/quality-profiles", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<List<RadarrProfile>>("qualityprofile", ct))));
+            With(null, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<List<RadarrProfile>>("qualityprofile", ct))));
 
         // LIB-13: the same for a Lidarr album: delete all its track files (the album stays), and search for it.
         app.MapDelete("/api/instances/{id:guid}/albums/{albumId:int}/files", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
@@ -861,7 +868,7 @@ public static partial class LibraryEndpoints
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 if (instance.QualityProfileId is not null)
-                    await LidarrStrategy.UseProfile(client, instance, [(await client.Get<LidarrStrategy.Album>($"album/{albumId}", ct)).Artist], ct);
+                    await SearchProfile.Apply(client, instance, LidarrStrategy.Profiles([(await client.Get<LidarrStrategy.Album>($"album/{albumId}", ct)).Artist]), ct);
                 return await Search(client, new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
             }));
 

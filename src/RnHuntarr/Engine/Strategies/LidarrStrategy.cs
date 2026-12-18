@@ -34,8 +34,7 @@ public sealed class LidarrStrategy : IHuntStrategy
             if (!first) await Task.Delay(ArtistGap, hunt.Clock, ct);
             first = false;
             var list = artist.ToList();
-            if (!hunt.CanSendCommand()) return;
-            await UseProfile(hunt.Client, hunt.Instance, [list[0].Artist], ct);
+            await SearchProfile.Apply(hunt, Profiles([list[0].Artist]), ct);
             var name = list[0].Artist?.ArtistName ?? $"Artist {artist.Key}";
             // STAT-01: hunted grows by the albums this search covers.
             if (!await hunt.Search(HuntOperation.Missing, new { name = "ArtistSearch", artistId = artist.Key }, list.Count,
@@ -76,26 +75,15 @@ public sealed class LidarrStrategy : IHuntStrategy
     private static async Task SearchAlbums(HuntContext hunt, HuntOperation op, List<Album> albums, CancellationToken ct)
     {
         if (albums.Count == 0) return;
-        if (hunt.CanSendCommand()) await UseProfile(hunt.Client, hunt.Instance, albums.Select(a => a.Artist), ct);
+        await SearchProfile.Apply(hunt, Profiles(albums.Select(a => a.Artist)), ct);
         await hunt.Search(op, new { name = "AlbumSearch", albumIds = albums.Select(a => a.Id).ToArray() }, albums.Count,
             albums.Select(AlbumKey).ToList(),
             albums.Select(a => new HistoryItem(Name(a), AlbumKey(a), Link(a.Artist), Library(a))).ToList(),
             wait: false, ct);
     }
 
-    /// <summary>
-    /// LPROF-01: Lidarr judges every release by its artist's quality profile and a search can't name another, so the artists
-    /// about to be searched are moved to the instance's chosen profile first. They keep it: the import checks it too.
-    /// </summary>
-    public static async Task UseProfile(ArrClient client, Instance instance, IEnumerable<Artist?> artists, CancellationToken ct)
-    {
-        if (instance.QualityProfileId is not { } profile) return;
-        var ids = artists.OfType<Artist>().Where(a => a.QualityProfileId != profile).Select(a => a.Id).Distinct().ToArray();
-        if (ids.Length == 0) return;
-        // Searching anyway would download at the quality the user wanted to avoid, so a deleted profile stops the search.
-        if ((await client.Get<List<RadarrProfile>>("qualityprofile", ct)).All(p => p.Id != profile)) throw new MissingQualityProfile();
-        await client.Put("artist/editor", new { artistIds = ids, qualityProfileId = profile }, ct);
-    }
+    /// <summary>LPROF-01: the artists to move to the chosen profile.</summary>
+    public static IEnumerable<(int, int)> Profiles(IEnumerable<Artist?> artists) => artists.OfType<Artist>().Select(a => (a.Id, a.QualityProfileId));
 
     private static bool Monitored(Album a) => a.Monitored && a.Artist?.Monitored != false; // HUNT-21
 
@@ -131,6 +119,3 @@ public sealed class LidarrStrategy : IHuntStrategy
 
     public sealed record Artist(int Id, string? ArtistName, bool Monitored, string? ForeignArtistId = null, int QualityProfileId = 0);
 }
-
-/// <summary>LPROF-01: the chosen quality profile is gone from Lidarr.</summary>
-public sealed class MissingQualityProfile() : Exception("The quality profile chosen for searches is no longer in Lidarr. Pick another one on the Lidarr page.");

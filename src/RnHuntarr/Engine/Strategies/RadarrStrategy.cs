@@ -132,6 +132,7 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
     {
         foreach (var m in movies)
         {
+            await SearchProfile.Apply(hunt, [(m.Id, m.QualityProfileId)], ct);
             if (!await hunt.Search(op, new { name = "MoviesSearch", movieIds = new[] { m.Id } }, 1, [Key(m)],
                     [new HistoryItem(Name(m), Key(m), Link(m))], wait: false, ct))
                 return;

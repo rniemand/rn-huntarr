@@ -95,6 +95,32 @@ public sealed class SonarrStrategyTests : IDisposable
         Assert.Equal(7, db.SearchedEntities.Count());
     }
 
+    [Theory] // LPROF-01
+    [InlineData("episodes")]
+    [InlineData("season_packs")]
+    [InlineData("shows")]
+    public async Task A_show_on_another_profile_is_moved_to_the_chosen_one_before_its_search(string mode)
+    {
+        var episode = _lists["wanted/missing"][0];
+        _lists["wanted/missing"] = [episode];
+        MoveToSeries(episode, 5, "Firefly");
+        episode["series"]!["qualityProfileId"] = 1;
+        _h.Route = path => path switch
+        {
+            "qualityprofile" => Json("""[{"id": 1, "name": "Any"}, {"id": 7, "name": "Small"}]"""),
+            "series/editor" => Json("[]"),
+            "series" => Json(new JsonArray(episode["series"]!.DeepClone()).ToJsonString()),
+            "episode?seriesId=5" => Json(new JsonArray(episode.DeepClone()).ToJsonString()),
+            _ => Serve(path),
+        };
+        (_h.Instance.MissingMode, _h.Instance.QualityProfileId) = (mode, 7);
+        await Missing();
+
+        var sent = _h.Arr.Requests.Where(r => r.Method != HttpMethod.Get).ToList();
+        Assert.Equal([HttpMethod.Put, HttpMethod.Post], sent.Select(r => r.Method)); // moved, then searched
+        Assert.Equal("""{"seriesIds":[5],"qualityProfileId":7}""", sent[0].Body);
+    }
+
     [Fact]
     public async Task Missing_samples_missing_count_from_the_page()
     {

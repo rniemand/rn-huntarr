@@ -33,6 +33,8 @@
   getLatest<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
     .then((d) => {
       [configured, movies, profiles, folders] = [d.configured ?? true, d.movies ?? d.shows ?? [], d.profiles, d.root_folders];
+      // LPROF-01: the profile chosen for searches comes first
+      if (profiles.some((p) => p.id === instance.quality_profile_id)) profile = instance.quality_profile_id!;
       if (!profiles.some((p) => p.id === profile)) profile = profiles[0]?.id ?? 0;
       if (!folders.includes(folder)) folder = folders[0] ?? '';
     })

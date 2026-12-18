@@ -96,10 +96,14 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             var command = new { name = "EpisodeSearch", episodeIds = missing.Select(e => e.Id).ToArray() };
             List<HistoryItem> history = [.. missing.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series), Library(e))),
                 new($"{show.Title} - Complete Series ({missing.Count} episodes)", SeriesKey(show), Link(show))];
+            await SearchProfile.Apply(hunt, Profile(show), ct);
             if (!await hunt.Search(HuntOperation.Missing, command, missing.Count, [SeriesKey(show), .. missing.Select(Key)], history, wait: true, ct))
                 return;
         }
     }
+
+    /// <summary>LPROF-01: the show to move to the chosen profile.</summary>
+    public static (int, int)[] Profile(Series? s) => s is null ? [] : [(s.Id, s.QualityProfileId)];
 
     private static string SeriesKey(Series s) => $"series:{s.Id}";
 
@@ -167,6 +171,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         {
             var episodes = series.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
             var command = new { name = "EpisodeSearch", episodeIds = episodes.Select(e => e.Id).ToArray() };
+            await SearchProfile.Apply(hunt, Profile(episodes[0].Series), ct);
             if (!await hunt.Search(op, command, episodes.Count, episodes.Select(Key).ToList(),
                     episodes.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series), Library(e))).ToList(), wait: true, ct))
                 return;
@@ -174,11 +179,12 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     }
 
     /// <summary>One SeasonSearch; records the season key and every episode, one history entry for the season.</summary>
-    private static Task<bool> SearchSeason(HuntContext hunt, HuntOperation op, Season season, string name, CancellationToken ct)
+    private static async Task<bool> SearchSeason(HuntContext hunt, HuntOperation op, Season season, string name, CancellationToken ct)
     {
         var first = season.Episodes[0];
         var command = new { name = "SeasonSearch", seriesId = first.SeriesId, seasonNumber = first.SeasonNumber };
-        return hunt.Search(op, command, season.Episodes.Count, [season.Key, .. season.Episodes.Select(Key)],
+        await SearchProfile.Apply(hunt, Profile(first.Series), ct);
+        return await hunt.Search(op, command, season.Episodes.Count, [season.Key, .. season.Episodes.Select(Key)],
             [new HistoryItem(name, season.Key, Link(first.Series))], wait: true, ct);
     }
 
@@ -231,5 +237,5 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored,
         Series? Series, bool HasFile = false, SonarrEpisodeFile? EpisodeFile = null); // EpisodeFile: with includeEpisodeFile=true
 
-    public sealed record Series(int Id, string? Title, bool Monitored, string? TitleSlug = null);
+    public sealed record Series(int Id, string? Title, bool Monitored, string? TitleSlug = null, int QualityProfileId = 0);
 }
