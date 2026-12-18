@@ -323,14 +323,19 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 /* HOME-03: a tab's numbers as tiles, above the app's card */
 .numbers { margin-bottom: 1rem; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.5rem; margin: 0; }
-.summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-left: 3px solid var(--stripe, var(--accent)); border-radius: var(--radius); background: var(--panel); }
 .summary > div.off { opacity: 0.6; }
 .summary dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .summary dd { margin: 0.1rem 0 0; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .summary dd .badge { margin-left: 0.4rem; vertical-align: middle; font-size: 0.7rem; }
 .summary dd.sub { font-size: 0.72rem; font-weight: normal; margin: 0; }
-.summary .wanted { border-left: 3px solid var(--warning); }
-.summary .upgrades { border-left: 3px solid var(--upgrade); }
+/* each tile's color bar; the accent unless it says otherwise */
+.summary .good { --stripe: var(--good); }
+.summary .warn { --stripe: var(--warning); }
+.summary .bad { --stripe: var(--error); }
+.summary .upgrades { --stripe: var(--upgrade); }
+.summary .upcoming { --stripe: color-mix(in srgb, var(--accent) 50%, var(--good)); }
+.summary .quiet { --stripe: var(--muted); }
 .numbers .group { margin: 0 0 0.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .numbers .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; } /* heading and tiles on one row */
 .numbers .line .group { margin: 0; }

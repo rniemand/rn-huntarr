@@ -5,6 +5,7 @@
     library?: string | null; // the app's media browser in RnHuntarr, opened from the tile's corner
     dim?: boolean; // not configured
     problem?: { tone: 'warn' | 'bad'; text: string } | null; // HOME-05: its download queue needs a look
+    missing?: number; // HOME-06: wanted items not downloaded yet: a yellow underline
     href?: string | null; // HOME-04: the app's own web page, opened in a new tab from the tile's corner
   }
 </script>
@@ -17,7 +18,7 @@
   let { tabs, active = $bindable() }: { tabs: HomeTab<T>[]; active: T } = $props();
 
   // what the tile says, read out as its name
-  const spoken = (t: HomeTab<T>) => [t.label, t.status, t.problem?.text].filter(Boolean).join(', ');
+  const spoken = (t: HomeTab<T>) => [t.label, t.status, t.missing ? `${t.missing.toLocaleString()} missing` : '', t.problem?.text].filter(Boolean).join(', ');
 
   function key(e: KeyboardEvent) {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -33,7 +34,7 @@
   {#each tabs as t (t.id)}
     <div class="tile" role="presentation">
     <button type="button" role="tab" id={`home-tab-${t.id}`} aria-controls={`home-panel-${t.id}`} aria-selected={active === t.id}
-      tabindex={active === t.id ? 0 : -1} aria-label={spoken(t)} class:dim={t.dim} class:linked={!!t.href || !!t.library} class:linked2={!!t.href && !!t.library} onclick={() => (active = t.id)} onkeydown={key}>
+      tabindex={active === t.id ? 0 : -1} aria-label={spoken(t)} class:dim={t.dim} class:missing={!!t.missing} class:linked={!!t.href || !!t.library} class:linked2={!!t.href && !!t.library} onclick={() => (active = t.id)} onkeydown={key}>
       <span class="glyph">
         <span class="icon" aria-hidden="true" style:mask-image={`url("${t.icon}")`}></span>
         {#if t.tone}<span class="dot {t.tone}" title={t.status}></span>{/if}
@@ -66,6 +67,7 @@
     transition: color var(--ease), border-color var(--ease), background var(--ease);
   }
   @media not ((hover: none) and (pointer: coarse)) { [role='tab']:hover { color: var(--text); border-color: var(--border-strong); background: var(--hover); } }
+  .missing { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--warning) 65%, transparent); } /* the selected tile's own underline wins */
   [role='tab'][aria-selected='true'] {
     color: var(--text); border-color: color-mix(in srgb, var(--accent) 60%, transparent);
     background: color-mix(in srgb, var(--accent) 14%, var(--panel)); box-shadow: inset 0 -2px 0 var(--accent);

@@ -264,7 +264,7 @@
     const [status, tone] = connection(i);
     const worst = library[i.instance_id]?.queue_problem;
     const problem = worst ? { tone: worst === 'error' ? 'bad' as const : 'warn' as const, text: `Download queue has ${worst === 'error' ? 'errors' : 'warnings'}` } : null;
-    return [{ ...base, problem, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
+    return [{ ...base, problem, missing: library[i.instance_id]?.missing ?? 0, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
   }));
   // the saved tab, or the first while it isn't there (yet)
   const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);
@@ -308,7 +308,7 @@
               {#each profilarr.arrs as a (a.name)}
                 {@const sync = arrSync(a)}
                 {@const synced = lastSync(a)}
-                <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
+                <div class={sync ? syncTones[sync] : ''} title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
                   <dt>{a.name}</dt>
                   <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
                   <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{sync ? (synced ? `synced ${syncedAt(synced)}` : 'never synced') : 'quality profiles'}</dd>
@@ -360,8 +360,8 @@
           <div class="numbers">
             <dl class="summary" aria-label="Prowlarr indexers">
               <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
-              <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
-              <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
+              <div class="good" title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
+              <div class="quiet" title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
             </dl>
           </div>
         {/if}
@@ -380,22 +380,22 @@
     {#if i}
       {@const lib = library[i.instance_id]}
       {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
-      <div class="card app-card tab-card">
-        <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
-          counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
-      </div>
       <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
       <div class="numbers">
         <dl class="summary" aria-label={`${i.name} in numbers`}>
           <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt>Hunted</dt><dd>{count(counts.hunted)}</dd></div>
-          <div title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt>Upgraded</dt><dd>{count(counts.upgraded)}</dd></div>
+          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt>Upgraded</dt><dd>{count(counts.upgraded)}</dd></div>
           {#if lib}
-            <div class="wanted" title={`Monitored ${units[app]} not downloaded yet`}><dt>Wanted</dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
+            <div class="warn" title={`Monitored ${units[app]} not downloaded yet`}><dt>Wanted</dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
             <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>
-            <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Upcoming</dt><dd>{count(lib.upcoming)}</dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
-            <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
+            <div class="upcoming" title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Upcoming</dt><dd>{count(lib.upcoming)}</dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
+            <div class="quiet" title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
           {/if}
         </dl>
+      </div>
+      <div class="card app-card tab-card">
+        <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
+          counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
       </div>
     {/if}
     <section class="card app-card">

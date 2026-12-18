@@ -9,7 +9,7 @@
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
-  // `children` is the Home card's header: with it, the tabs get their own card and it heads the one below, with `numbers` (the tiles) between.
+  // `children` is the Home card's header: with it, the tabs get their own card and it heads the one below, with `numbers` (the tiles) above both.
   // PSRCH-11: `track` is a missing track ("artist title") to search for at once, in Prowlarr's Audio category. Its choices are
   // saved apart from the main search's, so neither changes the other.
   let { sab, children, numbers, track }: { sab: SabInstance; children?: Snippet; numbers?: Snippet; track?: string } = $props();
@@ -327,8 +327,8 @@
 {/snippet}
 
 {#if children}
-  <div class="card app-card tab-card">{@render strip()}</div>
   {@render numbers?.()}
+  <div class="card app-card tab-card">{@render strip()}</div>
   <section class="card app-card">
     {@render children()}
     {@render panels()}
