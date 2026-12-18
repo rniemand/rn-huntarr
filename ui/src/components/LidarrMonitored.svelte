@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { post, put, message } from '../lib/api';
   import { Cached } from '../lib/cache.svelte';
@@ -30,7 +31,9 @@
   let pageSize = $state(sizes.includes(Number(localStorage.getItem(sizeKey))) ? Number(localStorage.getItem(sizeKey)) : 25);
   let sort = $state<Column>(untrack(() => (recent ? 'added' : 'artist')));
   let desc = $state(untrack(() => recent));
-  let filter = $state('');
+  const param = untrack(() => `lidarr-${recent ? 'recent' : 'monitored'}`); // UI-28
+  let filter = $state(urlParam(param) ?? '');
+  $effect(() => setUrlParam(param, filter.trim()));
   let page = $state(1);
   const text = (a: string | null | undefined) => (a ?? '').toLocaleLowerCase();
   const done = (a: Row) => (a.statistics?.track_count ? a.statistics.track_file_count / a.statistics.track_count : -1);

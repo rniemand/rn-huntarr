@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -34,7 +35,9 @@
   const savedView = (() => {
     try { return JSON.parse(localStorage.getItem(viewKey) ?? 'null') as { search?: unknown; sort?: unknown; desc?: unknown } | null; } catch { return null; }
   })();
-  let search = $state(typeof savedView?.search === 'string' ? savedView.search : '');
+  const param = untrack(() => `${app}-${list}`); // UI-28: e.g. ?sonarr-missing=…
+  let search = $state(urlParam(param) ?? (typeof savedView?.search === 'string' ? savedView.search : ''));
+  $effect(() => setUrlParam(param, search.trim()));
   type Column = 'name' | 'date' | 'quality' | 'searches';
   let sort = $state<Column>(savedView?.sort === 'date' || savedView?.sort === 'quality' || savedView?.sort === 'searches' ? savedView.sort : 'name');
   let desc = $state(savedView?.desc === true);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import type { SabHistoryItem, SabHistoryResult, SabInstance } from '../lib/sabnzbd';
@@ -23,10 +24,19 @@
   const savedFilters = (() => {
     try { return JSON.parse(localStorage.getItem(filtersKey) ?? 'null') as Partial<Filters> | null; } catch { return null; }
   })();
-  let filters = $state<Filters>({
-    search: typeof savedFilters?.search === 'string' ? savedFilters.search : '',
-    category: typeof savedFilters?.category === 'string' ? savedFilters.category : '',
-    failed: savedFilters?.failed === true,
+  // UI-28: filters in the address (sab-q, sab-category, sab-failed) win over the remembered ones
+  const inUrl = ['sab-q', 'sab-category', 'sab-failed'].some((p) => urlParam(p) !== null);
+  let filters = $state<Filters>(inUrl
+    ? { search: urlParam('sab-q') ?? '', category: urlParam('sab-category') ?? '', failed: urlParam('sab-failed') === '1' }
+    : {
+      search: typeof savedFilters?.search === 'string' ? savedFilters.search : '',
+      category: typeof savedFilters?.category === 'string' ? savedFilters.category : '',
+      failed: savedFilters?.failed === true,
+    });
+  $effect(() => {
+    setUrlParam('sab-q', filters.search.trim());
+    setUrlParam('sab-category', filters.category);
+    setUrlParam('sab-failed', filters.failed ? 1 : null);
   });
   $effect(() => localStorage.setItem(filtersKey, JSON.stringify(filters)));
   const filtered = $derived(filters.search.trim() !== '' || filters.category !== '' || filters.failed);

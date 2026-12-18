@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
@@ -36,7 +37,8 @@
     })
     .catch((e) => (error = message(e)));
 
-  let search = $state('');
+  let search = $state(urlParam('lidarr-discover') ?? ''); // UI-28
+  $effect(() => setUrlParam('lidarr-discover', search.trim()));
   let page = $state(1);
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
