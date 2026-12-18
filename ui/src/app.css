@@ -180,12 +180,11 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar a.item { display: flex; align-items: center; gap: 0.5rem; }
 .sidebar a.item .count { margin-left: auto; color: var(--accent); } /* ENC-07: the encoder queue count */
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */
-.sidebar .nav-search { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; min-height: 0; padding: 0.4rem 0.6rem; background: none; border: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; }
-@media not ((hover: none) and (pointer: coarse)) { .sidebar .nav-search:hover { background: var(--panel-2); } }
-.sidebar .nav-search kbd { margin-left: auto; font-family: inherit; }
 /* Bootstrap Icons via lib/icons.ts; the URL is set as mask-image inline. */
 .icon { display: inline-block; flex: none; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; }
-.sidebar .brand { font-weight: 700; font-size: 1.1rem; margin-bottom: 0.75rem; }
+.sidebar .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.75rem; }
+.sidebar .brand { font-weight: 700; font-size: 1.1rem; }
+.sidebar .brand-row .icon-btn { width: 1.6rem; height: 1.6rem; }
 .sidebar .group { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 0.6rem 0.6rem 0.1rem; }
 /* UI-16: the Apps heading as a fold toggle (desktop), looking like the plain heading plus a chevron */
 .sidebar button.group-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 0; margin: 0; border: none;
@@ -204,6 +203,8 @@ tbody tr:last-child td { border-bottom: none; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .theme:hover { color: var(--text); background: var(--panel-2); } }
 .sidebar .user { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .sidebar .user .icon-btn { width: 1.6rem; height: 1.6rem; }
+.sidebar .username { color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .username:hover, .sidebar .username.active { color: var(--text); text-decoration: underline; }
 .sidebar .footer { margin-top: auto; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem; border-top: 1px solid var(--border); }
 .content { padding: 1.5rem calc(1.5rem + env(safe-area-inset-right)) calc(1.5rem + env(safe-area-inset-bottom)) 1.5rem; min-width: 0; }
 .topbar, .scrim { display: none; }
@@ -212,7 +213,6 @@ tbody tr:last-child td { border-bottom: none; }
   .shell { display: block; }
   .topbar { display: flex; align-items: center; gap: 0.75rem; padding: calc(0.5rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) 0.5rem calc(1rem + env(safe-area-inset-left)); background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 2; }
   .topbar .brand { font-weight: 700; margin-right: auto; } /* the Home and search buttons sit at the right */
-  .sidebar .nav-search kbd { display: none; } /* phones have no Ctrl+Space */
   .menu { min-height: 2rem; padding: 0 0.6rem; }
   .sidebar { position: fixed; left: 0; top: 0; width: 16rem; z-index: 4; transform: translateX(-100%); transition: transform 0.15s; }
   .sidebar.open { transform: none; }
@@ -403,9 +403,9 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   input:not([type='checkbox'], [type='radio']), select, textarea { font-size: 16px; } /* MOB-15: under 16 px iOS Safari zooms in on focus */
   .icon-btn:not(:has(.icon-text)) { width: 44px; }
   .icon-btn { height: 44px; }
-  .icon-btn.plain, .cap .icon-btn, :is(td, [role='tabpanel']) .icon-btn, .sidebar :is(.user, .app-row) .icon-btn { height: 40px; }
+  .icon-btn.plain, .cap .icon-btn, :is(td, [role='tabpanel']) .icon-btn, .sidebar :is(.user, .app-row, .brand-row) .icon-btn { height: 40px; }
   .icon-btn.plain:not(:has(.icon-text)), .cap .icon-btn:not(:has(.icon-text)), :is(td, [role='tabpanel']) .icon-btn:not(:has(.icon-text)),
-    .sidebar :is(.user, .app-row) .icon-btn { width: 40px; }
+    .sidebar :is(.user, .app-row, .brand-row) .icon-btn { width: 40px; }
   .sidebar .app-row.linked a.sub { min-height: 44px; padding-right: 3.6rem; }
   .icon-row.tight { gap: 0.35rem; }
   .menu { min-height: 44px; min-width: 44px; }

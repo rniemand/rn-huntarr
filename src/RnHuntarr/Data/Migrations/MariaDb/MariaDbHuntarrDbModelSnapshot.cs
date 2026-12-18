@@ -1212,6 +1212,43 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.TrackRating", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("RatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("rated_at");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int")
+                        .HasColumnName("rating");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("int")
+                        .HasColumnName("track_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
+                        .IsUnique();
+
+                    b.ToTable("track_ratings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.User", b =>
                 {
                     b.Property<int>("Id")

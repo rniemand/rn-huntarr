@@ -16,6 +16,9 @@
   import * as icons from '../lib/icons';
   import { playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
   import Lyrics from './Lyrics.svelte';
+  import { toSaved } from '../lib/savedTracks';
+  import { playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
+  import { loadRatings, ratingOf, rate } from '../lib/ratings.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
   // shares the app's player state; the music keeps playing in the RnHuntarr tab. Plain buttons with titles: the app's
@@ -27,6 +30,30 @@
   const percent = $derived(ctl.duration ? Math.min(100, (ctl.time / ctl.duration) * 100) : 0);
   const liked = $derived(track ? isLiked(track) : false);
   const like = () => track && toggleLike(track).catch((e) => (player.error = message(e)));
+
+  // PLAY-16: the volume and Add to playlist open small panels over the player, so they take no room until wanted.
+  let pop = $state<'volume' | 'playlist' | null>(null);
+  let note = $state<{ ok: boolean; text: string } | null>(null);
+  function toggle(which: 'volume' | 'playlist') {
+    pop = pop === which ? null : which;
+    note = null;
+    if (pop === 'playlist') loadPlaylists();
+  }
+  async function addTo(p: { id: number; name: string }) {
+    const song = track && toSaved(track);
+    if (!song) return;
+    try {
+      note = { ok: true, text: await addToPlaylist(p, [song]) };
+      pop = null;
+    } catch (e) {
+      note = { ok: false, text: message(e) };
+    }
+  }
+
+  // RATE-01: 1–5 stars over the cover; clicking the current rating clears it.
+  loadRatings();
+  const rating = $derived(track ? ratingOf(track) : 0);
+  const setRating = (n: number) => track && rate(track, n === rating ? 0 : n).catch((e) => (player.error = message(e)));
 
   // LYR-02: the expander grows the window (browsers allow that only from a click in it) and shows the lyrics under the song.
   const lyrics = $derived(playingLyrics(track));
@@ -51,8 +78,22 @@
 {/snippet}
 
 {#if track}
-  <main class="mini" class:open>
-    {#if track.cover}<img class="art" src={track.cover} alt="" />{:else}<span class="art blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+  <main class="mini" class:open onkeydown={(e) => e.key === 'Escape' && (pop = null)}
+    onclick={(e) => { if (pop && !(e.target as Element).closest('.pop, .toggle')) pop = null; }}>
+    <div class="art" class:blank={!track.cover}>
+      {#if track.cover}<img src={track.cover} alt="" />{:else}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons.music}")`}></span>{/if}
+      {#if track.trackId != null}
+        <div class="stars" class:rated={rating > 0} role="group" aria-label={rating ? `Rated ${rating} of 5` : 'Not rated'}>
+          {#each [1, 2, 3, 4, 5] as n (n)}
+            <button type="button" class:on={n <= rating} title={n === rating ? 'Clear the rating' : `Rate ${n} of 5`}
+              aria-label={n === rating ? 'Clear the rating' : `Rate ${n} of 5`} aria-pressed={n === rating} onclick={() => setRating(n)}>
+              <span class="icon" aria-hidden="true" style:mask-image={`url("${n <= rating ? icons.starFill : icons.star}")`}></span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
     <div class="body">
       <div class="what">
         <strong title={track.title}>{track.title}</strong>
@@ -71,6 +112,21 @@
         {#if track.trackId != null}
           {@render button(liked ? icons.liked : icons.like, `${liked ? 'Unlike' : 'Like'} ${track.title}`, like, false, liked ? 'on' : '')}
         {/if}
+        {#if track.trackId != null}
+          {@render button(icons.playlistAdd, `Add ${track.title} to a playlist`, () => toggle('playlist'), false, pop === 'playlist' ? 'toggle active' : 'toggle')}
+        {/if}
+        <span class="volume-wrap">
+          {@render button(ctl.muted || ctl.volume === 0 ? icons.volumeMute : icons.volume, 'Volume', () => toggle('volume'), false,
+            pop === 'volume' ? 'toggle active' : 'toggle')}
+          {#if pop === 'volume'}
+            <div class="pop volume">
+              {@render button(ctl.muted || ctl.volume === 0 ? icons.volumeMute : icons.volume, ctl.muted ? 'Unmute' : 'Mute', () => (ctl.muted = !ctl.muted))}
+              <!-- svelte-ignore a11y_autofocus -->
+              <input type="range" min="0" max="1" step="0.01" value={ctl.muted ? 0 : ctl.volume} aria-label="Volume" autofocus
+                style:--p={`${(ctl.muted ? 0 : ctl.volume) * 100}%`} oninput={(e) => { ctl.volume = Number(e.currentTarget.value); ctl.muted = false; }} />
+            </div>
+          {/if}
+        </span>
         {#if open && lyrics.length}
           {@render button(icons.refresh, 'Wrong lyrics? Search for others', () => replaceLyrics(track, ctl.duration), searchingLyrics())}
         {/if}
@@ -85,13 +141,23 @@
           oninput={(e) => ctl.seek(Number(e.currentTarget.value))} />
         <span>{clock(ctl.duration)}</span>
       </div>
-      <div class="seek volume">
-        {@render button(ctl.muted || ctl.volume === 0 ? icons.volumeMute : icons.volume, ctl.muted ? 'Unmute' : 'Mute', () => (ctl.muted = !ctl.muted))}
-        <input type="range" min="0" max="1" step="0.01" value={ctl.muted ? 0 : ctl.volume} aria-label="Volume" style:--p={`${(ctl.muted ? 0 : ctl.volume) * 100}%`}
-          oninput={(e) => { ctl.volume = Number(e.currentTarget.value); ctl.muted = false; }} />
-      </div>
-      {#if player.error}<p class="error" role="alert">{player.error}</p>{/if}
+      {#if player.error}<p class="error" role="alert">{player.error}</p>{:else if note}<p class="note" class:error={!note.ok} role="status">{note.text}</p>{/if}
     </div>
+    {#if pop === 'playlist'}
+      <div class="pop playlists" role="dialog" aria-label="Add to playlist">
+        <div class="pop-head">
+          <strong>Add to playlist</strong>
+          {@render button(icons.clear, 'Close', () => (pop = null))}
+        </div>
+        {#if playlists.error}<p class="error">{playlists.error}</p>{/if}
+        {#if playlists.list?.length === 0}<p class="muted small">No playlists yet: make one in My Songs.</p>{/if}
+        <ul>
+          {#each playlists.list ?? [] as p (p.id)}
+            <li><button type="button" onclick={() => addTo(p)}>{p.name} <span class="muted">{p.track_count}</span></button></li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
     {#if open && lyrics.length}<Lyrics lines={lyrics} time={ctl.time} seek={ctl.seek} />{/if}
   </main>
 {:else}
@@ -104,10 +170,20 @@
   :global(html.mini-player body) { overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--panel)), var(--bg) 70%); }
   .mini { box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 0.85rem; padding: 0.75rem; }
   .empty { justify-content: center; }
-  .art { flex: none; height: min(100%, 7.5rem); aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2);
-    box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); }
+  .art { position: relative; flex: none; height: min(100%, 7.5rem); aspect-ratio: 1; border-radius: var(--radius-sm); background: var(--panel-2);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); overflow: hidden; }
+  .art img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .blank { display: grid; place-items: center; color: var(--muted); }
-  .blank .icon { width: 40%; height: 40%; background: currentColor; mask: no-repeat center / contain; }
+  .blank > .icon { width: 40%; height: 40%; }
+  /* RATE-01: the rating centred on the cover; unrated, the empty stars show only on hover */
+  .stars { position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: flex; padding: 0.15rem 0.3rem; border-radius: 999px;
+    background: rgb(0 0 0 / 0.55); color: #ffc83d; opacity: 0; transition: opacity 0.15s; }
+  .stars.rated, .art:hover .stars, .stars:focus-within { opacity: 1; }
+  .stars button { display: grid; place-items: center; width: 1.15rem; height: 1.15rem; min-height: 0; padding: 0; border: none; background: none; color: inherit; }
+  .stars button:not(.on) { color: rgb(255 255 255 / 0.8); }
+  .stars .icon { width: 0.85rem; height: 0.85rem; }
+  .stars:hover button { color: #ffc83d; }
+  .stars button:hover ~ button { color: rgb(255 255 255 / 0.8); } /* the stars up to the pointer light up */
   .body { flex: 1; min-width: 0; display: grid; gap: 0.35rem; }
   .what { display: grid; min-width: 0; line-height: 1.3; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -124,8 +200,19 @@
   .play .icon { width: 1.25rem; height: 1.25rem; }
   .seek { display: flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .seek span { min-width: 2.2rem; text-align: center; }
-  .volume { justify-self: center; width: min(100%, 11rem); }
-  .volume .btn { width: 1.5rem; height: 1.5rem; }
+  .btn.active { background: var(--hover); }
+  /* PLAY-16: panels over the player */
+  .volume-wrap { position: relative; }
+  .pop { z-index: 2; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); }
+  .pop.volume { position: absolute; top: calc(100% + 0.25rem); right: 0; display: flex; align-items: center; gap: 0.35rem; width: 10rem; padding: 0.25rem 0.5rem; }
+  .pop.volume .btn { width: 1.5rem; height: 1.5rem; }
+  .playlists { position: fixed; inset: 0.5rem; display: flex; flex-direction: column; padding: 0.5rem; }
+  .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem; }
+  .playlists ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+  .playlists li button { display: flex; justify-content: space-between; width: 100%; min-height: 0; padding: 0.35rem 0.5rem; border: none; background: none;
+    color: var(--text); text-align: left; }
+  .playlists li button:hover { background: var(--hover); }
+  .note { margin: 0; font-size: 0.75rem; color: var(--ok, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   input[type='range'] { flex: 1; min-width: 0; height: 1rem; min-height: 0; margin: 0; padding: 0; border: none; background: none; appearance: none; cursor: pointer; }
   input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
     background: linear-gradient(to right, var(--accent) var(--p, 0%), color-mix(in srgb, var(--muted) 30%, transparent) var(--p, 0%)); }

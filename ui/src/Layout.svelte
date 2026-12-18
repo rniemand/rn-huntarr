@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, encoder, library } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -75,8 +75,6 @@
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
     ['/settings', 'Settings', settings],
-    // AUTH-05 / UI-01: no user menu in the bypass modes
-    ...(session.mode === 'login' ? [['/user', 'User', user]] : []),
   ]);
 
   $effect(() => {
@@ -113,11 +111,12 @@
   </header>
 
   <nav class="sidebar" class:open={menuOpen} bind:this={sidebar} aria-label="Main" inert={narrow.current && !menuOpen}>
-    <a class="brand" href="/">RnHuntarr</a>
+    <!-- UI-20: search sits beside the name, icon only (like Sign out) -->
+    <div class="brand-row">
+      <a class="brand" href="/">RnHuntarr</a>
+      <IconButton icon={search} label="Search (Ctrl Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
+    </div>
     <a class="item" href="/" class:active={route.path === '/'}><span class="icon" aria-hidden="true" style:mask-image={`url("${home}")`}></span>Home</a>
-    <button type="button" class="nav-search" onclick={() => { menuOpen = false; globalSearch.show(); }}>
-      <span class="icon" aria-hidden="true" style:mask-image={`url("${search}")`}></span>Search<kbd class="muted small">Ctrl Space</kbd>
-    </button>
     {#if narrow.current}
       <span class="group">Apps</span>
     {:else}
@@ -163,7 +162,7 @@
       </button>
       {#if session.mode === 'login' && session.username}
         <div class="user">
-          <span class="muted">{session.username}</span>
+          <a class="username" href="/user" class:active={route.path === '/user'} title="Your account">{session.username}</a><!-- UI-21: the account page -->
           <IconButton icon={signOut} label="Sign out" onclick={() => logout()} />
         </div>
       {/if}

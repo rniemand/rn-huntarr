@@ -186,6 +186,24 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/likes"))!.AsArray()); // a deleted instance's likes are hidden
     }
 
+    [Fact]
+    public async Task Ratings_are_saved_changed_and_cleared()
+    {
+        var id = await Create("lidarr");
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/1", new { rating = 4 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/1", new { rating = 2 })).StatusCode); // changes it
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/3", new { rating = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/4", new { rating = 6 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync($"/api/instances/{id}/ratings/4", new { rating = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{Guid.NewGuid()}/ratings/1", new { rating = 3 })).StatusCode);
+
+        string Ratings(JsonNode r) => string.Join(",", r.AsArray().OrderBy(x => x!["track_id"]!.GetValue<int>())
+            .Select(x => $"{x!["track_id"]}={x["rating"]}"));
+        Assert.Equal("1=2,3=5", Ratings(JsonNode.Parse(await _http.GetStringAsync("/api/ratings"))!));
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}/ratings/1")).StatusCode);
+        Assert.Equal("3=5", Ratings(JsonNode.Parse(await _http.GetStringAsync("/api/ratings"))!));
+    }
+
     [Fact] // LIKE-03
     public async Task Dislikes_undo_likes_and_are_left_out_of_shuffle()
     {

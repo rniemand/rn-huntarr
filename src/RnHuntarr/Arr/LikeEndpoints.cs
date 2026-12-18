@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 
 namespace RnHuntarr.Arr;
 
+public sealed record RatingIn(int Rating);
+public sealed record RatingOut(Guid InstanceId, int TrackId, int Rating);
 public sealed record LikeIn(string? Title, string? Artist, string? Album, int ArtistId, int AlbumId);
 /// <summary>LIKE-02: a like with what playing it needs now; TrackFileId is 0 when the track has no file (or Lidarr didn't answer).</summary>
 public sealed record LikedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
@@ -79,6 +82,34 @@ public static class LikeEndpoints
         });
 
         // LIB-34: favourite Radarr movies. Idempotent both ways.
+        // RATE-01: the signed-in user's song ratings (1–5). Without a session (a bypass mode) they're the single account's.
+        app.MapGet("/api/ratings", (HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            return db.TrackRatings.AsNoTracking().Where(r => r.UserId == user)
+                .Select(r => new RatingOut(r.InstanceId, r.TrackId, r.Rating)).ToList();
+        });
+
+        app.MapPut("/api/instances/{id:guid}/ratings/{trackId:int}", (Guid id, int trackId, RatingIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (body.Rating is < 1 or > 5)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["rating"] = ["A rating is 1 to 5."] });
+            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
+            var user = UserId(ctx);
+            var rating = db.TrackRatings.SingleOrDefault(r => r.UserId == user && r.InstanceId == id && r.TrackId == trackId);
+            if (rating is null) db.TrackRatings.Add(rating = new TrackRating { UserId = user, InstanceId = id, TrackId = trackId });
+            (rating.Rating, rating.RatedAt) = (body.Rating, clock.GetUtcNow().UtcDateTime);
+            db.SaveChanges();
+            return Results.Ok(new RatingOut(rating.InstanceId, rating.TrackId, rating.Rating));
+        });
+
+        app.MapDelete("/api/instances/{id:guid}/ratings/{trackId:int}", (Guid id, int trackId, HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            db.TrackRatings.Where(r => r.UserId == user && r.InstanceId == id && r.TrackId == trackId).ExecuteDelete();
+            return Results.NoContent();
+        });
+
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db, TimeProvider clock) =>
         {
             if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Radarr)) return Results.NotFound();
@@ -95,6 +126,10 @@ public static class LikeEndpoints
             return Results.NoContent();
         });
     }
+
+    /// <summary>The signed-in account's id; a bypass request (no account) counts as the single account (AUTH-02).</summary>
+    private static int UserId(HttpContext ctx) =>
+        int.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : User.SingleId;
 
     private static string Clip(string? s) => (s ?? "").Trim() is var t && t.Length > 300 ? t[..300] : t;
 }
