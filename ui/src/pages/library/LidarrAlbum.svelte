@@ -9,6 +9,7 @@
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
+  import LyricsEditor from '../../components/LyricsEditor.svelte';
   import ProwlarrSearch from '../../components/ProwlarrSearch.svelte';
   import { bytes, type SabInstance } from '../../lib/sabnzbd';
   import { encoding, loadEncoding } from '../../lib/encoding.svelte';
@@ -149,6 +150,8 @@
   // The track the player is on, if it's one of this album's.
   const playingHere = (t: Track) => current()?.instanceId === id && current()?.trackFileId === t.track_file_id;
 
+  let lyricsOf = $state<Track | null>(null); // LYR-03
+
   // Play on a track: the album from that track on becomes the queue; on the playing track: pause / resume.
   function play(t: Track) {
     if (playingHere(t)) player.paused = !player.paused;
@@ -209,17 +212,18 @@
           {@const on = here && !player.paused}
           <tr class:current={here}>
             <td class="play">
-              {#if t.has_file && t.track_file_id > 0}
-                <span class="track-actions">
+              <span class="track-actions">
+                {#if t.has_file && t.track_file_id > 0}
                   <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`} onclick={() => play(t)} />
                   <IconButton plain icon={icons.add} label={`Add ${t.title ?? 'this track'} to the queue`}
                     onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
                   <IconButton plain icon={icons.saveFile} label={`Download ${t.title ?? 'this track'}`} href={`/api/instances/${id}/trackfiles/${t.track_file_id}/stream?download=true`} />
                   <LikeButton item={toItem(t)} onerror={(text) => (note = { ok: false, text })} />
-                </span>
-              {:else if sab && t.title && !t.has_file}
-                <IconButton plain icon={icons.search} label={`Search Prowlarr for ${t.title}`} onclick={() => (finding = t)} />
-              {/if}
+                {:else if sab && t.title && !t.has_file}
+                  <IconButton plain icon={icons.search} label={`Search Prowlarr for ${t.title}`} onclick={() => (finding = t)} />
+                {/if}
+                <IconButton plain icon={icons.lyrics} label={`Lyrics of ${t.title ?? 'this track'}`} onclick={() => (lyricsOf = t)} />
+              </span>
             </td>
             <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
             <td>{t.title ?? ''}</td>
@@ -260,6 +264,10 @@
 <Modal wide bind:open={() => finding !== null, (v) => { if (!v) finding = null; }} title={`Search Prowlarr for ${finding?.title ?? ''}`}>
   {#if sab && finding}<ProwlarrSearch {sab} track={trackQuery(finding)} />{/if}
   <p class="muted small">Lidarr imports a download only from the SABnzbd category it watches, and may want a single track imported by hand.</p>
+</Modal>
+
+<Modal bind:open={() => lyricsOf !== null, (v) => { if (!v) lyricsOf = null; }} title={`Lyrics · ${lyricsOf?.title ?? ''}`}>
+  {#if lyricsOf}<LyricsEditor track={toItem(lyricsOf)} duration={lyricsOf.duration / 1000} />{/if}
 </Modal>
 
 <Modal bind:open={restoring} title="Restore original files">

@@ -1123,6 +1123,42 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("searched_entities", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.TrackLyrics", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<bool>("Removed")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removed");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("text");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("track_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "TrackId")
+                        .IsUnique();
+
+                    b.ToTable("track_lyrics", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.User", b =>
                 {
                     b.Property<int>("Id")

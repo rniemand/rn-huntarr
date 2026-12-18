@@ -30,6 +30,7 @@ public class HuntarrDb : DbContext
     public DbSet<ProwlarrGrab> ProwlarrGrabs => Set<ProwlarrGrab>();
     public DbSet<LikedTrack> LikedTracks => Set<LikedTrack>();
     public DbSet<DislikedTrack> DislikedTracks => Set<DislikedTrack>();
+    public DbSet<TrackLyrics> TrackLyrics => Set<TrackLyrics>();
     public DbSet<SavedQueue> SavedQueues => Set<SavedQueue>();
     public DbSet<EncodeJob> EncodeJobs => Set<EncodeJob>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
@@ -57,6 +58,7 @@ public class HuntarrDb : DbContext
         b.Entity<ProwlarrGrab>().HasIndex(g => g.SentAt);
         b.Entity<LikedTrack>().ToTable("liked_tracks").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
         b.Entity<DislikedTrack>().ToTable("disliked_tracks").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
+        b.Entity<TrackLyrics>().ToTable("track_lyrics").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
         b.Entity<SavedQueue>().ToTable("saved_queues");
         b.Entity<FavoriteMovie>().ToTable("favorite_movies").HasIndex(f => new { f.InstanceId, f.MovieId }).IsUnique();
         b.Entity<EncodeJob>().ToTable("encode_jobs").HasIndex(j => j.Status);

@@ -153,6 +153,8 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   songs. The player stays at the top of every page while you browse (on phones, a mini player at the bottom that opens
   into a full card with large cover art), keeps its queue and volume across reloads and works with your keyboard's
   media keys.
+- Lyrics that follow along with the song, found on [LRCLIB](https://lrclib.net) (free, no key) and kept in RnHuntarr.
+  View, add, edit or delete them per song on a Lidarr album's page.
 - Continuous play keeps adding random songs so the music never runs out. Save and load queues.
 - Close the player (×) to stop the music and clear the queue; it comes back when you play something.
 

@@ -1,6 +1,7 @@
 <script module lang="ts">
   /** What the mini player needs from the player bar, which owns the <audio> element. */
   export interface MiniControls { readonly time: number; readonly duration: number; seek: (t: number) => void; dislike: () => void }
+  export const MINI_HEIGHT = 150;
 </script>
 
 <script lang="ts">
@@ -8,6 +9,8 @@
   import { isLiked, toggleLike } from '../lib/likes.svelte';
   import { message } from '../lib/api';
   import * as icons from '../lib/icons';
+  import { playingLyrics } from '../lib/lyrics.svelte';
+  import Lyrics from './Lyrics.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
   // shares the app's player state; the music keeps playing in the RnHuntarr tab. Plain buttons with titles: the app's
@@ -19,16 +22,30 @@
   const percent = $derived(ctl.duration ? Math.min(100, (ctl.time / ctl.duration) * 100) : 0);
   const liked = $derived(track ? isLiked(track) : false);
   const like = () => track && toggleLike(track).catch((e) => (player.error = message(e)));
+
+  // LYR-02: the expander grows the window (browsers allow that only from a click in it) and shows the lyrics under the song.
+  const lyrics = $derived(playingLyrics(track));
+  let open = $state(false);
+  function toggleLyrics(e: MouseEvent) {
+    open = !open;
+    const win = (e.currentTarget as HTMLElement).ownerDocument.defaultView!;
+    const height = open ? Math.max(win.innerHeight, 520) : MINI_HEIGHT;
+    try {
+      win.resizeTo(win.outerWidth, height + win.outerHeight - win.innerHeight);
+    } catch {
+      // the browser won't resize it: the lyrics show in the space there is
+    }
+  }
 </script>
 
-{#snippet button(icon: string, label: string, onclick: () => void, disabled = false, cls = '')}
+{#snippet button(icon: string, label: string, onclick: (e: MouseEvent) => void, disabled = false, cls = '')}
   <button type="button" class="btn {cls}" title={label} aria-label={label} {disabled} {onclick}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>
   </button>
 {/snippet}
 
 {#if track}
-  <main class="mini">
+  <main class="mini" class:open={open && lyrics.length}>
     {#if track.cover}<img class="art" src={track.cover} alt="" />{:else}<span class="art blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
     <div class="body">
       <div class="what">
@@ -48,6 +65,9 @@
         {#if track.trackId != null}
           {@render button(liked ? icons.liked : icons.like, `${liked ? 'Unlike' : 'Like'} ${track.title}`, like, false, liked ? 'on' : '')}
         {/if}
+        {#if lyrics.length || open}
+          {@render button(open ? icons.moveUp : icons.moveDown, open ? 'Hide the lyrics' : 'Show the lyrics', toggleLyrics)}
+        {/if}
       </div>
       <div class="seek">
         <span>{clock(ctl.time)}</span>
@@ -58,6 +78,7 @@
       </div>
       {#if player.error}<p class="error" role="alert">{player.error}</p>{/if}
     </div>
+    {#if open && lyrics.length}<Lyrics lines={lyrics} time={ctl.time} seek={ctl.seek} />{/if}
   </main>
 {:else}
   <main class="mini empty"><p class="muted">Nothing is playing.</p></main>
@@ -101,4 +122,9 @@
     .body { width: 100%; }
     .what { text-align: center; }
   }
+  /* LYR-02: the song on top, the lyrics in the rest of the window */
+  .mini.open { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr); align-items: center; }
+  .open .art { width: auto; height: 6.5rem; }
+  .open .what { text-align: left; }
+  .open > :global(.lyrics) { grid-column: 1 / -1; height: 100%; box-sizing: border-box; }
 </style>

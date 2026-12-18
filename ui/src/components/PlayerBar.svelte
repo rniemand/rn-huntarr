@@ -8,9 +8,11 @@
   import Modal from './Modal.svelte';
   import { tip } from '../lib/tooltip';
   import { MediaQuery } from 'svelte/reactivity';
+  import Lyrics from './Lyrics.svelte';
+  import { loadPlaying, playingLyrics } from '../lib/lyrics.svelte';
   import { route } from '../lib/router.svelte';
   import { mount, unmount } from 'svelte';
-  import MiniPlayer, { type MiniControls } from './MiniPlayer.svelte';
+  import MiniPlayer, { MINI_HEIGHT, type MiniControls } from './MiniPlayer.svelte';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
@@ -66,6 +68,7 @@
     if (audio && player.position > 0) audio.currentTime = player.position;
     player.position = 0;
     time = audio?.currentTime ?? 0;
+    if (audio && track) loadPlaying(track, audio.duration);
   }
   function progress() {
     if (audio) time = audio.currentTime;
@@ -112,6 +115,9 @@
     audio.muted = muted;
   });
   $effect(() => localStorage.setItem(volumeKey, String(volume)));
+  // LYR-02: the expander shows while the song has lyrics; opened, it stays open for the next song that has them.
+  const lyrics = $derived(playingLyrics(track));
+  let showLyrics = $state(false);
   const percent = $derived(duration ? Math.min(100, (time / duration) * 100) : 0);
   const togglePlay = () => (player.paused = !player.paused);
 
@@ -131,7 +137,7 @@
     if (!pip) return;
     if (popped) return popped.close();
     try {
-      const win = await pip.requestWindow({ width: 380, height: 150 });
+      const win = await pip.requestWindow({ width: 380, height: MINI_HEIGHT });
       for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) win.document.head.append(node.cloneNode(true));
       win.document.title = 'RnHuntarr player';
       const theme = document.documentElement.dataset.theme;
@@ -189,6 +195,14 @@
   </span>
 {/snippet}
 
+{#snippet lyricsButton()}
+  {#if lyrics.length}
+    <span class:on={showLyrics}>
+      <IconButton plain icon={icons.lyrics} label={showLyrics ? 'Hide the lyrics' : 'Show the lyrics'} onclick={() => (showLyrics = !showLyrics)} />
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet links()}
   <IconButton plain icon={icons.saveFile} label={`Download ${track!.title}`} href={`/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`} />
   <span class="nav-links">
@@ -222,6 +236,7 @@
         <input type="range" min="0" max="1" step="0.01" bind:value={volume} oninput={() => (muted = false)} aria-label="Volume"
           style:--p={`${(muted ? 0 : volume) * 100}%`} />
       </div>
+      {@render lyricsButton()}
       {@render queueTools()}
       <span class="sep" aria-hidden="true"></span>
       {#if pipApi()}
@@ -234,6 +249,7 @@
       <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
     </div>
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
+    {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{/if}
   </div>
 {:else if track}
   <!-- PLAY-14: phones, a mini player docked at the bottom; tapping the song opens the full card. -->
@@ -258,7 +274,7 @@
         <span class="small muted">Now playing · {player.index + 1} of {player.queue.length}</span>
         <IconButton plain icon={icons.clear} label="Close the player" onclick={clear} />
       </header>
-      {@render cover('art')}
+      {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{:else}{@render cover('art')}{/if}
       <div class="title-row">
         <div class="what">
           <strong>{track.title}</strong>
@@ -269,6 +285,7 @@
       {@render seek()}
       {@render transport(true)}
       <div class="tools">
+        {@render lyricsButton()}
         {@render queueTools()}
         {@render links()}
       </div>
@@ -317,6 +334,9 @@
     background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 9%, var(--panel)), var(--panel) 55%);
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
   .player > .error { grid-column: 1 / -1; margin: 0; }
+  .lyrics-pane { display: grid; grid-template-rows: minmax(0, 1fr); }
+  .player > .lyrics-pane { grid-column: 1 / -1; height: min(20rem, 40vh); text-align: center; }
+  .sheet > .lyrics-pane { flex: 1; min-height: 0; }
   .song { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
   .cover, .thumb, .art { flex: none; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2);
     box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }

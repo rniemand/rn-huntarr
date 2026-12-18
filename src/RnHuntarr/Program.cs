@@ -40,6 +40,7 @@ database.Register(builder.Services);
 builder.Services.AddSingleton<SettingsChanged>();
 Auth.Register(builder.Services, configDir);
 ArrClientFactory.Register(builder.Services);
+builder.Services.AddSingleton<LrcLib>(); // LYR-01
 builder.Services.AddSingleton(Random.Shared);
 builder.Services.AddMemoryCache(); // PSRCH-02: Prowlarr download links stay server-side
 builder.Services.AddSingleton<RnHuntarr.Engine.DailyDownloadLimit>();
@@ -115,6 +116,7 @@ app.MapArrLogEndpoints();
 app.MapArrQueueEndpoints();
 app.MapLibraryEndpoints();
 app.MapLikeEndpoints();
+app.MapLyricsEndpoints();
 app.MapSavedQueueEndpoints();
 app.MapSearchEndpoints();
 app.MapUpgradeEndpoints();
