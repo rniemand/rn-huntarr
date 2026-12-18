@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { get, message } from '../lib/api';
   import type { SabInstance } from '../lib/sabnzbd';
   import SabnzbdCard from '../components/SabnzbdCard.svelte';
@@ -47,7 +48,7 @@
 </div>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if instances === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

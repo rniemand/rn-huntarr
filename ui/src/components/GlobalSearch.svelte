@@ -68,6 +68,10 @@
       e.preventDefault();
       if (dialog.open) dialog.close();
       else show();
+    } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !dialog.open && e.target instanceof Element
+      && !(e.target instanceof HTMLElement && e.target.isContentEditable) && !e.target.closest('input, textarea, select, dialog')) {
+      e.preventDefault(); // UI-29: '/' opens search too, except while typing
+      show();
     }
   }
 

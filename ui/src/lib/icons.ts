@@ -78,3 +78,7 @@ export { default as repeat } from 'bootstrap-icons/icons/repeat.svg?url';
 export { default as repeatOne } from 'bootstrap-icons/icons/repeat-1.svg?url';
 export { default as keyboard } from 'bootstrap-icons/icons/keyboard.svg?url';
 export { default as playNext } from 'bootstrap-icons/icons/arrow-return-right.svg?url';
+export { default as sleep } from 'bootstrap-icons/icons/moon.svg?url';
+export { default as speed } from 'bootstrap-icons/icons/speedometer2.svg?url';
+export { default as more } from 'bootstrap-icons/icons/three-dots-vertical.svg?url';
+export { default as nowPlaying } from 'bootstrap-icons/icons/soundwave.svg?url';

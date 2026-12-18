@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import LoadError from '../../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
@@ -153,7 +154,7 @@
 <CacheNotice meta={worst(data.meta, fmt.meta)} app="Lidarr" />
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if artists === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

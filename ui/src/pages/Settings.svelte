@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { onDestroy } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
@@ -341,7 +342,7 @@
 <h1>Settings</h1>
 
 {#if loadError}
-  <p class="error">{loadError}</p>
+  <LoadError text={loadError} />
 {:else if !draft}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

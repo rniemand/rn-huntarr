@@ -42,3 +42,6 @@ export function interceptLinks(event: MouseEvent) {
   event.preventDefault();
   navigate(href);
 }
+
+/** UI-33: bumped by a load error's Try again: the page is built again, so it loads its data again (the player stays). */
+export const pageKey = $state({ n: 0 });

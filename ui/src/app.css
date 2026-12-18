@@ -435,3 +435,7 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .skeleton.small { height: 3.75rem; }
 @keyframes skeleton { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* PLAY-21: the song loaded in the player stands out in every song table: bold, in the accent colour, with a bar at its left edge. */
+tr.current td { font-weight: 600; color: var(--accent); }
+tr.current td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

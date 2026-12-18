@@ -1,10 +1,12 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
+  import { openSongMenu } from '../lib/songMenu.svelte';
   import { player, current, playNow, enqueue, playNext, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
@@ -51,7 +53,7 @@
 </div>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if songs === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
@@ -68,7 +70,7 @@
           {#each songs as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
-            <tr class:current={here} class:gone={song.track_file_id === 0}>
+            <tr class:current={here} class:gone={song.track_file_id === 0} oncontextmenu={(e) => openSongMenu(e, item)}>
               <td class="play">
                 <span class="track-actions">
                   {#if song.track_file_id > 0}
@@ -79,6 +81,7 @@
                     <span class="spacer" title="No file in Lidarr, or Lidarr didn't answer"></span>
                   {/if}
                   <LikeButton {item} onerror={(text) => toast(text, false)} />
+                  <IconButton plain icon={icons.more} label={`More for ${item.title}`} onclick={(e) => openSongMenu(e, item)} />
                 </span>
               </td>
               <td>{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
@@ -98,7 +101,6 @@
   .play, .rate { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; }
-  tr.current td { font-weight: 600; }
   tr.gone td { color: var(--muted); }
   label select { width: auto; margin-left: 0.3rem; }
 </style>

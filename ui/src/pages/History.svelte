@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
@@ -115,11 +116,17 @@
 </div>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if !data}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if data.total_entries === 0}
-  <p class="muted card">{search.trim() ? 'No history matches this search.' : `No ${app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run.`}</p>
+  <!-- UI-34: an empty list says what to do next -->
+  {#if search.trim()}
+    <p class="muted card">No history matches this search. <button type="button" class="link" onclick={() => { search = ''; refilter(); }}>Clear the search</button></p>
+  {:else}
+    <p class="muted card">No {app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run:
+      start one from <a href="/">Home</a>, or set when cycles run in <a href="/scheduling">Scheduling</a>.</p>
+  {/if}
 {:else}
   <div class="table-wrap card" class:busy={loading}>
     <HistoryTable entries={data.entries} />

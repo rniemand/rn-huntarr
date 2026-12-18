@@ -23,6 +23,7 @@
 </script>
 
 <script lang="ts">
+  import LoadError from '../../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
@@ -172,7 +173,7 @@
 {/snippet}
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if movies === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if tab === 'encoded'}

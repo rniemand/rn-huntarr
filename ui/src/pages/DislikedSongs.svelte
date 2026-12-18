@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
@@ -28,7 +29,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if songs === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if songs.length === 0}

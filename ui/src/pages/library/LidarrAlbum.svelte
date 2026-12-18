@@ -1,8 +1,10 @@
 <script lang="ts">
+  import LoadError from '../../components/LoadError.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { api, get, post, message } from '../../lib/api';
   import { cover, date, albumState, type Album } from '../../lib/library';
   import * as icons from '../../lib/icons';
+  import { openSongMenu } from '../../lib/songMenu.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -174,7 +176,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if album === null || tracks === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
@@ -220,7 +222,7 @@
         {#each tracks as t (t.id)}
           {@const here = playingHere(t)}
           {@const on = here && !player.paused}
-          <tr class:current={here}>
+          <tr class:current={here} oncontextmenu={(e) => t.has_file && t.track_file_id > 0 && openSongMenu(e, toItem(t))}>
             <td class="play">
               <span class="track-actions">
                 {#if t.has_file && t.track_file_id > 0}
@@ -314,6 +316,5 @@
   .track-actions { display: inline-flex; }
   .rate { width: 1%; white-space: nowrap; }
   .rated { color: #ffc83d; }
-  tr.current td { font-weight: 600; }
   tr.backup td { border-top: none; font-size: 0.9em; }
 </style>

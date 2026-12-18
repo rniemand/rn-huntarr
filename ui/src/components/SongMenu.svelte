@@ -1,0 +1,88 @@
+<script lang="ts">
+  import { songMenu, closeSongMenu } from '../lib/songMenu.svelte';
+  import { playNow, playNext, enqueue, entry } from '../lib/player.svelte';
+  import { toSaved } from '../lib/savedTracks';
+  import { route, navigate } from '../lib/router.svelte';
+  import { toast } from '../lib/toast.svelte';
+  import RatingStars from './RatingStars.svelte';
+  import LikeButton from './LikeButton.svelte';
+  import AddToPlaylist from './AddToPlaylist.svelte';
+
+  // UI-31: the song menu, mounted once in the layout: Play, Play next, Add to queue, Add to playlist, like and rate, and
+  // the song's album and artist pages. It closes on a pick, Escape, a click elsewhere, scrolling or leaving the page.
+  const item = $derived(songMenu.item);
+  let menu = $state<HTMLDivElement>();
+  let adder = $state<AddToPlaylist>();
+  let adding = $state<ReturnType<typeof toSaved>>(null);
+  let pos = $state({ x: 0, y: 0 });
+  let returnTo: Element | null = null;
+
+  $effect(() => {
+    if (!item || !menu) return;
+    returnTo = document.activeElement;
+    const { width, height } = menu.getBoundingClientRect();
+    const x = Math.max(8, Math.min(songMenu.x - (songMenu.x + width > innerWidth - 8 ? width : 0), innerWidth - width - 8));
+    const y = songMenu.y + height > innerHeight - 8 ? Math.max(8, songMenu.y - height) : songMenu.y;
+    pos = { x, y };
+    menu.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+  });
+  $effect(() => {
+    void route.path;
+    closeSongMenu();
+  });
+
+  function close(refocus = true) {
+    closeSongMenu();
+    if (refocus && returnTo instanceof HTMLElement) returnTo.focus();
+  }
+  function act(run: (song: NonNullable<typeof item>) => void) {
+    const song = item;
+    close();
+    if (song) run(song);
+  }
+  function onkey(e: KeyboardEvent) {
+    if (!item || !menu) return;
+    if (e.key === 'Escape') return void (e.preventDefault(), close());
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+  }
+  const outside = (e: Event) => item && menu && !(e.target instanceof Node && menu.contains(e.target)) && close(false);
+</script>
+
+<svelte:window onkeydown={onkey} onpointerdown={outside} onresize={() => item && close(false)}
+  onscroll={() => item && close(false)} />
+
+{#if item}
+  {@const playable = item.trackFileId > 0}
+  <div class="song-menu" role="menu" aria-label={`${item.title}: actions`} bind:this={menu} style:left={`${pos.x}px`} style:top={`${pos.y}px`}>
+    <p class="head small"><strong>{item.title}</strong><span class="muted">{item.artist}</span></p>
+    <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => playNow([entry(s)]))}>Play</button>
+    <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => { playNext([entry(s)]); toast(`${s.title} plays next.`); })}>Play next</button>
+    <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => { enqueue([entry(s)]); toast(`Added ${s.title} to the queue.`); })}>Add to queue</button>
+    {#if item.trackId != null}
+      <button type="button" role="menuitem" onclick={() => act((s) => { adding = toSaved(s); queueMicrotask(() => adder?.show()); })}>Add to playlist…</button>
+      <div class="rate"><LikeButton {item} onerror={(t) => toast(t, false)} /><RatingStars {item} onerror={(t) => toast(t, false)} /></div>
+    {/if}
+    <hr />
+    <button type="button" role="menuitem" onclick={() => act((s) => navigate(s.albumUrl))}>Go to album</button>
+    {#if item.artistId != null}
+      <button type="button" role="menuitem" onclick={() => act((s) => navigate(`/lidarr/${s.instanceId}/${s.artistId}`))}>Go to artist</button>
+    {/if}
+  </div>
+{/if}
+
+<AddToPlaylist bind:this={adder} button={false} songs={() => (adding ? [adding] : [])} />
+
+<style>
+  .song-menu { position: fixed; z-index: 50; min-width: 12rem; max-width: 18rem; display: grid; padding: 0.3rem;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }
+  .head { display: grid; margin: 0; padding: 0.3rem 0.6rem 0.4rem; line-height: 1.3; }
+  .head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [role='menuitem'] { justify-content: flex-start; text-align: left; min-height: 0; padding: 0.4rem 0.6rem; border: none; background: none; font: inherit; color: inherit; }
+  [role='menuitem']:is(:hover, :focus-visible):not(:disabled) { background: var(--panel-2); }
+  .rate { display: flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.35rem; }
+  hr { width: 100%; margin: 0.25rem 0; border: none; border-top: 1px solid var(--border); }
+</style>

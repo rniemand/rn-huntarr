@@ -152,16 +152,17 @@ export function clear() {
   save(0);
 }
 
-/** Moves an entry one place up (-1) or down (+1), keeping the current track current. */
-export function move(index: number, by: -1 | 1) {
-  const to = index + by;
-  if (to < 0 || to >= player.queue.length) return;
-  const [item] = player.queue.splice(index, 1);
+/** QUEUE-10: moves an entry to another place (drag and drop), keeping the current track current. */
+export function moveTo(from: number, to: number) {
+  if (from === to || from < 0 || to < 0 || from >= player.queue.length || to >= player.queue.length) return;
+  const playing = player.queue[player.index];
+  const [item] = player.queue.splice(from, 1);
   player.queue.splice(to, 0, item);
-  if (player.index === index) player.index = to;
-  else if (player.index === to) player.index = index;
+  player.index = player.queue.indexOf(playing);
   save();
 }
+/** Moves an entry one place up (-1) or down (+1). */
+export const move = (index: number, by: -1 | 1) => moveTo(index, index + by);
 
 // PLAY-04: random downloaded songs, from random artists, of a Lidarr instance.
 interface ShuffleTrack { track_id: number; track_file_id: number; title: string | null; artist_id: number; artist_name: string;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../../components/LoadError.svelte';
   import { api, post, message } from '../../lib/api';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -151,7 +152,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if movie === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

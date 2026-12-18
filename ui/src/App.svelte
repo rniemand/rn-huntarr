@@ -1,6 +1,6 @@
 <script lang="ts">
   import { setUnauthorizedHandler, message } from './lib/api';
-  import { route, navigate, interceptLinks, leaving } from './lib/router.svelte';
+  import { route, navigate, interceptLinks, leaving, pageKey } from './lib/router.svelte';
   import Modal from './components/Modal.svelte';
   import { session, refreshSession } from './lib/session.svelte';
   import Layout from './Layout.svelte';
@@ -33,6 +33,7 @@
   import LidarrArtist from './pages/library/LidarrArtist.svelte';
   import LidarrAlbum from './pages/library/LidarrAlbum.svelte';
   import type { AppName } from './lib/settings';
+  import { player, current } from './lib/player.svelte';
 
   let loadError = $state('');
 
@@ -62,6 +63,20 @@
     }
   });
 
+  // UI-30: the browser tab is named after the page's heading, led by the song while one plays.
+  let heading = $state('');
+  $effect(() => {
+    const read = () => (heading = document.querySelector('main h1, h1')?.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+    const watch = new MutationObserver(read);
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    read();
+    return () => watch.disconnect();
+  });
+  $effect(() => {
+    const song = current();
+    document.title = [song && !player.paused ? `▶ ${song.title}` : '', heading, 'RnHuntarr'].filter(Boolean).join(' · ');
+  });
+
   function leave(e: SubmitEvent) {
     e.preventDefault();
     const go = leaving.go;
@@ -89,6 +104,7 @@
   <Login />
 {:else if session.authenticated}
   <Layout>
+    {#key pageKey.n}
     {#if route.path === '/'}
       <Home />
     {:else if route.path === '/apps/sabnzbd'}
@@ -139,6 +155,7 @@
     {:else}
       <Placeholder title="Not found" missing />
     {/if}
+    {/key}
   </Layout>
 {/if}
 

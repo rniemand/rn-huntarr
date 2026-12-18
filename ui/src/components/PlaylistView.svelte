@@ -1,8 +1,10 @@
 <script lang="ts">
+  import LoadError from './LoadError.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { api, get, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
+  import { openSongMenu } from '../lib/songMenu.svelte';
   import { cover } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
@@ -106,8 +108,12 @@
   let query = $state(urlParam('q') ?? ''); // UI-27
   $effect(() => setUrlParam('q', query.trim()));
   type Column = 'title' | 'artist' | 'album' | 'rating';
-  let sort = $state<Column | null>(null);
-  let desc = $state(false);
+  // UI-32: the sort is remembered (for every playlist), as `column` or `column:desc`.
+  const sortKey = 'rn-huntarr.playlist.sort';
+  const [savedSort, savedDir] = (localStorage.getItem(sortKey) ?? '').split(':');
+  let sort = $state<Column | null>((['title', 'artist', 'album', 'rating'] as const).find((c) => c === savedSort) ?? null);
+  let desc = $state(savedDir === 'desc');
+  $effect(() => localStorage.setItem(sortKey, sort ? `${sort}${desc ? ':desc' : ''}` : ''));
   function sortBy(c: Column) {
     const first = c === 'rating'; // RATE-01: the best rated first, then lowest first, then the playlist's order
     if (sort !== c) [sort, desc] = [c, first];
@@ -193,7 +199,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if rows === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
@@ -267,7 +273,7 @@
             ondragover={(e) => { if (dragging && canReorder) { e.preventDefault(); over = row.key; } }}
             ondragleave={() => { if (over === row.key) over = null; }}
             ondrop={(e) => { e.preventDefault(); drop(row); }}
-            ondragend={() => { [dragging, over] = [null, null]; }}>
+            ondragend={() => { [dragging, over] = [null, null]; }} oncontextmenu={(e) => openSongMenu(e, toItem(s))}>
             <td class="act grip" title={sort ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
               <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
             </td>
@@ -286,6 +292,7 @@
                 onclick={() => { playNext([toItem(s)]); toast(`${s.title || 'The song'} plays next.`); }} />
               <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
               <LikeButton item={toItem(s)} onerror={(text) => toast(text, false)} />
+              <IconButton plain icon={icons.more} label={`More for ${s.title}`} onclick={(e) => openSongMenu(e, toItem(s))} />
             </td>
           </tr>
         {:else}
@@ -342,7 +349,6 @@
   tr[draggable='true'] { cursor: grab; }
   tr.dragged { opacity: 0.5; }
   tr.drop-target td { box-shadow: inset 0 2px 0 var(--accent); }
-  tr.current td { font-weight: 600; }
   tr.gone td { color: var(--muted); }
   @media (max-width: 600px) { .grip { display: none; } }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { onDestroy } from 'svelte';
   import { api, get, post, message } from '../lib/api';
@@ -148,7 +149,7 @@
 </div>
 
 {#if error && !queue}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if !queue}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

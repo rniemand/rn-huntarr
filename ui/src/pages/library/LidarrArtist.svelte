@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../../components/LoadError.svelte';
   import { get, post, message } from '../../lib/api';
   import { encoding } from '../../lib/encoding.svelte';
   import { cover, albumState, matches, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
@@ -153,7 +154,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if artist === null || albums === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

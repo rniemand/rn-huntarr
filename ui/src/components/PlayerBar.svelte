@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, upNext, restore, clear, finished, topUp, setContinuous, startContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, moveTo, upNext, restore, clear, finished, topUp, setContinuous, startContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -147,7 +147,59 @@
     const n = shuffleUpcoming();
     toast(n > 1 ? `Shuffled the next ${n} songs.` : 'Nothing to shuffle: no songs after this one.', n > 1);
   }
+  // PLAY-22: sleep timer: off, 15, 30 or 60 minutes, or the end of this song; then the music pauses.
+  type Sleep = number | 'end' | null;
+  const sleepSteps: Sleep[] = [null, 15, 30, 60, 'end'];
+  let sleep = $state<Sleep>(null);
+  let sleepAt = $state(0);
+  const sleepTime = () => new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const sleepName = () => (sleep === null ? 'Sleep timer is off' : sleep === 'end' ? 'The music stops after this song' : `The music stops at ${sleepTime()}`);
+  function cycleSleep() {
+    sleep = sleepSteps[(sleepSteps.indexOf(sleep) + 1) % sleepSteps.length];
+    sleepAt = typeof sleep === 'number' ? Date.now() + sleep * 60_000 : 0;
+    toast(typeof sleep === 'number' ? `The music stops in ${sleep} minutes, at ${sleepTime()}.` : `${sleepName()}.`);
+  }
+  function slept() {
+    sleep = null;
+    player.paused = true;
+    toast('Sleep timer: the music is paused.');
+  }
+  $effect(() => {
+    if (typeof sleep !== 'number') return;
+    const t = setTimeout(slept, Math.max(0, sleepAt - Date.now()));
+    return () => clearTimeout(t);
+  });
+  // PLAY-23: playback speed, remembered in this browser.
+  const rateKey = 'rn-huntarr.rate';
+  const rates = [1, 1.25, 1.5, 0.75];
+  const storedRate = Number(localStorage.getItem(rateKey));
+  let rate = $state(rates.includes(storedRate) ? storedRate : 1);
+  $effect(() => {
+    if (!audio) return; // a new element per song: it gets the speed too (defaultPlaybackRate survives the load)
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+  });
+  $effect(() => localStorage.setItem(rateKey, String(rate)));
+  function cycleRate() {
+    rate = rates[(rates.indexOf(rate) + 1) % rates.length];
+    toast(`Playback speed ${rate}×.`);
+  }
+  // PLAY-24: the song's title and album open the album page, its artist the artist page.
+  const artistUrl = $derived(track?.artistId != null ? `/lidarr/${track.instanceId}/${track.artistId}` : '');
+
+  // QUEUE-10: drag songs in the queue to reorder them.
+  let dragFrom = $state<number | null>(null);
+  let dragOver = $state<number | null>(null);
+  function dropAt(i: number) {
+    if (dragFrom !== null) moveTo(dragFrom, i);
+    [dragFrom, dragOver] = [null, null];
+  }
+
   function ended() {
+    if (sleep === 'end') {
+      finished();
+      return slept();
+    }
     if (player.repeat !== 'one' || !audio) return finished();
     audio.currentTime = 0;
     audio.play().catch(() => (player.paused = true));
@@ -157,7 +209,7 @@
   let showKeys = $state(false);
   const shortcuts: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 5 seconds'], ['P / N', 'Previous / next song'], ['M', 'Mute / unmute'],
-    ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
+    ['/ or Ctrl+Space', 'Search'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
   ];
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
@@ -273,6 +325,12 @@
       label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked ' : ''}songs keep playing. Turn it off` : 'Continuous play: keep playing random songs when the queue runs out'}
       onclick={() => setContinuous(player.continuous ? null : track!.instanceId)} />
   </span>
+  <span class:on={sleep !== null}>
+    <IconButton plain icon={icons.sleep} label={`${sleepName()}. Change`} onclick={cycleSleep} />
+  </span>
+  <span class:on={rate !== 1}>
+    <IconButton plain icon={icons.speed} text={rate === 1 ? '' : `${rate}×`} label={`Playback speed ${rate}×. Change`} onclick={cycleRate} />
+  </span>
 {/snippet}
 
 {#snippet lyricsButton()}
@@ -294,6 +352,10 @@
   </span>
 {/snippet}
 
+{#snippet byline()}
+  {#if artistUrl}<a href={artistUrl}>{track!.artist}</a>{:else}{track!.artist}{/if} – <a href={track!.albumUrl}>{track!.album}</a>
+{/snippet}
+
 {#snippet cover(cls: string)}
   {#if track?.cover}<img class={cls} src={track.cover} alt="" />{:else}<span class="{cls} blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
 {/snippet}
@@ -304,8 +366,8 @@
     <div class="song">
       {@render cover('cover')}
       <div class="what">
-        <strong title={track.title}>{track.title}</strong>
-        <a class="muted small" href={track.albumUrl}>{track.artist} – {track.album}</a>
+        <strong title={track.title}><a href={track.albumUrl}>{track.title}</a></strong>
+        <span class="muted small">{@render byline()}</span>
       </div>
       <div class="likes">{@render likes()}</div>
     </div>
@@ -363,8 +425,8 @@
       {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{:else}{@render cover('art')}{/if}
       <div class="title-row">
         <div class="what">
-          <strong>{track.title}</strong>
-          <a class="muted" href={track.albumUrl}>{track.artist} – {track.album}</a>
+          <strong><a href={track.albumUrl}>{track.title}</a></strong>
+          <span class="muted">{@render byline()}</span>
         </div>
         <div class="likes">{@render likes()}</div>
       </div>
@@ -403,7 +465,7 @@
 <!-- The queue, in a modal. -->
 <Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
   <div class="queue-head">
-    <span class="muted small">Click a song to play it. A song leaves the queue once it has played.{#if player.continuous} Continuous play is on: when the queue runs out, a random song is added.{/if}</span>
+    <span class="muted small">Click a song to play it, or drag it to move it. A song leaves the queue once it has played.{#if player.continuous} Continuous play is on: when the queue runs out, a random song is added.{/if}</span>
     <span class="head-actions">
       <a class="small" href="/queues" onclick={() => (showQueue = false)}>Save or load a playlist…</a>
       <button type="button" class="small" onclick={() => { clear(); showQueue = false; }}>Clear queue</button>
@@ -411,7 +473,11 @@
   </div>
   <ol class="queue">
     {#each player.queue as q, i (q.key)}
-      <li class:current={i === player.index}>
+      <li class:current={i === player.index} class:drop-target={dragOver === i && dragFrom !== i} class:dragged={dragFrom === i}
+        draggable="true" ondragstart={(e) => { dragFrom = i; e.dataTransfer?.setData('text/plain', q.title); }}
+        ondragover={(e) => { if (dragFrom !== null) { e.preventDefault(); dragOver = i; } }}
+        ondragleave={() => { if (dragOver === i) dragOver = null; }}
+        ondrop={(e) => { e.preventDefault(); dropAt(i); }} ondragend={() => { [dragFrom, dragOver] = [null, null]; }}>
         <button type="button" class="link" onclick={() => playAt(i)} aria-current={i === player.index || undefined}>
           {q.title} <span class="muted">· {q.artist} – {q.album}</span>
         </button>
@@ -448,6 +514,7 @@
   .what { display: grid; min-width: 0; line-height: 1.3; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .what a { color: var(--muted); text-decoration: none; }
+  .what strong a { color: inherit; }
   .what a:hover { color: var(--accent); }
   .likes { display: flex; flex: none; align-items: center; }
   .likes :global(.icon-btn) { width: 2rem; height: 2rem; }
@@ -544,6 +611,9 @@
   .queue-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
   .queue li { display: flex; align-items: center; gap: 0.5rem; }
   .queue li.current { font-weight: 600; }
+  .queue li[draggable='true'] { cursor: grab; }
+  .queue li.dragged { opacity: 0.5; }
+  .queue li.drop-target { box-shadow: inset 0 2px 0 var(--accent); }
   .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; font: inherit; cursor: pointer; }
   .row-actions { display: flex; white-space: nowrap; }
   .head-actions { display: flex; align-items: center; gap: 0.75rem; }

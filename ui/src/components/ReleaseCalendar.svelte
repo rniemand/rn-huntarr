@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import LoadError from './LoadError.svelte';
   import { untrack } from 'svelte';
   import { message } from '../lib/api';
   import { instanceName } from '../lib/library';
@@ -92,9 +93,9 @@
   {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
   {#if entries === null && !error}<span class="muted small">Loading…</span>{/if}
 </h2>
-{#if error}<p class="error">{error}</p>{/if}
+{#if error}<LoadError text={error} />{/if}
 
-<div class="grid" role="list">
+<div class="grid" role="list" aria-label={`${app} releases in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}>
   {#each weekdays as w (w)}<div class="weekday muted small" aria-hidden="true">{w}</div>{/each}
   {#each days as d (d.getTime())}
     {@const list = byDay.get(d.toDateString()) ?? []}
@@ -112,7 +113,9 @@
     </div>
   {/each}
 </div>
-{#if entries && !shownCount}<p class="muted">Nothing this month.</p>{/if}
+{#if entries && !shownCount}<!-- UI-34 -->
+  <p class="muted">Nothing this month. <button type="button" class="link" onclick={() => shift(1)}>Next month</button></p>
+{/if}
 
 <style>
   .crumbs { margin-bottom: 0.75rem; }

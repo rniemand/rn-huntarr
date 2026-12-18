@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import LoadError from '../../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
@@ -63,7 +64,7 @@
 <CacheNotice meta={data.meta} app="Sonarr" />
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if series === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

@@ -14,7 +14,7 @@
 <div class="pager small">
   <IconButton icon={icons.first} label="First page" onclick={() => to(1)} disabled={disabled || current <= 1} />
   <IconButton icon={icons.previous} label="Previous page" onclick={() => to(current - 1)} disabled={disabled || current <= 1} />
-  <span class="muted">Page {current} of {pages}</span>
+  <span class="muted" aria-live="polite">Page {current} of {pages}</span><!-- UI-35: announced as it changes -->
   <IconButton icon={icons.next} label="Next page" onclick={() => to(current + 1)} disabled={disabled || current >= pages} />
   <IconButton icon={icons.last} label="Last page" onclick={() => to(pages)} disabled={disabled || current >= pages} />
   {@render children?.()}

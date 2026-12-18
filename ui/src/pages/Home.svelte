@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -295,7 +296,7 @@
 {#if note}<p class="small" role="status">{note}</p>{/if}
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if statuses === null || stats === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if shown}
@@ -505,6 +506,13 @@
     </section>
   {/if}
   </div>
+{:else}
+  <!-- UI-34: nothing set up yet -->
+  <section class="card">
+    <h2>Nothing to show yet</h2>
+    <p class="muted">Home shows your Sonarr, Radarr, Lidarr, SABnzbd, Prowlarr and Profilarr once one is connected.
+      <a href="/settings">Add a connection in Settings</a>.</p>
+  </section>
 {/if}
 
 <Modal bind:open={() => resetting !== null, (v) => { if (!v) resetting = null; }} title="Reset counters">

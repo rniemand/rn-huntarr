@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { get, message } from '../lib/api';
   import { poller } from '../lib/poll';
@@ -111,7 +112,7 @@
 </div>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if defaults === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

@@ -1,10 +1,12 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
+  import { openSongMenu } from '../lib/songMenu.svelte';
   import { player, current, playNow, enqueue, playNext, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
@@ -44,7 +46,9 @@
   const filtered = $derived((songs ?? []).filter(keep));
 
   // RATE-01: the Rating heading sorts: best rated first, then lowest first, then newest like first again (unrated count as 0).
-  let byRating = $state<'descending' | 'ascending' | null>(null);
+  const sortKey = 'rn-huntarr.liked.sort'; // UI-32: remembered
+  let byRating = $state<'descending' | 'ascending' | null>((['descending', 'ascending'] as const).find((d) => d === localStorage.getItem(sortKey)) ?? null);
+  $effect(() => localStorage.setItem(sortKey, byRating ?? ''));
   const sortRating = () => (byRating = byRating === null ? 'descending' : byRating === 'descending' ? 'ascending' : null);
   const shown = $derived(byRating === null ? filtered
     : [...filtered].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
@@ -71,7 +75,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if songs === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
@@ -103,7 +107,7 @@
           {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
-            <tr class:current={here} class:gone={song.track_file_id === 0}>
+            <tr class:current={here} class:gone={song.track_file_id === 0} oncontextmenu={(e) => openSongMenu(e, item)}>
               <td class="play">
                 <span class="track-actions">
                   {#if song.track_file_id > 0}
@@ -114,6 +118,7 @@
                     <span class="spacer" title="No file in Lidarr, or Lidarr didn't answer"></span>
                   {/if}
                   <LikeButton {item} onerror={(text) => toast(text, false)} />
+                  <IconButton plain icon={icons.more} label={`More for ${item.title}`} onclick={(e) => openSongMenu(e, item)} />
                 </span>
               </td>
               <td>{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
@@ -135,7 +140,6 @@
   .play, .rate { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; } /* play and play next */
-  tr.current td { font-weight: 600; }
   .count { display: flex; align-items: center; gap: 0.75rem; }
   .count select { width: auto; }
   tr.gone td { color: var(--muted); }

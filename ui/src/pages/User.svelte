@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadError from '../components/LoadError.svelte';
   import { get, post, put, message, ApiError } from '../lib/api';
   import { refreshSession } from '../lib/session.svelte';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
@@ -105,7 +106,7 @@
 <h1>User</h1>
 
 {#if loadError}
-  <p class="error">{loadError}</p>
+  <LoadError text={loadError} />
 {:else if !user}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

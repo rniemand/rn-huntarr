@@ -13,6 +13,7 @@
   import { poller } from './lib/poll';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
+  import SongMenu from './components/SongMenu.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import Toasts from './components/Toasts.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
@@ -116,7 +117,7 @@
     <!-- UI-20: search sits beside the name, icon only (like Sign out) -->
     <div class="brand-row">
       <a class="brand" href="/">RnHuntarr</a>
-      <IconButton icon={search} label="Search (Ctrl Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
+      <IconButton icon={search} label="Search (/ or Ctrl+Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
     </div>
     <a class="item" href="/" class:active={route.path === '/'}><span class="icon" aria-hidden="true" style:mask-image={`url("${home}")`}></span>Home</a>
     {#if narrow.current}
@@ -177,6 +178,7 @@
 
   <GlobalSearch bind:this={globalSearch} />
   <Toasts />
+  <SongMenu />
   <HealthDialog />
 
   <main class="content" inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
