@@ -67,6 +67,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
             File.Copy(MigratedSqlite.Value, file); // startup then has no migration to apply
         }
         builder.UseSetting("HEALTH_BACKGROUND", "false"); // the health loop's calls would land among each test's own requests
+        builder.UseSetting("SABNZBD_SPEED_BACKGROUND", "false"); // likewise
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
         if (UsesMariaDb)
         {

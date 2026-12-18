@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Sabnzbd;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -223,6 +226,42 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((false, "The API key is wrong (SABnzbd refused it)."), (body["online"]!.GetValue<bool>(), body["error"]!.GetValue<string>()));
         Assert.Null(body["stats"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{Guid.NewGuid()}/stats")).Status);
+    }
+
+    [Fact] // SAB-15
+    public async Task Speeds_are_kept_while_the_card_is_closed_then_forgotten()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = new TestApp(clock: clock);
+        using var http = app.Api();
+        var kb = 100;
+        app.Arr.Respond = (_, _) => Task.FromResult(kb < 0 ? Json("", HttpStatusCode.InternalServerError)
+            : Json($$"""{"queue": {"status": "Downloading", "paused": {{(kb == 0 ? "true" : "false")}}, "kbpersec": "{{(kb == 0 ? 7 : kb)}}", "slots": [] } }"""));
+        var created = await (await http.PostAsJsonAsync("/api/sabnzbd/instances", new { api_url = "http://sab:8080", api_key = Key })).Content.ReadFromJsonAsync<JsonObject>();
+        var url = $"/api/sabnzbd/instances/{created!["id"]}/queue";
+        async Task<double?[]> Speeds() => [.. (await http.GetFromJsonAsync<JsonObject>(url))!["speeds"]!.AsArray().Select(s => s!["kb"]?.GetValue<double>())];
+        var history = app.Services.GetRequiredService<SabnzbdSpeedHistory>();
+        async Task After(double seconds, int speed)
+        {
+            kb = speed;
+            clock.Advance(TimeSpan.FromSeconds(seconds));
+            await history.Sample(default);
+        }
+
+        Assert.Equal([100], await Speeds());
+        await After(3, 1); // the card, read every 3 s, is due itself: not read twice
+        await After(2, 200);
+        await After(5, -1); // offline
+        await After(5, 0); // paused
+        kb = 300;
+        Assert.Equal([100, 200, null, 0, 300], await Speeds());
+
+        clock.Advance(SabnzbdSpeedHistory.Window + TimeSpan.FromSeconds(1));
+        Assert.Equal([300], await Speeds()); // older ones drop off
+
+        var asked = app.Arr.Requests.Count;
+        await After(SabnzbdSpeedHistory.KeepFor.TotalSeconds + 1, 400); // nobody looked for that long
+        Assert.Equal(asked, app.Arr.Requests.Count);
     }
 
     [Theory] // SAB-16

@@ -55,6 +55,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
 builder.Services.AddHostedService<DailyPruner>();
 builder.Services.AddSingleton<SystemLoad>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemLoad>());
+builder.Services.AddSingleton<SabnzbdSpeedHistory>(); // SAB-15
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SabnzbdSpeedHistory>());
 builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Engine.Scheduler>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();

@@ -1,38 +1,26 @@
-<script module lang="ts">
-  // SAB-15: the speeds the Home card has read, per instance; kept here so the graph survives switching tabs and pages.
-  interface Sample { at: number; kb: number }
-  const WINDOW = 5 * 60_000;
-  const samples = $state<Record<string, Sample[]>>({});
-
-  export function recordSpeed(id: string, kb: number) {
-    const at = Date.now();
-    samples[id] = [...(samples[id] ?? []).filter((s) => at - s.at <= WINDOW), { at, kb }];
-  }
-</script>
-
 <script lang="ts">
-  import { speed } from '../lib/sabnzbd';
-  import { every } from '../lib/refresh.svelte';
+  import { speed, type SabSpeed } from '../lib/sabnzbd';
 
-  // SAB-15: download speed over the last five minutes, newest on the right, as in SABnzbd's own page.
-  let { id }: { id: string } = $props();
+  // SAB-15: download speed over the last five minutes, newest on the right, as in SABnzbd's own page. The server keeps the history.
+  let { samples }: { samples: SabSpeed[] } = $props();
 
-  const interval = every('sabnzbd_queue_refresh');
-  const list = $derived(samples[id] ?? []);
+  const WINDOW = 5 * 60_000;
+  type Read = { at: number; kb: number };
+  const list = $derived(samples.filter((s): s is Read => s.kb != null));
   const latest = $derived(list.at(-1));
   const peak = $derived(Math.max(0, ...list.map((s) => s.kb)));
   const top = $derived(Math.max(peak, 1024)); // at least 1 MB/s, so a trickle doesn't fill the graph
-  const x = (s: Sample) => 100 - (100 * (latest!.at - s.at)) / WINDOW;
-  const y = (s: Sample) => 100 - (100 * s.kb) / top;
+  const x = (s: Read) => 100 - (100 * (latest!.at - s.at)) / WINDOW;
+  const y = (s: Read) => 100 - (100 * s.kb) / top;
 
-  // The card isn't read while it's off screen; the line breaks there rather than inventing speeds.
+  // The line breaks where SABnzbd couldn't be read, rather than inventing speeds.
   const runs = $derived.by(() => {
-    const out: Sample[][] = [];
-    list.forEach((s, i) => {
-      if (i && s.at - list[i - 1].at <= Math.max(15_000, 3 * interval())) out.at(-1)!.push(s);
-      else out.push([s]);
-    });
-    return out;
+    const out: Read[][] = [[]];
+    for (const s of samples) {
+      if (s.kb != null) out.at(-1)!.push(s as Read);
+      else out.push([]);
+    }
+    return out.filter((r) => r.length);
   });
 
   let pointer = $state<number | null>(null); // 0–100 across the plot
@@ -42,7 +30,7 @@
     const box = e.currentTarget.getBoundingClientRect();
     pointer = (100 * (e.clientX - box.left)) / box.width;
   }
-  function ago(s: Sample) {
+  function ago(s: Read) {
     const sec = Math.round((latest!.at - s.at) / 1000);
     return sec === 0 ? 'now' : sec < 60 ? `${sec} s ago` : `${Math.floor(sec / 60)} min ${sec % 60} s ago`;
   }

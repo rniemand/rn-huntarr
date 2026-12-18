@@ -37,7 +37,11 @@ export interface SabQueueResult {
   online: boolean;
   error: string | null;
   queue: SabQueue | null;
+  speeds: SabSpeed[];
 }
+
+/** SAB-15: the download speed at one moment (`at`: the server's clock, in ms), oldest first; null where SABnzbd could not be read. */
+export interface SabSpeed { at: number; kb: number | null }
 
 /** SAB-07: bytes downloaded today, this week, this month and ever. */
 export interface SabStats {

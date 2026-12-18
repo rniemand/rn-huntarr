@@ -12,8 +12,8 @@ public static class SabnzbdEndpoints
 
     public sealed record TestRequest(string? ApiUrl, string? ApiKey, Guid? InstanceId);
 
-    /// <summary><paramref name="Queue"/> is null when SABnzbd couldn't be read; <paramref name="Error"/> says why.</summary>
-    public sealed record QueueResult(bool Online, string? Error, SabnzbdQueue? Queue);
+    /// <summary><paramref name="Queue"/> is null when SABnzbd couldn't be read; <paramref name="Error"/> says why. <paramref name="Speeds"/>: SAB-15, oldest first.</summary>
+    public sealed record QueueResult(bool Online, string? Error, SabnzbdQueue? Queue, IReadOnlyList<SabnzbdSpeedSample> Speeds);
 
     public sealed record StatsResult(bool Online, string? Error, SabnzbdStats? Stats);
 
@@ -110,10 +110,12 @@ public static class SabnzbdEndpoints
             }
         });
 
-        g.MapGet("/instances/{id:guid}/queue", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        g.MapGet("/instances/{id:guid}/queue", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db, IHttpClientFactory http, TimeProvider clock,
+            SabnzbdSpeedHistory speeds, CancellationToken ct) =>
         {
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(page ?? 1, HistoryEndpoints.ClampPageSize(pageSize), ct), ct);
-            return found ? Results.Ok(new QueueResult(online, error, value)) : Results.NotFound();
+            if (!found) return Results.NotFound();
+            return Results.Ok(new QueueResult(online, error, value, speeds.Viewed(id, value, db.GeneralSettings.Single().SabnzbdQueueRefresh)));
         });
 
         g.MapGet("/instances/{id:guid}/stats", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
