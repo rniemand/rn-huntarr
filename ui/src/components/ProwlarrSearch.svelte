@@ -10,21 +10,26 @@
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
   // `children` is the Home card's header and numbers: with it, the tabs get their own card and it heads the one below.
-  let { sab, children }: { sab: SabInstance; children?: Snippet } = $props();
+  // PSRCH-11: `track` is a missing track ("artist title") to search for at once, in Prowlarr's Audio category. Its choices are
+  // saved apart from the main search's, so neither changes the other.
+  let { sab, children, track }: { sab: SabInstance; children?: Snippet; track?: string } = $props();
+  const forTrack = untrack(() => track);
+  const store = (name: string) => `rn-huntarr.prowlarr.${forTrack ? 'track.' : ''}${name}`;
 
   // sent_at (PSRCH-06): when a release with this title was last sent to SABnzbd, so it isn't downloaded twice.
   interface Result { id: string; title: string; indexer: string; size: number; publish_date: string | null; grabs: number | null; sent_at?: string | null;
     category?: string | null; category_id?: number | null } // category: PSRCH-08, category_id: PSRCH-09
-  const categoryKey = 'rn-huntarr.prowlarr.category';
+  const categoryKey = store('category');
 
-  const queryKey = 'rn-huntarr.prowlarr.query';
-  let query = $state(localStorage.getItem(queryKey) ?? '');
+  const queryKey = store('query');
+  let query = $state(forTrack ?? localStorage.getItem(queryKey) ?? '');
   $effect(() => localStorage.setItem(queryKey, query));
   // The last results, kept in this browser while the server can still send them (ResultLifetime: 2 h).
-  const resultsKey = 'rn-huntarr.prowlarr.results';
+  const resultsKey = store('results');
   const resultLifetime = 2 * 3_600_000;
   type Saved = { at: number; searched: string; results: Result[]; sent: Record<string, true> };
   const saved = (() => {
+    if (forTrack) return null;
     try {
       const v = JSON.parse(localStorage.getItem(resultsKey) ?? 'null') as Saved | null;
       return v && Array.isArray(v.results) && Date.now() - v.at < resultLifetime ? v : null;
@@ -46,21 +51,24 @@
   let category = $state(localStorage.getItem(categoryKey) ?? '*');
   // Prowlarr's own (Newznab) categories narrow the search; none chosen searches them all.
   let searchCats = $state<{ id: number; name: string }[]>([]);
-  const searchCatKey = 'rn-huntarr.prowlarr.search-category';
-  let searchCat = $state(localStorage.getItem(searchCatKey) ?? '');
+  const searchCatKey = store('search-category');
+  let searchCat = $state(forTrack ? 'Audio' : localStorage.getItem(searchCatKey) ?? '');
   $effect(() => localStorage.setItem(searchCatKey, searchCat));
   const searchCatId = $derived(searchCats.find((c) => c.name.toLowerCase() === searchCat.trim().toLowerCase())?.id);
   // One indexer to search, or all of them ('').
   let indexers = $state<{ id: number; name: string }[]>([]);
-  const indexerKey = 'rn-huntarr.prowlarr.search-indexer';
-  let indexer = $state(localStorage.getItem(indexerKey) ?? '');
+  const indexerKey = store('search-indexer');
+  let indexer = $state(forTrack ? '' : localStorage.getItem(indexerKey) ?? '');
   $effect(() => localStorage.setItem(indexerKey, indexer));
   const badCat = $derived(searchCat.trim() !== '' && searchCatId === undefined);
+  const noCategory = localStorage.getItem(categoryKey) === null;
   $effect(() => localStorage.setItem(categoryKey, category));
 
   get<{ online: boolean; error: string | null; categories: string[] | null }>(untrack(() => `/api/sabnzbd/instances/${sab.id}/categories`))
     .then((r) => {
       categories = r.categories ?? [];
+      // a first track search: the category Lidarr most likely watches
+      if (forTrack && noCategory) category = categories.find((c) => /music|lidarr|audio/i.test(c)) ?? category;
       if (!r.online) error = `SABnzbd categories: ${r.error}`;
       else if (categories.length && !categories.includes(category)) category = categories[0]; // the saved one was removed in SABnzbd
     })
@@ -72,7 +80,10 @@
     })
     .catch((e) => (error = `Prowlarr indexers: ${message(e)}`));
   get<{ id: number; name: string }[]>('/api/prowlarr/categories')
-    .then((r) => (searchCats = r))
+    .then((r) => {
+      searchCats = r;
+      if (forTrack) run();
+    })
     .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
 
   // Click a heading to sort (as LIB-20): size and grabs biggest first, age newest first, text A–Z; a third click returns to newest first.
@@ -110,8 +121,8 @@
   const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
 
   const searchTabs = [['search', 'Search'], ['history', 'History'], ['sent', 'Sent']] as const; // Sent: PSRCH-06
-  const searchTabKey = 'rn-huntarr.prowlarr.tab';
-  let searchTab = $state<(typeof searchTabs)[number][0]>(searchTabs.find(([t]) => t === localStorage.getItem(searchTabKey))?.[0] ?? 'search');
+  const searchTabKey = store('tab');
+  let searchTab = $state<(typeof searchTabs)[number][0]>(forTrack ? 'search' : searchTabs.find(([t]) => t === localStorage.getItem(searchTabKey))?.[0] ?? 'search');
   $effect(() => localStorage.setItem(searchTabKey, searchTab));
 
   // Search history, newest first, kept in this browser; a repeat search moves to the top.

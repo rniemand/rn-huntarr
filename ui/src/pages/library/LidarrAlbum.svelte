@@ -9,7 +9,8 @@
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
-  import { bytes } from '../../lib/sabnzbd';
+  import ProwlarrSearch from '../../components/ProwlarrSearch.svelte';
+  import { bytes, type SabInstance } from '../../lib/sabnzbd';
   import { encoding, loadEncoding } from '../../lib/encoding.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -97,6 +98,15 @@
       loadEncodeInfo();
     }
   }
+
+  // PSRCH-11: Lidarr only searches for whole albums, so a missing track is searched for in Prowlarr and sent to the primary
+  // SABnzbd; offered when both are set up, as on Home (PSRCH-01).
+  let sab = $state<SabInstance | null>(null);
+  let finding = $state<Track | null>(null);
+  Promise.all([get<{ configured: boolean }>('/api/prowlarr/status'), get<SabInstance[]>('/api/sabnzbd/instances')])
+    .then(([p, list]) => (sab = p.configured ? (list.find((i) => i.primary) ?? null) : null)).catch(() => {});
+  // Release names leave out a trailing "(Remastered 2011)" or "[feat. …]".
+  const trackQuery = (t: Track) => `${artistName} ${t.title?.replace(/(?<=\S)\s*[([][^)\]]*[)\]]\s*$/, '') ?? ''}`.trim().slice(0, 200);
 
   let searching = $state(false);
 
@@ -207,6 +217,8 @@
                   <IconButton plain icon={icons.saveFile} label={`Download ${t.title ?? 'this track'}`} href={`/api/instances/${id}/trackfiles/${t.track_file_id}/stream?download=true`} />
                   <LikeButton item={toItem(t)} onerror={(text) => (note = { ok: false, text })} />
                 </span>
+              {:else if sab && t.title && !t.has_file}
+                <IconButton plain icon={icons.search} label={`Search Prowlarr for ${t.title}`} onclick={() => (finding = t)} />
               {/if}
             </td>
             <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
@@ -244,6 +256,11 @@
 {/if}
 
 <ReleasePicker instanceId={id} app="Lidarr" bind:search={picking} ongrabbed={(text) => (note = { ok: true, text })} />
+
+<Modal wide bind:open={() => finding !== null, (v) => { if (!v) finding = null; }} title={`Search Prowlarr for ${finding?.title ?? ''}`}>
+  {#if sab && finding}<ProwlarrSearch {sab} track={trackQuery(finding)} />{/if}
+  <p class="muted small">Lidarr imports a download only from the SABnzbd category it watches, and may want a single track imported by hand.</p>
+</Modal>
 
 <Modal bind:open={restoring} title="Restore original files">
   <form onsubmit={confirmRestore}>
