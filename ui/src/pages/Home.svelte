@@ -290,6 +290,32 @@
     {#if sabPrimary}{#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} />{/key}{/if}
   {:else if shown === 'profilarr'}
     {#if profilarr?.configured}
+      {#if profilarr.databases?.length || profilarr.arrs?.length}
+        <div class="card app-card stat-card">
+          {#if profilarr.databases?.length}
+            <h3 class="group">Databases</h3>
+            <dl class="summary" aria-label="Profilarr databases: quality profiles">
+              {#each profilarr.databases as d (d.name)}
+                <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd><dd class="sub muted">quality profiles</dd></div>
+              {/each}
+            </dl>
+          {/if}
+          {#if profilarr.arrs?.length}
+            <h3 class="group">Synced apps</h3>
+            <dl class="summary" aria-label="Profilarr synced apps">
+              {#each profilarr.arrs as a (a.name)}
+                {@const sync = arrSync(a)}
+                {@const synced = lastSync(a)}
+                <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
+                  <dt>{a.name}</dt>
+                  <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
+                  <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{sync ? (synced ? `synced ${syncedAt(synced)}` : 'never synced') : 'quality profiles'}</dd>
+                </div>
+              {/each}
+            </dl>
+          {/if}
+        </div>
+      {/if}
       <section class="card app-card">
         <header>
           <h2><a href="/apps/profilarr">Profilarr</a></h2>
@@ -305,28 +331,6 @@
           </div>
         </header>
         {#if profilarr.error}<p class="last muted small">{profilarr.error}</p>{/if}
-        {#if profilarr.databases?.length}
-          <h3 class="group">Databases</h3>
-          <dl class="summary" aria-label="Profilarr databases: quality profiles">
-            {#each profilarr.databases as d (d.name)}
-              <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd><dd class="sub muted">quality profiles</dd></div>
-            {/each}
-          </dl>
-        {/if}
-        {#if profilarr.arrs?.length}
-          <h3 class="group">Synced apps</h3>
-          <dl class="summary" aria-label="Profilarr synced apps">
-            {#each profilarr.arrs as a (a.name)}
-              {@const sync = arrSync(a)}
-              {@const synced = lastSync(a)}
-              <div title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
-                <dt>{a.name}</dt>
-                <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
-                <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{sync ? (synced ? `synced ${syncedAt(synced)}` : 'never synced') : 'quality profiles'}</dd>
-              </div>
-            {/each}
-          </dl>
-        {/if}
       </section>
     {/if}
   {:else if shown === 'prowlarr'}
@@ -348,18 +352,23 @@
           </div>
         </header>
         {#if p.error}<p class="last muted small">{p.error}</p>{/if}
+      {/snippet}
+      {#snippet numbers()}
         {#if p.indexers !== null && p.enabled_indexers !== null}
-          <dl class="summary" aria-label="Prowlarr indexers">
-            <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
-            <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
-            <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
-          </dl>
+          <div class="card app-card stat-card">
+            <dl class="summary" aria-label="Prowlarr indexers">
+              <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
+              <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
+              <div title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers - p.enabled_indexers)}</dd></div>
+            </dl>
+          </div>
         {/if}
       {/snippet}
       <!-- PSRCH-01: needs a SABnzbd to send to; not tied to online, so a brief outage on refresh keeps the results -->
       {#if sabPrimary}
-        {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary}>{@render head()}</ProwlarrSearch>{/key}
+        {#key sabPrimary.id}<ProwlarrSearch sab={sabPrimary} {numbers}>{@render head()}</ProwlarrSearch>{/key}
       {:else}
+        {@render numbers()}
         <section class="card app-card">{@render head()}</section>
       {/if}
     {/if}
@@ -368,9 +377,23 @@
     {@const i = primary(app)}
     {#if i}
       {@const lib = library[i.instance_id]}
+      {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
       <div class="card app-card tab-card">
         <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
           counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
+      </div>
+      <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
+      <div class="card app-card stat-card">
+        <dl class="summary" aria-label={`${i.name} in numbers`}>
+          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt>Hunted</dt><dd>{count(counts.hunted)}</dd></div>
+          <div title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt>Upgraded</dt><dd>{count(counts.upgraded)}</dd></div>
+          {#if lib}
+            <div class="wanted" title={`Monitored ${units[app]} not downloaded yet`}><dt>Wanted</dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
+            <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>
+            <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Upcoming</dt><dd>{count(lib.upcoming)}</dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
+            <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
+          {/if}
+        </dl>
       </div>
     {/if}
     <section class="card app-card">
@@ -407,20 +430,7 @@
       {#if !i}
         <p class="muted small">Not configured. <a href={`/apps/${app}`}>Add an instance</a></p>
       {:else}
-        {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
-        {@const lib = library[i.instance_id]}
         {@const cap = caps[i.instance_id]}
-        <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
-        <dl class="summary" aria-label={`${i.name} in numbers`}>
-          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt>Hunted</dt><dd>{count(counts.hunted)}</dd></div>
-          <div title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt>Upgraded</dt><dd>{count(counts.upgraded)}</dd></div>
-          {#if lib}
-            <div class="wanted" title={`Monitored ${units[app]} not downloaded yet`}><dt>Wanted</dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
-            <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt>Upgrades</dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>
-            <div title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt>Upcoming</dt><dd>{count(lib.upcoming)}</dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
-            <div title="Items in the download queue"><dt>Queued</dt><dd>{count(lib.queue)}</dd></div>
-          {/if}
-        </dl>
         {#if cap}
           <div class="cap small">
             <span class:error={cap.commands_this_hour >= cap.limit}>
@@ -482,18 +492,3 @@
     </div>
   </form>
 </Modal>
-
-<style>
-  /* HOME-03: a tab's numbers, as tiles under its header */
-  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.5rem; margin: 0.6rem 0 0.75rem; }
-  .summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
-  .summary > div.off { opacity: 0.6; }
-  .summary dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
-  .summary dd { margin: 0.1rem 0 0; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .summary dd .badge { margin-left: 0.4rem; vertical-align: middle; font-size: 0.7rem; }
-  .summary dd.sub { font-size: 0.72rem; font-weight: normal; margin: 0; }
-  .summary .wanted { border-left: 3px solid var(--warning); }
-  .summary .upgrades { border-left: 3px solid var(--upgrade); }
-  .group { margin: 0.75rem 0 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  @media (max-width: 480px) { .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } .summary dd { font-size: 1.1rem; } }
-</style>

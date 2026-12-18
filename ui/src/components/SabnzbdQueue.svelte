@@ -49,7 +49,7 @@
   }
 
   // SAB-07: download totals, history count and daily limit, every 15 s while on screen. A failed read keeps the last
-  // values (the status line says SABnzbd is offline), so the footer doesn't vanish on one slow answer.
+  // values (the status line says SABnzbd is offline), so the totals don't vanish on one slow answer.
   let stats = $state<SabStats | null>(null);
   let historyCount = $state(0);
   let historyFailed = $state(false); // turns the History count red
@@ -223,6 +223,13 @@
   <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ queue: queue?.total_items, history: historyCount }}
     alerts={historyFailed ? ['history'] : []} />
 </div>
+<div class="card app-card stat-card">
+  <dl class="summary" aria-label="Downloaded">
+    {#each periods as [key, label] (key)}
+      <div><dt>{label}</dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
+    {/each}
+  </dl>
+</div>
 <section class="card app-card sab" bind:this={card}>
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
@@ -344,14 +351,6 @@
   {/if}
   {#if tab === 'servers'}
     <div role="tabpanel" id="sab-panel-servers" aria-labelledby="sab-tab-servers"><SabnzbdServers {stats} /></div>
-  {/if}
-
-  {#if stats}
-    <dl class="card-stats card-foot" aria-label="Downloaded">
-      {#each periods as [key, label] (key)}
-        <div><dt>{label}</dt><dd>{bytes(stats[key])}</dd></div>
-      {/each}
-    </dl>
   {/if}
 </section>
 
