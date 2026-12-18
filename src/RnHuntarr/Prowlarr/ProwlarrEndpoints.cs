@@ -196,6 +196,9 @@ public static class ProwlarrEndpoints
             .Take(Math.Clamp(limit ?? 50, 1, 500)).AsEnumerable()
             .Select(x => new SentRelease(x.Title, x.Indexer, x.Category, x.Sabnzbd, DateTime.SpecifyKind(x.SentAt, DateTimeKind.Utc), x.Id)).ToList());
 
+        // HOME-07: the Sent tile on Home
+        g.MapGet("/sent/count", (HuntarrDb db) => db.ProwlarrGrabs.Count());
+
         // PSRCH-10: forget one send; later searches stop flagging its title unless it was sent again.
         g.MapDelete("/sent/{sentId:long}", (long sentId, HuntarrDb db) =>
             db.ProwlarrGrabs.Where(x => x.Id == sentId).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());

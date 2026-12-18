@@ -63,8 +63,12 @@
       get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10&failed_only=true`)
         .then((f) => { if (f.history) historyFailed = f.history.total_entries > 0; }).catch(() => {}),
       get<DailyLimit>('/api/sabnzbd/daily-limit').then((l) => (limit = l)).catch(() => {}),
+      // HOME-07: the Categories tile
+      get<{ categories: string[] | null }>(`/api/sabnzbd/instances/${instance.id}/categories`)
+        .then((c) => { if (c.categories) categoryCount = c.categories.length; }).catch(() => {}),
     ]);
   }
+  let categoryCount = $state<number | null>(null);
 
   // LIMIT-03: today's downloads against the daily limit, shown only while a limit is set.
   let limit = $state<DailyLimit | null>(null);
@@ -125,7 +129,7 @@
   $effect(() => localStorage.setItem(tabKey, tab));
 
   const periods: [Exclude<keyof SabStats, 'servers'>, string, string][] = [['day', 'Today', ''], ['week', 'This week', 'good'],
-    ['month', 'This month', 'warn'], ['total', 'All time', 'upgrades']];
+    ['month', 'This month', 'warn']];
 
   /** Pause or resume the whole queue, or one item. */
   async function setPaused(paused: boolean, itemId?: string) {
@@ -206,6 +210,11 @@
   };
 
   const queue = $derived(result?.queue ?? null);
+  // HOME-07: the Status tile, SABnzbd's own word for the queue (Idle, Downloading…)
+  const queueState = $derived(!result ? { text: '—', tone: 'quiet' }
+    : !result.online || !queue ? { text: 'Offline', tone: 'bad' }
+    : queue.paused ? { text: 'Paused', tone: 'warn' }
+    : { text: queue.status, tone: 'good' });
   const statusLine = $derived.by(() => {
     if (!instance.enabled) return 'Disabled.';
     if (!result) return 'Connecting…';
@@ -222,16 +231,42 @@
 
 <div class="numbers">
   <dl class="summary" aria-label="Downloaded">
+    <!-- HOME-07: each tile opens the tab with its details -->
     {#each periods as [key, label, tone] (key)}
-      <div class={tone}><dt>{label}</dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
+      <div class={tone}><dt><button type="button" onclick={() => (tab = 'history')}>{label}</button></dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
     {/each}
+    <div class="upgrades" title="Categories set up in SABnzbd"><dt><button type="button" onclick={() => (tab = 'categories')}>Categories</button></dt><dd>{categoryCount ?? '—'}</dd></div>
+    <div class={queueState.tone} title="What SABnzbd's queue is doing"><dt><button type="button" onclick={() => (tab = 'servers')}>Status</button></dt><dd>{queueState.text}</dd></div>
   </dl>
 </div>
+<section class="card app-card speed-card">
+  <header>
+    <h2>Download speed</h2>
+    <span class="spacer"></span>
+    <label class="inline small">Refresh every
+      <select value={String(seconds)} onchange={setSpeed}>
+        {#each speedOptions as n (n)}<option value={String(n)}>{n} s</option>{/each}
+      </select>
+    </label>
+  </header>
+  {#if result && queue}<SabnzbdSpeed samples={result.speeds} />{/if}
+  {#if limit && limit.limit_gb > 0 && limit.downloaded !== null}
+    <div class="cap small daily-limit">
+      <span>
+        {bytes(limit.downloaded)} of {limit.limit_gb} GB daily limit{#if limit.reached}: searching paused until
+          {limit.resumes_at ? new Date(limit.resumes_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'tomorrow'}{/if}
+      </span>
+      <div class="bar {limit.reached ? 'bad' : limitPct >= 80 ? 'warn' : 'good'}" role="meter" aria-label="Downloaded today against the daily limit"
+        aria-valuemin="0" aria-valuemax={limitBytes} aria-valuenow={limit.downloaded}>
+        <span style:width={`${limitPct}%`}></span>
+      </div>
+    </div>
+  {/if}
+</section>
 <div class="card app-card tab-card">
   <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ queue: queue?.total_items, history: historyCount }}
     alerts={historyFailed ? ['history'] : []} />
 </div>
-{#if result && queue}<SabnzbdSpeed samples={result.speeds} />{/if}
 <section class="card app-card sab" bind:this={card}>
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
@@ -250,34 +285,17 @@
     </div>
   </header>
   {#if actionError}<p class="error small" role="alert">{actionError}</p>{/if}
-  {#if limit && limit.limit_gb > 0 && limit.downloaded !== null}
-    <div class="cap small daily-limit">
-      <span>
-        {bytes(limit.downloaded)} of {limit.limit_gb} GB daily limit{#if limit.reached}: searching paused until
-          {limit.resumes_at ? new Date(limit.resumes_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'tomorrow'}{/if}
-      </span>
-      <div class="bar {limit.reached ? 'bad' : limitPct >= 80 ? 'warn' : 'good'}" role="meter" aria-label="Downloaded today against the daily limit"
-        aria-valuemin="0" aria-valuemax={limitBytes} aria-valuenow={limit.downloaded}>
-        <span style:width={`${limitPct}%`}></span>
-      </div>
-    </div>
-  {/if}
 
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
-    <div class="sort-bar">
-      <label class="inline small">Refresh every
-        <select value={String(seconds)} onchange={setSpeed}>
-          {#each speedOptions as n (n)}<option value={String(n)}>{n} s</option>{/each}
-        </select>
-      </label>
-      {#if queue.total_items > 1}
+    {#if queue.total_items > 1}
+      <div class="sort-bar">
         <select aria-label="Sort the queue" onchange={sortQueue} disabled={busy}>
           <option value="" disabled selected>Sort queue…</option>
           {#each sorts as [value, text] (value)}<option {value}>{text}</option>{/each}
         </select>
-      {/if}
-    </div>
+      </div>
+    {/if}
     {#if queue.items.length === 0}
       <p class="muted small">The queue is empty.</p>
     {:else}
@@ -368,6 +386,8 @@
 
 <style>
   .label { margin-left: 0.35rem; }
+  .speed-card { margin-bottom: 1rem; }
+  .speed-card header { margin-bottom: 0.5rem; }
   .row-action { white-space: nowrap; }
   .sort-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .act { width: 1%; white-space: nowrap; }

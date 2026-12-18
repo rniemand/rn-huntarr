@@ -12,7 +12,8 @@
   // `children` is the Home card's header: with it, the tabs get their own card and it heads the one below, with `numbers` (the tiles) above both.
   // PSRCH-11: `track` is a missing track ("artist title") to search for at once, in Prowlarr's Audio category. Its choices are
   // saved apart from the main search's, so neither changes the other.
-  let { sab, children, numbers, track }: { sab: SabInstance; children?: Snippet; numbers?: Snippet; track?: string } = $props();
+  // `numbers` gets this search's Sent and History tiles (HOME-07) to put among its own.
+  let { sab, children, numbers, track }: { sab: SabInstance; children?: Snippet; numbers?: Snippet<[Snippet]>; track?: string } = $props();
   const forTrack = untrack(() => track);
   const store = (name: string) => `rn-huntarr.prowlarr.${forTrack ? 'track.' : ''}${name}`;
 
@@ -121,9 +122,11 @@
   const canSearch = $derived(!badCat && (query.trim() !== '' || searchCatId !== undefined));
 
   const searchTabs = [['search', 'Search'], ['history', 'History'], ['sent', 'Sent']] as const; // Sent: PSRCH-06
-  const searchTabKey = store('tab');
-  let searchTab = $state<(typeof searchTabs)[number][0]>(forTrack ? 'search' : searchTabs.find(([t]) => t === localStorage.getItem(searchTabKey))?.[0] ?? 'search');
-  $effect(() => localStorage.setItem(searchTabKey, searchTab));
+  // HOME-07: always opens on Search, the common case
+  let searchTab = $state<(typeof searchTabs)[number][0]>('search');
+  let sentCount = $state<number | null>(null);
+  const loadSentCount = () => get<number>('/api/prowlarr/sent/count').then((n) => (sentCount = n)).catch(() => {});
+  if (untrack(() => numbers)) loadSentCount();
 
   // Search history, newest first, kept in this browser; a repeat search moves to the top.
   interface Past { query: string; category: string; indexer: string; indexer_name: string; results: number; at: number }
@@ -187,6 +190,7 @@
     try {
       const res = await post<{ message: string }>('/api/prowlarr/send', { id: r.id, category });
       sent[r.id] = true;
+      if (numbers) loadSentCount();
       const now = new Date().toISOString();
       for (const other of results ?? []) if (other.title === r.title) other.sent_at = now; // the same release from other indexers
       note = { ok: true, text: `${r.title}: ${res.message}` };
@@ -326,8 +330,13 @@
 {/if}
 {/snippet}
 
+{#snippet tiles()}
+  <div class="warn" title="Releases sent to SABnzbd from a search"><dt><button type="button" onclick={() => (searchTab = 'sent')}>Sent</button></dt><dd>{sentCount?.toLocaleString() ?? '—'}</dd></div>
+  <div class="upgrades" title="Searches kept in this browser"><dt><button type="button" onclick={() => (searchTab = 'history')}>History</button></dt><dd>{history.length}</dd></div>
+{/snippet}
+
 {#if children}
-  {@render numbers?.()}
+  {@render numbers?.(tiles)}
   <div class="card app-card tab-card">{@render strip()}</div>
   <section class="card app-card">
     {@render children()}

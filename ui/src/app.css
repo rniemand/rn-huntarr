@@ -336,13 +336,12 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .summary .upgrades { --stripe: var(--upgrade); }
 .summary .upcoming { --stripe: color-mix(in srgb, var(--accent) 50%, var(--good)); }
 .summary .quiet { --stripe: var(--muted); }
-.numbers .group { margin: 0 0 0.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.numbers .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; } /* heading and tiles on one row */
-.numbers .line .group { margin: 0; }
-.numbers .line .summary { display: flex; flex-wrap: wrap; }
-.numbers .line .summary > div { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.25rem 0.65rem; }
-.numbers .line .summary dd { margin: 0; }
-.numbers .line .summary dd:not(.sub) { font-size: 1rem; }
+/* HOME-07: a tile whose name is a button or link opens its view; the name stretches over the whole tile */
+.summary > div:has(> dt > :is(button, a)) { position: relative; transition: background var(--ease); }
+.summary dt > :is(button, a) { all: unset; cursor: pointer; }
+.summary dt > :is(button, a)::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.summary dt > :is(button, a):focus-visible::after { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media not ((hover: none) and (pointer: coarse)) { .summary > div:has(> dt > :is(button, a)):hover { background: var(--hover); } }
 @media (max-width: 480px) {
   .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .summary:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* four tiles: two rows of two */

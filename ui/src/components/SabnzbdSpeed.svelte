@@ -37,7 +37,7 @@
 </script>
 
 {#if latest}
-  <div class="card app-card speed" role="img" aria-label={`Download speed over the last 5 minutes: now ${speed(latest.kb)}, peak ${speed(peak)}`}>
+  <div class="speed" role="img" aria-label={`Download speed over the last 5 minutes: now ${speed(latest.kb)}, peak ${speed(peak)}`}>
     <div class="y" aria-hidden="true"><span>{speed(top)}</span><span>{speed(top / 2)}</span><span>0</span></div>
     <div class="plot" aria-hidden="true" onpointermove={move} onpointerdown={move} onpointerleave={() => (pointer = null)}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -59,7 +59,7 @@
 {/if}
 
 <style>
-  .speed { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.5rem; margin-bottom: 1rem; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .speed { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.5rem; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .y { display: flex; flex-direction: column; justify-content: space-between; min-width: 4.2rem; margin: -0.45rem 0; text-align: right; }
   .plot { position: relative; height: 5rem; min-width: 0; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); touch-action: pan-y; }
   .x { grid-column: 2; display: flex; justify-content: space-between; }

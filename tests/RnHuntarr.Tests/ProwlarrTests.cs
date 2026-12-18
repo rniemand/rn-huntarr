@@ -87,6 +87,7 @@ public sealed class ProwlarrTests : IAsyncLifetime
         Assert.Null(again.Single(r => r!["title"]!.GetValue<string>() == "Old.Release")!["sent_at"]);
         var sentList = await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/sent");
         var row = Assert.Single(sentList!)!;
+        Assert.Equal(1, await _http.GetFromJsonAsync<int>("/api/prowlarr/sent/count")); // HOME-07
         Assert.Equal(("New.Release", "NZBgeek", "movies"),
             (row["title"]!.GetValue<string>(), row["indexer"]!.GetValue<string>(), row["category"]!.GetValue<string>()));
         Assert.DoesNotContain(Key, sentList!.ToJsonString());
@@ -95,6 +96,7 @@ public sealed class ProwlarrTests : IAsyncLifetime
         var sentId = row["id"]!.GetValue<long>();
         Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/prowlarr/sent/{sentId}")).StatusCode);
         Assert.Empty((await _http.GetFromJsonAsync<JsonArray>("/api/prowlarr/sent"))!);
+        Assert.Equal(0, await _http.GetFromJsonAsync<int>("/api/prowlarr/sent/count"));
         Assert.Null((await Search("some film")).Single(r => r!["title"]!.GetValue<string>() == "New.Release")!["sent_at"]);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.DeleteAsync($"/api/prowlarr/sent/{sentId}")).StatusCode);
     }
