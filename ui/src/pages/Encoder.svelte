@@ -35,17 +35,19 @@
   let cancelling = $state(false);
 
   // ENC-12: both lists are paged on the server; a page past the end (the queue shrinking) goes back to the last one.
-  const PAGE_SIZE = 10;
+  const queueSizes = [10, 20, 50];
+  const queueSizeKey = 'rn-huntarr.encoder.queue-size';
+  let queueSize = $state(queueSizes.find((n) => n === Number(localStorage.getItem(queueSizeKey))) ?? 10);
   let activePage = $state(1);
   let recentPage = $state(1);
-  const pagesOf = (n: number) => Math.max(1, Math.ceil(n / PAGE_SIZE));
-  const load = () => loadEncoding(PAGE_SIZE, activePage, recentPage).then((q) => {
+  const pagesOf = (n: number) => Math.max(1, Math.ceil(n / queueSize));
+  const load = () => loadEncoding(queueSize, activePage, recentPage).then((q) => {
     queue = q;
     error = '';
     activePage = Math.min(activePage, pagesOf(q.queued + q.running + q.held));
     recentPage = Math.min(recentPage, pagesOf(q.finished));
   }).catch((e) => (error = message(e)));
-  $effect(() => { activePage; recentPage; load(); }); // a page change loads at once
+  $effect(() => { activePage; recentPage; queueSize; load(); }); // a page change loads at once
   const poll = poller(load, () => (queue?.running ? 1000 : 3000)); // ENC-10: quicker while a file encodes, for its progress bar
 
   onDestroy(poll.start());
@@ -83,7 +85,7 @@
 
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
   const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
-  const waitingIndex = (j: EncodeJob) => (activePage - 1) * PAGE_SIZE + (queue?.active.indexOf(j) ?? 0) - (queue?.running ?? 0);
+  const waitingIndex = (j: EncodeJob) => (activePage - 1) * queueSize + (queue?.active.indexOf(j) ?? 0) - (queue?.running ?? 0);
   const move = (j: EncodeJob, index: number) => act(() => post(`/api/encoding/jobs/${j.id}/move`, { index }));
   let dragging = $state<EncodeJob | null>(null);
   let over = $state<number | null>(null);
@@ -229,7 +231,16 @@
           </tbody>
         </table>
       </div>
-      {#if total > PAGE_SIZE}<Pager bind:page={activePage} pages={pagesOf(total)} />{/if}
+      {#if total > queueSizes[0]}
+        <div class="foot">
+          <Pager bind:page={activePage} pages={pagesOf(total)} />
+          <label class="inline small">Per page
+            <select bind:value={queueSize} onchange={() => { activePage = 1; localStorage.setItem(queueSizeKey, String(queueSize)); }}>
+              {#each queueSizes as n (n)}<option value={n}>{n}</option>{/each}
+            </select>
+          </label>
+        </div>
+      {/if}
     {/if}
   </section>
 
