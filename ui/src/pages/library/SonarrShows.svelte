@@ -94,6 +94,8 @@
   }
   const columns: Column<Row>[] = [
     { id: 'show', label: 'Show', text: (r) => r.show.title, href: (r) => `/sonarr/${id}/${r.show.id}` },
+    // LIB-54: whether more episodes are coming, to decide on monitoring
+    { id: 'show-status', label: 'Show status', text: (r) => (r.show.status ? showStatus(r.show.status)[0] : '—'), tone: (r) => showStatus(r.show.status ?? '')[1] },
     { id: 'season', label: 'Season', text: seasonName, by: (r) => r.season.season_number, href: (r) => `/sonarr/${id}/${r.show.id}/${r.season.season_number}` },
     { id: 'episodes', label: 'Episodes', num: true, text: ({ season: { statistics: s } }) => (s ? `${s.episode_file_count} / ${s.episode_count}` : '—'),
       by: (r) => r.season.statistics?.episode_file_count ?? -1 },

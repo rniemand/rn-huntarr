@@ -25,6 +25,7 @@ public sealed class EncodingTests : IAsyncLifetime
         public override Task<(int Rate, int Channels)> AudioShape(string path, CancellationToken ct) => Task.FromResult((96000, 2));
         /// <summary>ENC-15: how long each encode takes, the encodes run and the most at once.</summary>
         public int DelayMs, Calls, Max;
+        public string? Input; // ENC-26: what the last encode read
         private int _now;
 
         public override async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
@@ -37,6 +38,7 @@ public sealed class EncodingTests : IAsyncLifetime
                 progress?.Invoke(TimeSpan.FromSeconds(5));
                 if (DelayMs > 0) await Task.Delay(DelayMs, ct);
                 if (File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]).Contains("broken")) throw new EncodeException("ffmpeg failed: broken file");
+                Input = args[args.ToList().IndexOf("-i") + 1];
                 File.WriteAllText(args[^1], "encoded");
             }
             finally
@@ -88,7 +90,8 @@ public sealed class EncodingTests : IAsyncLifetime
     }
 
     private string TrackFiles(IEnumerable<string> names) =>
-        JsonSerializer.Serialize(names.Select((n, i) => new { id = i + 1, path = Music(n), albumId = 20, artistId = 2 }));
+        JsonSerializer.Serialize(names.Select((n, i) => new { id = i + 1, path = Music(n), albumId = 20, artistId = 2,
+            quality = new { quality = new { name = n.StartsWith("04") ? "AAC-256" : n == "05 Five.m4a" ? "ALAC" : null } } }));
 
     private string Music(string name) => Path.Combine(_music, name);
     private string Backup(string name) => new EncodePaths(_backup).BackupFor(Music(name));
@@ -145,37 +148,36 @@ public sealed class EncodingTests : IAsyncLifetime
 
         Assert.Equal(new Dictionary<string, string>
         {
-            ["01 One.flac"] = "done", ["02 Two.flac"] = "done", ["04 Four.m4a"] = "skipped", ["05 Five.m4a"] = "done", ["06 Six.flac"] = "failed",
+            ["01 One.flac"] = "done", ["02 Two.flac"] = "done", ["04 Four.m4a"] = "done", ["05 Five.m4a"] = "done", ["06 Six.flac"] = "failed",
         }, Outcomes(q));
         Assert.Equal("encoded", File.ReadAllText(Music("01 One.mp3")));
         Assert.False(File.Exists(Music("01 One.flac")));
         Assert.Equal("flac", File.ReadAllText(Backup("01 One.flac")));
         Assert.Equal("alac", File.ReadAllText(Backup("05 Five.m4a")));
-        Assert.Equal("aac", File.ReadAllText(Music("04 Four.m4a"))); // lossy: left alone
+        Assert.Equal("aac", File.ReadAllText(Backup("04 Four.m4a"))); // ENC-26: lossy files too, with a backup first
         Assert.Equal("flac-broken", File.ReadAllText(Music("06 Six.flac"))); // failed: the original stays
         Assert.False(File.Exists(Backup("06 Six.flac")));
         Assert.DoesNotContain(Directory.GetFiles(_music, "*", SearchOption.AllDirectories), f => f.Contains("rnh-encoding"));
         Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Post && r.Body!.Contains("RescanFolders")
             && r.Body.Contains(JsonSerializer.Serialize(_music)[1..^1]));
 
-        // After Lidarr's rescan, queuing the album again finds only the failed file: the .mp3s are the encoder's own output
-        // and the AAC file was already skipped.
-        _trackFiles = TrackFiles(["01 One.mp3", "02 Two.mp3", "03 Three.mp3", "04 Four.m4a", "05 Five.mp3", "06 Six.flac"]);
+        // After Lidarr's rescan, queuing the album again finds only the failed file: the .mp3s are the encoder's own output.
+        _trackFiles = TrackFiles(["01 One.mp3", "02 Two.mp3", "03 Three.mp3", "04 Four.mp3", "05 Five.mp3", "06 Six.flac"]);
         Assert.Equal(1, (await Post($"/api/instances/{id}/albums/20/encode"))["queued"]!.GetValue<int>());
         await Idle();
 
-        Assert.Equal(3, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
+        Assert.Equal(4, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
 
         // ENC-17: each encoded track carries its original, which can be downloaded or restored on its own.
         var tracks = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/tracks"))!.AsArray();
-        Assert.Equal(["01 One.flac", "02 Two.flac", null, null, "05 Five.m4a", null], tracks.Select(t => t!["backup"]?["name"]?.GetValue<string>()));
+        Assert.Equal(["01 One.flac", "02 Two.flac", null, "04 Four.m4a", "05 Five.m4a", null], tracks.Select(t => t!["backup"]?["name"]?.GetValue<string>()));
         var job = tracks[0]!["backup"]!["job_id"]!.GetValue<long>();
         Assert.Equal("flac", await _http.GetStringAsync($"/api/encoding/jobs/{job}/backup"));
         await Post($"/api/encoding/jobs/{job}/restore", HttpStatusCode.NoContent);
         Assert.Null(JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/tracks"))![0]!["backup"]);
         using (var gone = await _http.GetAsync($"/api/encoding/jobs/{job}/backup")) Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
 
-        Assert.Equal(2, (await Post($"/api/instances/{id}/albums/20/restore"))["restored"]!.GetValue<int>());
+        Assert.Equal(3, (await Post($"/api/instances/{id}/albums/20/restore"))["restored"]!.GetValue<int>());
         Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
         Assert.Equal("alac", File.ReadAllText(Music("05 Five.m4a")));
         Assert.False(File.Exists(Music("01 One.mp3")));
@@ -224,7 +226,7 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal("encoded", File.ReadAllText(Music("01 One.m4a")));
         Assert.False(File.Exists(Music("01 One.flac")));
         Assert.Equal("encoded", File.ReadAllText(Music("05 Five.m4a"))); // ALAC to AAC: same name, replaced
-        Assert.Equal("skipped", Outcomes(q)["04 Four.m4a"]); // already AAC
+        Assert.False(Outcomes(q).ContainsKey("04 Four.m4a")); // already AAC 256
         Assert.Empty(Directory.GetFiles(_backup, "*", SearchOption.AllDirectories));
         Assert.Equal(0, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
 
@@ -232,7 +234,6 @@ public sealed class EncodingTests : IAsyncLifetime
         var one = q["recent"]!.AsArray().Single(j => j!["source_path"]!.GetValue<string>() == Music("01 One.flac"))!;
         Assert.StartsWith($"ffmpeg -hide_banner -nostdin -loglevel error -y -i '{Music("01 One.flac")}' ", one["command"]!.GetValue<string>());
         Assert.EndsWith($" -c:a aac -b:a 256k '{Music(".01 One.rnh-encoding.m4a")}'", one["command"]!.GetValue<string>());
-        Assert.Null(q["recent"]!.AsArray().Single(j => j!["status"]!.GetValue<string>() == "skipped")!["command"]);
         Assert.Null(q["progress"]); // ENC-10: nothing encoding
         Assert.Equal("aac", q["format"]!.GetValue<string>()); // ENC-11
 
@@ -243,17 +244,17 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(["06 Six.flac"], Names(await History("status=failed")));
         Assert.Equal(["02 Two.flac"], Names(await History("q=TWO")));
         Assert.Equal(["01 One.flac", "02 Two.flac"], Names(await History("sort=file&desc=false&size=2")));
-        Assert.Equal(["04 Four.m4a", "05 Five.m4a"], Names(await History("sort=file&desc=false&size=2&page=2")));
+        Assert.Equal(["03 Three.mp3", "05 Five.m4a"], Names(await History("sort=file&desc=false&size=2&page=2")));
         Assert.Equal(7L, (await History("sort=saved&desc=true&status=done"))["items"]![0]!["size_after"]!.GetValue<long>());
         Assert.NotNull((await History("q=one"))["items"]![0]!["command"]);
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/history?sort=nope")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/history?status=queued")).StatusCode);
 
-        // ENC-16: the report adds up the encoded files' logged sizes ("flac"/"alac", 4 bytes, to "encoded", 7), and keeps them
+        // ENC-16: the report adds up the encoded files' logged sizes ("flac"/"alac", 4 bytes, and "mp3", 3, to "encoded", 7), and keeps them
         // after Clear, which hides them from the list.
         async Task<JsonNode> Report() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/reports/music-compression"))!;
         var report = await Report();
-        Assert.Equal((3, 12L, 21L, -9L), (report["files"]!.GetValue<int>(), report["size_before"]!.GetValue<long>(),
+        Assert.Equal((4, 15L, 28L, -13L), (report["files"]!.GetValue<int>(), report["size_before"]!.GetValue<long>(),
             report["size_after"]!.GetValue<long>(), report["saved"]!.GetValue<long>()));
         using var clear = await _http.DeleteAsync("/api/encoding/finished");
         Assert.Equal(q["finished"]!.GetValue<int>(), JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
@@ -280,7 +281,7 @@ public sealed class EncodingTests : IAsyncLifetime
         await Post($"/api/instances/{id}/albums/20/encode");
         var q = await Idle();
 
-        Assert.Equal("skipped", Outcomes(q)["05 Five.m4a"]); // already ALAC
+        Assert.Equal(["01 One.flac", "02 Two.flac", "06 Six.flac"], Outcomes(q).Keys.Order()); // not the ALAC file, nor lossy ones
         var one = q["recent"]!.AsArray().Single(j => j!["source_path"]!.GetValue<string>() == Music("01 One.flac"))!;
         Assert.Contains(" -c:a alac -af aresample=48000:osf=s16:dither_method=triangular ", one["command"]!.GetValue<string>());
 
@@ -348,6 +349,91 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.True(File.Exists(Music("01 One.mp3")));
     }
 
+    // ENC-26
+    private async Task<(string Name, bool Lossy, bool FromBackup)[]> Candidates(string id) =>
+        [.. JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/encoding/candidates?refresh=true"))!.AsArray().Select(c =>
+            (Path.GetFileName(c!["path"]!.GetValue<string>()), c["lossy"]!.GetValue<bool>(), c["from_backup"]!.GetValue<bool>()))];
+
+    private async Task Quality(string format, string quality)
+    {
+        using var res = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_format = format, encoding_quality = quality }));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Changing_the_quality_re_encodes_from_the_backup_which_stays_and_restores_once()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+        _trackFiles = TrackFiles(["01 One.flac"]);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+        _trackFiles = TrackFiles(["01 One.mp3"]);
+        Assert.Empty(await Candidates(id));
+
+        await Quality("mp3", "v0");
+        Assert.Equal([("01 One.mp3", true, true)], await Candidates(id));
+        Assert.Equal(1, (await Post($"/api/instances/{id}/encoding/candidates/encode"))["queued"]!.GetValue<int>());
+        var job = (await Idle())["recent"]![0]!;
+        Assert.Equal(("done", Encoder.FromBackup), (job["status"]!.GetValue<string>(), job["message"]!.GetValue<string>()));
+        Assert.Equal(Backup("01 One.flac"), _ffmpeg.Input);
+        Assert.Contains(Backup("01 One.flac"), job["command"]!.GetValue<string>());
+        Assert.Equal("flac", File.ReadAllText(Backup("01 One.flac")));
+        Assert.False(File.Exists(Backup("01 One.mp3"))); // the 320 file isn't backed up
+        Assert.Empty(await Candidates(id));
+
+        // To another extension, with backups off: still from the backup, and the MP3 goes.
+        await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_backup = false }));
+        await Quality("opus", "192");
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+        Assert.Equal(Backup("01 One.flac"), _ffmpeg.Input);
+        Assert.Equal(["01 One.opus"], Directory.GetFiles(_music, "01*").Select(Path.GetFileName));
+
+        Assert.Equal(1, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
+        Assert.Equal(1, (await Post($"/api/instances/{id}/albums/20/restore"))["restored"]!.GetValue<int>());
+        Assert.Equal(["01 One.flac"], Directory.GetFiles(_music, "01*").Select(Path.GetFileName));
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
+        Assert.All((await Queue())["recent"]!.AsArray(), j => Assert.Equal("restored", j!["status"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task A_lossy_file_uses_a_lossless_backup_of_its_name_and_is_backed_up_itself_without_one()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "v0" });
+        _trackFiles = TrackFiles(["03 Three.mp3"]).Replace("\"name\":null", "\"name\":\"MP3-320\"");
+        Assert.Equal([("03 Three.mp3", true, false)], await Candidates(id));
+        await Quality("flac", "8");
+        Assert.Empty(await Candidates(id)); // lossy to lossless gains nothing
+        await Quality("mp3", "v0");
+        await Post($"/api/instances/{id}/albums/20/encode");
+        Assert.Equal("done", (await Idle())["recent"]![0]!["status"]!.GetValue<string>());
+        Assert.Equal(Music("03 Three.mp3"), _ffmpeg.Input);
+        Assert.Equal("mp3", File.ReadAllText(Backup("03 Three.mp3")));
+
+        // Its original is the 320 file now; a FLAC backup RnHuntarr has no record of is used for another file.
+        File.WriteAllText(Music("07 Seven.mp3"), "mp3");
+        File.WriteAllText(Backup("07 Seven.flac"), "flac");
+        _trackFiles = TrackFiles(["07 Seven.mp3"]).Replace("\"name\":null", "\"name\":\"MP3-320\"");
+        Assert.Equal([("07 Seven.mp3", true, true)], await Candidates(id));
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+        Assert.Equal(Backup("07 Seven.flac"), _ffmpeg.Input);
+        Assert.Equal("flac", File.ReadAllText(Backup("07 Seven.flac")));
+    }
+
+    [Theory]
+    [InlineData("a.mp3", "MP3-320", "mp3", "v0", false)]
+    [InlineData("a.mp3", "MP3-VBR-V0", "mp3", "v2", true)] // Lidarr calls every VBR file V0
+    [InlineData("a.mp3", "MP3-VBR-V0", "mp3", "320", false)]
+    [InlineData("a.mp3", "Unknown", "mp3", "320", true)]
+    [InlineData("a.flac", "FLAC", "mp3", "320", false)]
+    [InlineData("a.m4a", "AAC-320", "aac", "256", false)]
+    [InlineData("a.m4a", "AAC-VBR", "aac", "256", true)]
+    [InlineData("a.m4a", "ALAC", "aac", "256", false)]
+    [InlineData("a.m4a", "ALAC", "alac", "lossless", true)]
+    public void Lidarrs_quality_tells_whether_a_file_matches_the_settings(string path, string lidarr, string format, string quality, bool matches) =>
+        Assert.Equal(matches, EncodeFormats.Matches(path, lidarr, format, quality));
+
     [Fact]
     public async Task Refuses_to_queue_while_encoding_is_off_and_validates_the_format()
     {
@@ -372,7 +458,7 @@ public sealed class EncodingTests : IAsyncLifetime
         await Post($"/api/instances/{id}/albums/20/encode");
         var q = await Idle();
 
-        Assert.Equal(4, _ffmpeg.Calls); // 01, 02, 05 and the broken 06: none twice
+        Assert.Equal(5, _ffmpeg.Calls); // 01, 02, 04, 05 and the broken 06: none twice
         Assert.InRange(_ffmpeg.Max, 2, 3);
         var outcomes = Outcomes(q);
         Assert.All(new[] { "01 One.flac", "02 Two.flac", "05 Five.m4a" }, f => Assert.Equal("done", outcomes[f]));
@@ -418,6 +504,6 @@ public sealed class EncodingTests : IAsyncLifetime
 
         Assert.Contains(_app.Arr.Requests, r => r.Url.Contains("history/since"));
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("albumId=21")); // a grab imports nothing
-        Assert.Equal(5, (await Queue())["queued"]!.GetValue<int>());
+        Assert.Equal(4, (await Queue())["queued"]!.GetValue<int>());
     }
 }

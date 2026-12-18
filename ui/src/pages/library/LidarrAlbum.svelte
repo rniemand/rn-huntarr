@@ -65,7 +65,7 @@
     encodingBusy = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${albumId}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: no lossless tracks that aren\'t queued or encoded already.');
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: every track matches the encoding settings or is queued already.');
       loadEncoding().catch(() => {});
     } catch (err) {
       toast(message(err), false);

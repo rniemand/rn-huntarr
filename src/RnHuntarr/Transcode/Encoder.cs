@@ -245,14 +245,14 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     }
 
     /// <summary>
-    /// Queues an album's track files that may be lossless and aren't the target format already, skipping files already
-    /// queued, the encoder's own output and files it already skipped. Returns how many were queued.
+    /// Queues the track files that aren't in the target format and quality (<see cref="ToEncode"/>). Returns how many were queued.
+    /// <paramref name="newOnly"/> (ENC-06, automatic) leaves out lossy files and RnHuntarr's own encodes.
     /// </summary>
-    public async Task<int> Enqueue(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, GeneralSettings s, CancellationToken ct)
+    public async Task<int> Enqueue(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, GeneralSettings s, CancellationToken ct, bool newOnly = false)
     {
-        var todo = await ToEncode(db, instanceId, files, s.EncodingFormat, ct);
+        var todo = await ToEncode(db, instanceId, files, s, ct, newOnly);
         var now = clock.GetUtcNow().UtcDateTime;
-        var jobs = todo.Select(f => new EncodeJob
+        var jobs = todo.Select(c => c.File).Select(f => new EncodeJob
         {
             InstanceId = instanceId, ArtistId = f.ArtistId, AlbumId = f.AlbumId, TrackFileId = f.Id, SourcePath = f.Path!,
             Format = s.EncodingFormat, Quality = s.EncodingQuality, Options = EncodeFormats.Options(s), Status = EncodeStatus.Queued, CreatedAt = now,
@@ -263,27 +263,73 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         return jobs.Count;
     }
 
+    /// <summary>ENC-26: a file to encode: whether it's lossy itself, and the better original in the backup folder it would be encoded from.</summary>
+    public sealed record Candidate(LidarrTrackFile File, bool Lossy, string? Backup);
+
     /// <summary>
-    /// ENC-02 / ENC-18: the files <see cref="Enqueue"/> would queue in <paramref name="formatKey"/>: lossless files not in it, not
-    /// already queued, encoded or skipped, and with no copy in the format beside them (an album of mixed formats encodes the rest).
+    /// ENC-02 / ENC-18 / ENC-26: the files <see cref="Enqueue"/> would queue: every file not in the settings' format and quality, not
+    /// already queued or skipped for them, and with no copy in the format beside it (an album of mixed formats encodes the rest). A lossy
+    /// file never goes to a lossless format, unless from its backup.
     /// </summary>
-    public static async Task<List<LidarrTrackFile>> ToEncode(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, string formatKey,
-        CancellationToken ct)
+    public async Task<List<Candidate>> ToEncode(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, GeneralSettings s,
+        CancellationToken ct, bool newOnly = false)
     {
-        var format = EncodeFormats.All[formatKey];
-        var candidates = files.Where(f => f.Path is { } p && EncodeFormats.Candidate(p, format) && !HasCopy(p, format)).ToList();
-        if (candidates.Count == 0) return [];
-        var ids = candidates.Select(f => f.Id).ToList();
-        var filePaths = candidates.Select(f => f.Path).ToList();
-        var skip = (await db.EncodeJobs.AsNoTracking()
-            .Where(j => j.InstanceId == instanceId
-                && (((j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held) && ids.Contains(j.TrackFileId))
-                    || (j.Status == EncodeStatus.Done && filePaths.Contains(j.OutputPath))
-                    || (j.Status == EncodeStatus.Skipped && j.Format == formatKey && filePaths.Contains(j.SourcePath))))
-            .Select(j => new { j.Status, j.TrackFileId, j.SourcePath, j.OutputPath }).ToListAsync(ct))
-            .Select(j => j.Status switch { EncodeStatus.Done => j.OutputPath!, EncodeStatus.Skipped => j.SourcePath, _ => $"#{j.TrackFileId}" })
-            .ToHashSet();
-        return candidates.Where(f => !skip.Contains(f.Path!) && !skip.Contains($"#{f.Id}")).ToList();
+        var format = EncodeFormats.All[s.EncodingFormat];
+        var lossless = EncodeFormats.IsLossless(format.Codec);
+        var list = files.Where(f => f.Path is not null).ToList();
+        if (list.Count == 0) return [];
+        var query = db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == instanceId && j.App == ArrApp.Lidarr);
+        if (list.Count <= 500) // a whole library would be too many query parameters: read all its jobs instead
+        {
+            var ids = list.Select(f => f.Id).ToList();
+            var filePaths = list.Select(f => f.Path!).ToList();
+            query = query.Where(j => ids.Contains(j.TrackFileId) || filePaths.Contains(j.OutputPath!) || filePaths.Contains(j.SourcePath));
+        }
+        var jobs = await query.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held
+                || j.Status == EncodeStatus.Done || (j.Status == EncodeStatus.Skipped && j.Format == s.EncodingFormat && j.Quality == s.EncodingQuality))
+            .Select(j => new EncodeJob { Id = j.Id, Status = j.Status, TrackFileId = j.TrackFileId, SourcePath = j.SourcePath, OutputPath = j.OutputPath,
+                BackupPath = j.BackupPath, Format = j.Format, Quality = j.Quality, SizeAfter = j.SizeAfter, Message = j.Message }).ToListAsync(ct);
+        var active = jobs.Where(j => j.Status is EncodeStatus.Queued or EncodeStatus.Running or EncodeStatus.Held).Select(j => j.TrackFileId).ToHashSet();
+        // Before ENC-26 lossy files were skipped for a lossy format too: those skips don't count.
+        var skipped = jobs.Where(j => j.Status == EncodeStatus.Skipped && (lossless || j.Message?.StartsWith(LossySource, StringComparison.Ordinal) != true))
+            .Select(j => j.SourcePath).ToHashSet();
+        var done = jobs.Where(j => j.Status == EncodeStatus.Done && j.OutputPath is not null).GroupBy(j => j.OutputPath!)
+            .ToDictionary(g => g.Key, g => g.MaxBy(j => j.Id)!);
+        var todo = new List<Candidate>();
+        foreach (var f in list)
+        {
+            var path = f.Path!;
+            if (active.Contains(f.Id) || skipped.Contains(path)) continue;
+            var name = f.Quality?.Quality?.Name;
+            var earlier = done.GetValueOrDefault(path);
+            if (earlier is null ? EncodeFormats.Matches(path, name, s.EncodingFormat, s.EncodingQuality)
+                : earlier.Format == s.EncodingFormat && (lossless || earlier.Quality == s.EncodingQuality)) continue;
+            var lossy = EncodeFormats.IsLossyFile(path, name);
+            if ((newOnly && (lossy || earlier is not null)) || HasCopy(path, format)) continue;
+            var backup = Original(path, lossy, earlier);
+            if (!lossy || !lossless || backup is not null) todo.Add(new(f, lossy, backup));
+        }
+        return todo;
+    }
+
+    private const string LossySource = "Lossy source";
+    /// <summary>ENC-26: the note on a file encoded from its backup instead of the library's copy.</summary>
+    public const string FromBackup = "Re-encoded from the backup.";
+
+    /// <summary>
+    /// ENC-26: the better original of a library file in the backup folder: the one its last encode (<paramref name="earlier"/>) was made
+    /// from, or a lossless file of the same name; null when there is none. An earlier encode since replaced in the library (its size
+    /// changed) only counts when its backup is lossless or bigger, so a better download isn't swapped for an old original.
+    /// </summary>
+    private string? Original(string source, bool lossy, EncodeJob? earlier)
+    {
+        static bool Lossless(string path) => Path.GetExtension(path) is var ext && EncodeFormats.LosslessExtensions.Contains(ext)
+            && !ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase); // may be AAC
+        if (earlier?.BackupPath is { } b && File.Exists(b) && ((lossy && Lossless(b))
+            || (new FileInfo(source) is { Exists: true } now && (now.Length == earlier.SizeAfter || new FileInfo(b).Length > now.Length))))
+            return b;
+        return !lossy ? null : EncodeFormats.LosslessExtensions.Select(e => Path.ChangeExtension(paths.BackupFor(source), e))
+            .FirstOrDefault(p => Lossless(p) && File.Exists(p));
     }
 
     /// <summary>ENC-18: a file in the target format sits beside this one already (same name, the format's extension).</summary>
@@ -366,17 +412,20 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     {
         if (job.Status != EncodeStatus.Done || job.BackupPath is null) return "This file has no backup to restore.";
         if (!File.Exists(job.BackupPath)) return $"The backup is gone: {job.BackupPath}.";
+        // ENC-26: a re-encode's source is the earlier encode, so the original's name is the backup's; every encode made from it goes.
+        var original = Path.Combine(Path.GetDirectoryName(job.SourcePath)!, Path.GetFileName(job.BackupPath));
+        var encodes = await db.EncodeJobs.Where(j => j.InstanceId == job.InstanceId && j.Status == EncodeStatus.Done && j.BackupPath == job.BackupPath).ToListAsync(ct);
         try
         {
             // Original back first: if that fails, the encoded file is still there.
-            File.Move(job.BackupPath, job.SourcePath, overwrite: true);
-            if (job.OutputPath is { } output && output != job.SourcePath && File.Exists(output)) File.Delete(output);
+            File.Move(job.BackupPath, original, overwrite: true);
+            foreach (var output in encodes.Select(j => j.OutputPath).OfType<string>().Where(o => o != original && File.Exists(o))) File.Delete(output);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return $"Can't restore {Path.GetFileName(job.SourcePath)}: {e.Message} Is the music folder mounted read-write?";
+            return $"Can't restore {Path.GetFileName(original)}: {e.Message} Is the music folder mounted read-write?";
         }
-        (job.Status, job.Message) = (EncodeStatus.Restored, "Original restored.");
+        foreach (var j in encodes) (j.Status, j.Message) = (EncodeStatus.Restored, "Original restored.");
         await db.SaveChangesAsync(ct);
         if (rescan) await Rescan(db, job.InstanceId, job.AlbumId, [Path.GetDirectoryName(job.SourcePath)!], ct);
         return null;
@@ -454,7 +503,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var held = false;
         try
         {
-            if (job.App == ArrApp.Lidarr) await Process(job, settings, p => lane.Progress = p, cts.Token);
+            if (job.App == ArrApp.Lidarr) await Process(db, job, settings, p => lane.Progress = p, cts.Token);
             else await ProcessVideo(job, settings, p => lane.Progress = p, cts.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -535,7 +584,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
 
     private static string Uid() => OperatingSystem.IsWindows() ? "" : $" (uid {GetUid()}, gid {GetGid()})";
 
-    private async Task Process(EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
+    private async Task Process(HuntarrDb db, EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
     {
         var format = EncodeFormats.All[job.Format];
         var quality = format.Qualities[job.Quality];
@@ -543,9 +592,15 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         if (!File.Exists(source))
             throw new EncodeException($"RnHuntarr can't find {source}. Mount your music folder read-write at the same path Lidarr uses.");
         var codec = await ffmpeg.Codec(source, ct);
-        if (codec == format.Codec || !EncodeFormats.IsLossless(codec))
+        var lossy = !EncodeFormats.IsLossless(codec);
+        // ENC-26: a better original in the backup folder is what gets encoded; it stays there
+        var original = Original(source, lossy, await db.EncodeJobs.AsNoTracking()
+            .Where(j => j.InstanceId == job.InstanceId && j.App == ArrApp.Lidarr && j.Status == EncodeStatus.Done && j.OutputPath == source)
+            .OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct));
+        var input = original ?? source;
+        if (EncodeFormats.IsLossless(format.Codec) && (codec == format.Codec || (lossy && original is null)))
         {
-            (job.Status, job.Message) = (EncodeStatus.Skipped, codec == format.Codec ? $"Already {format.Label}." : $"Lossy source ({codec}): not re-encoded.");
+            (job.Status, job.Message) = (EncodeStatus.Skipped, codec == format.Codec ? $"Already {format.Label}." : $"{LossySource} ({codec}): not re-encoded.");
             return;
         }
         var output = Path.ChangeExtension(source, format.Extension);
@@ -554,11 +609,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             (job.Status, job.Message) = (EncodeStatus.Skipped, $"{Path.GetFileName(output)} already exists: not re-encoded.");
             return;
         }
-        if (job.Options is not null && await ffmpeg.AudioShape(source, ct) is var shape)
+        if (job.Options is not null && await ffmpeg.AudioShape(input, ct) is var shape)
             job.Options = EncodeFormats.Fit(job.Options, shape.Rate, shape.Channels); // ENC-25
-        string? backup = null;
-        var kept = false; // ENC-21: a backup already there (an earlier encode) is kept, and the library copy is replaced
-        if (settings.EncodingBackup)
+        var backup = original;
+        var kept = original is not null; // ENC-21: a backup already there (an earlier encode) is kept, and the library copy is replaced
+        if (backup is null && settings.EncodingBackup)
         {
             backup = paths.BackupFor(source);
             kept = File.Exists(backup);
@@ -577,9 +632,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                 throw NotWritable(Path.GetDirectoryName(source)!, "the music folder's owner");
             }
             job.SizeBefore = new FileInfo(source).Length;
-            var duration = await ffmpeg.Duration(source, ct);
+            var duration = await ffmpeg.Duration(input, ct);
             progress(duration is null ? null : 0);
-            await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality, job.Options),
+            await ffmpeg.Encode(EncodeFormats.FfmpegArgs(input, temp, format, quality, job.Options),
                 duration is { } d ? t => progress(Math.Clamp(t / d, 0, 1)) : null, ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("ffmpeg wrote no audio.");
@@ -598,7 +653,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                 throw;
             }
             if (!move && output != source) File.Delete(source);
-            (job.Status, job.OutputPath, job.BackupPath, job.SizeAfter, job.Message) = (EncodeStatus.Done, output, backup, size, kept ? "Kept the existing backup." : null);
+            (job.Status, job.OutputPath, job.BackupPath, job.SizeAfter, job.Message) = (EncodeStatus.Done, output, backup, size, original is not null ? FromBackup : kept ? "Kept the existing backup." : null);
         }
         finally
         {

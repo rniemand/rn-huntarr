@@ -102,17 +102,13 @@
 
   // Downloaded is the usual case, so only the others get a badge on the cover.
   const badge = (a: Album) => (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
-  // ENC-11: Encode is offered while encoding is on for an album with lossless files (Lidarr's quality name) not already in the
-  // target format; lossy files are never re-encoded (ENC-03), so other albums would have nothing to queue.
-  const lossless = /^(FLAC|ALAC|WAV|APE|WavPack)/i;
-  const encodable = (a: Album) => encoding.enabled
-    && !!a.qualities?.some((q) => lossless.test(q) && !((encoding.format === 'flac' || encoding.format === 'alac') && q.toLowerCase().startsWith(encoding.format)));
+  // ENC-11 / ENC-26: Encode is offered for an album with files not in the encoding format and quality.
   let encodingId = $state<number | null>(null);
   async function encodeAlbum(a: Album) {
     encodingId = a.id;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${a.id}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.` : `Nothing to encode in ${a.title}: its lossless tracks are queued or encoded already.`);
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.` : `Nothing to encode in ${a.title}: every track matches the encoding settings or is queued already.`);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -126,7 +122,7 @@
     encodingArtist = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/artists/${artistId}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.` : `Nothing to encode for ${artist?.artist_name}: the lossless tracks are queued or encoded already.`);
+      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.` : `Nothing to encode for ${artist?.artist_name}: every track matches the encoding settings or is queued already.`);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -176,8 +172,8 @@
           disabled={loadingTracks} onclick={() => playAll(false, true)} />
         <IconButton plain icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
           disabled={loadingTracks} onclick={() => playAll(true)} />
-        {#if albums.some(encodable)}
-          <IconButton plain icon={icons.encode} text="Encode artist" label={`Encode all of ${artist.artist_name}'s lossless tracks to ${encoding.format.toUpperCase()}`}
+        {#if albums.some((a) => a.encodable)}
+          <IconButton plain icon={icons.encode} text="Encode artist" label={`Encode ${artist.artist_name}'s tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`}
             busy={encodingArtist} onclick={encodeArtist} />
         {/if}
       </div>
@@ -196,7 +192,7 @@
           {#if a.monitored}
             <IconButton plain icon={icons.search} label={`Search for ${a.title}`} busy={searchingId === a.id} onclick={() => searchAlbum(a)} />
           {/if}
-          {#if encodable(a)}
+          {#if a.encodable}
             <IconButton plain icon={icons.encode} label={`Encode ${a.title} to ${encoding.format.toUpperCase()}`} busy={encodingId === a.id}
               disabled={encodingId !== null && encodingId !== a.id} onclick={() => encodeAlbum(a)} />
           {/if}

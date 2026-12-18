@@ -64,11 +64,28 @@ public static class EncodeFormats
 
     public static bool IsLossless(string codec) => codec.StartsWith("pcm_", StringComparison.Ordinal) || LosslessCodecs.Contains(codec);
 
-    /// <summary>Whether a file is worth queuing for <paramref name="format"/>: maybe lossless, and not plainly that format already.</summary>
-    public static bool Candidate(string path, EncodeFormat format)
+    /// <summary>ENC-26: a file that is plainly lossy, by its extension and Lidarr's quality name ("AAC-256" tells an .m4a from ALAC).</summary>
+    public static bool IsLossyFile(string path, string? lidarrQuality) =>
+        !LosslessExtensions.Contains(Path.GetExtension(path)) || (IsM4a(path) && lidarrQuality?.StartsWith("AAC", StringComparison.OrdinalIgnoreCase) == true);
+
+    private static bool IsM4a(string path) => Path.GetExtension(path).Equals(".m4a", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// ENC-26: whether a file RnHuntarr didn't encode is in the format and quality already, going by Lidarr's quality name. A quality
+    /// Lidarr doesn't name, or only estimates (Opus, Vorbis), counts as a match. Lidarr names every VBR MP3 V0 and any odd AAC bitrate VBR.
+    /// </summary>
+    public static bool Matches(string path, string? lidarrQuality, string formatKey, string quality)
     {
-        var ext = Path.GetExtension(path);
-        return LosslessExtensions.Contains(ext) && (ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) || !ext.Equals(format.Extension, StringComparison.OrdinalIgnoreCase));
+        if (!Path.GetExtension(path).Equals(All[formatKey].Extension, StringComparison.OrdinalIgnoreCase)) return false;
+        var name = lidarrQuality ?? "";
+        bool Is(string prefix) => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        return formatKey switch
+        {
+            "alac" => Is("ALAC"), // an unnamed .m4a may be AAC: ffprobe decides (ENC-03)
+            "aac" => !Is("ALAC") && (!Is("AAC-") || Is("AAC-VBR") || Is($"AAC-{quality}")),
+            "mp3" => !Is("MP3-") || Is(quality.StartsWith('v') ? "MP3-VBR" : $"MP3-{quality}"),
+            _ => true,
+        };
     }
 
     /// <summary>The first audio stream, its tags and (where the container allows) the first cover picture.</summary>
@@ -81,7 +98,7 @@ public static class EncodeFormats
         job.App != Data.ArrApp.Lidarr
             ? job.OutputPath is { } o ? "HandBrakeCLI " + string.Join(' ', HandBrake.Args(job.SourcePath, o, job.Quality, job.Format, job.Options).Select(Quote)) : null
         : All.TryGetValue(job.Format, out var f) && f.Qualities.TryGetValue(job.Quality, out var q)
-            ? "ffmpeg " + string.Join(' ', FfmpegArgs(job.SourcePath, TempFor(job.SourcePath, f), f, q, job.Options).Select(Quote))
+            ? "ffmpeg " + string.Join(' ', FfmpegArgs(job.Message == Encoder.FromBackup ? job.BackupPath! : job.SourcePath, TempFor(job.SourcePath, f), f, q, job.Options).Select(Quote))
             : null;
 
     private static string Quote(string a) =>

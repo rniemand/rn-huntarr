@@ -48,7 +48,7 @@ public sealed class EncodeWatcher(Encoder encoder, HandBrake handBrake, EncodePa
             foreach (var album in events.Where(e => e.EventType == "trackFileImported").Select(e => e.AlbumId).Where(a => a > 0).Distinct())
             {
                 var files = await client.Get<List<LidarrTrackFile>>($"trackfile?albumId={album}", ct);
-                var queued = await encoder.Enqueue(db, instance.Id, files, settings, ct);
+                var queued = await encoder.Enqueue(db, instance.Id, files, settings, ct, newOnly: true);
                 if (queued > 0) log.LogInformation("Queued {Count} new tracks from {Instance} to encode", queued, instance.Name);
             }
         _since[instance.Id] = now;

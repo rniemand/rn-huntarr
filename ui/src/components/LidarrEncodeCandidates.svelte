@@ -4,16 +4,18 @@
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
   import IconButton from './IconButton.svelte';
+  import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import { matches } from '../lib/library';
   import { bytes } from '../lib/sabnzbd';
   import { encoding, loadEncoding } from '../lib/encoding.svelte';
   import * as icons from '../lib/icons';
 
-  // ENC-18: the library's Encode candidates tab: every lossless file still to encode in the encoding format (files with a
-  // copy in the format beside them, queued, encoded or skipped ones are left out), to queue one by one, by album or all.
+  // ENC-18: the library's Encode candidates tab: every file not in the encoding format and quality (files
+  // with a copy in the format beside them, queued or skipped ones are left out), to queue one by one, by album or all.
+  // ENC-26: Encoded from says what each is made of: its backup, the file itself, or a lossy file with nothing better.
   let { id, refresh = 0 }: { id: string; refresh?: number } = $props();
-  interface File { id: number; path: string; size: number; album_id: number; artist_id: number; quality: string | null; artist_name: string | null; folder: string | null }
+  interface File { id: number; path: string; size: number; album_id: number; artist_id: number; quality: string | null; artist_name: string | null; folder: string | null; lossy: boolean; from_backup: boolean }
 
   let files = $state<File[] | null>(null);
   let error = $state('');
@@ -46,6 +48,10 @@
       busy = null;
     }
   }
+  // ENC-26: Encode all asks first when it would re-encode lossy files that have no better original.
+  let asking = $state(false);
+  const lossy = $derived((files ?? []).filter((f) => f.lossy && !f.from_backup).length);
+  const encodeAll = () => { asking = false; queue('all', `/api/instances/${id}/encoding/candidates/encode`, () => true); };
   const fmt = $derived(encoding.format.toUpperCase());
 </script>
 
@@ -55,20 +61,20 @@
 {:else if files === null}
   <p class="muted">Finding files to encode…</p>
 {:else if files.length === 0}
-  <p class="muted">Nothing to encode: every lossless file is in {fmt}, has a {fmt} copy, or is queued already.</p>
+  <p class="muted">Nothing to encode: every file matches the encoding settings, has a {fmt} copy, or is queued already.</p>
 {:else}
   <div class="section-head">
     <input type="search" class="filter" placeholder="Filter files, albums or artists" aria-label="Filter encode candidates" bind:value={filter} oninput={() => (page = 1)} />
     <span class="row">
       <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${files.length}` : files.length} files · {bytes(size)}</span>
-      <button type="button" class="primary" disabled={busy !== null} onclick={() => queue('all', `/api/instances/${id}/encoding/candidates/encode`, () => true)}>
+      <button type="button" class="primary" disabled={busy !== null} onclick={() => (lossy ? (asking = true) : encodeAll())}>
         {busy === 'all' ? 'Queuing…' : `Encode all to ${fmt}`}
       </button>
     </span>
   </div>
   <div class="card table-wrap">
     <table class="small">
-      <thead><tr><th>File</th><th>Album folder</th><th>Artist</th><th>Quality</th><th class="num">Size</th><th></th></tr></thead>
+      <thead><tr><th>File</th><th>Album folder</th><th>Artist</th><th>Quality</th><th>Encoded from</th><th class="num">Size</th><th></th></tr></thead>
       <tbody>
         {#each rows as f (f.id)}
           <tr>
@@ -76,6 +82,7 @@
             <td><a href={`/lidarr/${id}/${f.artist_id}/${f.album_id}`}>{f.folder ?? ''}</a></td>
             <td><a href={`/lidarr/${id}/${f.artist_id}`}>{f.artist_name ?? ''}</a></td>
             <td class="muted">{f.quality ?? '—'}</td>
+            <td>{#if f.from_backup}<span class="badge good">Backup</span>{:else if f.lossy}<span class="badge warn" title="No better original in the backup folder: re-encoding loses a little quality">Lossy file</span>{:else}<span class="muted">This file</span>{/if}</td>
             <td class="muted num">{bytes(f.size)}</td>
             <td class="row-action">
               <IconButton icon={icons.encode} tone="primary" text="Encode" label={`Encode ${name(f)} to ${fmt}`} busy={busy === `file:${f.id}`}
@@ -85,13 +92,22 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="muted">No file matches.</td></tr>
+          <tr><td colspan="7" class="muted">No file matches.</td></tr>
         {/each}
       </tbody>
     </table>
   </div>
   <Pager bind:page pages={pages} />
 {/if}
+
+<Modal bind:open={asking} title="Encode lossy files too?">
+  <p>{lossy} of the {files?.length ?? 0} files {lossy === 1 ? 'is' : 'are'} lossy with no better original in the backup folder. Re-encoding {lossy === 1 ? 'it' : 'them'} loses a little quality, whatever the new setting.</p>
+  <p class="muted small">The files as they are now are backed up first only if <a href="/settings#encoding">Back up originals</a> is on; otherwise they are replaced. To leave them out, encode the other files one by one or by album.</p>
+  <div class="actions">
+    <button type="button" onclick={() => (asking = false)}>Cancel</button>
+    <button type="button" class="primary" onclick={encodeAll}>Encode all {files?.length ?? 0}</button>
+  </div>
+</Modal>
 
 <style>
   .filter { width: min(20rem, 100%); }

@@ -140,6 +140,7 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
+    bool Encodable = false, // ENC-11: while encoding is on, it has files Encode would queue
     int ArtistId = 0, string? ArtistName = null, // LIB-37: the whole library's albums name their artist
     DateTimeOffset? Added = null); // LIB-47: when Lidarr added it, for the Recently added tab
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
@@ -385,7 +386,7 @@ public static partial class LibraryEndpoints
             }));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, bool? refresh, HttpResponse response,
-                HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+                HuntarrDb db, ArrClientFactory arr, ArrCache cache, Transcode.Encoder encoder, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 var albums = cache.Get(instance, $"albums/{artistId}", refresh == true, t => client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", t), ct);
@@ -398,9 +399,12 @@ public static partial class LibraryEndpoints
                 var ext = await FormatExtension(db, ct);
                 var inFormat = files.Result.Value.Where(f => f.Path is not null).GroupBy(f => f.AlbumId)
                     .ToDictionary(g => g.Key, g => g.All(f => InFormat(f.Path!, ext)));
+                var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var encodable = settings.EncodingEnabled
+                    ? (await encoder.ToEncode(db, id, files.Result.Value, settings, ct)).Select(c => c.File.AlbumId).ToHashSet() : [];
                 return Results.Ok(albums.Result.Value
                     .Select(a => a with { Link = Link(instance, "album", a.ForeignAlbumId), Qualities = qualities.GetValueOrDefault(a.Id),
-                        InFormat = inFormat.TryGetValue(a.Id, out var all) ? all : null })
+                        InFormat = inFormat.TryGetValue(a.Id, out var all) ? all : null, Encodable = encodable.Contains(a.Id) })
                     .OrderBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
@@ -420,11 +424,12 @@ public static partial class LibraryEndpoints
                 // ENC-17: an encoded file whose original is in the backup folder, by the path the encoder wrote (the newest encode).
                 var backups = (await db.EncodeJobs.AsNoTracking()
                         .Where(j => j.InstanceId == id && j.AlbumId == albumId && j.Status == EncodeStatus.Done && j.BackupPath != null && j.OutputPath != null)
-                        .Select(j => new { j.Id, j.OutputPath, j.BackupPath, j.SizeBefore }).ToListAsync(ct))
+                        .Select(j => new { j.Id, j.OutputPath, j.BackupPath }).ToListAsync(ct))
                     .GroupBy(j => j.OutputPath!).ToDictionary(g => g.Key, g => g.MaxBy(j => j.Id)!);
                 return Results.Ok(cached.Value.Tracks
                     .Select(t => t.HasFile && files.TryGetValue(t.TrackFileId, out var f) ? t with { Size = f.Size, Bitrate = f.MediaInfo?.Bitrate, Quality = f.Quality?.Quality?.Name,
-                        Backup = f.Path is not null && backups.TryGetValue(f.Path, out var b) ? new TrackBackup(b.Id, System.IO.Path.GetFileName(b.BackupPath!), b.SizeBefore) : null } : t)
+                        Backup = f.Path is not null && backups.TryGetValue(f.Path, out var b) ? new TrackBackup(b.Id, System.IO.Path.GetFileName(b.BackupPath!),
+                            new FileInfo(b.BackupPath!) is { Exists: true } file ? file.Length : null) : null } : t)
                     .OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).ToList());
             }));
 

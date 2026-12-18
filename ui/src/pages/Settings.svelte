@@ -55,7 +55,7 @@
   const formatOf = (key: string | undefined) => encodingStatus?.formats.find((f) => f.key === key);
   const encodingFormat = $derived<Field<Key>[]>([
     { key: 'encoding_format', label: 'Format', type: 'select',
-      help: 'The format files are encoded to. Only lossless files (FLAC, ALAC, WAV, AIFF, APE, WavPack) are encoded; lossy files and files already in this format are skipped.',
+      help: 'The format files are encoded to. After a change, files in another format or quality show up in Lidarr\'s Encode candidates. They are encoded from the original in the backup folder when there is one. Lossy files are never encoded to FLAC or ALAC, except from such an original.',
       options: encodingStatus ? encodingStatus.formats.map((f) => [f.key, f.label] as [string, string]) : [[draft?.encoding_format ?? '', draft?.encoding_format ?? '']] },
     { key: 'encoding_quality', label: 'Quality', type: 'select',
       help: 'The quality preset for the chosen format.',

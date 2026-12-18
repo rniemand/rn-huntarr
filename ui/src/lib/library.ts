@@ -29,7 +29,7 @@ export function episodeState(e: { has_file: boolean; monitored: boolean; air_dat
 
 /** LIB-54: a Sonarr show's status (continuing, ended, upcoming or deleted) as a badge. */
 export function showStatus(status: string): [string, Tone] {
-  const tones: Record<string, Tone> = { continuing: 'good', upcoming: 'warn', deleted: 'bad' };
+  const tones: Record<string, Tone> = { continuing: 'good', upcoming: 'warn', ended: 'bad', deleted: 'bad' };
   return [status.charAt(0).toUpperCase() + status.slice(1), tones[status] ?? 'muted'];
 }
 
@@ -51,6 +51,7 @@ export interface Album {
   id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean; link?: string | null;
   statistics: LidarrStats | null; images: ArrImage[] | null; qualities?: string[] | null; // ENC-08: its track files' Lidarr qualities
   in_format?: boolean | null; // ENC-14: every track file is in the encoding format; null without files
+  encodable?: boolean; // ENC-11: while encoding is on, it has files Encode would queue
   added?: string | null; // LIB-47: when Lidarr added it
 }
 
