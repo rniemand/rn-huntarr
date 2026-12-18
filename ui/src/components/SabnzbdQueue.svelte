@@ -9,6 +9,7 @@
   import SabnzbdHistory from './SabnzbdHistory.svelte';
   import SabnzbdCategories from './SabnzbdCategories.svelte';
   import SabnzbdServers from './SabnzbdServers.svelte';
+  import SabnzbdSpeed, { recordSpeed } from './SabnzbdSpeed.svelte';
   import { scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
@@ -23,6 +24,7 @@
   async function refresh() {
     try {
       result = await get<SabQueueResult>(`/api/sabnzbd/instances/${instance.id}/queue`);
+      if (result.queue && instance.id) recordSpeed(instance.id, result.queue.paused ? 0 : result.queue.kb_per_sec); // SAB-15
     } catch (e) {
       result = { online: false, error: message(e), queue: null };
     }
@@ -215,6 +217,8 @@
       </div>
     </div>
   {/if}
+
+  {#if queue && instance.id}<SabnzbdSpeed id={instance.id} />{/if}
 
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
