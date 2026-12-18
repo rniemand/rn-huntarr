@@ -1,17 +1,18 @@
 <script lang="ts">
   import HealthBadge from './HealthBadge.svelte';
   import { untrack } from 'svelte';
-  import { api, get, post, message } from '../lib/api';
+  import { api, get, post, put, message } from '../lib/api';
   import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
+  import Pager from './Pager.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
   import SabnzbdCategories from './SabnzbdCategories.svelte';
   import SabnzbdServers from './SabnzbdServers.svelte';
   import SabnzbdSpeed, { recordSpeed } from './SabnzbdSpeed.svelte';
   import { scrollFade } from '../lib/poll';
-  import { every } from '../lib/refresh.svelte';
+  import { every, setRefresh } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
@@ -21,12 +22,30 @@
   let busy = $state(false);
   let actionError = $state('');
 
-  async function refresh() {
+  // SAB-16: the queue is read a page at a time; the page size is kept in this browser.
+  const sizes = [10, 20, 50];
+  const sizeKey = 'rn-huntarr.home.sab-queue-size';
+  let pageSize = $state(sizes.find((n) => n === Number(localStorage.getItem(sizeKey))) ?? 10);
+  let page = $state(1);
+  let start = $state(0); // the whole-queue position of the first row shown
+
+  let latest = 0; // a slow answer for another page must not replace a newer one
+  async function refresh(): Promise<void> {
+    const mine = ++latest;
+    const from = (page - 1) * pageSize;
     try {
-      result = await get<SabQueueResult>(`/api/sabnzbd/instances/${instance.id}/queue`);
+      const r = await get<SabQueueResult>(`/api/sabnzbd/instances/${instance.id}/queue?page=${page}&page_size=${pageSize}`);
+      if (mine !== latest) return;
+      // The queue shrank past this page: show its last page instead.
+      if (r.queue && r.queue.items.length === 0 && page > 1) {
+        page = Math.max(1, Math.min(page - 1, Math.ceil(r.queue.total_items / pageSize)));
+        return refresh();
+      }
+      result = r;
+      start = from;
       if (result.queue && instance.id) recordSpeed(instance.id, result.queue.paused ? 0 : result.queue.kb_per_sec); // SAB-15
     } catch (e) {
-      result = { online: false, error: message(e), queue: null };
+      if (mine === latest) result = { online: false, error: message(e), queue: null };
     }
   }
 
@@ -77,9 +96,28 @@
   }
   $effect(() => {
     if (!onScreen || !pageVisible) return;
-    const stops = untrack(() => [poll(refresh, every('sabnzbd_queue_refresh')), poll(refreshStats, every('sabnzbd_stats_refresh'))]);
-    return () => stops.forEach((stop) => stop());
+    return untrack(() => poll(refreshStats, every('sabnzbd_stats_refresh')));
   });
+  // SAB-17: a new speed applies at once, so this effect follows it (going from a minute to a second doesn't wait out the minute).
+  const queueEvery = every('sabnzbd_queue_refresh');
+  const seconds = $derived(queueEvery() / 1000);
+  $effect(() => {
+    if (!onScreen || !pageVisible || !seconds) return;
+    return untrack(() => poll(refresh, queueEvery));
+  });
+  const speeds = [1, 2, 3, 5, 10, 30, 60];
+  // The same setting as Queue in the SABnzbd page's Refresh section (REFRESH-01), which may hold a value not listed here.
+  const speedOptions = $derived(speeds.includes(seconds) ? speeds : [...speeds, seconds].sort((a, b) => a - b));
+  async function setSpeed(e: Event & { currentTarget: HTMLSelectElement }) {
+    const select = e.currentTarget;
+    actionError = '';
+    try {
+      setRefresh(await put<Record<string, unknown>>('/api/settings/general', { sabnzbd_queue_refresh: Number(select.value) }));
+    } catch (err) {
+      select.value = String(seconds);
+      actionError = message(err);
+    }
+  }
 
   // SAB-08: Queue and History tabs, as on the *arr cards (STAT-06); history loads when its tab opens. SAB-11: Categories.
   const tabs = [['queue', 'Queue'], ['history', 'History'], ['categories', 'Categories'], ['servers', 'Servers']] as const;
@@ -105,11 +143,11 @@
   }
 
   // SAB-14: drag a download to a new place, or use Top/Bottom (keyboard, phones); the list moves at once and the next read
-  // confirms it. SABnzbd's positions count the whole queue, and the list shows its top, so an index here is a position there.
+  // confirms it. `position` counts the whole queue, as SABnzbd's do; a place on another page shows at this page's edge until then.
   async function move(item: SabItem, position: number) {
     if (!queue) return;
     const items = queue.items.filter((i) => i.id !== item.id);
-    items.splice(Math.min(position, items.length), 0, item);
+    items.splice(Math.max(0, position - start), 0, item);
     if (result?.queue) result = { ...result, queue: { ...result.queue, items } };
     await run(() => post(`/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(item.id)}/move?position=${position}`));
   }
@@ -118,7 +156,7 @@
   function drop(target: SabItem) {
     const from = dragging;
     (dragging = null), (over = null);
-    if (from && queue && from.id !== target.id) move(from, queue.items.findIndex((i) => i.id === target.id));
+    if (from && queue && from.id !== target.id) move(from, start + queue.items.findIndex((i) => i.id === target.id));
   }
   const sorts = [['avg_age:asc', 'Oldest first'], ['avg_age:desc', 'Newest first'], ['name:asc', 'Name A–Z'], ['name:desc', 'Name Z–A'],
     ['size:asc', 'Smallest first'], ['size:desc', 'Largest first'], ['remaining:asc', 'Least left first'], ['remaining:desc', 'Most left first']] as const;
@@ -222,17 +260,22 @@
 
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
+    <div class="sort-bar">
+      <label class="inline small">Refresh every
+        <select value={String(seconds)} onchange={setSpeed}>
+          {#each speedOptions as n (n)}<option value={String(n)}>{n} s</option>{/each}
+        </select>
+      </label>
+      {#if queue.total_items > 1}
+        <select aria-label="Sort the queue" onchange={sortQueue} disabled={busy}>
+          <option value="" disabled selected>Sort queue…</option>
+          {#each sorts as [value, text] (value)}<option {value}>{text}</option>{/each}
+        </select>
+      {/if}
+    </div>
     {#if queue.items.length === 0}
       <p class="muted small">The queue is empty.</p>
     {:else}
-      {#if queue.items.length > 1}
-        <div class="sort-bar">
-          <select aria-label="Sort the queue" onchange={sortQueue} disabled={busy}>
-            <option value="" disabled selected>Sort queue…</option>
-            {#each sorts as [value, text] (value)}<option {value}>{text}</option>{/each}
-          </select>
-        </div>
-      {/if}
       <div class="table-wrap">
         <table class="small queue stack">
           <thead>
@@ -271,8 +314,8 @@
                   {:else}
                     <IconButton icon={icons.pause} label="Pause this download" disabled={busy} onclick={() => setPaused(true, item.id)} />
                   {/if}
-                  <IconButton icon={icons.moveTop} label="Move this download to the top" disabled={busy || index === 0} onclick={() => move(item, 0)} />
-                  <IconButton icon={icons.moveBottom} label="Move this download to the bottom" disabled={busy || index === queue.total_items - 1}
+                  <IconButton icon={icons.moveTop} label="Move this download to the top" disabled={busy || start + index === 0} onclick={() => move(item, 0)} />
+                  <IconButton icon={icons.moveBottom} label="Move this download to the bottom" disabled={busy || start + index === queue.total_items - 1}
                     onclick={() => move(item, queue!.total_items - 1)} />
                   <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
                     onclick={() => { deleteError = ''; deleting = item; }} />
@@ -282,8 +325,15 @@
           </tbody>
         </table>
       </div>
-      {#if queue.total_items > queue.items.length}
-        <p class="muted small">Showing the first {queue.items.length} of {queue.total_items} items.</p>
+      {#if queue.total_items > sizes[0]}
+        <Pager {page} pages={Math.ceil(queue.total_items / pageSize)} onpage={(p) => { page = p; refresh(); }}>
+          <span class="spacer"></span>
+          <label class="inline small">Per page
+            <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); refresh(); }}>
+              {#each sizes as n (n)}<option value={n}>{n}</option>{/each}
+            </select>
+          </label>
+        </Pager>
       {/if}
     {/if}
   {/if}
@@ -322,7 +372,7 @@
 <style>
   .label { margin-left: 0.35rem; }
   .row-action { white-space: nowrap; }
-  .sort-bar { display: flex; justify-content: flex-end; margin-bottom: 0.5rem; }
+  .sort-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .act { width: 1%; white-space: nowrap; }
   .grip { cursor: grab; color: var(--muted); }
   tr[draggable='true'] { cursor: grab; }

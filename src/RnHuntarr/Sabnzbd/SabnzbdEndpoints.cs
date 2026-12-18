@@ -101,7 +101,7 @@ public static class SabnzbdEndpoints
             try
             {
                 // The queue call needs a valid key (mode=version doesn't), so it checks both reachability and the key.
-                var queue = await SabnzbdClient.Create(http, url, key, db.GeneralSettings.Single(), clock).GetQueue(ct);
+                var queue = await SabnzbdClient.Create(http, url, key, db.GeneralSettings.Single(), clock).GetQueue(1, 1, ct);
                 return Results.Ok(new SettingsEndpoints.TestConnectionResult(true, $"Connected to SABnzbd {queue.Version}".TrimEnd() + ".", queue.Version));
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
@@ -110,9 +110,9 @@ public static class SabnzbdEndpoints
             }
         });
 
-        g.MapGet("/instances/{id:guid}/queue", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        g.MapGet("/instances/{id:guid}/queue", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
-            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(ct), ct);
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(page ?? 1, HistoryEndpoints.ClampPageSize(pageSize), ct), ct);
             return found ? Results.Ok(new QueueResult(online, error, value)) : Results.NotFound();
         });
 

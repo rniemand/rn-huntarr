@@ -50,9 +50,6 @@ public sealed record SabnzbdHistoryItem(
 /// </summary>
 public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey, TimeSpan timeout, TimeProvider clock)
 {
-    /// <summary>shortcut: the queue shows its first 100 items; page with start/limit if bigger queues matter.</summary>
-    public const int QueueLimit = 100;
-
     public static SabnzbdClient Create(IHttpClientFactory http, SabnzbdInstance instance, GeneralSettings general, TimeProvider clock) =>
         Create(http, instance.ApiUrl, instance.ApiKey, general, clock);
 
@@ -60,9 +57,10 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         new(http.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified),
             apiUrl, apiKey, TimeSpan.FromSeconds(general.ApiTimeout), clock);
 
-    public async Task<SabnzbdQueue> GetQueue(CancellationToken ct)
+    /// <summary>SAB-16: one page of the queue (<paramref name="page"/> is 1-based); the totals cover the whole queue.</summary>
+    public async Task<SabnzbdQueue> GetQueue(int page, int pageSize, CancellationToken ct)
     {
-        var q = (await Call($"mode=queue&start=0&limit={QueueLimit}", ct)).GetProperty("queue");
+        var q = (await Call($"mode=queue&start={(Math.Max(1, page) - 1L) * pageSize}&limit={pageSize}", ct)).GetProperty("queue");
         var items = q.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
             ? slots.EnumerateArray().Select(s => new SabnzbdItem(
                 Str(s, "nzo_id"), Str(s, "filename"), Str(s, "status"), (int)Math.Round(Num(s, "percentage")),

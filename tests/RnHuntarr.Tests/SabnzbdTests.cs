@@ -131,7 +131,7 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Null(items[1]!["category"]); // SABnzbd's "*" = default category
 
         var req = Assert.Single(_app.Arr.Requests);
-        Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=100&output=json&apikey={Key}", req.Url);
+        Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=20&output=json&apikey={Key}", req.Url);
         Assert.Equal(["arr"], _app.Clients.Names); // the same verified client as the *arrs (DEF-06)
     }
 
@@ -223,6 +223,18 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((false, "The API key is wrong (SABnzbd refused it)."), (body["online"]!.GetValue<bool>(), body["error"]!.GetValue<string>()));
         Assert.Null(body["stats"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{Guid.NewGuid()}/stats")).Status);
+    }
+
+    [Theory] // SAB-16
+    [InlineData("?page=3&page_size=10", "start=20&limit=10")]
+    [InlineData("?page=2&page_size=50", "start=50&limit=50")]
+    [InlineData("?page=0&page_size=9999", "start=0&limit=1000")]
+    public async Task Queue_is_read_a_page_at_a_time(string query, string sent)
+    {
+        var id = await Create();
+        var (status, _) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue{query}");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal($"http://sab:8080/api?mode=queue&{sent}&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
     }
 
     [Fact]
