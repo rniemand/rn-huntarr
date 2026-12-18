@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, videoTracks, allFields,
+  import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
@@ -19,7 +19,7 @@
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
   interface EncodingStatus {
     ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
-    formats: { key: string; label: string; extension: string; qualities: { key: string; label: string }[] }[];
+    formats: { key: string; label: string; extension: string; lossless: boolean; qualities: { key: string; label: string }[] }[];
     hand_brake: string | null; video_dir: string; video_writable: boolean;
     presets: { category: string; name: string; description: string; container: string; available: boolean }[];
   }
@@ -336,6 +336,7 @@
       {/if}
       <SearchFields fields={encodingOn} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <SearchFields fields={encodingFormat} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <SearchFields fields={formatOf(draft.encoding_format)?.lossless ? [...encodingLimits, ...encodingDepth] : encodingLimits} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <p class="warning small">If an album's quality profile in Lidarr doesn't accept {formatOf(draft.encoding_format)?.label ?? 'the new format'},
         Lidarr (and RnHuntarr's upgrade search) will see the encoded files as below the cutoff and download the album again.
         Use a profile that accepts the format you encode to.</p>

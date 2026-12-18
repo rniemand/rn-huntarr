@@ -27,6 +27,12 @@ export function episodeState(e: { has_file: boolean; monitored: boolean; air_dat
   return ['Missing', 'bad'];
 }
 
+/** LIB-54: a Sonarr show's status (continuing, ended, upcoming or deleted) as a badge. */
+export function showStatus(status: string): [string, Tone] {
+  const tones: Record<string, Tone> = { continuing: 'good', upcoming: 'warn', deleted: 'bad' };
+  return [status.charAt(0).toUpperCase() + status.slice(1), tones[status] ?? 'muted'];
+}
+
 /** The local day of an *arr date-only value (Radarr/Lidarr release dates, midnight UTC), whatever the browser's time zone. */
 export const dateOf = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
 
@@ -59,8 +65,8 @@ export function albumState(a: Album): [string, Tone] {
 
 /** UI-43: a gallery's sort, remembered per app; the address's `sort` wins. '' is the server's A–Z order. */
 export const gallerySortKey = (app: string) => `rn-huntarr.${app}-gallery.sort`;
-export function savedGallerySort(app: string, choices: Record<string, unknown>, fromUrl: string | null = null) {
-  const key = fromUrl ?? localStorage.getItem(gallerySortKey(app)) ?? '';
+export function savedGallerySort(app: string, choices: Record<string, unknown>) {
+  const key = localStorage.getItem(gallerySortKey(app)) ?? '';
   return key in choices ? key : '';
 }
 /** Sorted by `value`, largest first and ties A–Z; without one, the list as it is. */

@@ -5,7 +5,7 @@
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { encoding } from '../../lib/encoding.svelte';
-  import { bySeason, cover, gb, type ArrImage } from '../../lib/library';
+  import { bySeason, cover, gb, type ArrImage, showStatus } from '../../lib/library';
   import { navigate } from '../../lib/router.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
@@ -98,7 +98,7 @@
     reload={{ run: () => data.load(true).catch((e) => toast(message(e), false)), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>
-      {#if series.status}<span class="badge muted">{series.status}</span>{/if}
+      {#if series.status}<span class="badge {showStatus(series.status)[1]}">{showStatus(series.status)[0]}</span>{/if}
       <MonitorToggle bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
       {#if series.statistics}<span class="muted small">{series.statistics.episode_file_count} / {series.statistics.episode_count} episodes downloaded</span>{/if}
       {#if encoding.sonarr && series.statistics?.episode_file_count}

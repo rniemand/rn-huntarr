@@ -20,6 +20,7 @@
   import AddToPlaylist from './AddToPlaylist.svelte';
   import { toSaved } from '../lib/savedTracks';
   import { played } from '../lib/recent.svelte';
+  import { countPlay } from '../lib/plays.svelte';
   import { swipe, type Swipe } from '../lib/swipe';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
@@ -108,8 +109,21 @@
     time = audio?.currentTime ?? 0;
     if (audio && track) loadPlaying(track, audio.duration);
   }
+  // PLAY-29: a play counts once 30 seconds of the song (half of one shorter than a minute) have been heard; a jump isn't listening.
+  let heard = { key: '', seconds: 0, counted: false };
+  function listened(step: number) {
+    if (!track) return;
+    if (heard.key !== track.key) heard = { key: track.key, seconds: 0, counted: false };
+    if (step > 0 && step < 3) heard.seconds += step;
+    if (heard.counted || heard.seconds < Math.min(30, (duration || 60) / 2)) return;
+    heard.counted = true;
+    countPlay(track);
+  }
   function progress() {
-    if (audio) time = audio.currentTime;
+    if (audio) {
+      listened(audio.currentTime - time);
+      time = audio.currentTime;
+    }
     if (audio && Date.now() - savedAt > 5000) {
       savedAt = Date.now();
       save(audio.currentTime);
@@ -252,6 +266,7 @@
   }
 
   function ended() {
+    heard.key = ''; // on repeat, the next time round is another play
     if (sleep === 'end') {
       finished();
       return slept();

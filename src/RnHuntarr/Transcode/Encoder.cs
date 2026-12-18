@@ -193,8 +193,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// <summary>NOTIFY-04: since the lanes of one kind last ran dry, for encode_finished; under its own lock.</summary>
     private sealed class Tally { public int Encoded, Failed; public long Saved; }
 
-    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 8, video at 4).</summary>
-    private readonly Lane[] _audio = Kind([ArrApp.Lidarr], 8);
+    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 4).</summary>
+    private readonly Lane[] _audio = Kind([ArrApp.Lidarr], 14);
     private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 4);
     private static Lane[] Kind(ArrApp[] apps, int n) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i))]; }
     private Lane[] Lanes => [.. _audio, .. _video];
@@ -255,7 +255,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var jobs = todo.Select(f => new EncodeJob
         {
             InstanceId = instanceId, ArtistId = f.ArtistId, AlbumId = f.AlbumId, TrackFileId = f.Id, SourcePath = f.Path!,
-            Format = s.EncodingFormat, Quality = s.EncodingQuality, Status = EncodeStatus.Queued, CreatedAt = now,
+            Format = s.EncodingFormat, Quality = s.EncodingQuality, Options = EncodeFormats.Options(s), Status = EncodeStatus.Queued, CreatedAt = now,
         }).ToList();
         db.EncodeJobs.AddRange(jobs);
         await db.SaveChangesAsync(ct);
@@ -554,6 +554,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             (job.Status, job.Message) = (EncodeStatus.Skipped, $"{Path.GetFileName(output)} already exists: not re-encoded.");
             return;
         }
+        if (job.Options is not null && await ffmpeg.AudioShape(source, ct) is var shape)
+            job.Options = EncodeFormats.Fit(job.Options, shape.Rate, shape.Channels); // ENC-25
         string? backup = null;
         var kept = false; // ENC-21: a backup already there (an earlier encode) is kept, and the library copy is replaced
         if (settings.EncodingBackup)
@@ -577,7 +579,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             job.SizeBefore = new FileInfo(source).Length;
             var duration = await ffmpeg.Duration(source, ct);
             progress(duration is null ? null : 0);
-            await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality),
+            await ffmpeg.Encode(EncodeFormats.FfmpegArgs(source, temp, format, quality, job.Options),
                 duration is { } d ? t => progress(Math.Clamp(t / d, 0, 1)) : null, ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("ffmpeg wrote no audio.");

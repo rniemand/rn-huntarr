@@ -1,6 +1,7 @@
 <script module lang="ts">
   const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
   const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
+  const statuses: Record<string, string> = {}; // LIB-54, the same
   type Sortable = { year: number; statistics: { episode_file_count: number; episode_count: number } | null };
   const gaps = (s: Sortable) => Math.max(0, (s.statistics?.episode_count ?? 0) - (s.statistics?.episode_file_count ?? 0));
   // UI-43: the gallery's sorts
@@ -8,28 +9,33 @@
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
     missing: ['Most missing', gaps],
   };
+  type Tab = 'browser' | 'monitored';
+  const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
 
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
-  import { cover, gallerySortKey, instanceName, matches, savedGallerySort, sortGallery, type ArrImage } from '../../lib/library';
+  import { cover, gallerySortKey, instanceName, matches, savedGallerySort, showStatus, sortGallery, type ArrImage, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
+  import Tabs from '../../components/Tabs.svelte';
+  import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
+  import { bytes } from '../../lib/sabnzbd';
 
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
+  interface Season { season_number: number; monitored: boolean; statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null }
   interface Series {
-    id: number; title: string; year: number; network: string | null; monitored: boolean; images: ArrImage[] | null;
-    seasons: { season_number: number }[] | null;
+    id: number; title: string; year: number; network: string | null; status: string | null; overview: string | null; monitored: boolean; images: ArrImage[] | null;
+    seasons: Season[] | null;
     statistics: { episode_file_count: number; episode_count: number } | null;
   }
 
@@ -42,21 +48,21 @@
   let name = $state('');
   let series = $state<Series[] | null>(null);
   let error = $state('');
-  let filter = $state(urlParam('q') ?? untrack(() => filters[id] ?? '')); // the page is re-created for each id
-  $effect(() => setUrlParam('q', filter.trim())); // UI-27
+  let filter = $state(untrack(() => filters[id] ?? '')); // the page is re-created for each id
   $effect(() => {
     filters[id] = filter;
   });
-  let missing = $state(urlParam('missing') !== null || untrack(() => missingOnly[id] ?? false)); // LIB-48
+  let missing = $state(untrack(() => missingOnly[id] ?? false)); // LIB-48
   $effect(() => {
-    setUrlParam('missing', missing ? 1 : null);
     missingOnly[id] = missing;
   });
-  let sort = $state(savedGallerySort('sonarr', sorts, urlParam('sort')));
+  let status = $state(untrack(() => statuses[id] ?? '')); // LIB-54
   $effect(() => {
-    setUrlParam('sort', sort);
-    localStorage.setItem(gallerySortKey('sonarr'), sort);
+    statuses[id] = status;
   });
+  const found = $derived([...new Set([...(series ?? []).map((s) => s.status ?? ''), status])].filter(Boolean).sort()); // the statuses this library has
+  let sort = $state(savedGallerySort('sonarr', sorts));
+  $effect(() => localStorage.setItem(gallerySortKey('sonarr'), sort));
 
   $effect(() => {
     instanceName(id, 'Sonarr').then((n) => (name = n)).catch(() => {});
@@ -68,16 +74,47 @@
   const failed = (e: unknown) => (series ? toast(message(e), false) : (error = message(e)));
   const reload = () => data.load(true).catch(failed);
   let gallery = $state<HTMLDivElement>();
-  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0)), sorts[sort]?.[1], (s) => s.title));
+  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status)), sorts[sort]?.[1], (s) => s.title));
+
+  // LIB-53: the Browser tab (the gallery), and a table of the monitored seasons of monitored shows.
+  let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
+  $effect(() => {
+    openTabs[id] = tab;
+  });
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored']];
+  interface Row { show: Series; season: Season }
+  const monitored = $derived((series ?? []).filter((s) => s.monitored)
+    .flatMap((show) => (show.seasons ?? []).filter((s) => s.monitored).map((season): Row => ({ show, season })))
+    .sort((a, b) => a.show.title.localeCompare(b.show.title) || a.season.season_number - b.season.season_number));
+  const seasonName = (r: Row) => (r.season.season_number === 0 ? 'Specials' : `Season ${r.season.season_number}`);
+  // Sonarr's episode count leaves out episodes that haven't aired
+  function stateOf({ season: { statistics: s } }: Row): [string, Tone] {
+    if (!s?.episode_count) return ['Unaired', 'muted'];
+    return s.episode_file_count >= s.episode_count ? ['Downloaded', 'good'] : s.episode_file_count > 0 ? ['Partial', 'warn'] : ['Missing', 'bad'];
+  }
+  const columns: Column<Row>[] = [
+    { id: 'show', label: 'Show', text: (r) => r.show.title, href: (r) => `/sonarr/${id}/${r.show.id}` },
+    { id: 'season', label: 'Season', text: seasonName, by: (r) => r.season.season_number, href: (r) => `/sonarr/${id}/${r.show.id}/${r.season.season_number}` },
+    { id: 'episodes', label: 'Episodes', num: true, text: ({ season: { statistics: s } }) => (s ? `${s.episode_file_count} / ${s.episode_count}` : '—'),
+      by: (r) => r.season.statistics?.episode_file_count ?? -1 },
+    { id: 'size', label: 'Size', num: true, text: (r) => (r.season.statistics?.size_on_disk ? bytes(r.season.statistics.size_on_disk) : '—'),
+      by: (r) => r.season.statistics?.size_on_disk ?? -1 },
+    { id: 'status', label: 'Status', text: (r) => stateOf(r)[0], tone: (r) => stateOf(r)[1],
+      by: ({ season: { statistics: s } }) => (s?.episode_count ? s.episode_file_count / s.episode_count : -1) },
+  ];
 </script>
 
 <div class="page-head">
   <h1>Sonarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
-    {#if series}
+    {#if series && tab === 'browser'}
       <UnmonitoredToggle />
       <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
       <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
+      <select aria-label="Status" bind:value={status}>
+        <option value="">Any status</option>
+        {#each found as s (s)}<option value={s}>{showStatus(s)[0]}</option>{/each}
+      </select>
       <select aria-label="Sort shows" bind:value={sort}>
       <option value="">A–Z</option>
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
@@ -87,22 +124,33 @@
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
   </div>
 </div>
+<Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
 <CacheNotice meta={data.meta} app="Sonarr" />
 
 {#if error}
   <LoadError text={error} />
 {:else if series === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
+{:else if tab === 'monitored'}
+  <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored">
+    <MonitoredTable {id} app="Sonarr" rows={monitored} {columns} what="monitored " noun="season" placeholder="Filter shows" sizeKey="rn-huntarr.library.sonarr-monitored-size"
+      sort="show" unmonitored={(r) => (r.season.monitored = false)}
+      item={(r) => ({ url: `/api/instances/${id}/series/${r.show.id}/seasons/${r.season.season_number}`, name: `${r.show.title} ${seasonName(r)}`,
+        parts: [r.show.title, seasonName(r)], monitored: true })} />
+  </div>
 {:else}
-  <p class="muted small">{filter.trim() || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
+  <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
+  <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
   <Scrubber names={sort ? [] : shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
         subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
-        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)} />
+        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)}
+        status={s.status ? showStatus(s.status) : null} text={s.overview ?? ''} />
     {/each}
   </div>
   </Scrubber>
   {#if !shown.length}<p class="muted">No shows match.</p>{/if}
+  </div>
 {/if}

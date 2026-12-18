@@ -6,6 +6,7 @@ namespace RnHuntarr.Arr;
 
 public sealed record RatingIn(int Rating);
 public sealed record RatingOut(Guid InstanceId, int TrackId, int Rating);
+public sealed record PlaysOut(Guid InstanceId, int TrackId, int Count);
 public sealed record LikeIn(string? Title, string? Artist, string? Album, int ArtistId, int AlbumId);
 /// <summary>LIKE-02: a like with what playing it needs now; TrackFileId is 0 when the track has no file (or Lidarr didn't answer).</summary>
 public sealed record LikedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
@@ -126,6 +127,29 @@ public static class LikeEndpoints
             var user = UserId(ctx);
             db.TrackRatings.Where(r => r.UserId == user && r.InstanceId == id && r.TrackId == trackId).ExecuteDelete();
             return Results.NoContent();
+        });
+
+        // PLAY-29: how often the signed-in user has played each song (as for ratings, a bypass mode counts as the single account).
+        app.MapGet("/api/plays", (HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            return db.TrackPlays.AsNoTracking().Where(p => p.UserId == user).Select(p => new PlaysOut(p.InstanceId, p.TrackId, p.Count)).ToList();
+        });
+
+        app.MapPost("/api/instances/{id:guid}/plays/{trackId:int}", (Guid id, int trackId, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
+            var (user, now) = (UserId(ctx), clock.GetUtcNow().UtcDateTime);
+            var mine = db.TrackPlays.Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId);
+            // Added to in the database, so plays from two browsers at once both count.
+            bool Bump() => mine.ExecuteUpdate(s => s.SetProperty(p => p.Count, p => p.Count + 1).SetProperty(p => p.LastPlayedAt, now)) > 0;
+            if (!Bump())
+            {
+                db.TrackPlays.Add(new TrackPlay { UserId = user, InstanceId = id, TrackId = trackId, Count = 1, LastPlayedAt = now });
+                try { db.SaveChanges(); }
+                catch (DbUpdateException) when (Bump()) { } // another browser's first play got in between
+            }
+            return Results.Ok(new PlaysOut(id, trackId, mine.AsNoTracking().Select(p => p.Count).Single()));
         });
 
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db, TimeProvider clock) =>

@@ -203,11 +203,11 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar .group-toggle[aria-expanded='false'] .chev { transform: rotate(-45deg); }
 .sidebar .project-links { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem; margin: 0 -0.6rem 0.4rem; }
 /* The version sits on the GitHub link's row, to the right. */
-.sidebar .project-links .version { grid-column: 2; grid-row: 1; align-self: center; padding-right: 0.6rem; }
+.sidebar .project-links .version { grid-column: 2; grid-row: 1; align-self: center; justify-self: end; padding-right: 0.6rem; }
 .sidebar .project-links a { grid-column: 1; }
-.sidebar .project-links a { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0.6rem; }
+.sidebar .project-links a { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0 0.3rem 0.6rem; white-space: nowrap; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .project-links a:hover { color: var(--text); } }
-.sidebar .theme { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; font-weight: 400; min-height: 0; margin: 0 -0.6rem 0.4rem; padding: 0.3rem 0.6rem; background: none; border: none; color: var(--muted); font-size: 0.85rem; text-align: left; }
+.sidebar .theme { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; font-weight: 400; min-height: 0; padding: 0.3rem 0.6rem; background: none; border: none; color: var(--muted); font-size: 0.85rem; text-align: left; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .theme:hover { color: var(--text); background: var(--panel-2); } }
 .sidebar .user { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .sidebar .user .icon-btn { width: 1.6rem; height: 1.6rem; }

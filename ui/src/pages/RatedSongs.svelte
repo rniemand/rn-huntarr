@@ -2,7 +2,6 @@
   import LoadError from '../components/LoadError.svelte';
   import SongBulk from '../components/SongBulk.svelte';
   import { pickRows, pickPage } from '../lib/pick';
-  import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date, matches } from '../lib/library';
@@ -12,14 +11,14 @@
   import { player, current, playNow, enqueue, playNext, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
+  import PlayCount from '../components/PlayCount.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
   // RATE-03: Top rated, a list that keeps itself: the songs rated at least `min` stars, best first, then the latest rated.
   interface Song extends SavedTrack { rating: number; rated_at: string }
 
   const minKey = 'rn-huntarr.rated.min';
-  let min = $state([3, 4, 5].find((n) => n === Number(urlParam('min') ?? localStorage.getItem(minKey))) ?? 4);
-  $effect(() => setUrlParam('min', min === 4 ? null : min)); // UI-27
+  let min = $state([3, 4, 5].find((n) => n === Number(localStorage.getItem(minKey))) ?? 4);
   let songs = $state<{ song: Song; item: QueueItem }[] | null>(null);
   let errors = $state<string[]>([]);
   let error = $state('');
@@ -35,9 +34,8 @@
       .catch((e) => (error = message(e)));
   });
 
-  // UI-45: a search box, as playlists have (in the address too)
-  let query = $state(urlParam('q') ?? '');
-  $effect(() => setUrlParam('q', query.trim()));
+  // UI-45: a search box, as playlists have
+  let query = $state('');
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const shown = $derived((songs ?? []).filter((s) => found(s.item)));
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
@@ -85,7 +83,7 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Rated</th></tr></thead>
+        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Rated</th></tr></thead>
         <tbody>
           {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
@@ -109,10 +107,11 @@
               <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
               <td><a href={item.albumUrl}>{song.album}</a></td>
               <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td>
+              <td class="muted"><PlayCount {item} /></td>
               <td class="muted">{date(song.rated_at)}</td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="muted">No top rated song matches. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button></td></tr>
+            <tr><td colspan="8" class="muted">No top rated song matches. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button></td></tr>
           {/each}
         </tbody>
       </table>

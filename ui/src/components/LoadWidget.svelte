@@ -20,7 +20,6 @@
 </script>
 
 <a class="load" href="/performance" class:active={route.path === '/performance'} aria-label="System load: open Performance">
-  <span class="head">System load</span>
   {#each rows as [label, value, n] (label)}
     <span class="row"><span>{label}</span><span class="value">{value}</span></span>
     <span class="bar"><span style:width="{n}%" style:background={level(n)}></span></span>
@@ -32,7 +31,6 @@
 <style>
   .load { display: flex; flex-direction: column; gap: 0.1rem; margin: 0 -0.6rem 0.4rem; padding: 0.35rem 0.5rem 0.4rem; line-height: 1.25; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 70%, transparent); font-size: 0.72rem; letter-spacing: 0.04em; }
   .load.active { border-color: var(--accent); }
-  .head { text-transform: uppercase; color: var(--muted); font-size: 0.65rem; letter-spacing: 0.12em; }
   .row { display: flex; justify-content: space-between; gap: 0.5rem; text-transform: uppercase; color: var(--text); }
   .value { font-variant-numeric: tabular-nums; color: var(--muted); text-transform: none; }
   .bar { height: 2px; background: var(--border); border-radius: 1px; overflow: hidden; margin-bottom: 0.1rem; }

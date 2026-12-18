@@ -325,6 +325,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("encoding_format");
 
+                    b.Property<int>("EncodingMaxRate")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_max_rate");
+
                     b.Property<int>("EncodingParallel")
                         .HasColumnType("INTEGER")
                         .HasColumnName("encoding_parallel");
@@ -333,6 +337,14 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("encoding_quality");
+
+                    b.Property<bool>("EncodingSixteenBit")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_sixteen_bit");
+
+                    b.Property<bool>("EncodingStereo")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_stereo");
 
                     b.Property<bool>("HealthNotices")
                         .HasColumnType("INTEGER")
@@ -1157,6 +1169,41 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("track_lyrics", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.TrackPlay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("count");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("LastPlayedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_played_at");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("track_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
+                        .IsUnique();
+
+                    b.ToTable("track_plays", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TrackRating", b =>

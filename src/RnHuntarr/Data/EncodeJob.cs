@@ -27,7 +27,8 @@ public sealed class EncodeJob
     public string? BackupPath { get; set; }
     public string Format { get; set; } = "";
     public string Quality { get; set; } = "";
-    /// <summary>VENC-09: extra HandBrake options for a video file, comma separated: all-audio, all-subtitles.</summary>
+    /// <summary>VENC-09: extra HandBrake options for a video file, comma separated: all-audio, all-subtitles.
+    /// ENC-25: or a music file's limits: rate=44100, 16bit, stereo; once it has run, only those that changed it.</summary>
     public string? Options { get; set; }
     public EncodeStatus Status { get; set; }
     /// <summary>Why it was skipped or failed.</summary>

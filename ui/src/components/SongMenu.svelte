@@ -5,6 +5,7 @@
   import { route, navigate } from '../lib/router.svelte';
   import { toast } from '../lib/toast.svelte';
   import RatingStars from './RatingStars.svelte';
+  import PlayCount from './PlayCount.svelte';
   import LikeButton from './LikeButton.svelte';
   import AddToPlaylist from './AddToPlaylist.svelte';
 
@@ -58,7 +59,7 @@
 {#if item}
   {@const playable = item.trackFileId > 0}
   <div class="song-menu" role="menu" aria-label={`${item.title}: actions`} bind:this={menu} style:left={`${pos.x}px`} style:top={`${pos.y}px`}>
-    <p class="head small"><strong>{item.title}</strong><span class="muted">{item.artist}</span></p>
+    <p class="head small"><strong>{item.title}</strong><span class="muted">{item.artist}</span>{#if item.trackId != null}<span class="muted">Plays: <PlayCount {item} /></span>{/if}</p><!-- PLAY-29 -->
     <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => playNow([entry(s)]))}>Play</button>
     <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => { playNext([entry(s)]); toast(`${s.title} plays next.`); })}>Play next</button>
     <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => { enqueue([entry(s)]); toast(`Added ${s.title} to the queue.`); })}>Add to queue</button>

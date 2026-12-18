@@ -1,0 +1,130 @@
+<script module lang="ts">
+  import type { Tone } from '../lib/library';
+
+  /** A column: what it shows, and what it sorts by (default: the text). `tone` makes it a badge, `href` a link. */
+  export interface Column<T> { id: string; label: string; text: (row: T) => string; by?: (row: T) => string | number; href?: (row: T) => string;
+    tone?: (row: T) => Tone; num?: boolean }
+</script>
+
+<script lang="ts" generics="T">
+  import { untrack } from 'svelte';
+  import { post, put, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
+  import IconButton from './IconButton.svelte';
+  import Pager from './Pager.svelte';
+  import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
+  import { matches } from '../lib/library';
+  import * as icons from '../lib/icons';
+
+  // LIB-37/46/53: the table of the library pages' Monitored tabs, to filter, sort, search for, open or unmonitor. `rows` come in the
+  // order that ties keep. `item` names a row and gives its address in RnHuntarr's API, which its search, releases and monitored hang off; the filter looks in its `parts`.
+  let { id, app, rows, columns, item, what, noun, placeholder, sizeKey, sort: first, desc: firstDesc = false, unmonitored }: {
+    id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; rows: T[]; columns: Column<T>[];
+    item: (row: T) => { url: string; name: string; parts: string[]; monitored: boolean };
+    what: string; noun: string; placeholder: string; sizeKey: string; sort: string; desc?: boolean; unmonitored: (row: T) => void } = $props();
+
+  // LIB-46: sortable columns (ascending first, a second click reverses) and a page size, kept in this browser.
+  const sizes = [25, 50, 100];
+  const savedSize = Number(localStorage.getItem(untrack(() => sizeKey)));
+  let pageSize = $state(sizes.includes(savedSize) ? savedSize : 25);
+  let sort = $state(untrack(() => first));
+  let desc = $state(untrack(() => firstDesc));
+  let filter = $state('');
+  let page = $state(1);
+  const shown = $derived.by(() => {
+    const c = columns.find((x) => x.id === sort)!;
+    const key = c.by ?? ((r: T) => c.text(r).toLocaleLowerCase());
+    const by = (a: T, b: T) => {
+      const [x, y] = [key(a), key(b)];
+      return typeof x === 'string' ? x.localeCompare(y as string) : x - (y as number);
+    };
+    return rows.filter((r) => matches(item(r).parts.join(' '), filter)).sort((a, b) => (desc ? -by(a, b) : by(a, b)));
+  });
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
+  const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
+
+  function sortBy(column: string) {
+    desc = sort === column ? !desc : false;
+    sort = column;
+    page = 1;
+  }
+  const ariaSort = (column: string) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
+
+  let working = $state<Record<string, 'search' | 'unmonitor'>>({});
+  let picking = $state<ReleaseSearch | null>(null);
+
+  async function act(row: T, kind: 'search' | 'unmonitor', run: () => Promise<unknown>, done: string) {
+    const { url } = item(row);
+    working[url] = kind;
+    try {
+      await run();
+      if (kind === 'unmonitor') unmonitored(row);
+      toast(done);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      delete working[url];
+    }
+  }
+</script>
+
+<div class="section-head">
+  <input type="search" class="filter" {placeholder} aria-label={`Filter ${what}${noun}s`} bind:value={filter} oninput={() => (page = 1)} />
+  <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${rows.length}` : rows.length} {what}{noun}{rows.length === 1 ? '' : 's'}</span>
+</div>
+<div class="card table-wrap">
+  <table class="small">
+    <thead>
+      <tr>
+        {#each columns as c (c.id)}
+          <th aria-sort={ariaSort(c.id)} class:num={c.num}><button type="button" class="link" onclick={() => sortBy(c.id)}>{c.label}</button></th>
+        {/each}
+        <th aria-label="Actions"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each paged as r (item(r).url)}
+        {@const { url, name, parts, monitored } = item(r)}
+        <tr aria-busy={url in working}>
+          {#each columns as c (c.id)}
+            <td class:num={c.num} class:muted={!c.href && !c.tone}>
+              {#if c.href}<a href={c.href(r)}>{c.text(r)}</a>{:else if c.tone}<span class="badge {c.tone(r)}">{c.text(r)}</span>{:else}{c.text(r)}{/if}
+            </td>
+          {/each}
+          <td class="row-action">
+            <IconButton icon={icons.search} text="Search" label={`Search for ${name}`} busy={working[url] === 'search'} disabled={url in working}
+              onclick={() => act(r, 'search', () => post(`${url}/search`), `Search finished for ${name}.`)} />
+            <IconButton icon={icons.releases} text="Pick" label={`Interactive search for ${name}: pick the release`} disabled={url in working}
+              onclick={() => (picking = { url: `${url}/releases`, title: parts.join(' – '), what: name })} />
+            {#if monitored}
+              <IconButton icon={icons.ignore} tone="danger" text="Unmonitor" label={`Unmonitor ${name} in ${app}`} busy={working[url] === 'unmonitor'}
+                disabled={url in working} onclick={() => act(r, 'unmonitor', () => put(`${url}/monitored`, { monitored: false }), `Unmonitored ${name}.`)} />
+            {/if}
+          </td>
+        </tr>
+      {:else}
+        <tr><td colspan={columns.length + 1} class="muted">{rows.length ? `No ${what}${noun} matches.` : `No ${what}${noun}s.`}</td></tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
+<div class="foot">
+  <Pager bind:page pages={pages} />
+  <label class="inline small">Per page
+    <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); }}>
+      {#each sizes as n (n)}<option value={n}>{n}</option>{/each}
+    </select>
+  </label>
+</div>
+
+<ReleasePicker instanceId={id} {app} bind:search={picking} ongrabbed={(text) => toast(text)} />
+
+<style>
+  .filter { flex: 1 1 16rem; min-width: 0; max-width: 32rem; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+  .foot label { margin-top: 0.6rem; }
+  .foot select { min-height: 0; padding-block: 0.15rem; }
+</style>

@@ -71,7 +71,14 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>ENC-06: queue newly imported Lidarr tracks automatically.</summary>
     public bool EncodingAuto { get; set; }
     /// <summary>ENC-15: how many audio files encode at once (video stays one at a time).</summary>
-    [Range(1, 8, ErrorMessage = RangeMsg)] public int EncodingParallel { get; set; } = 1;
+    [Range(1, 14, ErrorMessage = RangeMsg)] public int EncodingParallel { get; set; } = 1;
+
+    /// <summary>ENC-25: the highest sample rate (Hz) an encoded file keeps; 0 keeps the original's.</summary>
+    public int EncodingMaxRate { get; set; }
+    /// <summary>ENC-25: FLAC and ALAC files are written as 16-bit.</summary>
+    public bool EncodingSixteenBit { get; set; }
+    /// <summary>ENC-25: surround files are mixed down to stereo.</summary>
+    public bool EncodingStereo { get; set; }
 
     // VENC-01: encoding Sonarr and Radarr files to the video folder with HandBrake, each with its own preset (VENC-03).
     public bool VideoEncodingSonarr { get; set; }
@@ -118,6 +125,7 @@ public sealed class GeneralSettings : IValidatableObject
             yield return new($"Must be one of: {string.Join(", ", Transcode.EncodeFormats.All.Keys)}.", [nameof(EncodingFormat)]);
         else if (!format.Qualities.ContainsKey(EncodingQuality))
             yield return new($"Must be one of: {string.Join(", ", format.Qualities.Keys)}.", [nameof(EncodingQuality)]);
+        if (EncodingMaxRate is not (0 or 44100 or 48000)) yield return new("Must be one of: 0, 44100, 48000.", [nameof(EncodingMaxRate)]);
         if (string.IsNullOrWhiteSpace(VideoPresetSonarr)) yield return new("Pick a preset.", [nameof(VideoPresetSonarr)]);
         if (string.IsNullOrWhiteSpace(VideoPresetRadarr)) yield return new("Pick a preset.", [nameof(VideoPresetRadarr)]);
         foreach (var (arr, local, name) in new[] { (VideoArrPathSonarr, VideoLocalPathSonarr, nameof(VideoLocalPathSonarr)),

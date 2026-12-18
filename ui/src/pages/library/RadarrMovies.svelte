@@ -4,7 +4,7 @@
   // Kept while the app is open, so coming back from an item keeps the search and filters (and the movie page's Prev/Next follows them).
   export interface Filter { text: string; rating: string; size: string; favorites: boolean }
   export const filters: Record<string, Filter> = {};
-  type Tab = 'browser' | 'encoded';
+  type Tab = 'browser' | 'monitored' | 'encoded';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
   // LIB-31: file-size bands, in GB (the tiles show GiB as GB too).
   const sizes: [string, string, number, number][] = [
@@ -28,7 +28,6 @@
 
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
@@ -42,6 +41,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import Tabs from '../../components/Tabs.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
+  import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
@@ -56,26 +56,15 @@
   let movies = $state<Movie[] | null>(null);
   let error = $state('');
   const saved = untrack(() => filters[id]); // the page is re-created for each id
-  // UI-27: the address's filters win over the remembered ones
-  const fromUrl = urlParam('q') !== null || urlParam('rating') !== null || urlParam('size') !== null || urlParam('favorites') !== null;
-  let filter = $state(fromUrl ? urlParam('q') ?? '' : saved?.text ?? '');
-  let rating = $state(fromUrl ? urlParam('rating') ?? '' : saved?.rating ?? ''); // '' any, '-' not rated
-  let size = $state(fromUrl ? urlParam('size') ?? '' : saved?.size ?? ''); // '' any, 'none' no file, else a band
-  let favorites = $state(fromUrl ? urlParam('favorites') === '1' : saved?.favorites ?? false); // LIB-34: favourites only
-  $effect(() => {
-    setUrlParam('q', filter.trim());
-    setUrlParam('rating', rating);
-    setUrlParam('size', size);
-    setUrlParam('favorites', favorites ? 1 : null);
-  });
+  let filter = $state(saved?.text ?? '');
+  let rating = $state(saved?.rating ?? ''); // '' any, '-' not rated
+  let size = $state(saved?.size ?? ''); // '' any, 'none' no file, else a band
+  let favorites = $state(saved?.favorites ?? false); // LIB-34: favourites only
   $effect(() => {
     filters[id] = { text: filter, rating, size, favorites };
   });
-  let sort = $state(savedGallerySort('radarr', sorts, urlParam('sort')));
-  $effect(() => {
-    setUrlParam('sort', sort);
-    localStorage.setItem(gallerySortKey('radarr'), sort);
-  });
+  let sort = $state(savedGallerySort('radarr', sorts));
+  $effect(() => localStorage.setItem(gallerySortKey('radarr'), sort));
   async function toggleFavorite(m: Movie) {
     const on = !m.favorite;
     m.favorite = on;
@@ -116,9 +105,19 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['encoded', 'Encoded']];
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded']];
   const encoded = $derived((movies ?? []).filter((m) => m.encoded));
-  const table = $derived(tab === 'encoded' || libraryPrefs.radarrTable);
+  const table = $derived(tab === 'encoded' || (tab === 'browser' && libraryPrefs.radarrTable));
+  // LIB-53: a table of the monitored movies
+  const monitored = $derived((movies ?? []).filter((m) => m.monitored).sort((a, b) => a.title.localeCompare(b.title)));
+  const stateOf = (m: Movie): [string, Tone] => badge(m) ?? ['Downloaded', 'good'];
+  const columns: Column<Movie>[] = [
+    { id: 'title', label: 'Movie', text: (m) => m.title, href: (m) => `/radarr/${id}/${m.id}` },
+    { id: 'year', label: 'Year', text: (m) => String(m.year || '—'), by: (m) => m.year },
+    { id: 'quality', label: 'Quality', text: (m) => (m.has_file ? (m.quality ?? 'Unknown') : '—') },
+    { id: 'size', label: 'Size', num: true, text: (m) => (m.has_file ? gb(m.size_on_disk) : '—'), by: (m) => (m.has_file ? m.size_on_disk : -1) },
+    { id: 'status', label: 'Status', text: (m) => stateOf(m)[0], tone: (m) => stateOf(m)[1] },
+  ];
   let items = $state<HTMLElement>();
 </script>
 
@@ -192,6 +191,12 @@
   <LoadError text={error} />
 {:else if movies === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
+{:else if tab === 'monitored'}
+  <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored">
+    <MonitoredTable {id} app="Radarr" rows={monitored} {columns} what="monitored " noun="movie" placeholder="Filter movies" sizeKey="rn-huntarr.library.radarr-monitored-size"
+      sort="title" unmonitored={(m) => (m.monitored = false)}
+      item={(m) => ({ url: `/api/instances/${id}/movies/${m.id}`, name: m.title, parts: [m.title], monitored: true })} />
+  </div>
 {:else if tab === 'encoded'}
   <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
     <p class="muted small">{encoded.length} encoded {encoded.length === 1 ? 'movie' : 'movies'}</p>

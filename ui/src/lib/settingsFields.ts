@@ -23,6 +23,9 @@ export interface General {
   encoding_backup: boolean;
   encoding_auto: boolean;
   encoding_parallel: number;
+  encoding_max_rate: number;
+  encoding_sixteen_bit: boolean;
+  encoding_stereo: boolean;
   video_encoding_sonarr: boolean;
   video_preset_sonarr: string;
   video_encoding_radarr: boolean;
@@ -86,6 +89,18 @@ export const encodingOn: Field<Key>[] = [
   { key: 'encoding_enabled', label: 'Enable encoding', type: 'bool',
     help: 'Lets you re-encode Lidarr track files with ffmpeg, from an album page or automatically, and shows the Encoder queue in the menu.' },
 ];
+// ENC-25: limits for hi-res and surround originals; each does nothing to a file already within it.
+export const encodingLimits: Field<Key>[] = [
+  { key: 'encoding_max_rate', label: 'Highest sample rate', type: 'select',
+    help: 'Hi-res files above this are converted down; others keep their own rate. 88.2 and 176.4 kHz files always go to 44.1 kHz. Opus is always 48 kHz.',
+    options: [[0, 'Same as the original'], [48000, '48 kHz'], [44100, '44.1 kHz (CD)']] },
+  { key: 'encoding_stereo', label: 'Mix surround down to stereo', type: 'bool',
+    help: 'Turn 5.1 and other multichannel tracks into stereo. Mono and stereo tracks are left as they are. MP3 is always stereo or mono.' },
+];
+export const encodingDepth: Field<Key>[] = [
+  { key: 'encoding_sixteen_bit', label: 'Reduce to 16-bit', type: 'bool',
+    help: 'For FLAC and ALAC: write 24-bit originals as 16-bit (CD depth, with dither), which makes much smaller files. 16-bit files are unchanged.' },
+];
 export const encodingBackup: Field<Key>[] = [
   { key: 'encoding_backup', label: 'Back up originals', type: 'bool',
     help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Encoder page or the album page.' },
@@ -94,8 +109,8 @@ export const encodingAuto: Field<Key>[] = [
   { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',
     help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
   // ENC-15
-  { key: 'encoding_parallel', label: 'Parallel audio encoders', type: 'int', min: 1, max: 8,
-    help: 'How many music files are encoded at the same time (1–8). Each one uses about one CPU core. Video has its own setting.' },
+  { key: 'encoding_parallel', label: 'Parallel audio encoders', type: 'int', min: 1, max: 14,
+    help: 'How many music files are encoded at the same time (1–14). Each one uses about one CPU core. Video has its own setting.' },
 ];
 // VENC-09: HandBrake's presets keep one audio track and no subtitles; these keep them all.
 export const videoTracks: Field<Key>[] = [
@@ -119,7 +134,7 @@ export const tabs = [['general', 'General'], ['state', 'Search state'], ['discov
 export const tabOf: Record<string, Tab> = Object.fromEntries([
   ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
   ['tmdb_api_key', 'discover'],
-  ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'video_encoding_sonarr', 'video_preset_sonarr',
+  ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
     'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
     'video_keep_smaller', 'video_parallel', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
     'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
@@ -139,9 +154,9 @@ const perApp = (app: string, title: string, what: string) => [
 ];
 const index: { key: string; label: string; help: string }[] = [
   ...system, ...downloads, ...retention, ...encodingOn,
-  { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus' },
+  { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus, ALAC' },
   { key: 'encoding_quality', label: 'Music encoding quality', help: 'The quality preset for the chosen format, bitrate' },
-  ...encodingAuto, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
+  ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
   ...videoTracks, ...stateful, ...security, { key: 'trusted_proxies', label: 'Trusted proxy IPs/CIDRs', help: 'Reverse proxies, X-Forwarded-For' },
   ...notify, ...advanced, { key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' },
 ];

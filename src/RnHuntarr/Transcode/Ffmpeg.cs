@@ -35,6 +35,17 @@ public class Ffmpeg(IConfiguration config)
         return code == 0 && codec.Length > 0 ? codec : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
+    /// <summary>ENC-25: the first audio stream's sample rate and channel count.</summary>
+    public virtual async Task<(int Rate, int Channels)> AudioShape(string path, CancellationToken ct)
+    {
+        var (code, output, error) = await Run(FfprobeExe,
+            ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate,channels", "-of", "default=nw=1", path], ct);
+        int? Value(string name) => output.Split('\n', StringSplitOptions.TrimEntries).FirstOrDefault(l => l.StartsWith(name + "=", StringComparison.Ordinal)) is { } line
+            && int.TryParse(line.AsSpan(name.Length + 1), out var n) ? n : null;
+        return code == 0 && Value("sample_rate") is { } rate && Value("channels") is { } channels ? (rate, channels)
+            : throw new EncodeException($"ffprobe can't read the file's sample rate: {LastLine(error)}");
+    }
+
     /// <summary>LIB-35: an encoded copy's resolution ("1920x1080") and first video and audio codecs; nulls when ffprobe can't tell.</summary>
     // CACHE (§8): the movie page probes its encoded copy on every view; a file that hasn't changed answers the same.
     // shortcut: never trimmed; one small entry per encoded copy viewed since start-up.

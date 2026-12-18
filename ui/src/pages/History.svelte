@@ -1,6 +1,5 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
-  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
@@ -15,8 +14,7 @@
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
 
   let app = $state<(typeof apps)[number][0]>('all');
-  let search = $state(urlParam('q') ?? ''); // UI-27
-  $effect(() => setUrlParam('q', search.trim()));
+  let search = $state('');
   const sizeKey = 'rn-huntarr.history.page-size'; // UI-51
   let pageSize = $state(sizes.find((n) => n === Number(localStorage.getItem(sizeKey))) ?? 20);
   let pageNo = $state(1);
@@ -24,20 +22,14 @@
   let loading = $state(true);
   let error = $state('');
 
-  // HIST-09: by operation, instance and age, in the address too
+  // HIST-09: by operation, instance and age
   const ages = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
-  let operation = $state(['missing', 'upgrade'].find((o) => o === urlParam('operation')) ?? '');
-  let instance = $state(urlParam('instance') ?? '');
-  let days = $state(ages.find(([d]) => d === Number(urlParam('days')))?.[0] ?? 0);
-  $effect(() => setUrlParam('operation', operation));
-  $effect(() => setUrlParam('instance', instance));
-  $effect(() => setUrlParam('days', days || null));
+  let operation = $state('');
+  let instance = $state('');
+  let days = $state(0);
   let instances = $state<InstanceStatus[] | null>(null);
   const choices = $derived((instances ?? []).filter((i) => app === 'all' || i.app === app));
-  get<InstanceStatus[]>('/api/status').then((s) => {
-    instances = s;
-    if (instance && !s.some((i) => i.instance_id === instance)) { instance = ''; refilter(); } // a link to a deleted instance
-  }).catch(() => {});
+  get<InstanceStatus[]>('/api/status').then((s) => (instances = s)).catch(() => {});
   const filtered = $derived(!!search.trim() || !!operation || !!instance || !!days);
   function showAll() {
     [search, operation, instance, days] = ['', '', '', 0];

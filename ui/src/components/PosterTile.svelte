@@ -9,6 +9,8 @@
     title,
     subtitle = '',
     detail = '',
+    status = null,
+    text = '',
     badge = null,
     corner = '',
     size = '',
@@ -19,6 +21,7 @@
     total = null,
   }: {
     href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string;
+    status?: [string, Tone] | null; text?: string; // LIB-54: a badge and a few lines of text under the title
     favorite?: boolean; // LIB-34: a heart at the top left
     check?: string; // ENC-14: a green tick at the top left, with this as its label
     size?: string; // LIB-33: a badge at the bottom right (the corner badge moves to the left)
@@ -48,6 +51,8 @@
   <span class="name">{title}</span>
   {#if subtitle}<span class="muted small">{subtitle}</span>{/if}
   {#if detail}<span class="muted small">{detail}</span>{/if}
+  {#if status}<span class="badge {status[1]} status">{status[0]}</span>{/if}
+  {#if text}<span class="muted small text" title={text}>{text}</span>{/if}
 </a>
 
 <style>
@@ -67,5 +72,7 @@
   .fav { position: absolute; top: 0.45rem; left: 0.45rem; width: 1.1rem; height: 1.1rem; background: var(--error);
     mask-size: contain; mask-repeat: no-repeat; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.6)); }
   .thin { height: 0.35rem; margin: 0.2rem 0 0; }
+  .status { align-self: flex-start; }
+  .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

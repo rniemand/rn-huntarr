@@ -334,7 +334,7 @@
         text: `${h.name}: ${issues.length === 1 ? issues[0].message : `${issues.length} health problems`}`, open: () => (health.open = h.instance_id) });
     }
     if (failedEncodes && (encoding.enabled || encoding.sonarr || encoding.radarr))
-      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedEncodes, 'file')} failed to encode in the last day`, open: () => navigate('/encoder?enc=history&result=failed') });
+      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedEncodes, 'file')} failed to encode in the last day`, open: () => navigate('/encoder?enc=history') });
     return out;
   });
 </script>

@@ -1,6 +1,5 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
-  import { urlParam, setUrlParam } from '../lib/url';
   import { onDestroy } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { loadEncoding, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
@@ -101,10 +100,8 @@
   const historySizeKey = 'rn-huntarr.encoder.history-size';
   let history = $state<{ total: number; items: EncodeJob[] } | null>(null);
   let historyError = $state('');
-  let hFilter = $state(urlParam('q') ?? ''); // UI-27
-  let hStatus = $state(urlParam('result') ?? '');
-  $effect(() => setUrlParam('q', hFilter.trim()));
-  $effect(() => setUrlParam('result', hStatus));
+  let hFilter = $state('');
+  let hStatus = $state('');
   let hSort = $state<HistoryColumn>('finished');
   let hDesc = $state(true);
   let hPage = $state(1);

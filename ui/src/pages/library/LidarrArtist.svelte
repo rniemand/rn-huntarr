@@ -106,7 +106,7 @@
   // target format; lossy files are never re-encoded (ENC-03), so other albums would have nothing to queue.
   const lossless = /^(FLAC|ALAC|WAV|APE|WavPack)/i;
   const encodable = (a: Album) => encoding.enabled
-    && !!a.qualities?.some((q) => lossless.test(q) && !(encoding.format === 'flac' && /^FLAC/i.test(q)));
+    && !!a.qualities?.some((q) => lossless.test(q) && !((encoding.format === 'flac' || encoding.format === 'alac') && q.toLowerCase().startsWith(encoding.format)));
   let encodingId = $state<number | null>(null);
   async function encodeAlbum(a: Album) {
     encodingId = a.id;

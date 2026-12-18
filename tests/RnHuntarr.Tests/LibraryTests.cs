@@ -97,6 +97,10 @@ public sealed class LibraryTests : IAsyncLifetime
                   "leechers": 3, "approved": false, "rejections": ["Existing file on disk is of equal or higher preference"],
                   "customFormatScore": 0}]
                 """)
+            : path == "release?seriesId=1&seasonNumber=2" ? Json("""
+                [{"guid": "pack", "indexerId": 4, "indexer": "NZBgeek", "title": "Firefly.S02.1080p.WEB-DL", "size": 20000000000, "ageHours": 30,
+                  "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}}, "protocol": "usenet", "approved": true, "rejections": []}]
+                """)
             : path == "release?movieId=2" ? Json("""
                 [{"guid": "m1", "indexerId": 6, "indexer": "NZBgeek", "title": "Movie.2010.2160p.UHD.BluRay", "size": 40000000000,
                   "ageHours": 2000, "quality": {"quality": {"id": 19, "name": "Bluray-2160p"}}, "protocol": "usenet", "approved": true,
@@ -463,6 +467,14 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(2, (int)albums[0]!["statistics"]!["track_file_count"]!);
         Assert.EndsWith("/api/v1/calendar?start=2026-11-30T00:00:00Z&end=2027-01-11T00:00:00Z&unmonitored=true&includeArtist=true",
             _app.Arr.Requests.Last().Url);
+    }
+
+    [Fact] // LIB-53
+    public async Task Season_releases_are_listed()
+    {
+        var id = await Create("sonarr");
+        var release = Assert.Single((await _http.GetFromJsonAsync<JsonArray>($"/api/instances/{id}/series/1/seasons/2/releases"))!)!;
+        Assert.Equal("pack", (string?)release["guid"]);
     }
 
     [Fact] // LIB-17

@@ -14,7 +14,6 @@
 
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
@@ -43,21 +42,16 @@
   let name = $state('');
   let artists = $state<Artist[] | null>(null);
   let error = $state('');
-  let filter = $state(urlParam('q') ?? untrack(() => filters[id] ?? '')); // the page is re-created for each id
-  $effect(() => setUrlParam('q', filter.trim())); // UI-27
+  let filter = $state(untrack(() => filters[id] ?? '')); // the page is re-created for each id
   $effect(() => {
     filters[id] = filter;
   });
-  let missing = $state(urlParam('missing') !== null || untrack(() => missingOnly[id] ?? false)); // LIB-48
+  let missing = $state(untrack(() => missingOnly[id] ?? false)); // LIB-48
   $effect(() => {
-    setUrlParam('missing', missing ? 1 : null);
     missingOnly[id] = missing;
   });
-  let sort = $state(savedGallerySort('lidarr', sorts, urlParam('sort')));
-  $effect(() => {
-    setUrlParam('sort', sort);
-    localStorage.setItem(gallerySortKey('lidarr'), sort);
-  });
+  let sort = $state(savedGallerySort('lidarr', sorts));
+  $effect(() => localStorage.setItem(gallerySortKey('lidarr'), sort));
 
   $effect(() => {
     instanceName(id, 'Lidarr').then((n) => (name = n)).catch(() => {});

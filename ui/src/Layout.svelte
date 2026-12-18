@@ -131,7 +131,7 @@
     <!-- UI-20: search sits beside the name, icon only (like Sign out) -->
     <div class="brand-row">
       <a class="brand" href="/">RnHuntarr</a>
-      <IconButton icon={search} label="Search (/ or Ctrl+Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
+      <IconButton plain icon={search} label="Search (/ or Ctrl+Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
     </div>
     <a class="item" href="/" class:active={route.path === '/'}><span class="icon" aria-hidden="true" style:mask-image={`url("${home}")`}></span>Home</a>
     {#if narrow.current}
@@ -172,11 +172,11 @@
           <a {href} target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
         {/each}
         <span class="version muted small">v{version}</span>
+        <!-- UI-13/37: the theme (System, Light, Dark); a click moves to the next. It shares the Docker Hub link's row. -->
+        <button class="theme" onclick={toggleTheme} title="Change the theme" aria-label={`Theme: ${theme.mode}. Change`}>
+          <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.mode === 'system' ? themeSystem : theme.mode === 'light' ? sun : moon}")`}></span>{theme.mode === 'system' ? 'System' : theme.mode === 'light' ? 'Light' : 'Dark'}
+        </button>
       </div>
-      <!-- UI-13/37: the theme (System, Light, Dark); a click moves to the next. -->
-      <button class="theme" onclick={toggleTheme} aria-label={`Theme: ${theme.mode}. Change`}>
-        <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.mode === 'system' ? themeSystem : theme.mode === 'light' ? sun : moon}")`}></span>Theme: {theme.mode === 'system' ? 'System' : theme.mode === 'light' ? 'Light' : 'Dark'}
-      </button>
       {#if session.mode === 'login' && session.username}
         <div class="user">
           <a class="username" href="/user" class:active={route.path === '/user'} title="Your account">{session.username}</a><!-- UI-21: the account page -->

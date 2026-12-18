@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
@@ -42,9 +41,7 @@
     })
     .catch((e) => (error = message(e)));
 
-  const param = untrack(() => `${app}-discover`); // UI-28
-  let search = $state(urlParam(param) ?? '');
-  $effect(() => setUrlParam(param, search.trim()));
+  let search = $state('');
   let page = $state(1);
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();

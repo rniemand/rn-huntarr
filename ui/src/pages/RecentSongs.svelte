@@ -7,16 +7,15 @@
   import { recent, clearRecent } from '../lib/recent.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
+  import PlayCount from '../components/PlayCount.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { loadRatings } from '../lib/ratings.svelte';
   import { matches } from '../lib/library';
-  import { urlParam, setUrlParam } from '../lib/url';
 
   // UI-40: Recently played, newest first.
   loadRatings();
-  // UI-45: a search box, as playlists have (in the address too)
-  let query = $state(urlParam('q') ?? '');
-  $effect(() => setUrlParam('q', query.trim()));
+  // UI-45: a search box, as playlists have
+  let query = $state('');
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const all = $derived(recent.list.map((p) => ({ at: p.at, item: entry(p.item) })));
   const songs = $derived(all.filter((s) => found(s.item)));
@@ -45,7 +44,7 @@
 {:else}
   <div class="card table-wrap">
     <table>
-      <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Played</th></tr></thead>
+      <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Played</th></tr></thead>
       <tbody>
         {#each songs as { at, item } (`${item.instanceId}:${item.trackFileId}`)}
           {@const here = playingHere(item)}
@@ -64,6 +63,7 @@
             <td>{#if item.artistId != null}<a href={`/lidarr/${item.instanceId}/${item.artistId}`}>{item.artist}</a>{:else}{item.artist}{/if}</td>
             <td><a href={item.albumUrl}>{item.album}</a></td>
             <td class="rate">{#if item.trackId != null}<RatingStars {item} onerror={(text) => toast(text, false)} />{/if}</td>
+            <td class="muted">{#if item.trackId != null}<PlayCount {item} />{/if}</td>
             <td class="muted">{when(at)}</td>
           </tr>
         {/each}

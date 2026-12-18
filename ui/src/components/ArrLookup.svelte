@@ -18,7 +18,7 @@
   interface Profile { id: number; name: string }
 
   const id = untrack(() => instance.instance_id);
-  const param = untrack(() => `${app}-find`); // UI-52: the search is in the address, so global search can open it
+  const param = untrack(() => `${app}-find`); // UI-52: global search opens this with the words in the address; taken out once read (UI-27)
   let term = $state(urlParam(param) ?? '');
   let searched = $state('');
   let results = $state<Result[] | null>(null);
@@ -37,7 +37,6 @@
     const q = term.trim();
     if (!q || busy) return;
     [busy, error] = [true, ''];
-    setUrlParam(param, q);
     try {
       const d = await get<{ results: Result[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/lookup?term=${encodeURIComponent(q)}`);
       // LPROF-01: the profile chosen for searches comes first, until another is picked here
@@ -51,7 +50,10 @@
       busy = false;
     }
   }
-  if (urlParam(param)) void find();
+  if (urlParam(param)) {
+    setUrlParam(param, null);
+    void find();
+  }
 
   let working = $state<Record<string, true>>({});
   let added = $state<Record<string, true>>({});

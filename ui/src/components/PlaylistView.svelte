@@ -3,7 +3,6 @@
   import SongBulk from './SongBulk.svelte';
   import { pickRows, pickPage } from '../lib/pick';
   import LoadError from './LoadError.svelte';
-  import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { api, get, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
@@ -17,7 +16,9 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
+  import PlayCount from './PlayCount.svelte';
   import { ratingOf } from '../lib/ratings.svelte';
+  import { playsOf } from '../lib/plays.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import SongSearch from './SongSearch.svelte';
@@ -108,17 +109,16 @@
   }
 
   // Search (every word in the title, artist or album), sort by a heading (a third click goes back to the playlist's order), pages.
-  let query = $state(urlParam('q') ?? ''); // UI-27
-  $effect(() => setUrlParam('q', query.trim()));
-  type Column = 'title' | 'artist' | 'album' | 'rating';
+  let query = $state('');
+  type Column = 'title' | 'artist' | 'album' | 'rating' | 'plays';
   // UI-32: the sort is remembered (for every playlist), as `column` or `column:desc`.
   const sortKey = 'rn-huntarr.playlist.sort';
   const [savedSort, savedDir] = (localStorage.getItem(sortKey) ?? '').split(':');
-  let sort = $state<Column | null>((['title', 'artist', 'album', 'rating'] as const).find((c) => c === savedSort) ?? null);
+  let sort = $state<Column | null>((['title', 'artist', 'album', 'rating', 'plays'] as const).find((c) => c === savedSort) ?? null);
   let desc = $state(savedDir === 'desc');
   $effect(() => localStorage.setItem(sortKey, sort ? `${sort}${desc ? ':desc' : ''}` : ''));
   function sortBy(c: Column) {
-    const first = c === 'rating'; // RATE-01: the best rated first, then lowest first, then the playlist's order
+    const first = c === 'rating' || c === 'plays'; // RATE-01, PLAY-29: the best rated or most played first, then lowest first, then the playlist's order
     if (sort !== c) [sort, desc] = [c, first];
     else if (desc !== first) sort = null;
     else desc = !first;
@@ -129,8 +129,8 @@
     const list = (rows ?? []).filter((r) => words.every((w) => `${r.song.title} ${r.song.artist} ${r.song.album}`.toLowerCase().includes(w)));
     if (!sort) return list;
     const s = sort;
-    const by = (r: (typeof list)[number]) => ratingOf({ instanceId: r.song.instance_id, trackId: r.song.track_id }); // unrated: 0
-    return [...list].sort((a, b) => (s === 'rating' ? by(a) - by(b) : a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }))
+    const by = (r: (typeof list)[number]) => (s === 'plays' ? playsOf : ratingOf)({ instanceId: r.song.instance_id, trackId: r.song.track_id }); // unrated: 0
+    return [...list].sort((a, b) => (s === 'rating' || s === 'plays' ? by(a) - by(b) : a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }))
       * (desc ? -1 : 1));
   });
   const sizes = [25, 50, 100];
@@ -250,6 +250,7 @@
             <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
           {/each}
           <th aria-sort={ariaSort('rating')}><button type="button" class="link" onclick={() => sortBy('rating')}>Rating</button></th>
+          <th aria-sort={ariaSort('plays')}><button type="button" class="link" onclick={() => sortBy('plays')}>Plays</button></th>
           <th aria-label="Actions"></th>
         </tr>
       </thead>
@@ -278,6 +279,7 @@
             <td><a href={`/lidarr/${s.instance_id}/${s.artist_id}`}>{s.artist}</a></td>
             <td><a href={albumUrl}>{s.album}</a></td>
             <td class="rate"><RatingStars item={toItem(s)} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
+            <td class="muted" data-label="Plays"><PlayCount item={toItem(s)} /></td><!-- PLAY-29 -->
             <td class="row-actions full" id={`song-${row.key}`}>
               <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
               <IconButton plain icon={icons.playNext} label={`Play ${s.title} next`} disabled={s.track_file_id === 0}
@@ -288,7 +290,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan={art ? 9 : 8} class="muted">{#if rows.length}No songs match the search.{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
+          <tr><td colspan={art ? 10 : 9} class="muted">{#if rows.length}No songs match the search.{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
         {/each}
       </tbody>
     </table>

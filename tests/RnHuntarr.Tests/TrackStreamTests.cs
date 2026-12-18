@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using RnHuntarr.Data;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -220,6 +222,27 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal((12, "B (remaster)", "Twenty", "Seven", 7, 4), (b["track_file_id"]!.GetValue<int>(), b["title"]!.GetValue<string>(),
             b["album"]!.GetValue<string>(), b["artist"]!.GetValue<string>(), b["artist_id"]!.GetValue<int>(), b["rating"]!.GetValue<int>()));
         Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/ratings/tracks?min=5"))!["tracks"]!.AsArray());
+    }
+
+    [Fact] // PLAY-29
+    public async Task Plays_are_counted_per_user()
+    {
+        var id = await Create("lidarr");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.TrackPlays.Add(new TrackPlay { UserId = 2, InstanceId = Guid.Parse(id), TrackId = 1, Count = 9 }); // someone else's
+            db.SaveChanges();
+        }
+        Task<HttpResponseMessage> Play(string instance, int track) => _http.PostAsync($"/api/instances/{instance}/plays/{track}", null);
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Play(id, 1))); // at once: none is lost
+        var sixth = JsonNode.Parse(await (await Play(id, 1)).Content.ReadAsStringAsync())!;
+        Assert.Equal(6, sixth["count"]!.GetValue<int>());
+        await Play(id, 3);
+        Assert.Equal(HttpStatusCode.NotFound, (await Play(await Create("sonarr"), 1)).StatusCode);
+
+        var plays = JsonNode.Parse(await _http.GetStringAsync("/api/plays"))!.AsArray();
+        Assert.Equal(["1=6", "3=1"], plays.Select(p => $"{p!["track_id"]}={p["count"]}").Order());
     }
 
     [Fact] // UI-24

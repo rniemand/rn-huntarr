@@ -29,7 +29,7 @@ public static class EncodingEndpoints
             VideoWritable = Directory.Exists(paths.VideoDir) && Writable(paths.VideoDir),
             Formats = EncodeFormats.All.Select(f => new
             {
-                Key = f.Key, f.Value.Label, f.Value.Extension,
+                Key = f.Key, f.Value.Label, f.Value.Extension, Lossless = EncodeFormats.IsLossless(f.Value.Codec),
                 Qualities = f.Value.Qualities.Select(q => new { Key = q.Key, q.Value.Label }),
             }),
         });

@@ -2,7 +2,6 @@
   import LoadError from '../components/LoadError.svelte';
   import SongBulk from '../components/SongBulk.svelte';
   import { pickRows, pickPage } from '../lib/pick';
-  import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date, matches } from '../lib/library';
@@ -12,6 +11,7 @@
   import { player, current, playNow, enqueue, playNext, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
+  import PlayCount from '../components/PlayCount.svelte';
   import { ratingOf, loadRatings } from '../lib/ratings.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
@@ -35,18 +35,16 @@
   const filterKey = 'rn-huntarr.liked.filter';
   const filters: [Filter, string][] = [['all', 'All'], ['unrated', 'Not rated yet'], ['5', 'Rated 5 stars'], ['4', 'Rated 4 stars and up'],
     ['3', 'Rated 3 stars and up'], ['recent', 'Liked in the last 30 days']];
-  let filter = $state<Filter>(filters.find(([f]) => f === (urlParam('show') ?? localStorage.getItem(filterKey)))?.[0] ?? 'all');
+  let filter = $state<Filter>(filters.find(([f]) => f === localStorage.getItem(filterKey))?.[0] ?? 'all');
   $effect(() => localStorage.setItem(filterKey, filter));
-  $effect(() => setUrlParam('show', filter === 'all' ? null : filter)); // UI-27
   loadRatings();
   const monthAgo = Date.now() - 30 * 86_400_000;
   const keep = (s: { song: Song; item: QueueItem }) => filter === 'all' ? true
     : filter === 'unrated' ? ratingOf(s.item) === 0
     : filter === 'recent' ? Date.parse(s.song.liked_at) >= monthAgo
     : ratingOf(s.item) >= Number(filter);
-  // UI-45: a search box, as playlists have (in the address too)
-  let query = $state(urlParam('q') ?? '');
-  $effect(() => setUrlParam('q', query.trim()));
+  // UI-45: a search box, as playlists have
+  let query = $state('');
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const filtered = $derived((songs ?? []).filter((s) => keep(s) && found(s.item)));
 
@@ -120,7 +118,7 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Liked</th></tr></thead>
+        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Plays</th><th>Liked</th></tr></thead>
         <tbody>
           {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
@@ -144,10 +142,11 @@
               <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
               <td><a href={item.albumUrl}>{song.album}</a></td>
               <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
+              <td class="muted"><PlayCount {item} /></td>
               <td class="muted">{date(song.liked_at)}</td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="muted">No liked songs match. <button type="button" class="link" onclick={() => { filter = 'all'; query = ''; }}>Show all</button></td></tr>
+            <tr><td colspan="8" class="muted">No liked songs match. <button type="button" class="link" onclick={() => { filter = 'all'; query = ''; }}>Show all</button></td></tr>
           {/each}
         </tbody>
       </table>

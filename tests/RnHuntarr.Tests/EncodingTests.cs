@@ -22,6 +22,7 @@ public sealed class EncodingTests : IAsyncLifetime
         public override Task<string?> Version(CancellationToken ct) => Task.FromResult<string?>("ffmpeg version test");
         public override Task<string> Codec(string path, CancellationToken ct) => Task.FromResult(File.ReadAllText(path).Split('-')[0]);
         public override Task<TimeSpan?> Duration(string path, CancellationToken ct) => Task.FromResult<TimeSpan?>(TimeSpan.FromSeconds(10));
+        public override Task<(int Rate, int Channels)> AudioShape(string path, CancellationToken ct) => Task.FromResult((96000, 2));
         /// <summary>ENC-15: how long each encode takes, the encodes run and the most at once.</summary>
         public int DelayMs, Calls, Max;
         private int _now;
@@ -261,6 +262,34 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(report.ToJsonString(), (await Report()).ToJsonString());
     }
 
+    [Theory] // ENC-25
+    [InlineData("rate=48000,16bit,stereo", 192000, 6, "rate=48000,16bit,stereo")]
+    [InlineData("rate=48000", 88200, 2, "rate=44100")] // an exact fraction
+    [InlineData("rate=44100", 48000, 2, "rate=44100")]
+    [InlineData("rate=48000,stereo", 44100, 1, null)] // never raised
+    [InlineData(null, 96000, 6, null)]
+    public void Audio_limits_only_ever_lower_a_file(string? options, int rate, int channels, string? expected) =>
+        Assert.Equal(expected, EncodeFormats.Fit(options, rate, channels));
+
+    [Fact]
+    public async Task Hi_res_limits_reach_the_ffmpeg_command()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_format = "alac", encoding_quality = "lossless",
+            encoding_max_rate = 48000, encoding_sixteen_bit = true, encoding_stereo = true });
+
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var q = await Idle();
+
+        Assert.Equal("skipped", Outcomes(q)["05 Five.m4a"]); // already ALAC
+        var one = q["recent"]!.AsArray().Single(j => j!["source_path"]!.GetValue<string>() == Music("01 One.flac"))!;
+        Assert.Contains(" -c:a alac -af aresample=48000:osf=s16:dither_method=triangular ", one["command"]!.GetValue<string>());
+
+        using var bad = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_max_rate = 96000 }));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        // 16-bit is only for a lossless format
+        Assert.Equal("stereo", EncodeFormats.Options(new() { EncodingFormat = "mp3", EncodingSixteenBit = true, EncodingStereo = true }));
+    }
+
     [Theory]
     [InlineData("out_time_us=2500000", 2.5)]
     [InlineData("out_time_us=N/A", null)]
@@ -329,7 +358,7 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         Assert.Contains("encoding_quality", await bad.Content.ReadAsStringAsync());
 
-        using var many = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_parallel = 9 })); // ENC-15: 1–8
+        using var many = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_parallel = 15 })); // ENC-15: 1–14
         Assert.Equal(HttpStatusCode.BadRequest, many.StatusCode);
         Assert.Contains("encoding_parallel", await many.Content.ReadAsStringAsync());
     }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { urlParam, setUrlParam } from '../lib/url';
   import { post, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import { Cached } from '../lib/cache.svelte';
@@ -24,8 +23,7 @@
   });
 
   const PAGE_SIZE = 25;
-  let filter = $state(urlParam('lidarr-encode') ?? ''); // UI-28
-  $effect(() => setUrlParam('lidarr-encode', filter.trim()));
+  let filter = $state('');
   let page = $state(1);
   const name = (f: File) => f.path.split(/[\\/]/).pop() ?? f.path;
   const shown = $derived((files ?? []).filter((f) => matches(`${f.artist_name ?? ''} ${f.folder ?? ''} ${name(f)}`, filter)));

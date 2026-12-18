@@ -8,6 +8,7 @@
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
+  import PlayCount from '../components/PlayCount.svelte';
 
   // LIKE-03: the disliked songs, newest first, as saved (no Lidarr call); each can have its dislike removed.
   interface Song { instance_id: string; track_id: number; title: string; artist: string; album: string; artist_id: number; album_id: number; disliked_at: string }
@@ -69,7 +70,7 @@
   <p class="muted small">{search.trim() ? `${shown.length} of ${songs.length}` : songs.length} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
   <div class="card table-wrap">
     <table>
-      <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
+      <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
         {#each shown as song (`${song.instance_id}:${song.track_id}`)}
           <tr>
@@ -77,13 +78,14 @@
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}/${song.album_id}`}>{song.album}</a></td>
             <td class="rate"><RatingStars item={{ instanceId: song.instance_id, trackId: song.track_id }} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
+            <td class="muted"><PlayCount item={{ instanceId: song.instance_id, trackId: song.track_id }} /></td>
             <td class="muted">{date(song.disliked_at)}</td>
             <td class="row-actions">
               <IconButton plain icon={icons.clear} text="Remove" label={`Remove the dislike from ${song.title}`} onclick={() => remove(song)} />
             </td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="muted">No disliked song matches. <button type="button" class="link" onclick={() => (search = '')}>Clear the filter</button></td></tr>
+          <tr><td colspan="7" class="muted">No disliked song matches. <button type="button" class="link" onclick={() => (search = '')}>Clear the filter</button></td></tr>
         {/each}
       </tbody>
     </table>

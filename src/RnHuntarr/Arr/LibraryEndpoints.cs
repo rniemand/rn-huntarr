@@ -613,6 +613,12 @@ public static partial class LibraryEndpoints
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
                 Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?episodeId={episodeId}", ct)).Select(ArrRelease.From))));
 
+        // LIB-53: the same for a whole season: its packs and single episodes.
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/releases", (Guid id, int seriesId, int season, HuntarrDb db,
+                ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<ArrReleaseIn>>($"release?seriesId={seriesId}&seasonNumber={season}", ct)).Select(ArrRelease.From))));
+
         // LIB-19/21: the same for a Radarr movie and a Lidarr album; the grab below serves all three.
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}/releases", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>

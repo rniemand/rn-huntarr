@@ -340,6 +340,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("encoding_format");
 
+                    b.Property<int>("EncodingMaxRate")
+                        .HasColumnType("int")
+                        .HasColumnName("encoding_max_rate");
+
                     b.Property<int>("EncodingParallel")
                         .HasColumnType("int")
                         .HasColumnName("encoding_parallel");
@@ -348,6 +352,14 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("encoding_quality");
+
+                    b.Property<bool>("EncodingSixteenBit")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("encoding_sixteen_bit");
+
+                    b.Property<bool>("EncodingStereo")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("encoding_stereo");
 
                     b.Property<bool>("HealthNotices")
                         .HasColumnType("tinyint(1)")
@@ -1208,6 +1220,43 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("track_lyrics", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.TrackPlay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("int")
+                        .HasColumnName("count");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("LastPlayedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_played_at");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("int")
+                        .HasColumnName("track_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
+                        .IsUnique();
+
+                    b.ToTable("track_plays", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
