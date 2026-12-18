@@ -4,7 +4,8 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, encoder } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, user, playlist, encoder, library } from './lib/icons';
+  import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
   import HealthDialog from './components/HealthDialog.svelte';
@@ -43,6 +44,16 @@
     ['/apps/profilarr', 'Profilarr', sliders],
     ['/apps/prowlarr', 'Prowlarr', binoculars],
   ];
+  // UI-18: each app's media browser, for its primary instance (HOME-01); read again on navigation, as instances can change.
+  let libraries = $state<Record<string, string>>({});
+  $effect(() => {
+    route.path;
+    get<InstanceStatus[]>('/api/status').then((all) => {
+      const found: Record<string, string> = {};
+      for (const i of all) if (i.primary || !found[`/apps/${i.app}`]) found[`/apps/${i.app}`] = `/${i.app}/${i.instance_id}`;
+      libraries = found;
+    }).catch(() => {});
+  });
   const projectLinks = [
     ['https://github.com/rniemand/rn-huntarr', 'GitHub', github],
     ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
@@ -116,8 +127,13 @@
       <!-- collapsed: the app you're on still shows -->
       {#if narrow.current || !appsCollapsed || route.path === href}
         {@const level = appLevel(href.slice('/apps/'.length))}
-        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if level}<span
-          class="health-dot {level}" role="img" aria-label={level === 'error' ? 'has errors' : 'has warnings'} title={`${label} reports ${level === 'error' ? 'errors' : 'warnings'}`}></span>{/if}</a>
+        {@const lib = libraries[href]}
+        <div class="app-row" class:linked={!!lib}>
+          <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if level}<span
+            class="health-dot {level}" role="img" aria-label={level === 'error' ? 'has errors' : 'has warnings'} title={`${label} reports ${level === 'error' ? 'errors' : 'warnings'}`}></span>{/if}</a>
+          <!-- beside the link: a link can't sit inside a link -->
+          {#if lib}<IconButton icon={library} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
+        </div>
       {/if}
     {/each}
     {#each links as [href, label, icon] (href)}

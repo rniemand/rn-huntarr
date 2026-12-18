@@ -170,6 +170,10 @@ tbody tr:last-child td { border-bottom: none; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar a:hover { background: var(--panel-2); } }
 .sidebar a.active { background: var(--panel-2); color: var(--accent); }
 .sidebar a.sub { padding-left: 1.4rem; display: flex; align-items: center; gap: 0.5rem; }
+/* UI-18: an app's media browser icon, over the right end of its row and in line with the sign-out button */
+.sidebar .app-row { position: relative; display: grid; }
+.sidebar .app-row.linked a.sub { padding-right: 2.6rem; }
+.sidebar .app-row .icon-btn { position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); width: 1.6rem; height: 1.6rem; padding: 0; }
 .sidebar a.item { display: flex; align-items: center; gap: 0.5rem; }
 .sidebar a.item .count { margin-left: auto; color: var(--accent); } /* ENC-07: the encoder queue count */
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */
@@ -380,9 +384,10 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   input:not([type='checkbox'], [type='radio']), select, textarea { font-size: 16px; } /* MOB-15: under 16 px iOS Safari zooms in on focus */
   .icon-btn:not(:has(.icon-text)) { width: 44px; }
   .icon-btn { height: 44px; }
-  .icon-btn.plain, .cap .icon-btn, :is(td, [role='tabpanel']) .icon-btn, .sidebar .user .icon-btn { height: 40px; }
+  .icon-btn.plain, .cap .icon-btn, :is(td, [role='tabpanel']) .icon-btn, .sidebar :is(.user, .app-row) .icon-btn { height: 40px; }
   .icon-btn.plain:not(:has(.icon-text)), .cap .icon-btn:not(:has(.icon-text)), :is(td, [role='tabpanel']) .icon-btn:not(:has(.icon-text)),
-    .sidebar .user .icon-btn { width: 40px; }
+    .sidebar :is(.user, .app-row) .icon-btn { width: 40px; }
+  .sidebar .app-row.linked a.sub { min-height: 44px; padding-right: 3.6rem; }
   .icon-row.tight { gap: 0.35rem; }
   .menu { min-height: 44px; min-width: 44px; }
   .tabs [role='tab'] { min-height: 44px; }
