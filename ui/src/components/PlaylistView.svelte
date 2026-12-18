@@ -10,6 +10,7 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
+  import { ratingOf } from '../lib/ratings.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import SongSearch from './SongSearch.svelte';
@@ -94,13 +95,14 @@
 
   // Search (every word in the title, artist or album), sort by a heading (a third click goes back to the playlist's order), pages.
   let query = $state('');
-  type Column = 'title' | 'artist' | 'album';
+  type Column = 'title' | 'artist' | 'album' | 'rating';
   let sort = $state<Column | null>(null);
   let desc = $state(false);
   function sortBy(c: Column) {
-    if (sort !== c) [sort, desc] = [c, false];
-    else if (desc) sort = null;
-    else desc = true;
+    const first = c === 'rating'; // RATE-01: the best rated first, then lowest first, then the playlist's order
+    if (sort !== c) [sort, desc] = [c, first];
+    else if (desc !== first) sort = null;
+    else desc = !first;
   }
   const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
   const shown = $derived.by(() => {
@@ -108,7 +110,9 @@
     const list = (rows ?? []).filter((r) => words.every((w) => `${r.song.title} ${r.song.artist} ${r.song.album}`.toLowerCase().includes(w)));
     if (!sort) return list;
     const s = sort;
-    return [...list].sort((a, b) => a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }) * (desc ? -1 : 1));
+    const by = (r: (typeof list)[number]) => ratingOf({ instanceId: r.song.instance_id, trackId: r.song.track_id }); // unrated: 0
+    return [...list].sort((a, b) => (s === 'rating' ? by(a) - by(b) : a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }))
+      * (desc ? -1 : 1));
   });
   const sizes = [25, 50, 100];
   const sizeKey = 'rn-huntarr.playlist.page-size';
@@ -186,7 +190,8 @@
           {#each [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']] as const as [c, label] (c)}
             <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
           {/each}
-          <th>Rating</th><th aria-label="Actions"></th>
+          <th aria-sort={ariaSort('rating')}><button type="button" class="link" onclick={() => sortBy('rating')}>Rating</button></th>
+          <th aria-label="Actions"></th>
         </tr>
       </thead>
       <tbody>
