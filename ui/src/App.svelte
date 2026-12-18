@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
   import { setUnauthorizedHandler, message } from './lib/api';
   import { route, navigate, interceptLinks, leaving, pageKey } from './lib/router.svelte';
   import Modal from './components/Modal.svelte';
@@ -6,34 +7,42 @@
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import Login from './pages/Login.svelte';
-  import Setup from './pages/Setup.svelte';
-  import Home from './pages/Home.svelte';
   import Placeholder from './pages/Placeholder.svelte';
-  import AppPage from './pages/AppPage.svelte';
-  import Logs from './pages/Logs.svelte';
-  import History from './pages/History.svelte';
-  import Settings from './pages/Settings.svelte';
-  import User from './pages/User.svelte';
-  import Scheduling from './pages/Scheduling.svelte';
-  import Sabnzbd from './pages/Sabnzbd.svelte';
-  import Profilarr from './pages/Profilarr.svelte';
-  import Prowlarr from './pages/Prowlarr.svelte';
-  import MySongs from './pages/MySongs.svelte';
-  import Encoder from './pages/Encoder.svelte';
-  import Performance from './pages/Performance.svelte';
-  import SonarrShows from './pages/library/SonarrShows.svelte';
-  import SonarrShow from './pages/library/SonarrShow.svelte';
-  import SonarrSeason from './pages/library/SonarrSeason.svelte';
-  import SonarrCalendar from './pages/library/SonarrCalendar.svelte';
-  import RadarrCalendar from './pages/library/RadarrCalendar.svelte';
-  import LidarrCalendar from './pages/library/LidarrCalendar.svelte';
-  import RadarrMovies from './pages/library/RadarrMovies.svelte';
-  import RadarrMovie from './pages/library/RadarrMovie.svelte';
-  import LidarrArtists from './pages/library/LidarrArtists.svelte';
-  import LidarrArtist from './pages/library/LidarrArtist.svelte';
-  import LidarrAlbum from './pages/library/LidarrAlbum.svelte';
   import type { AppName } from './lib/settings';
   import { player, current } from './lib/player.svelte';
+
+  // UI-54: each page is a file of its own, so the first one opens without waiting for the rest. The others follow once the
+  // browser is idle: pages then open at once, also after an update has replaced the files on the server.
+  const lazy = {
+    Setup: () => import('./pages/Setup.svelte'),
+    Home: () => import('./pages/Home.svelte'),
+    AppPage: () => import('./pages/AppPage.svelte'),
+    Logs: () => import('./pages/Logs.svelte'),
+    History: () => import('./pages/History.svelte'),
+    Settings: () => import('./pages/Settings.svelte'),
+    User: () => import('./pages/User.svelte'),
+    Scheduling: () => import('./pages/Scheduling.svelte'),
+    Sabnzbd: () => import('./pages/Sabnzbd.svelte'),
+    Profilarr: () => import('./pages/Profilarr.svelte'),
+    Prowlarr: () => import('./pages/Prowlarr.svelte'),
+    MySongs: () => import('./pages/MySongs.svelte'),
+    Encoder: () => import('./pages/Encoder.svelte'),
+    Performance: () => import('./pages/Performance.svelte'),
+    SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
+    SonarrShow: () => import('./pages/library/SonarrShow.svelte'),
+    SonarrSeason: () => import('./pages/library/SonarrSeason.svelte'),
+    SonarrCalendar: () => import('./pages/library/SonarrCalendar.svelte'),
+    RadarrCalendar: () => import('./pages/library/RadarrCalendar.svelte'),
+    LidarrCalendar: () => import('./pages/library/LidarrCalendar.svelte'),
+    RadarrMovies: () => import('./pages/library/RadarrMovies.svelte'),
+    RadarrMovie: () => import('./pages/library/RadarrMovie.svelte'),
+    LidarrArtists: () => import('./pages/library/LidarrArtists.svelte'),
+    LidarrArtist: () => import('./pages/library/LidarrArtist.svelte'),
+    LidarrAlbum: () => import('./pages/library/LidarrAlbum.svelte'),
+  };
+  type Lazy = () => Promise<{ default: Component<any> }>;
+  const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 2000)); // Safari has none
+  setTimeout(() => idle(() => Object.values(lazy).forEach((load) => load().catch(() => {}))), 3000);
 
   let loadError = $state('');
 
@@ -99,62 +108,73 @@
 
 <svelte:window onclick={interceptLinks} />
 
+{#snippet page(load: Lazy, props: Record<string, unknown> = {})}
+  {#await load()}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:then { default: Page }}
+    <Page {...props} />
+  {:catch}
+    <p class="error" role="alert">This page couldn't load. RnHuntarr may have been updated or be out of reach.
+      <button type="button" onclick={() => location.reload()}>Reload</button></p>
+  {/await}
+{/snippet}
+
 {#if loadError}
   <main class="center"><p class="error">Can't reach RnHuntarr: {loadError}</p></main>
 {:else if !session.ready}
   <main class="center"><p class="muted">Loading…</p></main>
 {:else if route.path === '/setup'}
-  <Setup />
+  {@render page(lazy.Setup)}
 {:else if route.path === '/login'}
   <Login />
 {:else if session.authenticated}
   <Layout>
     {#key pageKey.n}
     {#if route.path === '/'}
-      <Home />
+      {@render page(lazy.Home)}
     {:else if route.path === '/apps/sabnzbd'}
-      <Sabnzbd />
+      {@render page(lazy.Sabnzbd)}
     {:else if route.path === '/apps/profilarr'}
-      <Profilarr />
+      {@render page(lazy.Profilarr)}
     {:else if route.path === '/apps/prowlarr'}
-      <Prowlarr />
+      {@render page(lazy.Prowlarr)}
     {:else if appMatch && apps[appMatch[1]]}
       {#key appMatch[1]}
-        <AppPage app={appMatch[1] as AppName} />
+        {@render page(lazy.AppPage, { app: appMatch[1] as AppName })}
       {/key}
     {:else if calendarMatch}
       {#key route.path}
-        {#if calendarMatch[1] === 'sonarr'}<SonarrCalendar id={calendarMatch[2]} />{:else if calendarMatch[1] === 'radarr'}<RadarrCalendar id={calendarMatch[2]} />{:else}<LidarrCalendar id={calendarMatch[2]} />{/if}
+        {#if calendarMatch[1] === 'sonarr'}{@render page(lazy.SonarrCalendar, { id: calendarMatch[2] })}{:else if calendarMatch[1] === 'radarr'}{@render page(lazy.RadarrCalendar, { id: calendarMatch[2] })}{:else}{@render page(lazy.LidarrCalendar, { id: calendarMatch[2] })}{/if}
       {/key}
     {:else if libraryMatch}
       {@const [, app, id, a, b] = libraryMatch}
       {#key route.path}
         {#if app === 'sonarr'}
-          {#if b}<SonarrSeason {id} seriesId={a} season={b} />{:else if a}<SonarrShow {id} seriesId={a} />{:else}<SonarrShows {id} />{/if}
+          {#if b}{@render page(lazy.SonarrSeason, { id, seriesId: a, season: b })}{:else if a}{@render page(lazy.SonarrShow, { id, seriesId: a })}{:else}{@render page(lazy.SonarrShows, { id })}{/if}
         {:else if app === 'radarr' && !b}
-          {#if a}<RadarrMovie {id} movieId={a} />{:else}<RadarrMovies {id} />{/if}
+          {#if a}{@render page(lazy.RadarrMovie, { id, movieId: a })}{:else}{@render page(lazy.RadarrMovies, { id })}{/if}
         {:else if app === 'lidarr'}
-          {#if b}<LidarrAlbum {id} artistId={a} albumId={b} />{:else if a}<LidarrArtist {id} artistId={a} />{:else}<LidarrArtists {id} />{/if}
+          {#if b}{@render page(lazy.LidarrAlbum, { id, artistId: a, albumId: b })}{:else if a}{@render page(lazy.LidarrArtist, { id, artistId: a })}{:else}{@render page(lazy.LidarrArtists, { id })}{/if}
         {:else}
           <Placeholder title="Not found" missing />
         {/if}
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
-      <User />
+      {@render page(lazy.User)}
     {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
-      <MySongs path={route.path} />
+      {@render page(lazy.MySongs, { path: route.path })}
     {:else if route.path === '/encoder'}
-      <Encoder />
+      {@render page(lazy.Encoder)}
     {:else if route.path === '/performance'}
-      <Performance />
+      {@render page(lazy.Performance)}
     {:else if route.path === '/scheduling'}
-      <Scheduling />
+      {@render page(lazy.Scheduling)}
     {:else if route.path === '/settings'}
-      <Settings />
+      {@render page(lazy.Settings)}
     {:else if route.path === '/history'}
-      <History />
+      {@render page(lazy.History)}
     {:else if route.path === '/logs'}
-      <Logs />
+      {@render page(lazy.Logs)}
     {:else if pages[route.path]}
       <Placeholder title={pages[route.path]} />
     {:else}

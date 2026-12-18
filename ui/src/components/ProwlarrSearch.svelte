@@ -42,7 +42,6 @@
   let searchedAt = saved?.at ?? 0;
   let searching = $state(false);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let sending = $state<string | null>(null);
   let sent = $state<Record<string, true>>(saved?.sent ?? {});
   $effect(() => {
@@ -169,7 +168,6 @@
     if (!canSearch || searching) return;
     searching = true;
     error = '';
-    note = null;
     try {
       results = await get<Result[]>(`/api/prowlarr/search?query=${encodeURIComponent(query.trim())}${searchCatId !== undefined ? `&category=${searchCatId}` : ''}${indexer ? `&indexer=${indexer}` : ''}`);
       searched = query.trim() ? `“${query.trim()}”` : `the latest in ${searchCat.trim()}`;
@@ -193,16 +191,15 @@
 
   async function send(r: Result) {
     sending = r.id;
-    note = null;
     try {
       const res = await post<{ message: string }>('/api/prowlarr/send', { id: r.id, category });
       sent[r.id] = true;
       if (numbers) loadSentCount();
       const now = new Date().toISOString();
       for (const other of results ?? []) if (other.title === r.title) other.sent_at = now; // the same release from other indexers
-      note = { ok: true, text: `${r.title}: ${res.message}` };
+      toast(`${r.title}: ${res.message}`);
     } catch (err) {
-      note = { ok: false, text: message(err) };
+      toast(message(err), false);
     } finally {
       sending = null;
     }
@@ -216,7 +213,7 @@
   const dirty = $derived(query !== '' || searchCat !== '' || indexer !== '' || results !== null);
 
   function clear() {
-    [results, searched, error, note, sent] = [null, '', '', null, {}];
+    [results, searched, error, sent] = [null, '', '', {}];
   }
 
   const label = (c: string) => (c === '*' ? 'Default' : c);
@@ -251,7 +248,6 @@
 </form>
 
 {#if error}<p class="error small" role="alert">{error}</p>{/if}
-{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
 {#if results}
   {#if results.length === 0}

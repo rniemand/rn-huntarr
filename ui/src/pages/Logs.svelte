@@ -112,9 +112,18 @@
   const needle = $derived(search.trim().toLowerCase());
   const shown = $derived(lines.filter((l) => l.level >= minLevel && (!needle || l.text.toLowerCase().includes(needle))));
 
+  // LOG-08: scrolling up stops the view from following new lines; reaching the end again, or Jump to latest, follows them
+  let following = $state(true);
+  let lastTop = 0;
+  function scrolled() {
+    if (!view) return;
+    if (view.scrollHeight - view.scrollTop - view.clientHeight < 24) following = true;
+    else if (view.scrollTop < lastTop) following = false; // only a scroll up: lines added since the last scroll also leave the end
+    lastTop = view.scrollTop;
+  }
   $effect(() => {
-    void shown.length;
-    if (autoScroll) tick().then(() => view?.scrollTo({ top: view.scrollHeight }));
+    void shown.at(-1)?.id; // not the length, which stays the same once the view is full
+    if (autoScroll && following) tick().then(() => view?.scrollTo({ top: view.scrollHeight }));
   });
 
   // LOG-07: the lines shown, to copy or save
@@ -197,16 +206,21 @@
   <button onclick={() => (lines = [])}>Clear view</button>
 </div>
 
-<pre class="log-view card" bind:this={view} aria-live="off">{#each shown as line (line.id)}<span class="lvl-{line.level}">{#each parts(line.text) as [text, hit], i (i)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}
+<div class="log-box">
+<pre class="log-view card" bind:this={view} onscroll={scrolled} aria-live="off">{#each shown as line (line.id)}<span class="lvl-{line.level}">{#each parts(line.text) as [text, hit], i (i)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}
 </span>{:else}<span class="muted">{connection === 'live' ? 'No lines yet.' : 'Waiting for the log stream…'}</span>{/each}</pre>
+{#if autoScroll && !following}<button type="button" class="primary small latest" onclick={() => (following = true)}>Jump to latest</button>{/if}
+</div>
 
 <style>
   .log-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 1rem; }
   .log-controls .grow { flex: 1; min-width: 14rem; }
   .search { display: flex; gap: 0.5rem; }
   .search input { flex: 1; }
+  .log-box { position: relative; }
+  .latest { position: absolute; right: 1.5rem; bottom: 1rem; box-shadow: 0 2px 10px rgb(0 0 0 / 0.35); }
   .log-view {
-    margin: 0; padding: 0.75rem; height: calc(100dvh - 14rem); min-height: 20rem; overflow: auto;
+    margin: 0; padding: 0.75rem; height: calc(100dvh - 14rem - var(--player-height, 0px)); min-height: 20rem; overflow: auto;
     font: 0.8rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
   }
   /* MOB-16: on a phone the controls take two columns, and the log box is no taller than the screen, so the page

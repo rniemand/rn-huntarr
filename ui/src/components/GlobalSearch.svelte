@@ -1,17 +1,24 @@
 <script lang="ts">
   import { get, message } from '../lib/api';
-  import { navigate } from '../lib/router.svelte';
-  import { tv, film, music, open as openIcon } from '../lib/icons';
+  import { navigate, openView } from '../lib/router.svelte';
+  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, encoder, search as searchIcon } from '../lib/icons';
+  import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
+  import { findSettings } from '../lib/settingsFields';
+  import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
+  import { entry, playNow } from '../lib/player.svelte';
   import IconButton from './IconButton.svelte';
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
   // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape, Cancel or a click on the backdrop closes it.
-  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null; image: string | null }
+  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null; image: string | null; instance_id: string;
+    song: { track_id: number; artist_id: number; album_id: number; artist: string; album: string; has_file: boolean; track_file_id: number } | null }
+  // UI-52: besides the libraries: RnHuntarr's pages, settings and playlists and, when no library has it, finding it in each app (FIND-01).
+  type Row = Pick<Hit, 'title' | 'path'> & Partial<Hit> & { icon: string; about: string };
   const icons = { sonarr: tv, radarr: film, lidarr: music };
 
   // LIB-44: which libraries to search, and whether episodes and tracks (the slow part) are included; both kept in this browser.
   const scopes = [
-    { id: '', label: 'All', placeholder: 'Search shows, episodes, movies, artists, albums, tracks…', deep: 'episodes and tracks' },
+    { id: '', label: 'All', placeholder: 'Search your libraries, playlists, pages and settings…', deep: 'episodes and tracks' },
     { id: 'sonarr', label: 'TV', placeholder: 'Search shows and episodes…', deep: 'episodes' },
     { id: 'radarr', label: 'Movies', placeholder: 'Search movies…', deep: '' },
     { id: 'lidarr', label: 'Music', placeholder: 'Search artists, albums, tracks…', deep: 'tracks' },
@@ -42,6 +49,18 @@
     input?.focus();
   }
 
+  const pages: [string, string, string, string][] = [ // path, name, icon, other words for it
+    ['/', 'Home', home, 'dashboard queue'], ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
+    ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'], ['/encoder', 'Encoder', encoder, 'encoding compress'],
+    ['/history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
+    ['/settings', 'Settings', settings, 'options preferences'], ['/performance', 'Performance', settings, 'cpu memory load'],
+    ['/apps/sonarr', 'Sonarr settings', tv, 'instances app'], ['/apps/radarr', 'Radarr settings', film, 'instances app'], ['/apps/lidarr', 'Lidarr settings', music, 'instances app'],
+    ['/apps/sabnzbd', 'SABnzbd settings', settings, 'instances app downloads'], ['/apps/prowlarr', 'Prowlarr settings', settings, 'app indexers'],
+    ['/apps/profilarr', 'Profilarr settings', settings, 'app quality profiles'],
+  ];
+  let connected = $state<AppName[]>([]); // the *arrs to offer a lookup in
+  let searched = $state(''); // the query `hits` answer
+
   let dialog: HTMLDialogElement;
   let input = $state<HTMLInputElement>();
   let query = $state('');
@@ -49,15 +68,36 @@
   let selected = $state(0);
   let loading = $state(false);
   let error = $state('');
+  const own = $derived.by((): Row[] => {
+    const q = query.trim().toLowerCase();
+    if (scope || q.length < 2) return [];
+    const words = q.split(/\s+/);
+    const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+    return [
+      ...pages.filter(([, name, , more]) => has(`${name} ${more}`)).map(([path, title, icon]) => ({ title, path, icon, about: 'Page' })).slice(0, 4),
+      ...(playlists.list ?? []).filter((p) => has(p.name)).map((p) => ({ title: p.name, path: `/queues/${p.id}`, icon: playlist, about: `Playlist · ${songCount(p.track_count)}` })).slice(0, 4),
+      ...findSettings(q).map((f) => ({ title: f.label, path: `/settings#${f.key}`, icon: settings, about: `Setting · ${f.tab}` })).slice(0, 4),
+    ];
+  });
+  const lookups = $derived(query.trim() && searched === query.trim() && !loading && !error && !hits.length
+    ? connected.filter((a) => !scope || a === scope).map((a): Row => ({ title: `Look up “${searched}” in ${appTitles[a]}`, icon: searchIcon, about: 'Not in your library? Find it and add it',
+      path: `/?app=${a}&${a}=search&${a}-find=${encodeURIComponent(searched.slice(0, 200))}` })) : []);
+  // A page, playlist or setting whose name starts with the query comes first; the rest go after the library.
+  const starts = (r: Row) => r.title.toLowerCase().startsWith(query.trim().toLowerCase());
+  const rows = $derived<Row[]>([...own.filter(starts), ...hits.map((h) => ({ ...h, icon: icons[h.app], about: `${h.kind}${h.subtitle ? ` · ${h.subtitle}` : ''} · ${h.instance_name}` })),
+    ...own.filter((r) => !starts(r)), ...lookups]);
   let seq = 0;
   let timer: ReturnType<typeof setTimeout>;
   let broken = $state(new Set<string>()); // covers that failed to load: their hits fall back to the app icon
 
   /** MOB-04: also opened from the search buttons in the layout, for touch devices. */
   export function show() {
-    query = '';
+    query = searched = '';
     hits = [];
     error = '';
+    selected = 0;
+    loadPlaylists();
+    get<InstanceStatus[]>('/api/status').then((all) => (connected = (['sonarr', 'radarr', 'lidarr'] as const).filter((a) => all.some((i) => i.app === a)))).catch(() => {});
     dialog.showModal();
     input?.focus();
     get(`/api/search?q=${params}`).catch(() => {}); // builds the indexes while the user types
@@ -79,6 +119,7 @@
     clearTimeout(timer);
     const q = query.trim();
     const mine = ++seq;
+    selected = 0;
     if (!q) {
       hits = [];
       loading = false;
@@ -89,8 +130,7 @@
       try {
         const found = await get<Hit[]>(`/api/search?q=${encodeURIComponent(q)}${params}`);
         if (mine !== seq) return; // a newer query is on its way
-        hits = found;
-        selected = 0;
+        [hits, searched] = [found, q];
         error = '';
       } catch (e) {
         if (mine === seq) error = message(e);
@@ -100,19 +140,30 @@
     }, 200);
   }
 
-  function go(hit: Hit | undefined) {
-    if (!hit) return;
+  function go(row: Row | undefined) {
+    if (!row) return;
     dialog.close();
-    navigate(hit.path);
+    if (row.kind) navigate(row.path);
+    else openView(row.path);
+  }
+  function playSong(row: Row) {
+    const s = row.song!;
+    dialog.close();
+    playNow([entry({ instanceId: row.instance_id!, trackFileId: s.track_file_id, trackId: s.track_id, artistId: s.artist_id, albumId: s.album_id,
+      title: row.title, artist: s.artist, album: s.album, albumUrl: row.path, cover: row.image ?? null })]);
   }
 
   function onInputKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (hits.length) selected = (selected + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+      if (!rows.length) return;
+      selected = (selected + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length;
+      document.getElementById(`global-search-${selected}`)?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      go(hits[selected]);
+      const row = rows[selected];
+      if (e.shiftKey && row?.song?.track_file_id) playSong(row);
+      else go(row);
     }
   }
 </script>
@@ -120,11 +171,11 @@
 <svelte:window onkeydown={onkey} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog class="global-search" bind:this={dialog} aria-label="Search libraries" onclick={(e) => e.target === dialog && dialog.close()}>
+<dialog class="global-search" bind:this={dialog} aria-label="Search" onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="box">
     <div class="field">
       <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder={current.placeholder}
-        aria-label="Search" aria-controls="global-search-results" aria-activedescendant={hits.length ? `global-search-${selected}` : undefined} autocomplete="off" />
+        aria-label="Search" aria-controls="global-search-results" aria-activedescendant={rows.length ? `global-search-${selected}` : undefined} autocomplete="off" />
       <button type="button" class="link cancel" onclick={() => dialog.close()}>Cancel</button>
     </div>
     <div class="options">
@@ -146,33 +197,34 @@
     </div>
     {#if error}
       <p class="error status">{error}</p>
-    {:else if query.trim() && !loading && hits.length === 0}
-      <p class="muted status">No matches.</p>
+    {:else if query.trim() && !loading && hits.length === 0 && (lookups.length || !rows.length)}
+      <p class="muted status" role="status">Nothing in your libraries matches.</p>
     {:else if loading && hits.length === 0}
       <p class="muted status">Searching…</p>
     {/if}
     <ul id="global-search-results" role="listbox" aria-label="Results">
-      {#each hits as hit, i (hit.path + hit.kind + hit.title + i)}
+      {#each rows as hit, i (hit.path + hit.about + hit.title + i)}
         <li id="global-search-{i}" role="option" aria-selected={i === selected} class:selected={i === selected} onmousemove={() => (selected = i)}>
           <a class="hit" href={hit.path} onclick={(e) => { e.preventDefault(); go(hit); }} tabindex="-1">
             <!-- LIB-45: the poster or cover (an episode's show, a track's album); music is square -->
-            <span class="thumb" class:square={hit.app === 'lidarr'} aria-hidden="true">
+            <span class="thumb" class:square={!hit.app || hit.app === 'lidarr'} aria-hidden="true">
               {#if hit.image && !broken.has(hit.image)}
                 <img src={hit.image} alt="" loading="lazy" decoding="async" onerror={() => (broken = new Set(broken).add(hit.image!))} />
               {:else}
-                <span class="icon" style:mask-image={`url("${icons[hit.app]}")`}></span>
+                <span class="icon" style:mask-image={`url("${hit.icon}")`}></span>
               {/if}
             </span>
             <span class="text">
               <span class="title">{hit.title}</span>
-              <span class="muted small">{hit.kind}{hit.subtitle ? ` · ${hit.subtitle}` : ''} · {hit.instance_name}</span>
+              <span class="muted small">{hit.about}</span>
             </span>
           </a>
+          {#if hit.song?.track_file_id}<IconButton icon={play} label={`Play ${hit.title}`} onclick={() => playSong(hit)} plain />{/if}
           {#if hit.link}<IconButton icon={openIcon} label="Open in {hit.instance_name}" href={hit.link} plain />{/if}
         </li>
       {/each}
     </ul>
-    <p class="muted small hint">↑ ↓ to choose · Enter to open · Esc to close</p>
+    <p class="muted small hint">↑ ↓ to choose · Enter to open · Shift+Enter to play a song · Esc to close</p>
   </div>
 </dialog>
 

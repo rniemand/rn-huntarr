@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
+  import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
@@ -53,7 +54,6 @@
   const current = $derived(Math.min(page, pages));
   const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
 
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let working = $state<Record<number, string>>({});
   const name = (m: Movie) => `${m.title} (${m.year})`;
 
@@ -63,11 +63,11 @@
       await post(`/api/instances/${id}/${route}/${m.tmdb_id}/${what}`,
         what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined);
       movies = movies?.filter((x) => x.tmdb_id !== m.tmdb_id) ?? null;
-      note = { ok: true, text: what === 'add'
+      toast(what === 'add'
         ? `Added ${name(m)} as ${profiles.find((p) => p.id === profile)?.name}; ${arr} is searching for it.`
-        : `Ignored ${name(m)}: ${arr} won't suggest it again.` };
+        : `Ignored ${name(m)}: ${arr} won't suggest it again.`);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       delete working[m.tmdb_id];
     }
@@ -81,7 +81,7 @@
 {:else if !movies}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if !configured}
-  <p class="muted small">Discover suggests shows like the ones you added last, from TMDB. Add a TMDB API key in <a href="/settings">Settings</a> to turn it on.</p>
+  <p class="muted small">Discover suggests shows like the ones you added last, from TMDB. Add a TMDB API key in <a href="/settings#discover">Settings → Discover</a> to turn it on.</p>
 {:else if movies.length === 0}
   <p class="muted small">No suggestions: {app === 'sonarr' ? "TMDB recommends nothing for your latest shows" : "Radarr's Discover list has nothing"} that isn't in {arr} or ignored already.</p>
 {:else}
@@ -142,7 +142,6 @@
     <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(movies.length)}` : plural(movies.length)}</span>
   </Pager>
 {/if}
-{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
 <style>
   .opts { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: end; margin-bottom: 0.5rem; }

@@ -128,7 +128,7 @@ public sealed class EngineTests : IAsyncLifetime
         _hunt.Block = gate.Task;
         using (var res = await Post($"/api/run-now/instance/{id}"))
             Assert.Equal("started", (await res.Content.ReadFromJsonAsync<JsonObject>())!["result"]!.GetValue<string>());
-        await Until(() => StatusOf(id) is { State: LoopState.Running }, "woken without advancing the clock");
+        await Until(() => _hunt.Calls == 2, "woken without advancing the clock");
         Assert.Equal(2, Probes);
 
         using (var res = await Post($"/api/run-now/instance/{id}"))

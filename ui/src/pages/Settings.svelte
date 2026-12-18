@@ -1,10 +1,13 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
+  import { toast } from '../lib/toast.svelte';
   import { onDestroy, tick } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
   import { refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
+  import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, videoTracks, allFields,
+    tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -14,43 +17,6 @@
   import { loadEncoding } from '../lib/encoding.svelte';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
-  interface General {
-    research_after_hours: number;
-    auth_mode: 'login' | 'local_bypass' | 'no_login';
-    trusted_proxies: string[];
-    ssl_verify: boolean;
-    api_timeout: number;
-    command_wait_delay: number;
-    command_wait_attempts: number;
-    max_download_queue_size: number;
-    debug_mode: boolean;
-    health_notices: boolean;
-    public_url: string;
-    notify_offline_minutes: number;
-    history_retention_days: number;
-    daily_download_limit_gb: number;
-    has_tmdb_api_key: boolean;
-    encoding_enabled: boolean;
-    encoding_format: string;
-    encoding_quality: string;
-    encoding_backup: boolean;
-    encoding_auto: boolean;
-    encoding_parallel: number;
-    video_encoding_sonarr: boolean;
-    video_preset_sonarr: string;
-    video_encoding_radarr: boolean;
-    video_preset_radarr: string;
-    video_all_audio: boolean;
-    video_all_subtitles: boolean;
-    video_keep_smaller: boolean;
-    video_parallel: number;
-    video_auto_sonarr: boolean;
-    video_auto_radarr: boolean;
-    video_arr_path_sonarr: string;
-    video_local_path_sonarr: string;
-    video_arr_path_radarr: string;
-    video_local_path_radarr: string;
-  }
   interface EncodingStatus {
     ffmpeg: string | null; backup_dir: string; backup_writable: boolean;
     formats: { key: string; label: string; extension: string; qualities: { key: string; label: string }[] }[];
@@ -61,88 +27,11 @@
   interface Summary { research_after_hours: number; instances: StateRow[] }
   interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number; database: 'sqlite' | 'mariadb' }
 
-  type Key = keyof General;
-  const system: Field<Key>[] = [
-    { key: 'debug_mode', label: 'Enable verbose logging', type: 'bool',
-      help: 'Log at DEBUG level instead of INFO. Takes effect as soon as you save.' },
-    { key: 'health_notices', label: 'Show notices in health', type: 'bool',
-      help: 'Also list the apps\' notices (such as "a new version is available") with their errors and warnings on Home.' },
-  ];
-  const stateful: Field<Key>[] = [
-    { key: 'research_after_hours', label: 'Search an item again after (hours)', type: 'int', min: 1, max: 8760,
-      help: 'After an item is searched, it is skipped for this many hours (1 to 8760). Changes apply to every item at once.' },
-  ];
-  const security: Field<Key>[] = [
-    { key: 'auth_mode', label: 'Sign-in', type: 'select',
-      help: 'Login: everyone signs in. Local bypass: no sign-in from your home network. No login: only behind a proxy that does its own sign-in.',
-      options: [['login', 'Login'], ['local_bypass', 'Local bypass'], ['no_login', 'No login']] },
-    { key: 'ssl_verify', label: 'Verify SSL certificates', type: 'bool',
-      help: 'Check the HTTPS certificates of your *arr apps. Turn off only for self-signed certificates.' },
-  ];
-  const advanced: Field<Key>[] = [
-    { key: 'api_timeout', label: 'API timeout (seconds)', type: 'int', min: 10, max: 600,
-      help: 'How long to wait for each *arr request (10 to 600 seconds).' },
-    { key: 'command_wait_delay', label: 'Command check interval (seconds)', type: 'int', min: 1,
-      help: 'How often to ask an *arr whether a search command has finished.' },
-    { key: 'command_wait_attempts', label: 'Command check attempts', type: 'int', min: 1,
-      help: 'How many times to check a search command before giving up on waiting for it.' },
-    { key: 'max_download_queue_size', label: 'Max download queue', type: 'int', min: -1,
-      help: 'Skip a cycle while the download queue has at least this many items. -1 turns the check off. Instances can override it.' },
-  ];
-  // NOTIFY-05/06
-  const notify: Field<Key>[] = [
-    { key: 'public_url', label: 'Public URL', type: 'text', placeholder: 'https://huntarr.example.com',
-      help: 'RnHuntarr\'s address as you open it, so notifications can link to the right page. Leave empty for no links.' },
-    { key: 'notify_offline_minutes', label: 'Offline delay (minutes)', type: 'int', min: 5, max: 120,
-      help: 'How long an app must be unreachable before "App offline" is sent (5 to 120), so a restart doesn\'t notify.' },
-  ];
-  const retention: Field<Key>[] = [
-    { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,
-      help: 'History older than this is deleted once a day (1 to 3650 days).' },
-  ];
-  const downloads: Field<Key>[] = [
-    { key: 'daily_download_limit_gb', label: 'Daily download limit (GB)', type: 'int', min: 0, max: 100000,
-      help: 'Stop searching for the rest of the day once your SABnzbd instances have downloaded this much today (SABnzbd\'s own "today" total). Searching resumes at midnight. 0 turns the limit off.' },
-  ];
-  // ENC-01: re-encoding Lidarr files; every option starts off.
-  const encodingOn: Field<Key>[] = [
-    { key: 'encoding_enabled', label: 'Enable encoding', type: 'bool',
-      help: 'Lets you re-encode Lidarr track files with ffmpeg, from an album page or automatically, and shows the Encoder queue in the menu.' },
-  ];
-  const encodingBackup: Field<Key>[] = [
-    { key: 'encoding_backup', label: 'Back up originals', type: 'bool',
-      help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Encoder page or the album page.' },
-  ];
-  const encodingAuto: Field<Key>[] = [
-    { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',
-      help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
-    // ENC-15
-    { key: 'encoding_parallel', label: 'Parallel audio encoders', type: 'int', min: 1, max: 8,
-      help: 'How many music files are encoded at the same time (1–8). Each one uses about one CPU core. Video has its own setting.' },
-  ];
   get<EncodingStatus>('/api/encoding/status').then((s) => (encodingStatus = s)).catch(() => {});
 
-  const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads];
 
-  // UI-07: one form split into tabs; Save covers every tab, and a tab with an error is marked.
-  type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'notifications' | 'security' | 'advanced';
-  const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'],
-    ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
   // ENC-22: /settings#encoding (or any tab's id) opens that tab
   let tab = $state<Tab>(tabs.find(([id]) => id === location.hash.slice(1))?.[0] ?? 'general');
-  const tabOf: Record<string, Tab> = Object.fromEntries([
-    ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
-    ['tmdb_api_key', 'discover'],
-    ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'video_encoding_sonarr', 'video_preset_sonarr',
-      'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
-      'video_keep_smaller', 'video_parallel', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
-      'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
-    ...stateful.map((f) => [f.key, 'state']),
-    ...notify.map((f) => [f.key, 'notifications']),
-    ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
-    ...advanced.map((f) => [f.key, 'advanced']),
-  ]);
-
   let saved = $state<General | null>(null);
   let draft = $state<General | null>(null);
   let proxies = $state(''); // trusted_proxies, one per line
@@ -151,15 +40,13 @@
   let loadError = $state('');
   let errors = $state<Record<string, string[]>>({});
   let status = $state('');
-  let stateNote = $state('');
   // CACHE-09: the library pages answer from RnHuntarr's cache; this makes every next visit ask the *arrs.
-  let cacheNote = $state('');
   async function clearCache() {
     try {
       await api('DELETE', '/api/library-cache');
-      cacheNote = 'Library cache cleared.';
+      toast('Library cache cleared.');
     } catch (e) {
-      cacheNote = message(e);
+      toast(message(e), false);
     }
   }
   let busy = $state(false);
@@ -197,19 +84,6 @@
     { key: `video_local_path_${app}`, label: 'Same folder in RnHuntarr', type: 'text', placeholder: app === 'sonarr' ? '/tv' : '/movies',
       help: `Where that folder is mounted in RnHuntarr's container. Every ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} path under its folder is read from here.` },
   ];
-  // VENC-09: HandBrake's presets keep one audio track and no subtitles; these keep them all.
-  const videoTracks: Field<Key>[] = [
-    { key: 'video_all_audio', label: 'Keep every audio track', type: 'bool',
-      help: 'Encode all audio tracks (other languages, commentary), not only the first.' },
-    { key: 'video_all_subtitles', label: 'Keep subtitles', type: 'bool',
-      help: 'Keep every subtitle track, never burned into the picture. MP4 can\'t hold picture subtitles (Blu-ray PGS): use an MKV preset to keep those.' },
-    { key: 'video_keep_smaller', label: 'Keep only if smaller', type: 'bool',
-      help: 'Discard an encode that comes out no smaller than the original (the file is marked Skipped, and isn\'t queued again with the same preset).' },
-    // VENC-17
-    { key: 'video_parallel', label: 'Parallel video encoders', type: 'int', min: 1, max: 4,
-      help: 'How many Sonarr and Radarr files are encoded at the same time (1–4). HandBrake already uses every CPU core for one file, so more mostly helps with a GPU preset.' },
-  ];
-
   // VENC-14: encoded copies whose original is gone (upgraded, renamed or deleted in Sonarr or Radarr).
   let leftovers = $state<{ files: { path: string; size: number }[]; size: number } | null>(null);
   let leftoverNote = $state<{ ok: boolean; text: string } | null>(null);
@@ -275,7 +149,7 @@
     try {
       summary = await get<Summary>('/api/state/summary');
     } catch (e) {
-      stateNote = message(e);
+      toast(message(e), false);
     }
   }
 
@@ -283,6 +157,7 @@
     .then(([g, i]) => {
       take(g);
       info = i;
+      if (tabOf[location.hash.slice(1)]) tick().then(openHash);
     })
     .catch((e) => (loadError = message(e)));
   loadSummary();
@@ -320,9 +195,9 @@
     resettingState = false;
     try {
       const r = await post<{ deleted: number }>('/api/state/reset');
-      stateNote = `Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).`;
+      toast(`Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).`);
     } catch (e) {
-      stateNote = message(e);
+      toast(message(e), false);
     }
     loadSummary();
   }
@@ -340,15 +215,14 @@
 
   // UI-41: find a setting by its name or help text: picking one opens its tab (and Encoding sub-tab), then scrolls to it.
   let find = $state('');
-  const findable = $derived([system, downloads, retention, encodingOn, encodingFormat, encodingAuto, encodingBackup, sonarrVideo, radarrVideo,
-    videoTracks, stateful, security, notify, advanced].flat().map((f) => ({ key: f.key as string, label: f.label, help: f.help }))
-    .concat([{ key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' }]));
-  const found = $derived.by(() => {
-    const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return findable.filter((f) => tabOf[f.key] && words.every((w) => `${f.label} ${f.help}`.toLowerCase().includes(w))).slice(0, 8);
-  });
-  const tabName = (k: string) => tabs.find(([id]) => id === tabOf[k])?.[1] ?? '';
+  const found = $derived(findSettings(find));
+  // UI-52: /settings#<field> opens its tab and goes to it, also while the page is open
+  async function openHash() {
+    const key = location.hash.slice(1);
+    const id = tabs.find(([t]) => t === key)?.[0];
+    if (id) tab = id;
+    else if (tabOf[key]) await goTo(key);
+  }
   async function goTo(key: string) {
     tab = tabOf[key];
     encTab = encTabOf(key) ?? encTab;
@@ -359,6 +233,8 @@
     field?.focus({ preventScroll: true });
   }
 </script>
+
+<svelte:window onhashchange={openHash} />
 
 <h1>Settings</h1>
 
@@ -373,7 +249,7 @@
     {#if find.trim()}
       <ul class="found card" aria-label="Matching settings">
         {#each found as f (f.key)}
-          <li><button type="button" class="link" onclick={() => goTo(f.key)}>{f.label} <span class="muted small">· {tabName(f.key)}</span></button></li>
+          <li><button type="button" class="link" onclick={() => goTo(f.key)}>{f.label} <span class="muted small">· {f.tab}</span></button></li>
         {:else}
           <li class="muted small">No setting matches.</li>
         {/each}
@@ -428,7 +304,6 @@
       </p>
       <div class="actions">
         <button type="button" onclick={clearCache}>Clear library cache</button>
-        {#if cacheNote}<span class="small" role="status">{cacheNote}</span>{/if}
       </div>
     </fieldset>
     </div>
@@ -547,7 +422,6 @@
       {/if}
       <div class="actions">
         <button type="button" class="danger" onclick={() => (resettingState = true)}>Reset all state</button>
-        {#if stateNote}<span class="small" role="status">{stateNote}</span>{/if}
       </div>
     </fieldset>
     </div>

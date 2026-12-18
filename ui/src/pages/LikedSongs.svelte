@@ -22,7 +22,6 @@
   let songs = $state<{ song: Song; item: QueueItem }[] | null>(null);
   let errors = $state<string[]>([]);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
 
   get<{ tracks: Song[]; errors: string[] }>('/api/likes/tracks')
     .then((r) => {
@@ -69,11 +68,11 @@
   // PLAY-12: Continuous play: a random liked song now, then random liked songs for as long as it's on.
   let starting = $state(false);
   async function continuous() {
-    [starting, note] = [true, null];
+    starting = true;
     try {
-      if (!(await startContinuous(LIKED))) note = { ok: false, text: 'No liked songs can be played.' };
+      if (!(await startContinuous(LIKED))) toast('No liked songs can be played.', false);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       starting = false;
     }
@@ -116,8 +115,7 @@
       <IconButton plain icon={icons.continuous} text={player.continuous === LIKED ? 'Restart continuous' : 'Continuous play'} busy={starting}
         label="Continuous play: random liked songs, non-stop, until you turn it off in the player" disabled={!playable.length} onclick={continuous} />
       <IconButton plain icon={icons.queue} text="Queue" label="Add the liked songs to the queue" disabled={!playable.length}
-        onclick={() => { enqueue(fresh(playable)); note = { ok: true, text: `Added ${playable.length} ${playable.length === 1 ? 'song' : 'songs'} to the queue.` }; }} />
-      {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
+        onclick={() => { enqueue(fresh(playable)); toast(`Added ${playable.length} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
     </div>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">

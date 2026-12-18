@@ -11,9 +11,11 @@
     <meta name="theme-color" content="#1a1f25" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>RnHuntarr</title>
+    <script src="/theme.js"></script>
   </head>
   <body>
-    <div id="app"></div>
+    <!-- UI-53: shown until the app's scripts and the user's choices have loaded -->
+    <div id="app"><main class="center"><p class="muted" role="status">Loading RnHuntarr…</p></main></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

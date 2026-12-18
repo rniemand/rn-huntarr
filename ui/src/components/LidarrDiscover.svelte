@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
+  import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
@@ -48,7 +49,6 @@
   const current = $derived(Math.min(page, pages));
   const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
 
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let working = $state<Record<string, string>>({});
 
   async function act(a: Artist, what: 'add' | 'ignore') {
@@ -57,11 +57,11 @@
       await post(`/api/instances/${id}/artist-discover/${a.mbid}/${what}`,
         what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined);
       artists = artists?.filter((x) => x.mbid !== a.mbid) ?? null;
-      note = { ok: true, text: what === 'add'
+      toast(what === 'add'
         ? `Added ${a.name} as ${profiles.find((p) => p.id === profile)?.name}; Lidarr is searching for the albums.`
-        : `Ignored ${a.name}: Lidarr won't suggest it again.` };
+        : `Ignored ${a.name}: Lidarr won't suggest it again.`);
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       delete working[a.mbid];
     }
@@ -134,7 +134,6 @@
     <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(artists.length)}` : plural(artists.length)}</span>
   </Pager>
 {/if}
-{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
 <style>
   .opts { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: end; margin-bottom: 0.5rem; }

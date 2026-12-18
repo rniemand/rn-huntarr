@@ -1,0 +1,154 @@
+// The Settings page's fields and tabs (UI-04/07), apart from the page so global search can find a setting too (UI-52).
+import type { Field } from './settings';
+
+export interface General {
+  research_after_hours: number;
+  auth_mode: 'login' | 'local_bypass' | 'no_login';
+  trusted_proxies: string[];
+  ssl_verify: boolean;
+  api_timeout: number;
+  command_wait_delay: number;
+  command_wait_attempts: number;
+  max_download_queue_size: number;
+  debug_mode: boolean;
+  health_notices: boolean;
+  public_url: string;
+  notify_offline_minutes: number;
+  history_retention_days: number;
+  daily_download_limit_gb: number;
+  has_tmdb_api_key: boolean;
+  encoding_enabled: boolean;
+  encoding_format: string;
+  encoding_quality: string;
+  encoding_backup: boolean;
+  encoding_auto: boolean;
+  encoding_parallel: number;
+  video_encoding_sonarr: boolean;
+  video_preset_sonarr: string;
+  video_encoding_radarr: boolean;
+  video_preset_radarr: string;
+  video_all_audio: boolean;
+  video_all_subtitles: boolean;
+  video_keep_smaller: boolean;
+  video_parallel: number;
+  video_auto_sonarr: boolean;
+  video_auto_radarr: boolean;
+  video_arr_path_sonarr: string;
+  video_local_path_sonarr: string;
+  video_arr_path_radarr: string;
+  video_local_path_radarr: string;
+}
+export type Key = keyof General;
+export const system: Field<Key>[] = [
+  { key: 'debug_mode', label: 'Enable verbose logging', type: 'bool',
+    help: 'Log at DEBUG level instead of INFO. Takes effect as soon as you save.' },
+  { key: 'health_notices', label: 'Show notices in health', type: 'bool',
+    help: 'Also list the apps\' notices (such as "a new version is available") with their errors and warnings on Home.' },
+];
+export const stateful: Field<Key>[] = [
+  { key: 'research_after_hours', label: 'Search an item again after (hours)', type: 'int', min: 1, max: 8760,
+    help: 'After an item is searched, it is skipped for this many hours (1 to 8760). Changes apply to every item at once.' },
+];
+export const security: Field<Key>[] = [
+  { key: 'auth_mode', label: 'Sign-in', type: 'select',
+    help: 'Login: everyone signs in. Local bypass: no sign-in from your home network. No login: only behind a proxy that does its own sign-in.',
+    options: [['login', 'Login'], ['local_bypass', 'Local bypass'], ['no_login', 'No login']] },
+  { key: 'ssl_verify', label: 'Verify SSL certificates', type: 'bool',
+    help: 'Check the HTTPS certificates of your *arr apps. Turn off only for self-signed certificates.' },
+];
+export const advanced: Field<Key>[] = [
+  { key: 'api_timeout', label: 'API timeout (seconds)', type: 'int', min: 10, max: 600,
+    help: 'How long to wait for each *arr request (10 to 600 seconds).' },
+  { key: 'command_wait_delay', label: 'Command check interval (seconds)', type: 'int', min: 1,
+    help: 'How often to ask an *arr whether a search command has finished.' },
+  { key: 'command_wait_attempts', label: 'Command check attempts', type: 'int', min: 1,
+    help: 'How many times to check a search command before giving up on waiting for it.' },
+  { key: 'max_download_queue_size', label: 'Max download queue', type: 'int', min: -1,
+    help: 'Skip a cycle while the download queue has at least this many items. -1 turns the check off. Instances can override it.' },
+];
+// NOTIFY-05/06
+export const notify: Field<Key>[] = [
+  { key: 'public_url', label: 'Public URL', type: 'text', placeholder: 'https://huntarr.example.com',
+    help: 'RnHuntarr\'s address as you open it, so notifications can link to the right page. Leave empty for no links.' },
+  { key: 'notify_offline_minutes', label: 'Offline delay (minutes)', type: 'int', min: 5, max: 120,
+    help: 'How long an app must be unreachable before "App offline" is sent (5 to 120), so a restart doesn\'t notify.' },
+];
+export const retention: Field<Key>[] = [
+  { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,
+    help: 'History older than this is deleted once a day (1 to 3650 days).' },
+];
+export const downloads: Field<Key>[] = [
+  { key: 'daily_download_limit_gb', label: 'Daily download limit (GB)', type: 'int', min: 0, max: 100000,
+    help: 'Stop searching for the rest of the day once your SABnzbd instances have downloaded this much today (SABnzbd\'s own "today" total). Searching resumes at midnight. 0 turns the limit off.' },
+];
+// ENC-01: re-encoding Lidarr files; every option starts off.
+export const encodingOn: Field<Key>[] = [
+  { key: 'encoding_enabled', label: 'Enable encoding', type: 'bool',
+    help: 'Lets you re-encode Lidarr track files with ffmpeg, from an album page or automatically, and shows the Encoder queue in the menu.' },
+];
+export const encodingBackup: Field<Key>[] = [
+  { key: 'encoding_backup', label: 'Back up originals', type: 'bool',
+    help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Encoder page or the album page.' },
+];
+export const encodingAuto: Field<Key>[] = [
+  { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',
+    help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
+  // ENC-15
+  { key: 'encoding_parallel', label: 'Parallel audio encoders', type: 'int', min: 1, max: 8,
+    help: 'How many music files are encoded at the same time (1–8). Each one uses about one CPU core. Video has its own setting.' },
+];
+// VENC-09: HandBrake's presets keep one audio track and no subtitles; these keep them all.
+export const videoTracks: Field<Key>[] = [
+  { key: 'video_all_audio', label: 'Keep every audio track', type: 'bool',
+    help: 'Encode all audio tracks (other languages, commentary), not only the first.' },
+  { key: 'video_all_subtitles', label: 'Keep subtitles', type: 'bool',
+    help: 'Keep every subtitle track, never burned into the picture. MP4 can\'t hold picture subtitles (Blu-ray PGS): use an MKV preset to keep those.' },
+  { key: 'video_keep_smaller', label: 'Keep only if smaller', type: 'bool',
+    help: 'Discard an encode that comes out no smaller than the original (the file is marked Skipped, and isn\'t queued again with the same preset).' },
+  // VENC-17
+  { key: 'video_parallel', label: 'Parallel video encoders', type: 'int', min: 1, max: 4,
+    help: 'How many Sonarr and Radarr files are encoded at the same time (1–4). HandBrake already uses every CPU core for one file, so more mostly helps with a GPU preset.' },
+];
+
+export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads]; // checked before a save
+
+// UI-07: one form split into tabs
+export type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'notifications' | 'security' | 'advanced';
+export const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'],
+  ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
+export const tabOf: Record<string, Tab> = Object.fromEntries([
+  ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
+  ['tmdb_api_key', 'discover'],
+  ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'video_encoding_sonarr', 'video_preset_sonarr',
+    'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
+    'video_keep_smaller', 'video_parallel', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
+    'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
+  ...stateful.map((f) => [f.key, 'state']),
+  ...notify.map((f) => [f.key, 'notifications']),
+  ...[...security.map((f) => f.key), 'trusted_proxies'].map((k) => [k, 'security']),
+  ...advanced.map((f) => [f.key, 'advanced']),
+]);
+
+/** Every setting by its name and help text. The ones whose choices the server lists are named here; the page builds their fields. */
+const perApp = (app: string, title: string, what: string) => [
+  { key: `video_encoding_${app}`, label: `Encode ${what}`, help: 'HandBrake video encoding' },
+  { key: `video_preset_${app}`, label: `${title} video preset`, help: 'HandBrake preset' },
+  { key: `video_auto_${app}`, label: `Encode new ${title} imports automatically`, help: 'Queue imported files' },
+  { key: `video_arr_path_${app}`, label: `${title}'s folder`, help: 'Path mapping, root folder' },
+  { key: `video_local_path_${app}`, label: `${title}'s folder in RnHuntarr`, help: 'Path mapping, mounted folder' },
+];
+const index: { key: string; label: string; help: string }[] = [
+  ...system, ...downloads, ...retention, ...encodingOn,
+  { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus' },
+  { key: 'encoding_quality', label: 'Music encoding quality', help: 'The quality preset for the chosen format, bitrate' },
+  ...encodingAuto, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
+  ...videoTracks, ...stateful, ...security, { key: 'trusted_proxies', label: 'Trusted proxy IPs/CIDRs', help: 'Reverse proxies, X-Forwarded-For' },
+  ...notify, ...advanced, { key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' },
+];
+/** UI-41: the settings with every word of the query in their name or help, at most 8. */
+export function findSettings(query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return index.filter((f) => words.every((w) => `${f.label} ${f.help}`.toLowerCase().includes(w))).slice(0, 8)
+    .map((f) => ({ key: f.key, label: f.label, tab: tabs.find(([id]) => id === tabOf[f.key])?.[1] ?? '' }));
+}

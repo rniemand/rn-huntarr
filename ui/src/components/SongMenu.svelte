@@ -24,7 +24,7 @@
     const x = Math.max(8, Math.min(songMenu.x - (songMenu.x + width > innerWidth - 8 ? width : 0), innerWidth - width - 8));
     const y = songMenu.y + height > innerHeight - 8 ? Math.max(8, songMenu.y - height) : songMenu.y;
     pos = { x, y };
-    menu.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    menu.querySelector<HTMLElement>('[role=menuitem]:not(:disabled)')?.focus();
   });
   $effect(() => {
     void route.path;
@@ -45,7 +45,7 @@
     if (e.key === 'Escape') return void (e.preventDefault(), close());
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const items = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+    const items = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)')];
     const at = items.indexOf(document.activeElement as HTMLElement);
     items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
   }
@@ -66,6 +66,12 @@
       <button type="button" role="menuitem" onclick={() => act((s) => { adding = toSaved(s); queueMicrotask(() => adder?.show()); })}>Add to playlist…</button>
       <div class="rate"><LikeButton {item} onerror={(t) => toast(t, false)} /><RatingStars {item} onerror={(t) => toast(t, false)} /></div>
     {/if}
+    {#if playable}<!-- LIB-51 -->
+      <a role="menuitem" href={`/api/instances/${item.instanceId}/trackfiles/${item.trackFileId}/stream?download=true`} target="_blank" rel="noopener noreferrer" onclick={() => close()}>Download</a>
+    {/if}
+    {#each songMenu.extra as x (x.label)}
+      <button type="button" role="menuitem" disabled={x.disabled} onclick={() => act(() => x.run())}>{x.label}</button>
+    {/each}
     <hr />
     <button type="button" role="menuitem" onclick={() => act((s) => navigate(s.albumUrl))}>Go to album</button>
     {#if item.artistId != null}
@@ -77,11 +83,11 @@
 <AddToPlaylist bind:this={adder} button={false} songs={() => (adding ? [adding] : [])} />
 
 <style>
-  .song-menu { position: fixed; z-index: 50; min-width: 12rem; max-width: 18rem; display: grid; padding: 0.3rem;
+  .song-menu { position: fixed; z-index: 50; max-height: calc(100dvh - 1rem); overflow-y: auto; min-width: 12rem; max-width: 18rem; display: grid; padding: 0.3rem;
     border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }
   .head { display: grid; margin: 0; padding: 0.3rem 0.6rem 0.4rem; line-height: 1.3; }
   .head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  [role='menuitem'] { justify-content: flex-start; text-align: left; min-height: 0; padding: 0.4rem 0.6rem; border: none; background: none; font: inherit; color: inherit; }
+  [role='menuitem'] { justify-content: flex-start; text-align: left; min-height: 0; padding: 0.4rem 0.6rem; border: none; background: none; font: inherit; color: inherit; text-decoration: none; }
   [role='menuitem']:is(:hover, :focus-visible):not(:disabled) { background: var(--panel-2); }
   .rate { display: flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.35rem; }
   hr { width: 100%; margin: 0.25rem 0; border: none; border-top: 1px solid var(--border); }

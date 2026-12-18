@@ -131,6 +131,7 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
   .icon-btn .icon-text { display: inline; font-size: 0.8rem; white-space: nowrap; }
 }
 .icon-row.tight { gap: 0.1rem; }
+@media (max-width: 600px) { .icon-row.tight { flex-wrap: wrap; } } /* a page's actions never make the phone's page wider than its screen (LIB-51) */
 .cap .icon-btn { width: 1.5rem; height: 1.5rem; vertical-align: middle; } /* inline in a line of text */
 .cap .icon-btn .icon { width: 0.8rem; height: 0.8rem; }
 /* UI-14: every button in a table row or a tab panel is the bare icon (no border, background or padding), one size, its

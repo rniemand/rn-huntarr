@@ -46,6 +46,22 @@ public sealed class UiHostingTests : IAsyncLifetime
         Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
     }
 
+    [Fact] // UI-54
+    public async Task Assets_are_compressed_and_api_answers_are_not()
+    {
+        async Task<HttpResponseMessage> Get(HttpClient client, string path)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path) { Headers = { { "Accept-Encoding", "gzip" } } };
+            return await client.SendAsync(request);
+        }
+        using var asset = await Get(_app.CreateClient(), "/assets/index-abc123.js");
+        Assert.Equal(["gzip"], asset.Content.Headers.ContentEncoding);
+        Assert.Contains("immutable", asset.Headers.CacheControl!.ToString());
+        using var api = await Get(_app.Api(), "/api/settings/general");
+        Assert.Equal(HttpStatusCode.OK, api.StatusCode);
+        Assert.Empty(api.Content.Headers.ContentEncoding);
+    }
+
     /// <summary>SEC-06: the UI never renders server or user data as HTML.</summary>
     [Fact]
     public void Ui_source_has_no_raw_html_rendering()

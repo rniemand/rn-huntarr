@@ -3,6 +3,8 @@
   import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
+  import { appTitles, type InstanceStatus } from '../lib/settings';
   import Tabs from '../components/Tabs.svelte';
   import Pager from '../components/Pager.svelte';
   import Modal from '../components/Modal.svelte';
@@ -21,13 +23,35 @@
   let data = $state<Page | null>(null);
   let loading = $state(true);
   let error = $state('');
-  let note = $state('');
+
+  // HIST-09: by operation, instance and age, in the address too
+  const ages = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
+  let operation = $state(['missing', 'upgrade'].find((o) => o === urlParam('operation')) ?? '');
+  let instance = $state(urlParam('instance') ?? '');
+  let days = $state(ages.find(([d]) => d === Number(urlParam('days')))?.[0] ?? 0);
+  $effect(() => setUrlParam('operation', operation));
+  $effect(() => setUrlParam('instance', instance));
+  $effect(() => setUrlParam('days', days || null));
+  let instances = $state<InstanceStatus[] | null>(null);
+  const choices = $derived((instances ?? []).filter((i) => app === 'all' || i.app === app));
+  get<InstanceStatus[]>('/api/status').then((s) => {
+    instances = s;
+    if (instance && !s.some((i) => i.instance_id === instance)) { instance = ''; refilter(); } // a link to a deleted instance
+  }).catch(() => {});
+  const filtered = $derived(!!search.trim() || !!operation || !!instance || !!days);
+  function showAll() {
+    [search, operation, instance, days] = ['', '', '', 0];
+    refilter();
+  }
 
   function query(withPaging: boolean): string {
     const q = new URLSearchParams();
     if (app !== 'all') q.set('app', app);
     if (withPaging) {
       if (search.trim()) q.set('search', search.trim());
+      if (operation) q.set('operation', operation);
+      if (instance) q.set('instance_id', instance);
+      if (days) q.set('since', new Date(Date.now() - days * 86_400_000).toISOString());
       q.set('page', String(pageNo));
       q.set('page_size', String(pageSize));
     }
@@ -55,7 +79,10 @@
   // Loads on the first run and whenever the tab changes.
   $effect(() => {
     void app;
-    untrack(refilter);
+    untrack(() => {
+      if (instances && instance && !choices.some((i) => i.instance_id === instance)) instance = ''; // another app's
+      refilter();
+    });
   });
 
   let typing: ReturnType<typeof setTimeout> | undefined;
@@ -85,9 +112,9 @@
     clearing = false;
     try {
       const r = await api<{ deleted: number }>('DELETE', `/api/history${query(false)}`);
-      note = `Cleared ${r.deleted} ${r.deleted === 1 ? 'entry' : 'entries'}.`;
+      toast(`Cleared ${r.deleted} ${r.deleted === 1 ? 'entry' : 'entries'}.`);
     } catch (e) {
-      note = message(e);
+      toast(message(e), false);
     }
     pageNo = 1;
     load();
@@ -96,9 +123,8 @@
 
 <div class="page-head">
   <h1>History</h1>
-  <button class="danger" onclick={() => (clearing = true)} disabled={!data || data.total_entries === 0}>Clear</button>
+  <button class="danger" onclick={() => (clearing = true)} disabled={!data || (data.total_entries === 0 && !filtered)}>Clear</button>
 </div>
-{#if note}<p class="small" role="status">{note}</p>{/if}
 
 <Tabs tabs={apps} bind:active={app} label="History by app" />
 
@@ -107,6 +133,28 @@
   <label class="grow">
     <span class="small muted">Search</span>
     <input type="search" bind:value={search} oninput={searched} placeholder="Title, instance or ID" />
+  </label>
+  <label>
+    <span class="small muted">Operation</span>
+    <select bind:value={operation} onchange={refilter}>
+      <option value="">All</option><option value="missing">Missing</option><option value="upgrade">Upgrade</option>
+    </select>
+  </label>
+  {#if choices.length > 1 || instance}
+    <label>
+      <span class="small muted">Instance</span>
+      <select bind:value={instance} onchange={refilter}>
+        <option value="">All instances</option>
+        {#each choices as i (i.instance_id)}<option value={i.instance_id}>{app === 'all' && i.name !== appTitles[i.app] ? `${appTitles[i.app]} · ${i.name}` : i.name}</option>{/each}
+      </select>
+    </label>
+  {/if}
+  <label>
+    <span class="small muted">When</span>
+    <select bind:value={days} onchange={refilter}>
+      <option value={0}>Any time</option>
+      {#each ages as [d, label] (d)}<option value={d}>{label}</option>{/each}
+    </select>
   </label>
   <label>
     <span class="small muted">Per page</span>
@@ -122,8 +170,8 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if data.total_entries === 0}
   <!-- UI-34: an empty list says what to do next -->
-  {#if search.trim()}
-    <p class="muted card">No history matches this search. <button type="button" class="link" onclick={() => { search = ''; refilter(); }}>Clear the search</button></p>
+  {#if filtered}
+    <p class="muted card">No history matches these filters. <button type="button" class="link" onclick={showAll}>Clear the filters</button></p>
   {:else}
     <p class="muted card">No {app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run:
       start one from <a href="/">Home</a>, or set when cycles run in <a href="/scheduling">Scheduling</a>.</p>
@@ -140,7 +188,7 @@
 
 <Modal bind:open={clearing} title="Clear history">
   <form onsubmit={clear}>
-    <p>Clear {scope}? This cannot be undone.</p>
+    <p>Clear {scope}{filtered ? ', not only the entries that match the filters' : ''}? This cannot be undone.</p>
     <div class="actions">
       <button type="button" onclick={() => (clearing = false)}>Cancel</button>
       <button class="danger">Clear</button>

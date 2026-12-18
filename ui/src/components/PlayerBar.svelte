@@ -32,6 +32,7 @@
   // PLAY-14: the player draws its own controls; the <audio> element only plays.
   let time = $state(0); // read from <audio>, never bound to it: a binding would carry it into the next song's element
   let duration = $state(0);
+  const seconds = (a: HTMLMediaElement) => (Number.isFinite(a.duration) ? a.duration : 0); // Infinity while a stream's length isn't known
   $effect(() => {
     if (track?.key) time = 0; // a new song starts at 0 on the seek bar too
   });
@@ -86,13 +87,15 @@
   $effect(() => {
     const a = audio;
     if (!a) return;
-    if (player.paused) { if (!a.paused) a.pause(); }
-    else if (a.paused) a.play().catch((e) => { if (e?.name === 'NotAllowedError') player.paused = true; }); // the browser wants a click first
+    if (player.paused) return void (a.paused || a.pause());
+    // PLAY-28: an element that failed (here, or while it preloaded) plays nothing until it loads again: try once more, from the same place
+    if (a.error) untrack(() => { player.position ||= time; a.load(); });
+    if (a.paused) a.play().catch((e) => { if (e?.name === 'NotAllowedError') player.paused = true; }); // the browser wants a click first
   });
   // A preloaded element already has its metadata when it becomes current.
   $effect(() => {
     const a = audio;
-    if (a && a.readyState >= 1) untrack(() => { duration = a.duration || 0; loaded(); });
+    if (a && a.readyState >= 1) untrack(() => { duration = seconds(a); loaded(); });
   });
   $effect(() => {
     if (!track) showQueue = false; // the queue emptied
@@ -113,20 +116,37 @@
     }
   }
   // <audio> can't read the endpoint's JSON error, so ask for one byte to learn why the file wouldn't play.
+  // PLAY-28: a song that won't play is skipped, with a message; after three in a row (or with no song after it) the music pauses.
+  const MAX_FAILURES = 3;
+  let failures = 0; // in a row; a song that plays resets it
   async function failed() {
-    if (!track) return;
-    player.paused = true;
+    const song = track;
+    if (!song) return;
+    let reason = "Can't reach RnHuntarr.";
+    let reached = true;
     try {
-      const r = await fetch(`/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream`, { headers: { Range: 'bytes=0-0' } });
-      player.error = r.ok ? "Your browser can't play this file." : ((await r.json().catch(() => null))?.error ?? `Can't play this file (${r.status}).`);
+      const r = await fetch(`/api/instances/${song.instanceId}/trackfiles/${song.trackFileId}/stream`, { headers: { Range: 'bytes=0-0' } });
+      reason = r.ok ? "Your browser can't play this file." : ((await r.json().catch(() => null))?.error ?? `Can't play this file (${r.status}).`);
     } catch {
-      player.error = "Can't reach RnHuntarr.";
+      reached = false; // no other song would play either
     }
+    if (track?.key !== song.key) return; // moved on meanwhile
+    const following = player.index + 1 < player.queue.length ? player.index + 1 : player.repeat === 'all' && player.queue.length > 1 ? 0 : -1;
+    if (!player.paused && reached && following >= 0 && ++failures < MAX_FAILURES) {
+      toast(`Skipped ${song.title}: ${reason}`, false);
+      return playAt(following);
+    }
+    player.error = failures >= MAX_FAILURES ? `Stopped: ${MAX_FAILURES} songs in a row wouldn't play. ${reason}` : reason;
+    failures = 0;
+    player.paused = true;
   }
 
   // PLAY-14: phones get a mini player at the bottom of the screen that opens into a full card.
   const phone = new MediaQuery('max-width: 600px');
   let expanded = $state(false);
+  // LIB-50: what sticks or scrolls into view below the sticky desktop player leaves room for it
+  let barHeight = $state(0);
+  $effect(() => document.documentElement.style.setProperty('--player-height', `${track && !phone.current ? barHeight : 0}px`));
   let sheet = $state<HTMLDialogElement>();
   $effect(() => {
     if (!track || !phone.current) expanded = false;
@@ -413,7 +433,7 @@
 
 {#if track && !phone.current}
   <!-- PLAY-14: desktop, three zones: the song, the transport over the seek bar, then the tools. -->
-  <div class="card player" role="region" aria-label="Player">
+  <div class="card player" role="region" aria-label="Player" bind:offsetHeight={barHeight}>
     <div class="song">
       {@render cover('cover')}
       <div class="what">
@@ -500,12 +520,12 @@
     {@const live = q.key === track.key}
     <audio bind:this={elements[q.key]} preload={live ? 'metadata' : 'auto'}
       src={`/api/instances/${q.instanceId}/trackfiles/${q.trackFileId}/stream`}
-      onloadedmetadata={(e) => { if (live) { duration = e.currentTarget.duration || 0; loaded(); } }}
-      ondurationchange={(e) => { if (live) duration = e.currentTarget.duration || 0; }}
+      onloadedmetadata={(e) => { if (live) { duration = seconds(e.currentTarget); loaded(); } }}
+      ondurationchange={(e) => { if (live) duration = seconds(e.currentTarget); }}
       ontimeupdate={() => live && progress()}
       onplay={() => { if (live) player.paused = false; }}
-      onplaying={() => { if (live && track && track.key !== lastPlayed) { lastPlayed = track.key; played(track); } }}
-      onpause={(e) => { if (live) { player.paused = true; save(e.currentTarget.currentTime); } }}
+      onplaying={() => { if (live) failures = 0; if (live && track && track.key !== lastPlayed) { lastPlayed = track.key; played(track); } }}
+      onpause={(e) => { if (live && !e.currentTarget.error) { /* Chrome also pauses one that failed: failed() decides that */ player.paused = true; save(e.currentTarget.currentTime); } }}
       onended={() => live && ended()} onerror={() => live && failed()}></audio>
   {/each}
 {/if}

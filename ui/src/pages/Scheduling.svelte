@@ -1,5 +1,6 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
+  import { toast } from '../lib/toast.svelte';
   import { onDestroy } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -32,7 +33,6 @@
   let caps = $state<Cap[]>([]);
   let info = $state<SystemInfo | null>(null);
   let loadError = $state('');
-  let note = $state('');
 
   let hour = $state(0);
   let minute = $state(0);
@@ -40,7 +40,6 @@
   let action = $state('pause');
   let target = $state('global');
   let errors = $state<Record<string, string[]>>({});
-  let addNote = $state('');
   let formError = $state('');
   let busy = $state(false);
   let adding = $state(false);
@@ -64,7 +63,7 @@
   }
   function open(s: Schedule | null) {
     editing = s;
-    [errors, formError, addNote] = [{}, '', ''];
+    [errors, formError] = [{}, ''];
     adding = true;
   }
   const closeAdd = () => (adding = false);
@@ -123,7 +122,7 @@
     try {
       const body = { hour, minute, days: picked, action, target };
       await (editing ? put(`/api/schedules/${editing.id}`, body) : post('/api/schedules', body));
-      addNote = `${editing ? 'Saved' : 'Added'}: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`;
+      toast(`${editing ? 'Saved' : 'Added'}: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`);
       closeAdd();
       await load();
     } catch (e) {
@@ -135,11 +134,10 @@
   }
 
   async function run(work: () => Promise<unknown>) {
-    note = '';
     try {
       await work();
     } catch (e) {
-      note = message(e);
+      toast(message(e), false);
     }
     await load();
   }
@@ -176,8 +174,6 @@
   <div class="sched" role="tabpanel" id="panel-schedules" aria-labelledby="tab-schedules">
     <section class="card">
       {@render serverTime()}
-      {#if addNote}<p class="small" role="status">{addNote}</p>{/if}
-      {#if note}<p class="error small" role="alert">{note}</p>{/if}
       {#if schedules.length === 0}
         <p class="muted">No schedules yet. Use <strong>Add a schedule</strong>, e.g. "Disable hunting" at night and "Enable hunting" in the morning.</p>
       {:else}

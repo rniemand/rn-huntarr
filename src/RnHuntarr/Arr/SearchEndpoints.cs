@@ -9,8 +9,8 @@ namespace RnHuntarr.Arr;
 public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName, string Kind, string Title, string? Subtitle,
     string Path, string? Link, string? Image = null, int Score = 0, SongRef? Song = null);
 
-/// <summary>QUEUE-05: what a Lidarr track hit needs to be added to a playlist (null on every other hit).</summary>
-public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Artist, string Album, bool HasFile);
+/// <summary>QUEUE-05: what a Lidarr track hit needs to be added to a playlist, or played (UI-52); null on every other hit.</summary>
+public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Artist, string Album, bool HasFile, int TrackFileId = 0);
 
 /// <summary>QUEUE-05: one song found for a playlist.</summary>
 public sealed record SongHit(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string Title, string Artist, string Album, string? Image, bool HasFile);
@@ -100,7 +100,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                                 if (!string.IsNullOrWhiteSpace(t.Title) && albums.TryGetValue(t.AlbumId, out var album))
                                     hits.Add(Hit("Track", t.Title, $"{artist.ArtistName} · {album.Title}", $"/{artist.Id}/{album.Id}",
                                         Link("album", album.ForeignAlbumId), album.Images, "cover")
-                                        with { Song = new(t.Id, artist.Id, album.Id, artist.ArtistName, album.Title, t.HasFile) });
+                                        with { Song = new(t.Id, artist.Id, album.Id, artist.ArtistName, album.Title, t.HasFile, t.TrackFileId) });
                         });
                     break;
             }

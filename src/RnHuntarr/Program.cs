@@ -42,6 +42,13 @@ Auth.Register(builder.Services, configDir);
 ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton<LrcLib>(); // LYR-01
 builder.Services.AddSingleton(Random.Shared);
+builder.Services.AddResponseCompression(o => // UI-54: used for /assets only (Auth.UseAuth)
+{
+    o.EnableForHttps = true;
+    o.MimeTypes = [.. Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes, "image/svg+xml"];
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
 builder.Services.AddMemoryCache(); // PSRCH-02: Prowlarr download links stay server-side
 builder.Services.AddSingleton<RnHuntarr.Engine.DailyDownloadLimit>();
 builder.Services.AddSingleton<IHuntStep, HuntStep>();

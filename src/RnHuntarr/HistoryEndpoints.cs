@@ -19,9 +19,11 @@ public static class HistoryEndpoints
     public static void MapHistoryEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/history", (HuntarrDb db, TimeProvider clock, string? app, [FromQuery(Name = "instance_id")] Guid? instanceId, string? search, int? page,
-            [FromQuery(Name = "page_size")] int? pageSize) =>
+            [FromQuery(Name = "page_size")] int? pageSize, string? operation, DateTimeOffset? since) =>
         {
             if (Filter(db, app, instanceId) is not { } query) return Results.ValidationProblem(UnknownApp);
+            if (!string.IsNullOrEmpty(operation)) query = query.Where(h => h.Operation == operation); // HIST-09
+            if (since?.UtcDateTime is { } from) query = query.Where(h => h.Timestamp >= from);
 
             // CFG-05/07: names are joined at read time, so renames show up and deleted instances are marked.
             var instances = db.Instances.AsNoTracking().Select(i => new { i.Id, i.Name, i.DeletedAt, i.ApiUrl }).ToList();

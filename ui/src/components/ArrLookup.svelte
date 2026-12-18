@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get, post, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
+  import { urlParam, setUrlParam } from '../lib/url';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
 
   // FIND-01/02: the Search tab of the Lidarr, Sonarr and Radarr cards: find an artist, show or movie by name with the *arr's own
@@ -16,7 +18,8 @@
   interface Profile { id: number; name: string }
 
   const id = untrack(() => instance.instance_id);
-  let term = $state('');
+  const param = untrack(() => `${app}-find`); // UI-52: the search is in the address, so global search can open it
+  let term = $state(urlParam(param) ?? '');
   let searched = $state('');
   let results = $state<Result[] | null>(null);
   let profiles = $state<Profile[]>([]);
@@ -29,11 +32,12 @@
   let profile = $state<number>(Number(saved.profile) || 0);
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
 
-  async function find(e: SubmitEvent) {
-    e.preventDefault();
+  async function find(e?: SubmitEvent) {
+    e?.preventDefault();
     const q = term.trim();
     if (!q || busy) return;
-    [busy, error, note] = [true, '', null];
+    [busy, error] = [true, ''];
+    setUrlParam(param, q);
     try {
       const d = await get<{ results: Result[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/lookup?term=${encodeURIComponent(q)}`);
       // LPROF-01: the profile chosen for searches comes first, until another is picked here
@@ -47,8 +51,8 @@
       busy = false;
     }
   }
+  if (urlParam(param)) void find();
 
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let working = $state<Record<string, true>>({});
   let added = $state<Record<string, true>>({});
   let noImage = $state<Record<string, true>>({});
@@ -62,9 +66,12 @@
       await post(`/api/instances/${id}/${route}/${r.key}/add`, { quality_profile_id: profile, root_folder: folder || null });
       added[r.key] = true;
       localStorage.setItem(prefKey, JSON.stringify({ profile, folder }));
-      note = { ok: true, text: `Added ${name(r)} as ${as}; ${arr} is searching for ${wanted}.` };
+      toast(`Added ${name(r)} as ${as}; ${arr} is searching for ${wanted}.`);
+      // FIND-03: the *arr now knows its id, so the lookup gives its library page
+      get<{ results: Result[] }>(`/api/instances/${id}/lookup?term=${encodeURIComponent(searched)}`)
+        .then((d) => { r.path = d.results.find((x) => x.key === r.key)?.path ?? null; }).catch(() => {});
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       delete working[r.key];
     }
@@ -76,7 +83,6 @@
   <button class="primary" disabled={busy || !term.trim()}>{busy ? 'Searching…' : 'Search'}</button>
 </form>
 {#if error}<p class="error small" role="alert">{error}</p>{/if}
-{#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
 {#if results && results.length === 0}
   <p class="muted small" role="status">{arr} found no {kind} for “{searched}”.</p>
@@ -109,7 +115,7 @@
         </div>
         <div class="act">
           {#if r.path}
-            <a class="badge good" href={r.path} aria-label={`In library: open ${name(r)}`}>In library</a>
+            <a class="badge good" href={r.path} aria-label={`${added[r.key] ? 'Added' : 'In library'}: open ${name(r)}`}>{added[r.key] ? 'Added · Open' : 'In library'}</a>
           {:else if added[r.key]}
             <span class="badge good">Added</span>
           {:else}

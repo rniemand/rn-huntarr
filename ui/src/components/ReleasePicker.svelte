@@ -48,10 +48,26 @@
     [sort, desc] = c ? [c, !text(c)] : [null, false];
   }
   const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
+  // LIB-52: narrow a long list by words in the name or indexer, by quality, or to the ones the *arr accepts (that choice is remembered)
+  const hideKey = 'rn-huntarr.releases.hide-rejected';
+  let words = $state('');
+  let quality = $state('');
+  let hideRejected = $state(localStorage.getItem(hideKey) === 'true');
+  $effect(() => localStorage.setItem(hideKey, String(hideRejected)));
+  const qualities = $derived([...new Map((releases ?? []).filter((r) => r.quality).map((r) => [r.quality!, r.quality_weight]))].sort((a, b) => b[1] - a[1]).map(([q]) => q));
+  const rejected = $derived((releases ?? []).filter((r) => !r.approved).length);
+  const kept = $derived.by(() => {
+    const w = words.toLowerCase().split(/\s+/).filter(Boolean);
+    return releases && releases.filter((r) => (!quality || r.quality === quality) && (!hideRejected || r.approved)
+      && w.every((x) => `${r.title} ${r.indexer}`.toLowerCase().includes(x)));
+  });
+  function showAll() {
+    [words, quality, hideRejected] = ['', '', false];
+  }
   const shown = $derived.by(() => {
-    if (!releases || !sort) return releases;
+    if (!kept || !sort) return kept;
     const k = key[sort];
-    return [...releases].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * (desc ? -1 : 1));
+    return [...kept].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * (desc ? -1 : 1));
   });
   let error = $state('');
   let grabbing = $state<string | null>(null);
@@ -61,6 +77,7 @@
     releases = null;
     error = '';
     sort = null;
+    [words, quality] = ['', ''];
     if (!s) return;
     get<Release[]>(s.url)
       .then((found) => { if (search === s) releases = found; }) // ignore a search the user has since closed or replaced
@@ -89,9 +106,15 @@
   {#if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if releases === null}
     {#if !error}<p class="muted searching" role="status"><span class="spinner" aria-hidden="true"></span>Searching {app}'s indexers… this can take a minute.</p>{/if}
-  {:else if shown === null || shown.length === 0}
+  {:else if releases.length === 0}
     <p class="muted">No releases found.</p>
   {:else}
+    <div class="filters small">
+      <input type="search" bind:value={words} placeholder="Filter by name or indexer" aria-label="Filter releases by name or indexer" />
+      <select bind:value={quality} aria-label="Quality"><option value="">Every quality</option>{#each qualities as q (q)}<option value={q}>{q}</option>{/each}</select>
+      <label class="check"><input type="checkbox" bind:checked={hideRejected} /> Hide rejected ({rejected})</label>
+      <span class="muted" role="status">{shown!.length === releases.length ? releases.length : `${shown!.length} of ${releases.length}`} {releases.length === 1 ? 'release' : 'releases'}</span>
+    </div>
     <label class="sort-select inline small">Sort
       <select value={sort ?? ''} onchange={(e) => sortTo(e.currentTarget.value)}>
         <option value="">{app}'s order</option>
@@ -109,7 +132,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each shown as r (r.indexer_id + r.guid)}
+          {#each shown ?? [] as r (r.indexer_id + r.guid)}
             <tr>
               <td class="title">
                 {r.title ?? ''}
@@ -128,6 +151,8 @@
                   onclick={() => grab(r)} />
               </td>
             </tr>
+          {:else}
+            <tr><td colspan="8" class="muted">No release matches. <button type="button" class="link" onclick={showAll}>Show all {releases.length}</button></td></tr>
           {/each}
         </tbody>
       </table>
@@ -140,6 +165,9 @@
 </Modal>
 
 <style>
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
+  .filters input[type='search'] { flex: 1 1 12rem; min-width: 0; }
+  .filters select { width: auto; }
   .releases { max-height: 60dvh; overflow: auto; }
   .releases .title { word-break: break-all; }
   .releases .badge { margin-left: 0.35rem; }

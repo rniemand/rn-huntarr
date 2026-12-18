@@ -5,7 +5,7 @@
   import { api, get, post, message } from '../lib/api';
   import { loadEncoding, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
-  import { copyText } from '../lib/toast.svelte';
+  import { copyText, toast } from '../lib/toast.svelte';
   import { bytes } from '../lib/sabnzbd';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
@@ -32,7 +32,6 @@
   // where an encoded file with a backup can be restored (ENC-05).
   let queue = $state<EncodeQueue | null>(null);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
   let cancelling = $state(false);
 
@@ -56,9 +55,9 @@
     busy = true;
     try {
       const r = await fn();
-      note = done ? { ok: true, text: done(r) } : null;
+      if (done) toast(done(r));
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       busy = false;
       hTick++;
@@ -159,7 +158,6 @@
     <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
   {/if}
   <Tabs {tabs} bind:active={tab} label="Encoder" prefix="enc-" counts={{ queue: total, history: queue.finished }} />
-  {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
 
   <div role="tabpanel" id={`enc-panel-${tab}`} aria-labelledby={`enc-tab-${tab}`}>
   {#if tab === 'queue'}

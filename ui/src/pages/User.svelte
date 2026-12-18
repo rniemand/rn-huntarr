@@ -1,5 +1,6 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
+  import { toast } from '../lib/toast.svelte';
   import { get, post, put, message, ApiError } from '../lib/api';
   import { refreshSession } from '../lib/session.svelte';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
@@ -21,7 +22,6 @@
   let offCode = $state('');
   let notes = $state<Record<string, { ok: boolean; text: string; fields?: Record<string, string[]> }>>({});
   let busy = $state(false);
-  let note = $state<{ ok: boolean; text: string } | null>(null); // the last change, shown on the tab
 
   const tabs = [['account', 'Account'], ['twofa', 'Two-factor']] as const;
   let tab = $state<'account' | 'twofa'>('account');
@@ -30,15 +30,14 @@
 
   function openModal(which: typeof modal) {
     notes = {};
-    note = null;
     if (user) newName = user.username;
     namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = '';
     modal = which;
   }
-  // A successful change closes its modal and reports on the tab.
+  // A successful change closes its modal and says so.
   function done(text: string) {
     modal = '';
-    note = { ok: true, text };
+    toast(text);
   }
 
   async function load() {
@@ -112,7 +111,6 @@
 {:else}
   <Tabs {tabs} bind:active={tab} label="User" />
   <div class="user-page" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-    {#if note}<p class="small" class:ok={note.ok} role="status">{note.text}</p>{/if}
     {#if tab === 'account'}
       <section class="card rows">
         <div class="row">
@@ -193,7 +191,6 @@
 
 <style>
   .user-page { display: grid; gap: 1rem; max-width: 40rem; }
-  .user-page > p { margin: 0; }
   .rows { padding: 0 1.25rem; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
   .row + .row { border-top: 1px solid var(--border); }

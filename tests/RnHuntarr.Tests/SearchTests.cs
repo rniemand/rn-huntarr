@@ -24,7 +24,7 @@ public sealed class SearchTests : IAsyncLifetime
             "movie" => Json("""[{"id": 3, "title": "Serenity", "year": 2005, "titleSlug": "serenity-2005"}, {"id": 4, "title": "Dark City", "year": 1998}]"""),
             "artist" => Json("""[{"id": 2, "artistName": "Portishead", "foreignArtistId": "p-1"}]"""),
             "album" => Json("""[{"id": 20, "artistId": 2, "title": "Dummy", "foreignAlbumId": "d-1"}]"""),
-            "track?artistId=2" => Json("""[{"id": 201, "albumId": 20, "title": "Sour Times", "hasFile": true}, {"id": 202, "albumId": 20, "title": "Dark Train"}]"""),
+            "track?artistId=2" => Json("""[{"id": 201, "albumId": 20, "title": "Sour Times", "hasFile": true, "trackFileId": 9}, {"id": 202, "albumId": 20, "title": "Dark Train"}]"""),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -57,6 +57,7 @@ public sealed class SearchTests : IAsyncLifetime
         var lidarr = await Create("lidarr");
 
         var serenity = await Search("serenity");
+        Assert.Equal((9, true), ((int)(await Search("sour times"))[0]!["song"]!["track_file_id"]!, (bool)(await Search("sour times"))[0]!["song"]!["has_file"]!)); // UI-52: playable
         Assert.Equal(["Movie", "Episode"], serenity.Select(h => h!["kind"]!.GetValue<string>())); // same title: the movie first
         Assert.Equal($"/radarr/{radarr}/3", serenity[0]!["path"]!.GetValue<string>());
         Assert.Equal("http://radarr:8989/movie/serenity-2005", serenity[0]!["link"]!.GetValue<string>());

@@ -120,6 +120,8 @@ public static class Auth
     public static void UseAuth(WebApplication app)
     {
         app.Use(SecurityHeaders);
+        // UI-54: only the UI's own files: an API answer can hold a secret beside text an outsider chose (BREACH), and streams must not wait
+        app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/assets"), assets => assets.UseResponseCompression());
         // UI assets are public; Vite fingerprints them, so they can be cached for good.
         app.UseStaticFiles(new StaticFileOptions
         {

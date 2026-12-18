@@ -8,5 +8,7 @@ pullPrefs()
   .finally(async () => {
     await import('./lib/theme.svelte');
     const { default: App } = await import('./App.svelte');
-    mount(App, { target: document.getElementById('app')! });
+    const target = document.getElementById('app')!;
+    target.replaceChildren(); // the loading message
+    mount(App, { target });
   });

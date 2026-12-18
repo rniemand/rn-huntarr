@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import SongBulk from './SongBulk.svelte';
   import { pickRows, pickPage } from '../lib/pick';
   import LoadError from './LoadError.svelte';
@@ -6,7 +7,7 @@
   import { toast } from '../lib/toast.svelte';
   import { api, get, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
-  import { openSongMenu } from '../lib/songMenu.svelte';
+  import { openSongMenu, type SongAction } from '../lib/songMenu.svelte';
   import { cover } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
@@ -33,7 +34,6 @@
   let rows = $state<Row[] | null>(null);
   let errors = $state<string[]>([]);
   let error = $state('');
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
   let n = 0;
 
@@ -58,13 +58,14 @@
       onchange();
       return true;
     } catch (e) {
-      [rows, note] = [before, { ok: false, text: message(e) }];
+      rows = before;
+      toast(message(e), false);
       return false;
     } finally {
       busy = false;
     }
   }
-  const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && (note = { ok: true, text: 'Renamed.' })); };
+  const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && toast('Renamed.')); };
   // UI-23: a removal can be undone from its toast (the playlist saved as it was).
   function remove(row: Row) {
     if (!rows) return;
@@ -80,7 +81,7 @@
       if (!s || !have.add(`${s.instance_id}:${s.track_id}`)) return [];
       return [{ key: n++, song: { ...s, track_file_id: q.trackFileId, album_images: null } }];
     });
-    save([...rows, ...added]).then((ok) => ok && (note = { ok: true, text: `Added ${songCount(added.length)} from the current queue.` }));
+    save([...rows, ...added]).then((ok) => ok && toast(`Added ${songCount(added.length)} from the current queue.`));
   }
 
   let deleting = $state(false);
@@ -92,7 +93,8 @@
       onchange();
       navigate('/queues');
     } catch (e) {
-      [note, deleting] = [{ ok: false, text: message(e) }, false];
+      deleting = false;
+      toast(message(e), false);
     } finally {
       busy = false;
     }
@@ -153,11 +155,27 @@
   function drop(target: Row) {
     const from = dragging;
     [dragging, over] = [null, null];
-    if (!rows || !from || from === target) return;
+    if (from) place(from, target);
+  }
+  /** Moves a row to another's place, and saves. */
+  async function place(from: Row, target: Row) {
+    if (!rows || from === target) return false;
     const next = rows.filter((r) => r !== from);
     next.splice(rows.indexOf(target), 0, from); // to the target's place: after it when moving down, before it when moving up
-    save(next);
+    return save(next);
   }
+  // QUEUE-14: the same from the song menu, for a phone or the keyboard. Up and down step over rows the search hides.
+  const moves = (row: Row): SongAction[] => {
+    const at = shown.indexOf(row);
+    const to = (label: string, target: Row | undefined): SongAction =>
+      ({ label, disabled: !canReorder || !target || target === row, run: async () => {
+        if (!target || !(await place(row, target))) return;
+        toast(`Moved ${row.song.title || 'the song'} to place ${rows!.indexOf(row) + 1}.`);
+        await tick();
+        [...document.querySelectorAll<HTMLElement>(`#song-${row.key} .icon-btn`)].at(-1)?.focus(); // moving the row dropped the focus
+      } });
+    return [to('Move up', shown[at - 1]), to('Move down', shown[at + 1]), to('Move to top', rows?.[0])];
+  };
 
   // QUEUE-09: tick rows (shift-click ticks a range) for Play next, Add to playlist, Rate or Remove on them all.
   let picked = $state(new Set<number>());
@@ -203,10 +221,9 @@
     <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Play “${savedName}” in random order`} disabled={!playable.length}
       onclick={() => playNow(shuffled(playable).map(toItem).filter((i) => !isDisliked(i)))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
-      onclick={() => { enqueue(fresh(playable.map(toItem))); note = { ok: true, text: `Added ${songCount(playable.length)} to the queue.` }; }} />
+      onclick={() => { enqueue(fresh(playable.map(toItem))); toast(`Added ${songCount(playable.length)} to the queue.`); }} />
     <IconButton plain icon={icons.savedQueues} text="Add current queue" label="Add the current queue's songs to this playlist" disabled={busy || !player.queue.length}
       onclick={addCurrent} />
-    {#if note}<span class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</span>{/if}
   </div>
 
   <div class="tools">
@@ -223,7 +240,7 @@
   </SongBulk>
 
   <div class="card table-wrap">
-    <table class="songs">
+    <table class="songs stack">
       <thead>
         <tr>
           <th class="act" aria-label="Drag to reorder"></th>
@@ -248,7 +265,7 @@
             ondragover={(e) => { if (dragging && canReorder) { e.preventDefault(); over = row.key; } }}
             ondragleave={() => { if (over === row.key) over = null; }}
             ondrop={(e) => { e.preventDefault(); drop(row); }}
-            ondragend={() => { [dragging, over] = [null, null]; }} oncontextmenu={(e) => openSongMenu(e, toItem(s))}>
+            ondragend={() => { [dragging, over] = [null, null]; }} oncontextmenu={(e) => openSongMenu(e, toItem(s), moves(row))}>
             <td class="act grip" title={sort ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
               <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
             </td>
@@ -257,17 +274,17 @@
             {#if art}
               <td class="art">{#if cover(s.instance_id, s.album_images, 'cover')}<img src={cover(s.instance_id, s.album_images, 'cover')} alt="" loading="lazy" />{/if}</td>
             {/if}
-            <td><a href={albumUrl}>{s.title || 'Track'}</a>{#if s.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
+            <td class="primary"><a href={albumUrl}>{s.title || 'Track'}</a>{#if s.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
             <td><a href={`/lidarr/${s.instance_id}/${s.artist_id}`}>{s.artist}</a></td>
             <td><a href={albumUrl}>{s.album}</a></td>
             <td class="rate"><RatingStars item={toItem(s)} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
-            <td class="row-actions">
+            <td class="row-actions full" id={`song-${row.key}`}>
               <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
               <IconButton plain icon={icons.playNext} label={`Play ${s.title} next`} disabled={s.track_file_id === 0}
                 onclick={() => { playNext([toItem(s)]); toast(`${s.title || 'The song'} plays next.`); }} />
               <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
               <LikeButton item={toItem(s)} onerror={(text) => toast(text, false)} />
-              <IconButton plain icon={icons.more} label={`More for ${s.title}`} onclick={(e) => openSongMenu(e, toItem(s))} />
+              <IconButton plain icon={icons.more} label={`More for ${s.title}`} onclick={(e) => openSongMenu(e, toItem(s), moves(row))} />
             </td>
           </tr>
         {:else}
@@ -286,10 +303,10 @@
       </label>
     </Pager>
   {/if}
-  {#if sort}<p class="muted small">Sorted by {sort}: drag to reorder works in the playlist's own order (click the heading again to go back to it).</p>{/if}
+  {#if sort}<p class="muted small">Sorted by {sort}: reordering works in the playlist's own order (click the heading again to go back to it).</p>{/if}
 {/if}
 
-<SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => { note = { ok: true, text }; load(); onchange(); }} />
+<SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => { toast(text); load(); onchange(); }} />
 
 <Modal bind:open={deleting} title="Delete playlist">
   <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})? This can't be undone.</p>
@@ -322,5 +339,13 @@
   tr.dragged { opacity: 0.5; }
   tr.drop-target td { box-shadow: inset 0 2px 0 var(--accent); }
   tr.gone td { color: var(--muted); }
-  @media (max-width: 600px) { .grip { display: none; } }
+  /* QUEUE-14: one block per song on a phone, so its menu is in reach; the headings stay, as they sort and select */
+  @media (max-width: 600px) {
+    table.stack .grip, th[aria-label='Drag to reorder'], th.num, table.stack td.num, th[aria-label='Actions'] { display: none; }
+    table.stack thead { display: block; }
+    table.stack th { padding: 0; border: none; width: auto; }
+    table.stack td.primary { flex: 1 1 calc(100% - 3rem); }
+    table.stack td.art + td.primary { flex-basis: calc(100% - 6.5rem); }
+    table.stack td.row-actions { text-align: left; }
+  }
 </style>

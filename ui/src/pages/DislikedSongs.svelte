@@ -14,12 +14,10 @@
 
   let songs = $state<Song[] | null>(null);
   let error = $state('');
-  let note = $state('');
 
   get<Song[]>('/api/dislikes').then((s) => (songs = s)).catch((e) => (error = message(e)));
 
   async function remove(song: Song) {
-    note = '';
     try {
       await undislike(song.instance_id, song.track_id);
       const at = songs!.indexOf(song);
@@ -27,7 +25,7 @@
       // UI-44: Undo dislikes it again and puts it back where it was
       toast(`Removed the dislike from ${song.title || 'the song'}.`, true, { label: 'Undo', run: () => restore(song, at) });
     } catch (e) {
-      note = message(e);
+      toast(message(e), false);
     }
   }
   async function restore(song: Song, at: number) {
@@ -69,7 +67,6 @@
     </select>
   </div>
   <p class="muted small">{search.trim() ? `${shown.length} of ${songs.length}` : songs.length} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
-  {#if note}<p class="error small" role="alert">{note}</p>{/if}
   <div class="card table-wrap">
     <table>
       <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>

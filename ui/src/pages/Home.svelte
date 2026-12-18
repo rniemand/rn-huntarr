@@ -21,7 +21,11 @@
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
   import HealthBadge from '../components/HealthBadge.svelte';
-  import { onlineOf, PROWLARR_ID } from '../lib/health.svelte';
+  import { health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
+  import { toast } from '../lib/toast.svelte';
+  import { urlParam, setUrlParam } from '../lib/url';
+  import { navigate } from '../lib/router.svelte';
+  import { encoding, type EncodeJob } from '../lib/encoding.svelte';
   import { poller, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
 
@@ -46,12 +50,12 @@
   const cards: Card[] = ['sabnzbd', 'lidarr', 'sonarr', 'radarr', 'profilarr', 'prowlarr'];
   const cardIcons: Record<Card, string> = { sabnzbd: icons.download, lidarr: icons.music, sonarr: icons.tv, radarr: icons.film, profilarr: icons.sliders, prowlarr: icons.binoculars };
   const tabKey = 'rn-huntarr.home.tab';
-  let tab = $state<Card>((cards as string[]).includes(localStorage.getItem(tabKey) ?? '') ? (localStorage.getItem(tabKey) as Card) : 'sabnzbd');
+  // HOME-08: the open app is in the address (`?app=`), which wins over the one last open in this browser
+  let tab = $state<Card>(cards.find((c) => c === urlParam('app')) ?? cards.find((c) => c === localStorage.getItem(tabKey)) ?? 'sabnzbd');
   let statuses = $state<InstanceStatus[] | null>(null);
   let stats = $state<Stats | null>(null);
   let caps = $state<Record<string, Cap>>({});
   let error = $state('');
-  let note = $state('');
   let sabPrimary = $state<SabInstance | null>(null); // SAB-06
   interface ProfilarrStatus {
     configured: boolean; online: boolean; error: string | null; version: string | null; api_url: string | null;
@@ -114,14 +118,17 @@
       .catch(() => {}); // the rows show connection problems already
   }
 
+  let sabRead = $state(false);
   let sabLabels = $state<string[]>([]); // HOME-05: the labels that stop a download in SABnzbd's queue
   async function loadSab() {
     try {
       sabPrimary = (await get<SabInstance[]>('/api/sabnzbd/instances')).find((i) => i.primary) ?? null;
+      sabRead = true;
       if (!sabPrimary) return;
       const { labels } = await get<{ labels: string[] | null }>(`/api/sabnzbd/instances/${sabPrimary.id}/queue-labels`);
       sabLabels = (labels ?? []).filter(isBadLabel);
     } catch { /* the queue card shows its own errors; a failed read just leaves it as it was */ }
+    finally { sabRead = true; }
   }
 
   const loadProfilarr = () => get<ProfilarrStatus>('/api/profilarr/status').then((s) => (profilarr = s)).catch(() => {});
@@ -140,6 +147,12 @@
         .catch((e) => (profiles[id] = message(e)));
     }
   });
+  // HOME-10: files that failed to encode in the last day (an older failure is history, not news)
+  let failedEncodes = $state(0);
+  async function loadFailedEncodes() {
+    const { items } = await get<{ items: EncodeJob[] }>('/api/encoding/history?status=failed&size=100');
+    failedEncodes = items.filter((j) => j.finished_at && Date.now() - Date.parse(j.finished_at) < 86_400_000).length;
+  }
   const loadProwlarr = () => get<typeof prowlarr>('/api/prowlarr/status').then((s) => (prowlarr = s)).catch(() => {});
 
   async function load() {
@@ -165,6 +178,7 @@
     sab: poller(loadSab, 30_000),
     profilarr: poller(loadProfilarr, every('profilarr_status_refresh')),
     prowlarr: poller(loadProwlarr, every('prowlarr_status_refresh')),
+    encodes: poller(loadFailedEncodes, 60_000),
   };
   for (const p of Object.values(polls)) p.run(); // the first load, which also tells which cards there are
   let pageVisible = $state(!document.hidden);
@@ -178,19 +192,18 @@
       return () => stops.forEach((stop) => stop());
     });
   }
-  pollWhile(() => true, 'arr', 'library', 'sab'); // every tab shows the *arrs' status and counts
+  pollWhile(() => true, 'arr', 'library', 'sab', 'encodes'); // every tab shows the *arrs' status and counts
   pollWhile(() => shown === 'profilarr', 'profilarr');
   pollWhile(() => shown === 'prowlarr', 'prowlarr');
 
   const count = (n: number | null) => (n === null ? '—' : n.toLocaleString());
 
   async function act(action: () => Promise<unknown>, done: string) {
-    note = '';
     try {
       await action();
-      note = done;
+      toast(done);
     } catch (e) {
-      note = message(e);
+      toast(message(e), false);
     }
     await load();
     setTimeout(load, 3000); // a started cycle usually finishes within seconds
@@ -286,6 +299,44 @@
   // the saved tab, or the first while it isn't there (yet)
   const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);
   const pick = (t: Card) => { tab = t; localStorage.setItem(tabKey, t); };
+  // HOME-08: not while the wanted app may still load: the first tile standing in for it is not what a shared link means
+  $effect(() => { if (shown && (shown === tab || (statuses && sabRead && profilarr && prowlarr))) setUrlParam('app', shown); });
+
+  // HOME-09: a new install's steps, until an app is connected and has run a cycle. The last cycle is forgotten on a restart, so
+  // counters count too.
+  const nothing = $derived(!!statuses && !statuses.length && sabRead && !sabPrimary && !profilarr?.configured && !prowlarr?.configured);
+  const hasRun = $derived(!!statuses?.some((i) => i.last_cycle_at) || Object.values(stats?.apps ?? {}).some((a) => a.hunted + a.upgraded > 0));
+  const starter = $derived(statuses?.find((i) => i.enabled && !i.paused));
+
+  // HOME-10: what needs a look, whichever app's tile is open
+  interface Alert { key: string; tone: 'bad' | 'warn'; text: string; open: () => unknown }
+  const attention = $derived.by(() => {
+    const out: Alert[] = [];
+    const show = (c: Card, inner?: string) => () => {
+      if (inner) setUrlParam(c === 'sabnzbd' ? 'sab' : c, inner); // the card's tab strip reads it as it opens
+      if (inner && c in cardTab) cardTab[c as AppName] = inner as CardTab;
+      pick(c);
+    };
+    for (const i of statuses ?? []) {
+      const name = i.name === appTitles[i.app] ? i.name : `${appTitles[i.app]} · ${i.name}`;
+      const open = primary(i.app) === i ? show(i.app, 'overview') : () => navigate(`/apps/${i.app}`); // Home shows the primary only
+      const queue = library[i.instance_id]?.queue_problem;
+      if (connection(i)[0] === 'Offline') out.push({ key: i.instance_id, tone: 'bad', text: `${name} is offline`, open });
+      else if (queue) out.push({ key: i.instance_id, tone: queue === 'error' ? 'bad' : 'warn', text: `${name}: downloads with ${queue}s`, open });
+    }
+    if (sabPrimary && healthOf(sabPrimary.id ?? '')?.online === false) out.push({ key: 'sab', tone: 'bad', text: 'SABnzbd is offline', open: show('sabnzbd', 'queue') });
+    else if (sabPrimary && sabLabels.length) out.push({ key: 'sab', tone: 'bad', text: `SABnzbd downloads: ${sabLabels.join(', ').toLowerCase()}`, open: show('sabnzbd', 'queue') });
+    for (const [c, s] of [['profilarr', profilarr], ['prowlarr', prowlarr]] as const)
+      if (s?.configured && !s.online) out.push({ key: c, tone: 'bad', text: `${c === 'profilarr' ? 'Profilarr' : 'Prowlarr'} is offline`, open: show(c) });
+    for (const h of health.list) {
+      const issues = h.online ? h.issues.filter((x) => x.level !== 'notice') : [];
+      if (issues.length) out.push({ key: `health-${h.instance_id}`, tone: issues.some((x) => x.level === 'error') ? 'bad' : 'warn',
+        text: `${h.name}: ${issues.length === 1 ? issues[0].message : `${issues.length} health problems`}`, open: () => (health.open = h.instance_id) });
+    }
+    if (failedEncodes && (encoding.enabled || encoding.sonarr || encoding.radarr))
+      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedEncodes, 'file')} failed to encode in the last day`, open: () => navigate('/encoder?enc=history&result=failed') });
+    return out;
+  });
 </script>
 
 <div class="page-head">
@@ -294,7 +345,6 @@
     <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
   </div>
 </div>
-{#if note}<p class="small" role="status">{note}</p>{/if}
 
 {#if error && statuses && stats && !server.lost}
   <p class="error small" role="alert">Couldn't refresh: {error} Showing the last known state.</p><!-- UI-48 -->
@@ -303,7 +353,38 @@
   <LoadError text={error} />
 {:else if statuses === null || stats === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
-{:else if shown}
+{:else}
+  {#if !statuses.length || !hasRun}
+    <section class="card" aria-labelledby="start-title">
+      <h2 id="start-title">Get started</h2>
+      <ol class="steps">
+        <li class:done={statuses.length > 0}>
+          <strong>Connect an app</strong>{#if statuses.length}<span class="badge good">Done</span>{/if}
+          <p class="muted small">RnHuntarr searches for what is missing from, or could be better in, your library.
+            {#if !statuses.length}{#each appOrder as a, n (a)}{n ? ' · ' : ''}<a href={`/apps/${a}`}>Add {appTitles[a]}</a>{/each}{/if}</p>
+        </li>
+        <li class:done={!!sabPrimary}>
+          <strong>Connect SABnzbd</strong> {#if sabPrimary}<span class="badge good">Done</span>{:else}<span class="badge muted">Optional</span>{/if}
+          <p class="muted small">Shows your downloads here, and can stop the searches at a daily download limit. {#if !sabPrimary}<a href="/apps/sabnzbd">Add SABnzbd</a>{/if}</p>
+        </li>
+        <li>
+          <strong>Run the first cycle</strong>
+          <p class="muted small">Cycles run by themselves from then on; what they searched for is in History.
+            {#if starter}<button type="button" class="link" disabled={starting[starter.instance_id] || starter.state === 'running'} onclick={() => runInstance(starter)}>
+              {starter.state === 'running' ? 'Running now…' : `Run one for ${starter.name}`}</button>{/if}</p>
+        </li>
+      </ol>
+    </section>
+  {/if}
+  {#if attention.length}
+    <section class="attention" aria-label="Needs attention">
+      <h2 class="small">Needs attention</h2>
+      {#each attention as a (a.key)}
+        <button type="button" class="small {a.tone}" title={a.text} onclick={a.open}><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.warning}")`}></span><span>{a.text}</span></button>
+      {/each}
+    </section>
+  {/if}
+  {#if shown && !nothing}
   <HomeTabs tabs={homeTabs} bind:active={() => shown, pick} />
   <div role="tabpanel" id={`home-panel-${shown}`} aria-labelledby={`home-tab-${shown}`}>
   {#if shown === 'sabnzbd'}
@@ -510,13 +591,7 @@
     </section>
   {/if}
   </div>
-{:else}
-  <!-- UI-34: nothing set up yet -->
-  <section class="card">
-    <h2>Nothing to show yet</h2>
-    <p class="muted">Home shows your Sonarr, Radarr, Lidarr, SABnzbd, Prowlarr and Profilarr once one is connected.
-      <a href="/settings">Add a connection in Settings</a>.</p>
-  </section>
+  {/if}
 {/if}
 
 <Modal bind:open={() => resetting !== null, (v) => { if (!v) resetting = null; }} title="Reset counters">
@@ -530,6 +605,17 @@
 </Modal>
 
 <style>
+  .steps { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.75rem; }
+  .steps p { margin: 0.15rem 0 0; }
+  .steps .badge { margin-left: 0.4rem; }
+  .steps .done strong { color: var(--muted); font-weight: 500; }
+  .attention { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin: 1rem 0; }
+  .attention h2 { margin: 0 0.25rem 0 0; font-size: 0.875rem; }
+  .attention button { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; min-width: 0; border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
+  .attention button.bad { border-color: color-mix(in srgb, var(--error) 60%, var(--border)); }
+  .attention button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attention .icon { flex: none; width: 0.95rem; height: 0.95rem; background: var(--warning); mask: no-repeat center / contain; }
+  .attention .bad .icon { background: var(--error); }
   .group { margin: 0.75rem 0 0.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .profiles { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 </style>

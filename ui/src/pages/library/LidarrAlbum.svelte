@@ -4,13 +4,13 @@
   import { api, get, post, message } from '../../lib/api';
   import { cover, date, albumState, type Album } from '../../lib/library';
   import * as icons from '../../lib/icons';
-  import { openSongMenu } from '../../lib/songMenu.svelte';
+  import { openSongMenu, type SongAction } from '../../lib/songMenu.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
-  import { player, current, entry, playNow, enqueue, playNext } from '../../lib/player.svelte';
+  import { player, current, entry, playNow, enqueue } from '../../lib/player.svelte';
   import LikeButton from '../../components/LikeButton.svelte';
   import RatingStars from '../../components/RatingStars.svelte';
   import { summary } from '../../lib/ratings.svelte';
@@ -160,6 +160,7 @@
   const playingHere = (t: Track) => current()?.instanceId === id && current()?.trackFileId === t.track_file_id;
 
   let lyricsOf = $state<Track | null>(null); // LYR-03
+  const extras = (t: Track): SongAction[] => [{ label: 'Lyrics…', run: () => (lyricsOf = t) }];
 
   // Play on a track: the album from that track on becomes the queue; on the playing track: pause / resume.
   function play(t: Track) {
@@ -214,61 +215,58 @@
     </div>
   </LibraryHead>
   <div class="card table-wrap">
-    <table>
-      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Length</th><th>Quality</th><th>Bitrate</th><th>Size</th><th>Status</th></tr></thead>
+    <table class="stack">
+      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Length</th><th>Quality</th><th>Bitrate</th><th>Size</th><th>Status</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
         {#each tracks as t (t.id)}
           {@const here = playingHere(t)}
           {@const on = here && !player.paused}
-          <tr class:current={here} oncontextmenu={(e) => t.has_file && t.track_file_id > 0 && openSongMenu(e, toItem(t))}>
+          <tr class:current={here} oncontextmenu={(e) => t.has_file && t.track_file_id > 0 && openSongMenu(e, toItem(t), extras(t))}>
             <td class="play">
-              <span class="track-actions">
                 {#if t.has_file && t.track_file_id > 0}
                   <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`} onclick={() => play(t)} />
-                  <IconButton plain icon={icons.add} label={`Add ${t.title ?? 'this track'} to the queue`}
-                    onclick={() => { enqueue([toItem(t)]); queued(`Added ${t.title ?? 'the track'} to the queue.`); }} />
-                  <IconButton plain icon={icons.playNext} label={`Play ${t.title ?? 'this track'} next`}
-                    onclick={() => { playNext([toItem(t)]); toast(`${t.title ?? 'The track'} plays next.`); }} />
-                  <IconButton plain icon={icons.saveFile} label={`Download ${t.title ?? 'this track'}`} href={`/api/instances/${id}/trackfiles/${t.track_file_id}/stream?download=true`} />
-                  <LikeButton item={toItem(t)} onerror={(text) => toast(text, false)} />
-                  <!-- QUEUE-06: on the track's own row, not its original's (ENC-17) -->
-                  <AddToPlaylist label={`Add ${t.title ?? 'this track'} to a playlist`} songs={() => [toSaved(toItem(t))!]} />
                 {:else if sab && t.title && !t.has_file}
                   <IconButton plain icon={icons.search} label={`Search Prowlarr for ${t.title}`} onclick={() => (finding = t)} />
                 {/if}
-                <IconButton plain icon={icons.lyrics} label={`Lyrics of ${t.title ?? 'this track'}`} onclick={() => (lyricsOf = t)} />
-              </span>
             </td>
-            <td>{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
-            <td>{t.title ?? ''}</td>
+            <td class="num muted">{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
+            <td class="primary">{t.title ?? ''}</td>
             <td class="rate">{#if t.has_file && t.track_file_id > 0}<RatingStars item={toItem(t)} onerror={(text) => toast(text, false)} />{/if}</td><!-- RATE-02 -->
             <td class="muted">{length(t.duration)}</td>
             <td class="muted">{t.quality ?? '—'}</td>
             <td class="muted">{t.bitrate ?? '—'}</td>
             <td class="muted">{t.size ? bytes(t.size) : '—'}</td>
             <td><span class="badge {t.has_file ? 'good' : 'bad'}">{t.has_file ? 'Downloaded' : 'Missing'}</span></td>
+            <!-- LIB-51: everything else a track can do is in its ⋮ menu, so the title stays in sight -->
+            <td class="acts">
+              <span class="track-actions">
+                {#if t.has_file && t.track_file_id > 0}<LikeButton item={toItem(t)} onerror={(text) => toast(text, false)} />{/if}
+                <IconButton plain icon={icons.more} label={`More for ${t.title ?? 'this track'}`} onclick={(e) => openSongMenu(e, toItem(t), extras(t))} />
+              </span>
+            </td>
           </tr>
           {#if t.backup}
             <tr class="backup">
-              <td class="play">
-                <span class="track-actions">
-                  <IconButton plain icon={icons.restore} label={`Restore the original of ${t.title ?? 'this track'}`} busy={restoringJob === t.backup.job_id}
-                    disabled={restoringJob !== 0 || encodingBusy} onclick={() => restoreOne(t)} />
-                  <IconButton plain icon={icons.saveFile} label={`Download the original of ${t.title ?? 'this track'}`} href={`/api/encoding/jobs/${t.backup.job_id}/backup`} />
-                </span>
-              </td>
+              <td class="play"></td>
               <td></td>
-              <td class="muted">↳ {t.backup.name}</td>
+              <td class="primary muted">↳ {t.backup.name}</td>
               <td></td>
               <td></td>
               <td class="muted">{t.backup.name.split('.').pop()?.toUpperCase()}</td>
               <td></td>
               <td class="muted">{t.backup.size ? bytes(t.backup.size) : '—'}</td>
               <td><span class="badge">Original</span></td>
+              <td class="acts">
+                <span class="track-actions">
+                  <IconButton plain icon={icons.restore} label={`Restore the original of ${t.title ?? 'this track'}`} busy={restoringJob === t.backup.job_id}
+                    disabled={restoringJob !== 0 || encodingBusy} onclick={() => restoreOne(t)} />
+                  <IconButton plain icon={icons.saveFile} label={`Download the original of ${t.title ?? 'this track'}`} href={`/api/encoding/jobs/${t.backup.job_id}/backup`} />
+                </span>
+              </td>
             </tr>
           {/if}
         {:else}
-          <tr><td colspan="9" class="muted">No tracks.</td></tr>
+          <tr><td colspan="10" class="muted">No tracks.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -310,9 +308,17 @@
 </Modal>
 
 <style>
-  .play { width: 1%; white-space: nowrap; }
+  .play, .acts { width: 1%; white-space: nowrap; }
+  .acts { text-align: right; }
   .track-actions { display: inline-flex; }
   .rate { width: 1%; white-space: nowrap; }
   .rated { color: #ffc83d; }
   tr.backup td { border-top: none; font-size: 0.9em; }
+  /* LIB-51: on a phone, play, the title and the menu share a line; the details flow under it */
+  @media (max-width: 600px) {
+    table.stack td { order: 1; }
+    table.stack td.play, table.stack td.primary, table.stack td.acts { order: 0; }
+    table.stack td.primary { flex: 1 1 calc(100% - 10rem); }
+    table.stack .num::before { content: 'Track '; }
+  }
 </style>

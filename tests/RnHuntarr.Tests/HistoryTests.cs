@@ -137,6 +137,21 @@ public sealed class HistoryApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/history?app=readarr")).StatusCode);
     }
 
+    [Fact] // HIST-09
+    public async Task Filters_by_operation_and_age()
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        Add(sonarr, "sonarr", "New", "episode:1", TimeSpan.FromHours(1));
+        Add(sonarr, "sonarr", "Better", "episode:2", TimeSpan.FromHours(2), "upgrade");
+        Add(sonarr, "sonarr", "Old", "episode:3", TimeSpan.FromDays(3));
+
+        Assert.Equal(["Better"], Names(await Get("?operation=upgrade")));
+        Assert.Equal(["New", "Better"], Names(await Get("?since=" + Uri.EscapeDataString(Now.AddDays(-1).ToString("o")))));
+        Assert.Equal(["New"], Names(await Get("?operation=missing&since=" + Uri.EscapeDataString("2026-12-09T13:00:00+02:00")))); // an offset is honoured
+        Assert.Empty(Names(await Get("?operation=bogus")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/history?since=yesterday")).StatusCode);
+    }
+
     [Theory]
     [InlineData(null, null, 20, 1)]   // defaults
     [InlineData("25", "1", 20, 1)]    // largest allowed size not above the request

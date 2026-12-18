@@ -40,6 +40,17 @@ export function navigate(path: string, replace = false, force = false) {
   window.scrollTo(0, 0);
 }
 
+/** UI-52: as navigate, also to a view (`?query` or `#fragment`) of the page that is open: a fragment is the page's to follow, a query builds it again. */
+export function openView(path: string) {
+  const [page, hash] = path.split('#');
+  if (page.split('?')[0] !== route.path) navigate(path);
+  else if (hash) location.hash = hash;
+  else if (page.includes('?')) {
+    history.replaceState({ entry }, '', path);
+    pageKey.n++;
+  }
+}
+
 window.addEventListener('popstate', () => {
   if (location.pathname === route.path) return void (entry = history.state?.entry ?? entry);
   if (anyDirty()) {

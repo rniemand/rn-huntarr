@@ -1,5 +1,6 @@
 <script lang="ts">
   import { get, post, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
   import * as icons from '../lib/icons';
   import { navigate } from '../lib/router.svelte';
   import { player, playNow, enqueue } from '../lib/player.svelte';
@@ -22,15 +23,13 @@
   $effect(() => rememberMySongs(path)); // QUEUE-07
   // QUEUE-07: a remembered playlist that's gone (deleted elsewhere) falls back to the list
   $effect(() => { if (playlistId && playlists.list && !playlists.list.some((p) => p.id === playlistId)) navigate('/queues'); });
-  let note = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
   async function run(action: () => Promise<string>) {
     busy = true;
-    note = null;
     try {
-      note = { ok: true, text: await action() };
+      toast(await action());
     } catch (e) {
-      note = { ok: false, text: message(e) };
+      toast(message(e), false);
     } finally {
       busy = false;
     }
@@ -142,7 +141,6 @@
   </aside>
 
   <div class="card main">
-    {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}
     {#if path === '/liked'}
       <h2>Liked songs</h2>
       <LikedSongs />
@@ -185,8 +183,11 @@
 
 <style>
   .songs { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
-  @media (max-width: 800px) { .songs { grid-template-columns: minmax(0, 1fr); } }
-  .side { padding: 0.5rem; position: sticky; top: 0.5rem; }
+  .side { padding: 0.5rem; position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.5rem); }
+  @media (max-width: 800px) {
+    .songs { grid-template-columns: minmax(0, 1fr); }
+    .side { position: static; } /* above the list, not over it */
+  }
   .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
