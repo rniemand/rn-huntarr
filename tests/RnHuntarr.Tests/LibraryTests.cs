@@ -548,6 +548,32 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/albums/20/search", null)).StatusCode);
     }
 
+    [Fact] // LPROF-01
+    public async Task An_album_search_first_moves_its_artist_to_the_chosen_quality_profile()
+    {
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "qualityprofile" => Task.FromResult(Json("""[{"id": 1, "name": "Any"}, {"id": 7, "name": "MP3"}]""")),
+            "album/20" => Task.FromResult(Json("""{"id": 20, "artistId": 2, "monitored": true, "artist": {"id": 2, "monitored": true, "qualityProfileId": 1}}""")),
+            "artist/editor" => Task.FromResult(Json("[]")),
+            _ => old(path, ct),
+        };
+        var id = await Create("lidarr");
+        var (_, profiles) = await Get($"/api/instances/{id}/quality-profiles");
+        Assert.Equal(["Any", "MP3"], profiles!.AsArray().Select(p => p!["name"]!.GetValue<string>()));
+        using var saved = await _http.PutAsJsonAsync($"/api/instances/{id}", new { quality_profile_id = 7 });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var search = await _http.PostAsync($"/api/instances/{id}/albums/20/search", null);
+        Assert.Equal(HttpStatusCode.NoContent, search.StatusCode);
+        Assert.Equal([HttpMethod.Put, HttpMethod.Post], _app.Arr.Requests.Where(r => r.Method != HttpMethod.Get).Select(r => r.Method));
+        Assert.Equal("""{"artistIds":[2],"qualityProfileId":7}""", _app.Arr.Requests.Single(r => r.Method == HttpMethod.Put).Body);
+
+        using var sonarr = await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}", new { quality_profile_id = 7 });
+        Assert.Equal(HttpStatusCode.BadRequest, sonarr.StatusCode);
+    }
+
     [Fact]
     public async Task Other_apps_are_not_found_and_arr_errors_are_502()
     {

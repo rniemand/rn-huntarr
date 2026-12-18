@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using RnHuntarr.Data;
+using RnHuntarr.Engine.Strategies;
 
 namespace RnHuntarr.Arr;
 
@@ -185,6 +186,7 @@ public static class ArrErrors
 
     public static string Describe(Exception e, string app) => e switch
     {
+        MissingQualityProfile => e.Message, // LPROF-01
         TimeoutException => $"Timed out: {e.Message}",
         HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "The host name could not be resolved (DNS).",
         HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } => "Connection refused or host unreachable.",

@@ -29,6 +29,8 @@
   getLatest<{ artists: Artist[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/artist-discover`)
     .then((d) => {
       [artists, profiles, folders] = [d.artists, d.profiles, d.root_folders];
+      // LPROF-01: the profile chosen for searches comes first
+      if (profiles.some((p) => p.id === instance.quality_profile_id)) profile = instance.quality_profile_id!;
       if (!profiles.some((p) => p.id === profile)) profile = profiles[0]?.id ?? 0;
       if (!folders.includes(folder)) folder = folders[0] ?? '';
     })

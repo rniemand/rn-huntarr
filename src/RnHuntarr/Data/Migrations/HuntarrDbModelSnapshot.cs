@@ -688,6 +688,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("primary");
 
+                    b.Property<int?>("QualityProfileId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quality_profile_id");
+
                     b.Property<string>("ReleaseType")
                         .HasColumnType("TEXT")
                         .HasColumnName("release_type");

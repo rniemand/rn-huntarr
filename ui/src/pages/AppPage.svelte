@@ -72,6 +72,7 @@
       has_api_key: false,
       enabled: true,
       import_path: null,
+      quality_profile_id: null,
       primary: false,
     };
     tab = 'new';

@@ -124,6 +124,54 @@ public sealed class LidarrStrategyTests : IDisposable
         Assert.Single(ArtistSearches);
     }
 
+    // --- the quality profile for searches (LPROF-01) ----------------------------------------------------------------
+
+    private List<JsonNode> ProfileChanges => _h.Arr.Requests.Where(r => r.Method == HttpMethod.Put && r.Url.EndsWith("/artist/editor"))
+        .Select(r => JsonNode.Parse(r.Body!)!).ToList();
+
+    private void UseProfile(int id)
+    {
+        _h.Instance.QualityProfileId = id;
+        _fixtures["qualityprofile"] = """[{"id": 1, "name": "Any"}, {"id": 7, "name": "MP3"}]""";
+        _fixtures["artist/editor"] = "[]";
+        EditAlbums(OfArtist(1), a => a["artist"]!["qualityProfileId"] = 7); // already on it
+        EditAlbums(OfArtist(2), a => a["artist"]!["qualityProfileId"] = 1);
+    }
+
+    [Theory]
+    [InlineData("artist")]
+    [InlineData("album")]
+    public async Task Artists_on_another_profile_are_moved_to_the_chosen_one_before_the_search(string mode)
+    {
+        _h.Instance.MissingMode = mode;
+        UseProfile(7);
+        await Missing();
+
+        var change = Assert.Single(ProfileChanges);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"artistIds": [2], "qualityProfileId": 7}"""), change), change.ToJsonString());
+        var sent = _h.Arr.Requests.ToList();
+        var search = sent.FindIndex(r => r.Url.EndsWith("/command") && (mode == "album" || r.Body!.Contains("\"artistId\":2")));
+        Assert.InRange(sent.FindIndex(r => r.Method == HttpMethod.Put), 0, search - 1);
+    }
+
+    [Fact]
+    public async Task No_profile_chosen_changes_no_artist_and_a_deleted_one_stops_the_search()
+    {
+        UseProfile(7);
+        _h.Instance.QualityProfileId = null;
+        await Missing();
+        Assert.Empty(ProfileChanges);
+
+        _h.Clock.Advance(TimeSpan.FromDays(30)); // past the cool-down
+        var before = _h.Commands.Count;
+        _h.Instance.MissingMode = "album";
+        _h.Instance.QualityProfileId = 99;
+        var e = await Assert.ThrowsAsync<MissingQualityProfile>(Missing);
+        Assert.Contains("no longer in Lidarr", Arr.ArrErrors.Describe(e, ArrApp.Lidarr));
+        Assert.Empty(ProfileChanges);
+        Assert.Equal(before, _h.Commands.Count);
+    }
+
     // --- missing, album mode (HUNT-LI-2) ----------------------------------------------------------------------------
 
     [Fact]

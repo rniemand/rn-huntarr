@@ -223,12 +223,16 @@ public sealed class Instance : SearchSettings, IHasApiKey
     /// <summary>IMPORT-01: the folder an automatic import scans, as the *arr sees it; null = no import.</summary>
     [StringLength(500, ErrorMessage = "At most {1} characters.")]
     public string? ImportPath { get; set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim(); }
+    /// <summary>LPROF-01: the Lidarr quality profile an artist is moved to before a search; null = each artist keeps its own.</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Not a quality profile.")] public int? QualityProfileId { get; set; }
 
     public override IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         foreach (var r in base.Validate(context)) yield return r;
         if (ImportPath is not null && !ImportCommands.ContainsKey(App))
             yield return new($"Not used by {App}; leave empty.", [nameof(ImportPath)]);
+        if (QualityProfileId is not null && App != ArrApp.Lidarr)
+            yield return new($"Not used by {App}; leave empty.", [nameof(QualityProfileId)]);
         if (ApiUrl.Length > 0 && !IsHttpUrl(ApiUrl))
             yield return new("Must be an http:// or https:// URL.", [nameof(ApiUrl)]);
     }

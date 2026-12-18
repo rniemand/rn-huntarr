@@ -712,6 +712,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("primary");
 
+                    b.Property<int?>("QualityProfileId")
+                        .HasColumnType("int")
+                        .HasColumnName("quality_profile_id");
+
                     b.Property<string>("ReleaseType")
                         .HasColumnType("longtext")
                         .HasColumnName("release_type");

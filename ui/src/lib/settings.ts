@@ -27,6 +27,7 @@ export interface Instance extends SearchSettings {
   paused: boolean;
   cap_override: number | null;
   import_path: string | null; // IMPORT-01
+  quality_profile_id: number | null; // LPROF-01 (Lidarr)
   primary: boolean; // HOME-01: shown on Home; set via POST .../primary
 }
 
@@ -134,6 +135,7 @@ export interface InstanceStatus {
   next_cycle_at: string | null;
   import_path: string | null;
   primary: boolean; // HOME-01
+  quality_profile_id: number | null; // LPROF-01 (Lidarr)
 }
 
 /** A new, unsaved instance (the server fills in nothing until it is saved). */
@@ -144,9 +146,11 @@ export interface InstanceDraft extends SearchSettings {
   has_api_key: boolean;
   enabled: boolean;
   import_path: string | null;
+  quality_profile_id: number | null;
   primary?: boolean;
 }
 
 export function connectionAndSearch(i: InstanceDraft): Partial<InstanceDraft> {
-  return { name: i.name, api_url: i.api_url, enabled: i.enabled, import_path: i.import_path?.trim() || null, ...pickSearch(i) };
+  return { name: i.name, api_url: i.api_url, enabled: i.enabled, import_path: i.import_path?.trim() || null,
+    quality_profile_id: i.quality_profile_id, ...pickSearch(i) };
 }

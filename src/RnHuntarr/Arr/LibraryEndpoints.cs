@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
+using RnHuntarr.Engine.Strategies;
 
 namespace RnHuntarr.Arr;
 
@@ -839,6 +840,10 @@ public static partial class LibraryEndpoints
                 return await Search(client, new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
             }));
 
+        // LPROF-01: the profiles the Lidarr page offers.
+        app.MapGet("/api/instances/{id:guid}/quality-profiles", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<List<RadarrProfile>>("qualityprofile", ct))));
+
         // LIB-13: the same for a Lidarr album: delete all its track files (the album stays), and search for it.
         app.MapDelete("/api/instances/{id:guid}/albums/{albumId:int}/files", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, CancellationToken ct) =>
@@ -853,8 +858,10 @@ public static partial class LibraryEndpoints
 
         app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/search", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
-            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
+                if (instance.QualityProfileId is not null)
+                    await LidarrStrategy.UseProfile(client, instance, [(await client.Get<LidarrStrategy.Album>($"album/{albumId}", ct)).Artist], ct);
                 return await Search(client, new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
             }));
 
