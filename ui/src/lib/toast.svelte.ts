@@ -18,3 +18,13 @@ export function toast(text: string, ok = true, action?: ToastAction) {
   if (toasts.length > 4) toasts.shift();
   setTimeout(() => dismiss(id), ok && !action ? 4000 : 8000);
 }
+
+/** Copies text to the clipboard and says so (or that the browser refused). */
+export async function copyText(text: string, done: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(done);
+  } catch {
+    toast("Couldn't copy: the browser refused.", false);
+  }
+}

@@ -4,6 +4,7 @@
   import { get } from '../lib/api';
   import { refreshSession } from '../lib/session.svelte';
   import { appTitles, type InstanceStatus } from '../lib/settings';
+  import { copyText } from '../lib/toast.svelte';
 
   // LOG-04: live view of GET /api/logs/stream (LOG-03). Lines are plain text, never HTML.
   const sources: [string, string][] = [
@@ -26,6 +27,17 @@
     setUrlParam('q', search.trim());
   });
   let autoScroll = $state(true);
+  // LOG-07: Pause holds new lines back (still capped) until Resume, so the view stays still to read
+  let paused = $state(false);
+  let held: Line[] = [];
+  let heldCount = $state(0);
+  function resume() {
+    const all = lines.concat(held);
+    lines = all.length > MAX_LINES ? all.slice(-MAX_LINES) : all;
+    held = [];
+    heldCount = 0;
+    paused = false;
+  }
   let lines = $state<Line[]>([]);
   let connection = $state<'connecting' | 'live' | 'retrying' | 'closed'>('connecting');
   let instances = $state<InstanceStatus[]>([]);
@@ -49,6 +61,8 @@
     stream?.close();
     clearTimeout(retry);
     lines = [];
+    held = [];
+    heldCount = 0;
     lastLevel = 1;
     connection = 'connecting';
     const query = new URLSearchParams({ app: source });
@@ -62,6 +76,12 @@
       batch.push({ id: nextId++, text: e.data, level: levelOf(e.data) });
     };
     const flush = () => {
+      if (paused) {
+        held = held.concat(batch).slice(-MAX_LINES);
+        heldCount = held.length;
+        batch = [];
+        return;
+      }
       const all = lines.concat(batch);
       lines = all.length > MAX_LINES ? all.slice(-MAX_LINES) : all;
       batch = [];
@@ -96,6 +116,30 @@
     void shown.length;
     if (autoScroll) tick().then(() => view?.scrollTo({ top: view.scrollHeight }));
   });
+
+  // LOG-07: the lines shown, to copy or save
+  const shownText = () => shown.map((l) => l.text).join('\n');
+  const copyLines = () => copyText(shownText(), `Copied ${shown.length} ${shown.length === 1 ? 'line' : 'lines'}.`);
+  function saveLines() {
+    const url = URL.createObjectURL(new Blob([shownText() + '\n'], { type: 'text/plain' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `rn-huntarr-logs-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.txt` });
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  /** The line split around the search's matches (case ignored), each part flagged when it matches. */
+  function parts(text: string): [string, boolean][] {
+    if (!needle) return [[text, false]];
+    const out: [string, boolean][] = [];
+    const lower = text.toLowerCase();
+    let from = 0;
+    for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, from)) {
+      if (at > from) out.push([text.slice(from, at), false]);
+      out.push([text.slice(at, at + needle.length), true]);
+      from = at + needle.length;
+    }
+    if (from < text.length) out.push([text.slice(from), false]);
+    return out;
+  }
 
   const status: Record<typeof connection, [string, string]> = {
     connecting: ['Connecting…', 'muted'],
@@ -143,10 +187,17 @@
     </span>
   </label>
   <label class="check"><input type="checkbox" bind:checked={autoScroll} /> Auto-scroll</label>
+  {#if paused}
+    <button class="primary" onclick={resume}>Resume{#if heldCount} ({heldCount} new){/if}</button>
+  {:else}
+    <button onclick={() => (paused = true)}>Pause</button>
+  {/if}
+  <button onclick={copyLines} disabled={!shown.length}>Copy</button>
+  <button onclick={saveLines} disabled={!shown.length}>Download</button>
   <button onclick={() => (lines = [])}>Clear view</button>
 </div>
 
-<pre class="log-view card" bind:this={view} aria-live="off">{#each shown as line (line.id)}<span class="lvl-{line.level}">{line.text}
+<pre class="log-view card" bind:this={view} aria-live="off">{#each shown as line (line.id)}<span class="lvl-{line.level}">{#each parts(line.text) as [text, hit], i (i)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}
 </span>{:else}<span class="muted">{connection === 'live' ? 'No lines yet.' : 'Waiting for the log stream…'}</span>{/each}</pre>
 
 <style>
@@ -168,6 +219,7 @@
     .log-view { height: calc(100dvh - 5rem); min-height: 15rem; }
   }
   .lvl-0 { color: var(--muted); }
+  mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
   .lvl-2 { color: var(--warning); }
   .lvl-3, .lvl-4 { color: var(--error); }
 </style>

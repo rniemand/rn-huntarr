@@ -56,3 +56,14 @@ export function albumState(a: Album): [string, Tone] {
   if (!a.release_date || new Date(a.release_date) > new Date()) return ['Unreleased', 'muted'];
   return ['Missing', 'bad'];
 }
+
+/** UI-43: a gallery's sort, remembered per app; the address's `sort` wins. '' is the server's A–Z order. */
+export const gallerySortKey = (app: string) => `rn-huntarr.${app}-gallery.sort`;
+export function savedGallerySort(app: string, choices: Record<string, unknown>, fromUrl: string | null = null) {
+  const key = fromUrl ?? localStorage.getItem(gallerySortKey(app)) ?? '';
+  return key in choices ? key : '';
+}
+/** Sorted by `value`, largest first and ties A–Z; without one, the list as it is. */
+export function sortGallery<T>(list: T[], value: ((x: T) => number) | undefined, name: (x: T) => string): T[] {
+  return value ? [...list].sort((a, b) => value(b) - value(a) || name(a).localeCompare(name(b))) : list;
+}

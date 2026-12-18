@@ -1,5 +1,10 @@
 <script module lang="ts">
   export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
+  type Sortable = { statistics?: { size_on_disk: number; album_count: number } | null };
+  // UI-43: the gallery's sorts (the artist page's Next follows the same order)
+  export const sorts: Record<string, [string, (a: Sortable) => number]> = {
+    size: ['Largest', (a) => a.statistics?.size_on_disk ?? 0], albums: ['Most albums', (a) => a.statistics?.album_count ?? 0],
+  };
   type Tab = 'browser' | 'recent' | 'monitored' | 'missing' | 'encode';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
@@ -11,7 +16,7 @@
   import { message } from '../../lib/api';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
-  import { cover, instanceName, matches, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, gallerySortKey, instanceName, matches, savedGallerySort, sortGallery, type ArrImage, type LidarrStats } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import { bytes } from '../../lib/sabnzbd';
@@ -38,6 +43,11 @@
   $effect(() => setUrlParam('q', filter.trim())); // UI-27
   $effect(() => {
     filters[id] = filter;
+  });
+  let sort = $state(savedGallerySort('lidarr', sorts, urlParam('sort')));
+  $effect(() => {
+    setUrlParam('sort', sort);
+    localStorage.setItem(gallerySortKey('lidarr'), sort);
   });
 
   $effect(() => {
@@ -72,7 +82,7 @@
     untrack(() => fmt.load().catch(() => {}));
   });
   const todo = (a: Artist) => formats?.[a.id] === false;
-  const shown = $derived(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a))));
+  const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a))), sorts[sort]?.[1], (a) => a.artist_name));
   const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
 
   // LIB-40: the library in numbers, above the gallery.
@@ -131,6 +141,10 @@
       <UnmonitoredToggle />
       {#if formats}<label class="check small"><input type="checkbox" bind:checked={todoOnly} /> Not all {encoding.format.toUpperCase()}</label>{/if}
       <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
+      <select aria-label="Sort artists" bind:value={sort}>
+      <option value="">A–Z</option>
+      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
     {/if}
     <IconButton icon={icons.playlist} label="My songs: liked, disliked and playlists" href="/liked" sameTab />
     <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={data.reloading || fmt.reloading} onclick={reload} />
@@ -177,7 +191,7 @@
     </form>
   {/if}
   <p class="muted small">{filter.trim() || todoOnly || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
-  <Scrubber names={shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
+  <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square

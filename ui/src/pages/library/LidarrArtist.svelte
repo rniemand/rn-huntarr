@@ -2,7 +2,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import { get, post, message } from '../../lib/api';
   import { encoding } from '../../lib/encoding.svelte';
-  import { cover, albumState, matches, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, albumState, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -13,7 +13,7 @@
   import { entry, playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
-  import { filters } from './LidarrArtists.svelte';
+  import { filters, sorts } from './LidarrArtists.svelte';
   import { loadRatings, ratedIn, summary } from '../../lib/ratings.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
@@ -32,13 +32,13 @@
   const list = new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (a) => (albums = a));
   const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
   // LIB-36: Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
-  let artists = $state<{ id: number; artist_name: string; monitored: boolean }[] | null>(null);
+  let artists = $state<{ id: number; artist_name: string; monitored: boolean; statistics?: { size_on_disk: number; album_count: number } | null }[] | null>(null);
   const all = new Cached<NonNullable<typeof artists>>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
   $effect(() => {
     all.load().catch(() => {}); // only the button depends on it
   });
   const nextArtist = $derived.by(() => {
-    const shown = visible(artists ?? []).filter((a) => matches(a.artist_name, filters[id] ?? '') || String(a.id) === artistId);
+    const shown = sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filters[id] ?? '') || String(a.id) === artistId), sorts[savedGallerySort('lidarr', sorts)]?.[1], (a) => a.artist_name);
     const at = shown.findIndex((a) => String(a.id) === artistId);
     return at >= 0 ? shown[at + 1] ?? null : null;
   });

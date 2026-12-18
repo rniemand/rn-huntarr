@@ -54,9 +54,20 @@
       ['previoustrack', back],
       ['nexttrack', () => player.index < player.queue.length - 1 && next()],
       ['seekto', (d) => { if (audio && d.seekTime !== undefined) audio.currentTime = d.seekTime; }],
+      // PLAY-27: the system's skip buttons move 10 s (or the offset it asks for)
+      ['seekbackward', (d) => { if (audio) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); }],
+      ['seekforward', (d) => { if (audio) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); }],
     ];
     for (const [action, handler] of handlers) navigator.mediaSession.setActionHandler(action, handler);
     return () => { for (const [action] of handlers) navigator.mediaSession.setActionHandler(action, null); };
+  });
+  // PLAY-27: the lock screen and Windows' media flyout show the song's progress.
+  $effect(() => {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+    try {
+      if (track && duration > 0 && Number.isFinite(duration)) navigator.mediaSession.setPositionState({ duration, position: Math.min(time, duration), playbackRate: rate });
+      else navigator.mediaSession.setPositionState();
+    } catch { /* a browser that rejects the values just shows no progress */ }
   });
   // LIKE-03: dislike the current song and go straight on to the next one (it leaves the queue, as a finished song does).
   function dislikeCurrent() {

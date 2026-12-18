@@ -3,7 +3,8 @@
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
-  import { undislike } from '../lib/likes.svelte';
+  import { dislike, undislike } from '../lib/likes.svelte';
+  import { matches } from '../lib/library';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
@@ -21,11 +22,36 @@
     note = '';
     try {
       await undislike(song.instance_id, song.track_id);
+      const at = songs!.indexOf(song);
       songs = songs!.filter((s) => s !== song);
+      // UI-44: Undo dislikes it again and puts it back where it was
+      toast(`Removed the dislike from ${song.title || 'the song'}.`, true, { label: 'Undo', run: () => restore(song, at) });
     } catch (e) {
       note = message(e);
     }
   }
+  async function restore(song: Song, at: number) {
+    try {
+      await dislike({ key: '', instanceId: song.instance_id, trackFileId: 0, trackId: song.track_id, artistId: song.artist_id, albumId: song.album_id, title: song.title, artist: song.artist, album: song.album, albumUrl: '', cover: null });
+      if (songs && !songs.includes(song)) songs = [...songs.slice(0, at), song, ...songs.slice(at)];
+    } catch (e) {
+      toast(message(e), false);
+    }
+  }
+  // UI-44: a filter and a sort, as the other song lists have; the sort is remembered
+  let search = $state('');
+  const sortKey = 'rn-huntarr.disliked.sort';
+  const sorts: Record<string, [string, (a: Song, b: Song) => number]> = {
+    title: ['Title', (a, b) => a.title.localeCompare(b.title)],
+    artist: ['Artist', (a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album) || a.title.localeCompare(b.title)],
+  };
+  const savedSort = localStorage.getItem(sortKey) ?? '';
+  let sort = $state(savedSort in sorts ? savedSort : '');
+  $effect(() => localStorage.setItem(sortKey, sort));
+  const shown = $derived.by(() => {
+    const list = (songs ?? []).filter((s) => matches(`${s.title} ${s.artist} ${s.album}`, search));
+    return sort ? list.sort(sorts[sort][1]) : list;
+  });
 </script>
 
 {#if error}
@@ -35,13 +61,20 @@
 {:else if songs.length === 0}
   <p class="muted">No disliked songs. Use the thumbs down in the player to skip a song and leave it out of Shuffle.</p>
 {:else}
-  <p class="muted small">{songs.length} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
+  <div class="tools">
+    <input type="search" placeholder="Filter songs" aria-label="Filter disliked songs" bind:value={search} />
+    <select aria-label="Sort disliked songs" bind:value={sort}>
+      <option value="">Newest first</option>
+      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
+  </div>
+  <p class="muted small">{search.trim() ? `${shown.length} of ${songs.length}` : songs.length} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
   {#if note}<p class="error small" role="alert">{note}</p>{/if}
   <div class="card table-wrap">
     <table>
       <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
-        {#each songs as song (`${song.instance_id}:${song.track_id}`)}
+        {#each shown as song (`${song.instance_id}:${song.track_id}`)}
           <tr>
             <td>{song.title || 'Track'}</td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
@@ -52,6 +85,8 @@
               <IconButton plain icon={icons.clear} text="Remove" label={`Remove the dislike from ${song.title}`} onclick={() => remove(song)} />
             </td>
           </tr>
+        {:else}
+          <tr><td colspan="6" class="muted">No disliked song matches. <button type="button" class="link" onclick={() => (search = '')}>Clear the filter</button></td></tr>
         {/each}
       </tbody>
     </table>
@@ -61,4 +96,5 @@
 <style>
   .row-actions { white-space: nowrap; text-align: right; width: 1%; }
   .rate { white-space: nowrap; width: 1%; }
+  .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 </style>

@@ -1,5 +1,10 @@
 <script module lang="ts">
   const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
+  type Sortable = { year: number; statistics: { episode_file_count: number } | null };
+  // UI-43: the gallery's sorts
+  const sorts: Record<string, [string, (s: Sortable) => number]> = {
+    year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
+  };
 </script>
 
 <script lang="ts">
@@ -9,7 +14,7 @@
   import { message } from '../../lib/api';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
-  import { cover, instanceName, matches, type ArrImage } from '../../lib/library';
+  import { cover, gallerySortKey, instanceName, matches, savedGallerySort, sortGallery, type ArrImage } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -38,6 +43,11 @@
   $effect(() => {
     filters[id] = filter;
   });
+  let sort = $state(savedGallerySort('sonarr', sorts, urlParam('sort')));
+  $effect(() => {
+    setUrlParam('sort', sort);
+    localStorage.setItem(gallerySortKey('sonarr'), sort);
+  });
 
   $effect(() => {
     instanceName(id, 'Sonarr').then((n) => (name = n)).catch(() => {});
@@ -47,7 +57,7 @@
   const data = new Cached<Series[]>(() => `/api/instances/${id}/series`, (s) => (series = s));
   const reload = () => data.load(true).catch((e) => (error = message(e)));
   let gallery = $state<HTMLDivElement>();
-  const shown = $derived(visible(series ?? []).filter((s) => matches(s.title, filter)));
+  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter)), sorts[sort]?.[1], (s) => s.title));
 </script>
 
 <div class="page-head">
@@ -56,6 +66,10 @@
     {#if series}
       <UnmonitoredToggle />
       <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
+      <select aria-label="Sort shows" bind:value={sort}>
+      <option value="">A–Z</option>
+      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
     {/if}
     <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading} onclick={reload} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
@@ -69,7 +83,7 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <p class="muted small">{filter.trim() || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
-  <Scrubber names={shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
+  <Scrubber names={sort ? [] : shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}

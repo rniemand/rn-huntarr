@@ -9,10 +9,17 @@
   import RatingStars from '../components/RatingStars.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { loadRatings } from '../lib/ratings.svelte';
+  import { matches } from '../lib/library';
+  import { urlParam, setUrlParam } from '../lib/url';
 
   // UI-40: Recently played, newest first.
   loadRatings();
-  const songs = $derived(recent.list.map((p) => ({ at: p.at, item: entry(p.item) })));
+  // UI-45: a search box, as playlists have (in the address too)
+  let query = $state(urlParam('q') ?? '');
+  $effect(() => setUrlParam('q', query.trim()));
+  const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
+  const all = $derived(recent.list.map((p) => ({ at: p.at, item: entry(p.item) })));
+  const songs = $derived(all.filter((s) => found(s.item)));
   const items = $derived(songs.map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {
@@ -28,9 +35,12 @@
     onclick={() => { enqueue(fresh(items)); toast(`Added ${items.length} ${items.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
   <IconButton plain icon={icons.clear} text="Clear" label="Clear the recently played list" disabled={!items.length}
     onclick={() => toast('Cleared the recently played list.', true, { label: 'Undo', run: clearRecent() })} />
+  {#if all.length}<input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search recently played songs" bind:value={query} />{/if}
 </div>
 
-{#if !songs.length}
+{#if all.length && !songs.length}
+  <p class="muted">No recently played song matches. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button></p>
+{:else if !songs.length}
   <p class="muted">Nothing played yet in this browser. The last 50 songs you play show up here.</p>
 {:else}
   <div class="card table-wrap">

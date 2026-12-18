@@ -10,7 +10,7 @@
   const sizes: [string, string, number, number][] = [
     ['lt2', 'Under 2 GB', 0, 2], ['2-5', '2–5 GB', 2, 5], ['5-10', '5–10 GB', 5, 10], ['10-20', '10–20 GB', 10, 20], ['gt20', 'Over 20 GB', 20, Infinity],
   ];
-  type Filtered = { title: string; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean };
+  type Filtered = { title: string; year: number; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean };
   /** Whether a movie passes the gallery's filters: rating '' any, '-' not rated; size '' any, 'none' no file, else a band. */
   export function keep(m: Filtered, f: Filter | undefined) {
     if (!f) return true;
@@ -20,6 +20,10 @@
     const rated = !f.rating || (f.rating === '-' ? !m.certification : m.certification === f.rating);
     return matches(m.title, f.text) && rated && sized && (!f.favorites || m.favorite);
   }
+  // UI-43: the gallery's sorts (the movie page's Prev / Next follows the same order)
+  export const sorts: Record<string, [string, (m: Filtered) => number]> = {
+    year: ['Newest', (m) => m.year], size: ['Largest', (m) => (m.has_file ? m.size_on_disk : -1)],
+  };
 </script>
 
 <script lang="ts">
@@ -27,7 +31,7 @@
   import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
-  import { cover, gb, instanceName, setFavorite, type ArrImage, type Tone } from '../../lib/library';
+  import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, type ArrImage, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import * as icons from '../../lib/icons';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -66,6 +70,11 @@
   $effect(() => {
     filters[id] = { text: filter, rating, size, favorites };
   });
+  let sort = $state(savedGallerySort('radarr', sorts, urlParam('sort')));
+  $effect(() => {
+    setUrlParam('sort', sort);
+    localStorage.setItem(gallerySortKey('radarr'), sort);
+  });
   async function toggleFavorite(m: Movie) {
     const on = !m.favorite;
     m.favorite = on;
@@ -98,7 +107,7 @@
     if (!m.monitored) return ['Unmonitored', 'muted'];
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
   }
-  const shown = $derived(visible(movies ?? []).filter((m) => keep(m, { text: filter, rating, size, favorites })));
+  const shown = $derived(sortGallery(visible(movies ?? []).filter((m) => keep(m, { text: filter, rating, size, favorites })), sorts[sort]?.[1], (m) => m.title));
   // LIB-42: the Browser tab (the gallery), and a table of every movie with an encoded copy.
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
   $effect(() => {
@@ -139,6 +148,10 @@
       <option value="none">No file</option>
     </select>
     <label class="check small"><input type="checkbox" bind:checked={favorites} /> Favourites</label>
+    <select aria-label="Sort movies" bind:value={sort}>
+      <option value="">A–Z</option>
+      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
     {#if narrowed}<button type="button" class="link" onclick={() => { filter = ''; rating = ''; size = ''; favorites = false; }}>Clear</button>{/if}
   </div>
 {/if}
@@ -188,7 +201,7 @@
 {:else}
   <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>
-  <Scrubber names={shown.map((m) => m.title)} {items} label="Jump to movies by letter">
+  <Scrubber names={sort ? [] : shown.map((m) => m.title)} {items} label="Jump to movies by letter">
   {#if libraryPrefs.radarrTable}
     {@render movieTable(shown)}
   {:else}

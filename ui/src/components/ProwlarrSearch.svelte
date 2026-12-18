@@ -6,6 +6,7 @@
   import Tabs from './Tabs.svelte';
   import ProwlarrSent from './ProwlarrSent.svelte';
   import * as icons from '../lib/icons';
+  import { toast } from '../lib/toast.svelte';
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
@@ -152,6 +153,12 @@
     run();
   }
   const forget = (h: Past) => (history = history.filter((x) => x !== h));
+  // UI-46: cleared at once, with Undo, as elsewhere (no confirm box)
+  function clearHistory() {
+    const was = history;
+    history = [];
+    toast('Cleared the search history.', true, { label: 'Undo', run: () => (history = was) });
+  }
 
   function search(e: SubmitEvent) {
     e.preventDefault();
@@ -322,7 +329,7 @@
         </tbody>
       </table>
     </div>
-    <button type="button" class="small danger clear-history" onclick={() => { if (confirm('Clear the whole search history?')) history = []; }}>Clear history</button>
+    <button type="button" class="small danger clear-history" onclick={clearHistory}>Clear history</button>
   {:else}
     <p class="muted small">No searches yet.</p>
   {/if}

@@ -5,7 +5,7 @@
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
-  import { date } from '../lib/library';
+  import { date, matches } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
@@ -35,7 +35,12 @@
       .catch((e) => (error = message(e)));
   });
 
-  const playable = $derived((songs ?? []).filter((s) => s.song.track_file_id > 0).map((s) => s.item));
+  // UI-45: a search box, as playlists have (in the address too)
+  let query = $state(urlParam('q') ?? '');
+  $effect(() => setUrlParam('q', query.trim()));
+  const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
+  const shown = $derived((songs ?? []).filter((s) => found(s.item)));
+  const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {
     if (playingHere(item)) player.paused = !player.paused;
@@ -46,8 +51,8 @@
   const keyOf = (i: QueueItem) => `${i.instanceId}:${i.trackId}`;
   let picked = $state(new Set<string>());
   let lastPick: string | null = null;
-  const order = $derived((songs ?? []).map((s) => keyOf(s.item)));
-  const pickedItems = $derived((songs ?? []).map((s) => s.item).filter((i) => picked.has(keyOf(i))));
+  const order = $derived(shown.map((s) => keyOf(s.item)));
+  const pickedItems = $derived(shown.map((s) => s.item).filter((i) => picked.has(keyOf(i))));
   function pick(item: QueueItem, e: MouseEvent) {
     [picked, lastPick] = [pickRows(picked, order, keyOf(item), lastPick, e.shiftKey), keyOf(item)];
   }
@@ -76,13 +81,13 @@
     <p class="muted">No songs rated {min === 5 ? '5 stars' : `${min} stars or more`} yet. Rate songs with the stars in the player, an album page or your lists.</p>
     <p><a href="/liked">Go to Liked songs</a></p>
   {:else}
-    <p class="muted small">{songs.length} {songs.length === 1 ? 'song' : 'songs'}</p>
+    <p class="muted small count"><span>{query.trim() ? `${shown.length} of ${songs.length}` : songs.length} {songs.length === 1 ? 'song' : 'songs'}</span> <input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search top rated songs" bind:value={query} /></p>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
         <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Rated</th></tr></thead>
         <tbody>
-          {#each songs as { song, item } (`${song.instance_id}:${song.track_id}`)}
+          {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
             <tr class:current={here} class:gone={song.track_file_id === 0} oncontextmenu={(e) => openSongMenu(e, item)}>
@@ -106,6 +111,8 @@
               <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td>
               <td class="muted">{date(song.rated_at)}</td>
             </tr>
+          {:else}
+            <tr><td colspan="7" class="muted">No top rated song matches. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button></td></tr>
           {/each}
         </tbody>
       </table>
@@ -114,6 +121,7 @@
 {/if}
 
 <style>
+  .count { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
   .play, .rate, .act { width: 1%; white-space: nowrap; }
   .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
   .track-actions { display: inline-flex; }

@@ -5,6 +5,7 @@
   import { api, get, post, message } from '../lib/api';
   import { loadEncoding, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
+  import { copyText } from '../lib/toast.svelte';
   import { bytes } from '../lib/sabnzbd';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
@@ -139,7 +140,8 @@
 <!-- ENC-09: the ffmpeg command line, folded away under the file name. -->
 {#snippet command(j: EncodeJob)}
   {#if j.command}
-    <details class="cmd"><summary class="muted">ffmpeg command</summary><code>{j.command}</code></details>
+    <details class="cmd"><summary class="muted">ffmpeg command</summary><code>{j.command}</code>
+      <button type="button" class="small" onclick={() => copyText(j.command!, 'Copied the ffmpeg command.')}>Copy</button></details><!-- ENC-24 -->
   {/if}
 {/snippet}
 
@@ -346,6 +348,7 @@
   .act { width: 1%; white-space: nowrap; }
   .cmd { font-weight: 400; margin-top: 0.2rem; }
   .cmd summary { cursor: pointer; font-size: 0.8rem; }
+  .cmd button { margin-top: 0.25rem; }
   .cmd code { display: block; margin-top: 0.25rem; padding: 0.4rem 0.5rem; border-radius: var(--radius-sm); background: var(--panel-2);
     white-space: pre-wrap; word-break: break-all; user-select: all; }
   .progress { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 9rem; }

@@ -5,7 +5,7 @@
   import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
-  import { date } from '../lib/library';
+  import { date, matches } from '../lib/library';
   import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
@@ -45,7 +45,11 @@
     : filter === 'unrated' ? ratingOf(s.item) === 0
     : filter === 'recent' ? Date.parse(s.song.liked_at) >= monthAgo
     : ratingOf(s.item) >= Number(filter);
-  const filtered = $derived((songs ?? []).filter(keep));
+  // UI-45: a search box, as playlists have (in the address too)
+  let query = $state(urlParam('q') ?? '');
+  $effect(() => setUrlParam('q', query.trim()));
+  const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
+  const filtered = $derived((songs ?? []).filter((s) => keep(s) && found(s.item)));
 
   // RATE-01: the Rating heading sorts: best rated first, then lowest first, then newest like first again (unrated count as 0).
   const sortKey = 'rn-huntarr.liked.sort'; // UI-32: remembered
@@ -96,8 +100,9 @@
   {#each errors as e (e)}<p class="error small">{e}</p>{/each}
   {#if songs.length}
     <p class="muted small count">
-      <span>{filter === 'all' ? songs.length : `${shown.length} of ${songs.length}`} {songs.length === 1 ? 'song' : 'songs'}</span>
+      <span>{filter === 'all' && !query.trim() ? songs.length : `${shown.length} of ${songs.length}`} {songs.length === 1 ? 'song' : 'songs'}</span>
       <select bind:value={filter} aria-label="Which liked songs to show">{#each filters as [f, text] (f)}<option value={f}>{text}</option>{/each}</select>
+      <input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search liked songs" bind:value={query} />
     </p>
   {/if}
   {#if songs.length === 0}
@@ -144,7 +149,7 @@
               <td class="muted">{date(song.liked_at)}</td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="muted">No liked songs match. <button type="button" class="link" onclick={() => (filter = 'all')}>Show all</button></td></tr>
+            <tr><td colspan="7" class="muted">No liked songs match. <button type="button" class="link" onclick={() => { filter = 'all'; query = ''; }}>Show all</button></td></tr>
           {/each}
         </tbody>
       </table>
@@ -157,7 +162,7 @@
   .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; } /* play and play next */
-  .count { display: flex; align-items: center; gap: 0.75rem; }
+  .count { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
   .count select { width: auto; }
   tr.gone td { color: var(--muted); }
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
