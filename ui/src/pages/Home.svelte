@@ -291,14 +291,16 @@
   {:else if shown === 'profilarr'}
     {#if profilarr?.configured}
       {#if profilarr.databases?.length || profilarr.arrs?.length}
-        <div class="card app-card stat-card">
+        <div class="numbers">
           {#if profilarr.databases?.length}
-            <h3 class="group">Databases</h3>
-            <dl class="summary" aria-label="Profilarr databases: quality profiles">
-              {#each profilarr.databases as d (d.name)}
-                <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd><dd class="sub muted">quality profiles</dd></div>
-              {/each}
-            </dl>
+            <div class="line">
+              <h3 class="group">Databases</h3>
+              <dl class="summary" aria-label="Profilarr databases: quality profiles">
+                {#each profilarr.databases as d (d.name)}
+                  <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd><dd class="sub muted">quality profiles</dd></div>
+                {/each}
+              </dl>
+            </div>
           {/if}
           {#if profilarr.arrs?.length}
             <h3 class="group">Synced apps</h3>
@@ -355,7 +357,7 @@
       {/snippet}
       {#snippet numbers()}
         {#if p.indexers !== null && p.enabled_indexers !== null}
-          <div class="card app-card stat-card">
+          <div class="numbers">
             <dl class="summary" aria-label="Prowlarr indexers">
               <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
               <div title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
@@ -383,7 +385,7 @@
           counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />
       </div>
       <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
-      <div class="card app-card stat-card">
+      <div class="numbers">
         <dl class="summary" aria-label={`${i.name} in numbers`}>
           <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt>Hunted</dt><dd>{count(counts.hunted)}</dd></div>
           <div title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt>Upgraded</dt><dd>{count(counts.upgraded)}</dd></div>

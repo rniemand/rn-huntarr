@@ -319,11 +319,11 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .app-card .tabs [role='tab'] { border: none; border-radius: calc(var(--radius-sm) - 2px); margin: 0; padding: 0.3rem 0.85rem; font-size: 0.85rem; transition: color var(--ease), background var(--ease); }
 @media not ((hover: none) and (pointer: coarse)) { .app-card .tabs [role='tab']:hover { background: var(--hover); } }
 .app-card .tabs [role='tab'][aria-selected='true'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
-.tab-card, .stat-card { padding: 0.4rem; margin-bottom: 1rem; }
-.tab-card { display: flex; }
-/* HOME-03: a tab's numbers as tiles, in a card of their own above the app's card */
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.4rem; margin: 0; }
-.summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
+.tab-card { padding: 0.4rem; margin-bottom: 1rem; display: flex; }
+/* HOME-03: a tab's numbers as tiles, above the app's card */
+.numbers { margin-bottom: 1rem; }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.5rem; margin: 0; }
+.summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .summary > div.off { opacity: 0.6; }
 .summary dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .summary dd { margin: 0.1rem 0 0; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -331,8 +331,13 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .summary dd.sub { font-size: 0.72rem; font-weight: normal; margin: 0; }
 .summary .wanted { border-left: 3px solid var(--warning); }
 .summary .upgrades { border-left: 3px solid var(--upgrade); }
-.stat-card .group { margin: 0.25rem 0.25rem 0.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.stat-card .summary + .group { margin-top: 0.75rem; }
+.numbers .group { margin: 0 0 0.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.numbers .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; } /* heading and tiles on one row */
+.numbers .line .group { margin: 0; }
+.numbers .line .summary { display: flex; flex-wrap: wrap; }
+.numbers .line .summary > div { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.25rem 0.65rem; }
+.numbers .line .summary dd { margin: 0; }
+.numbers .line .summary dd:not(.sub) { font-size: 1rem; }
 @media (max-width: 480px) {
   .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .summary:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* four tiles: two rows of two */

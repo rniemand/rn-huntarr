@@ -124,7 +124,8 @@
   let tab = $state<(typeof tabs)[number][0]>(tabs.find(([id]) => id === localStorage.getItem(tabKey))?.[0] ?? 'queue');
   $effect(() => localStorage.setItem(tabKey, tab));
 
-  const periods: [Exclude<keyof SabStats, 'servers'>, string][] = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['total', 'All time']];
+  const periods: [Exclude<keyof SabStats, 'servers'>, string, string][] = [['day', 'Today', '--accent'], ['week', 'This week', '--good'],
+    ['month', 'This month', '--warning'], ['total', 'All time', '--upgrade']];
 
   /** Pause or resume the whole queue, or one item. */
   async function setPaused(paused: boolean, itemId?: string) {
@@ -223,13 +224,14 @@
   <Tabs {tabs} bind:active={tab} label={`${instance.name} card`} prefix="sab-" counts={{ queue: queue?.total_items, history: historyCount }}
     alerts={historyFailed ? ['history'] : []} />
 </div>
-<div class="card app-card stat-card">
+<div class="numbers">
   <dl class="summary" aria-label="Downloaded">
-    {#each periods as [key, label] (key)}
-      <div><dt>{label}</dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
+    {#each periods as [key, label, color] (key)}
+      <div style:border-left={`3px solid var(${color})`}><dt>{label}</dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
     {/each}
   </dl>
 </div>
+{#if result && queue}<SabnzbdSpeed samples={result.speeds} />{/if}
 <section class="card app-card sab" bind:this={card}>
   <header>
     <h2><a href="/apps/sabnzbd">{instance.name}</a></h2>
@@ -260,8 +262,6 @@
       </div>
     </div>
   {/if}
-
-  {#if result && queue}<SabnzbdSpeed samples={result.speeds} />{/if}
 
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
