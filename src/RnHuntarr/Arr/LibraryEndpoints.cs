@@ -710,6 +710,23 @@ public static partial class LibraryEndpoints
             }));
 
 
+        // LDISC-04: a discovered artist's picture. ListenBrainz has none, so it is the poster Lidarr's lookup names, fetched here
+        // (the CSP allows same-origin images only, and its host varies) and kept by the cover cache.
+        app.MapGet("/api/instances/{id:guid}/artist-discover/{mbid:guid}/image", (Guid id, Guid mbid, HuntarrDb db, ArrClientFactory arr,
+                CoverCache covers, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var file = await covers.Get(id, $"discover/{mbid}.jpg", async () =>
+                {
+                    var url = (await LookUpArtist(client, mbid, ct))?["images"].Deserialize<List<RemoteImage>>(JsonSerializerOptions.Web)
+                        ?.FirstOrDefault(i => i.CoverType == "poster")?.RemoteUrl;
+                    return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                        ? await GetRemoteImage(http, uri, general, clock, ct) : ([], null);
+                }, ct);
+                return file is { } f ? Results.File(f.Bytes, f.ContentType) : Results.NotFound();
+            }, cache: true));
+
         // LDISC-02: adds a discovered artist to Lidarr with the chosen quality profile, the root folder's default metadata
         // profile, all albums monitored, and searches for the missing ones. Lidarr's own lookup fills in the artist.
         app.MapPost("/api/instances/{id:guid}/artist-discover/{mbid:guid}/add", (Guid id, Guid mbid, DiscoverAdd body, HuntarrDb db,
@@ -929,6 +946,26 @@ public static partial class LibraryEndpoints
             })
             .ToList();
         return new SeriesDiscover(true, found, profiles.Result, paths);
+    }
+
+    /// <summary>LDISC-04: an image from the web, without the *arr's API key; at most 10 MB.</summary>
+    private static async Task<(byte[] Bytes, string? ContentType)> GetRemoteImage(IHttpClientFactory factory, Uri url, GeneralSettings general,
+        TimeProvider clock, CancellationToken ct)
+    {
+        var http = factory.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified);
+        http.MaxResponseContentBufferSize = 10 * 1024 * 1024;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(general.ApiTimeout), clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        try
+        {
+            using var response = await http.GetAsync(url, linked.Token);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadAsByteArrayAsync(linked.Token), response.Content.Headers.ContentType?.MediaType);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No response within {general.ApiTimeout} s.");
+        }
     }
 
     /// <summary>LDISC-01: ListenBrainz's artists similar to the ones most recently added to Lidarr.</summary>

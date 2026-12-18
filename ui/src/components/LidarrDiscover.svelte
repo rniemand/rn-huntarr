@@ -63,6 +63,8 @@
     }
   }
 
+  let noImage = $state<Record<string, true>>({}); // LDISC-04: Lidarr knows no picture, or it didn't load
+
   const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'artist' : 'artists'}`;
   const because = (a: Artist) => `Similar to ${a.similar_to.slice(0, 3).join(', ')}${a.similar_to.length > 3 ? ` and ${a.similar_to.length - 3} more` : ''}`;
 </script>
@@ -99,9 +101,15 @@
           {#each pageItems as a (a.mbid)}
             <tr aria-busy={a.mbid in working}>
               <td class="name">
-                <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open on MusicBrainz">{a.name}</a>
-                {#if a.comment}<span class="muted"> · {a.comment}</span>{/if}
-                <p class="muted because">{because(a)}</p>
+                <div class="artist">
+                  {#if noImage[a.mbid]}<span class="noimage"></span>
+                  {:else}<img src={`/api/instances/${id}/artist-discover/${a.mbid}/image`} alt="" loading="lazy" onerror={() => (noImage[a.mbid] = true)} />{/if}
+                  <div>
+                    <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open on MusicBrainz">{a.name}</a>
+                    {#if a.comment}<span class="muted"> · {a.comment}</span>{/if}
+                    <p class="muted because">{because(a)}</p>
+                  </div>
+                </div>
               </td>
               <td class="row-action">
                 {#if working[a.mbid]}<span class="spinner" role="status" aria-label={`${working[a.mbid]} ${a.name}`}></span>{/if}
@@ -129,6 +137,8 @@
   .opts label { display: flex; flex-direction: column; gap: 0.15rem; }
   .opts input { flex: 1; min-width: 10rem; padding-block: 0.2rem; }
   .disc td { padding-block: 0.15rem; }
+  .artist { display: flex; gap: 0.6rem; align-items: center; }
+  .artist img, .noimage { flex: none; width: 46px; aspect-ratio: 1; border-radius: 3px; background: var(--border); object-fit: cover; }
   .because { margin: 0.1rem 0 0; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }

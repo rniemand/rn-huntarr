@@ -120,6 +120,35 @@ public sealed class ArtistDiscoverTests : IAsyncLifetime
         Assert.Equal(2, _app.Arr.Requests.Count(r => r.Method == HttpMethod.Post));
     }
 
+    [Fact] // LDISC-04
+    public async Task Image_is_the_lookups_poster_fetched_once_without_the_key()
+    {
+        var id = await Lidarr();
+        var (poster, type) = ("https://images.example/similar.jpg", "image/jpeg");
+        _app.Arr.Respond = (path, _) => Task.FromResult(
+            path == $"artist/lookup?term=lidarr:{Sim}" || path == $"artist/lookup?term=lidarr:{New}"
+                ? Json($$"""[{"artistName": "Similar", "foreignArtistId": "{{path[^36..]}}", "images": [{"coverType": "fanart", "remoteUrl": "https://images.example/no.jpg"}, {"coverType": "poster", "remoteUrl": "{{poster}}"}]}]""")
+            : path.StartsWith("artist/lookup") ? Json($$"""[{"artistName": "Other", "foreignArtistId": "{{path[^36..]}}", "images": []}]""")
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new(type) } } });
+        Task<HttpResponseMessage> Image(string mbid) => _http.GetAsync($"/api/instances/{id}/artist-discover/{mbid}/image");
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var res = await Image(Sim);
+            Assert.Equal("image/jpeg", res.Content.Headers.ContentType?.MediaType);
+            Assert.Equal([1, 2, 3], await res.Content.ReadAsByteArrayAsync());
+        }
+        Assert.Null(Assert.Single(_app.Arr.Requests, r => r.Url == poster).ApiKey);
+
+        // no poster, not an image, not https: no picture
+        Assert.Equal(HttpStatusCode.NotFound, (await Image(Other)).StatusCode);
+        type = "text/html";
+        Assert.Equal(HttpStatusCode.NotFound, (await Image(New)).StatusCode);
+        (poster, type) = ("http://images.example/plain.jpg", "image/jpeg");
+        Assert.Equal(HttpStatusCode.NotFound, (await Image(New)).StatusCode);
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url == poster);
+    }
+
     [Fact] // LDISC-03
     public async Task Ignore_adds_an_import_list_exclusion()
     {
