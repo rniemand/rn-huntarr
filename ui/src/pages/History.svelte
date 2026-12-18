@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import Tabs from '../components/Tabs.svelte';
@@ -11,7 +12,8 @@
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
 
   let app = $state<(typeof apps)[number][0]>('all');
-  let search = $state('');
+  let search = $state(urlParam('q') ?? ''); // UI-27
+  $effect(() => setUrlParam('q', search.trim()));
   let pageSize = $state(20);
   let pageNo = $state(1);
   let data = $state<Page | null>(null);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { api, get, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
@@ -102,7 +103,8 @@
   }
 
   // Search (every word in the title, artist or album), sort by a heading (a third click goes back to the playlist's order), pages.
-  let query = $state('');
+  let query = $state(urlParam('q') ?? ''); // UI-27
+  $effect(() => setUrlParam('q', query.trim()));
   type Column = 'title' | 'artist' | 'album' | 'rating';
   let sort = $state<Column | null>(null);
   let desc = $state(false);

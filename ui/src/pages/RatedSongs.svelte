@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
@@ -13,7 +14,8 @@
   interface Song extends SavedTrack { rating: number; rated_at: string }
 
   const minKey = 'rn-huntarr.rated.min';
-  let min = $state([3, 4, 5].find((n) => n === Number(localStorage.getItem(minKey))) ?? 4);
+  let min = $state([3, 4, 5].find((n) => n === Number(urlParam('min') ?? localStorage.getItem(minKey))) ?? 4);
+  $effect(() => setUrlParam('min', min === 4 ? null : min)); // UI-27
   let songs = $state<{ song: Song; item: QueueItem }[] | null>(null);
   let errors = $state<string[]>([]);
   let error = $state('');

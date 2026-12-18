@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { onDestroy, tick } from 'svelte';
   import { get } from '../lib/api';
   import { refreshSession } from '../lib/session.svelte';
@@ -13,10 +14,17 @@
 
   interface Line { id: number; text: string; level: number }
 
-  let source = $state('all');
-  let instance = $state('');
-  let minLevel = $state(0);
-  let search = $state('');
+  // UI-27: the filters are in the address
+  let source = $state(urlParam('source') ?? 'all');
+  let instance = $state(urlParam('instance') ?? '');
+  let minLevel = $state(Number(urlParam('level')) || 0);
+  let search = $state(urlParam('q') ?? '');
+  $effect(() => {
+    setUrlParam('source', source === 'all' ? null : source);
+    setUrlParam('instance', instance);
+    setUrlParam('level', minLevel || null);
+    setUrlParam('q', search.trim());
+  });
   let autoScroll = $state(true);
   let lines = $state<Line[]>([]);
   let connection = $state<'connecting' | 'live' | 'retrying' | 'closed'>('connecting');

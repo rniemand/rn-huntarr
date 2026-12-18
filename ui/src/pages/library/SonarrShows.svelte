@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
   import { Cached } from '../../lib/cache.svelte';
@@ -31,7 +32,8 @@
   let name = $state('');
   let series = $state<Series[] | null>(null);
   let error = $state('');
-  let filter = $state(untrack(() => filters[id] ?? '')); // the page is re-created for each id
+  let filter = $state(urlParam('q') ?? untrack(() => filters[id] ?? '')); // the page is re-created for each id
+  $effect(() => setUrlParam('q', filter.trim())); // UI-27
   $effect(() => {
     filters[id] = filter;
   });

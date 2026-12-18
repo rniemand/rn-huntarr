@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../lib/url';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
@@ -31,8 +32,9 @@
   const filterKey = 'rn-huntarr.liked.filter';
   const filters: [Filter, string][] = [['all', 'All'], ['unrated', 'Not rated yet'], ['5', 'Rated 5 stars'], ['4', 'Rated 4 stars and up'],
     ['3', 'Rated 3 stars and up'], ['recent', 'Liked in the last 30 days']];
-  let filter = $state<Filter>(filters.find(([f]) => f === localStorage.getItem(filterKey))?.[0] ?? 'all');
+  let filter = $state<Filter>(filters.find(([f]) => f === (urlParam('show') ?? localStorage.getItem(filterKey)))?.[0] ?? 'all');
   $effect(() => localStorage.setItem(filterKey, filter));
+  $effect(() => setUrlParam('show', filter === 'all' ? null : filter)); // UI-27
   loadRatings();
   const monthAgo = Date.now() - 30 * 86_400_000;
   const keep = (s: { song: Song; item: QueueItem }) => filter === 'all' ? true

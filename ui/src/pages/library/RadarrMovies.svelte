@@ -23,6 +23,7 @@
 </script>
 
 <script lang="ts">
+  import { urlParam, setUrlParam } from '../../lib/url';
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
   import { cover, gb, instanceName, setFavorite, type ArrImage, type Tone } from '../../lib/library';
@@ -49,10 +50,18 @@
   let movies = $state<Movie[] | null>(null);
   let error = $state('');
   const saved = untrack(() => filters[id]); // the page is re-created for each id
-  let filter = $state(saved?.text ?? '');
-  let rating = $state(saved?.rating ?? ''); // '' any, '-' not rated
-  let size = $state(saved?.size ?? ''); // '' any, 'none' no file, else a band
-  let favorites = $state(saved?.favorites ?? false); // LIB-34: favourites only
+  // UI-27: the address's filters win over the remembered ones
+  const fromUrl = urlParam('q') !== null || urlParam('rating') !== null || urlParam('size') !== null || urlParam('favorites') !== null;
+  let filter = $state(fromUrl ? urlParam('q') ?? '' : saved?.text ?? '');
+  let rating = $state(fromUrl ? urlParam('rating') ?? '' : saved?.rating ?? ''); // '' any, '-' not rated
+  let size = $state(fromUrl ? urlParam('size') ?? '' : saved?.size ?? ''); // '' any, 'none' no file, else a band
+  let favorites = $state(fromUrl ? urlParam('favorites') === '1' : saved?.favorites ?? false); // LIB-34: favourites only
+  $effect(() => {
+    setUrlParam('q', filter.trim());
+    setUrlParam('rating', rating);
+    setUrlParam('size', size);
+    setUrlParam('favorites', favorites ? 1 : null);
+  });
   $effect(() => {
     filters[id] = { text: filter, rating, size, favorites };
   });
