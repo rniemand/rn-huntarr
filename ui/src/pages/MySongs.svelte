@@ -74,7 +74,7 @@
     }
   }
 
-  // QUEUE-04: a song row dropped on a playlist goes to its end.
+  // QUEUE-04/15: song rows dropped on a playlist go to its end.
   let over = $state<number | null>(null);
   const takes = (e: DragEvent) => e.dataTransfer?.types.includes(SONG_DRAG) ?? false;
   function drop(e: DragEvent, p: Playlist) {
@@ -82,7 +82,7 @@
     const data = e.dataTransfer?.getData(SONG_DRAG);
     if (!data) return;
     e.preventDefault();
-    run(() => addToPlaylist(p, [JSON.parse(data) as SongIn]));
+    run(() => addToPlaylist(p, JSON.parse(data) as SongIn[]));
   }
 </script>
 

@@ -28,5 +28,9 @@ export async function addToPlaylist(p: Pick<Playlist, 'id' | 'name'>, songs: Son
   return `Added ${songCount(r.added)} to “${p.name}”${r.skipped ? ` (${songCount(r.skipped)} already in it)` : ''}.`;
 }
 
-/** QUEUE-04: the drag data of a song row, so a playlist in the side panel can take it. */
-export const SONG_DRAG = 'application/x-rn-huntarr-song';
+/** QUEUE-04/15: the drag data of song rows, so a playlist in the side panel can take them. */
+export const SONG_DRAG = 'application/x-rn-huntarr-songs';
+export function dragSongs(e: DragEvent, songs: SongIn[]) {
+  e.dataTransfer?.setData(SONG_DRAG, JSON.stringify(songs));
+  e.dataTransfer?.setData('text/plain', songs.map((s) => `${s.artist} – ${s.title}`).join('\n'));
+}

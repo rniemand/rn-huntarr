@@ -12,7 +12,7 @@
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
-  import { songCount, SONG_DRAG } from '../lib/playlists.svelte';
+  import { songCount, dragSongs } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -149,8 +149,7 @@
   const canReorder = $derived(sort === null && !busy);
   function start(e: DragEvent, row: Row) {
     dragging = row;
-    e.dataTransfer?.setData(SONG_DRAG, JSON.stringify(savedOf(row.song)));
-    e.dataTransfer?.setData('text/plain', `${row.song.artist} – ${row.song.title}`);
+    dragSongs(e, [savedOf(row.song)]);
   }
   function drop(target: Row) {
     const from = dragging;

@@ -176,9 +176,9 @@ public static class SabnzbdEndpoints
                 ? Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["The default category can't be removed."] })
                 : await Act(id, db, http, clock, logs, (c, ct) => c.DeleteCategory(name, ct), $"removed category {name}", ct));
 
-        // LIMIT-03: today's downloads against the daily limit, for the Settings page.
+        // LIMIT-03: today's downloads against the daily limit, for Home and the Settings page.
         g.MapGet("/daily-limit", (HuntarrDb db, RnHuntarr.Engine.DailyDownloadLimit limit, CancellationToken ct) =>
-            limit.Read(db.GeneralSettings.Single(), ct));
+            limit.Read(db.GeneralSettings.Single(), ct, live: true));
 
         // SAB-08: page sizes as for rn-huntarr's own history (HIST-02).
         g.MapGet("/instances/{id:guid}/history", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, string? search, string? category,

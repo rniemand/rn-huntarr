@@ -109,15 +109,38 @@ public sealed class DailyDownloadLimitTests : IAsyncLifetime
 
         _clock.Advance(TimeSpan.FromHours(3)); // 23:00, same day
         Assert.NotNull(await Check());
+        Assert.Equal(calls, StatsCalls);
         var s = await Status();
         Assert.True(s["reached"]!.GetValue<bool>());
         Assert.Equal(new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero), s["resumes_at"]!.GetValue<DateTimeOffset>());
-        Assert.Equal(calls, StatsCalls);
+        calls = StatsCalls;
 
         _clock.Advance(TimeSpan.FromHours(1.5)); // 00:30, next day: SABnzbd's counter has reset
         _today["sab-a"] = 0;
         Assert.Null(await Check());
         Assert.Equal(calls + 1, StatsCalls);
+    }
+
+    [Fact]
+    public async Task Once_reached_the_status_still_shows_the_live_total()
+    {
+        await AddSab("sab-a", "key-a");
+        await SetLimit(1);
+        _today["sab-a"] = 2 * Gb;
+        Assert.NotNull(await Check());
+        async Task Shows(long bytes)
+        {
+            var s = await Status();
+            Assert.Equal((bytes, true), (s["downloaded"]!.GetValue<long>(), s["reached"]!.GetValue<bool>()));
+        }
+
+        _today["sab-a"] = 3 * Gb; // its queue carried on
+        await Shows(3 * Gb);
+        _today["sab-a"] = 0; // SABnzbd's day ended before ours: still reached
+        await Shows(3 * Gb);
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("API Key Incorrect", HttpStatusCode.Forbidden));
+        await Shows(3 * Gb);
+        Assert.NotNull(await Check());
     }
 
     [Fact]

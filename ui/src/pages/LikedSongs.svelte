@@ -5,7 +5,8 @@
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date, matches } from '../lib/library';
-  import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
+  import { toItem, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
+  import { dragSongs } from '../lib/playlists.svelte';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
   import { player, current, playNow, enqueue, playNext, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
@@ -87,6 +88,13 @@
   }
   const allPicked = $derived(order.length > 0 && order.every((k) => picked.has(k)));
   const pickAll = () => (picked = pickPage(picked, order));
+
+  // QUEUE-15: drag a song onto a playlist in the side panel to add it there; dragging a ticked song takes all the ticked ones.
+  let dragging = $state(new Set<string>());
+  function start(e: DragEvent, item: QueueItem) {
+    dragging = picked.has(keyOf(item)) ? picked : new Set([keyOf(item)]);
+    dragSongs(e, shown.filter((s) => dragging.has(keyOf(s.item))).map((s) => savedOf(s.song)));
+  }
 </script>
 
 {#if error}
@@ -118,12 +126,14 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Plays</th><th>Liked</th></tr></thead>
+        <thead><tr><th class="act" aria-label="Drag"></th><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Plays</th><th>Liked</th></tr></thead>
         <tbody>
           {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
-            <tr class:current={here} class:gone={song.track_file_id === 0} oncontextmenu={(e) => openSongMenu(e, item)}>
+            <tr draggable="true" class:current={here} class:gone={song.track_file_id === 0} class:dragged={dragging.has(keyOf(item))}
+              ondragstart={(e) => start(e, item)} ondragend={() => (dragging = new Set())} oncontextmenu={(e) => openSongMenu(e, item)}>
+              <td class="act grip" title="Drag onto a playlist on the left to add it there"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span></td>
               <td class="act"><input type="checkbox" checked={picked.has(keyOf(item))} onclick={(e) => pick(item, e)} aria-label={`Select ${item.title}`} /></td>
               <td class="play">
                 <span class="track-actions">
@@ -146,7 +156,7 @@
               <td class="muted">{date(song.liked_at)}</td>
             </tr>
           {:else}
-            <tr><td colspan="8" class="muted">No liked songs match. <button type="button" class="link" onclick={() => { filter = 'all'; query = ''; }}>Show all</button></td></tr>
+            <tr><td colspan="9" class="muted">No liked songs match. <button type="button" class="link" onclick={() => { filter = 'all'; query = ''; }}>Show all</button></td></tr>
           {/each}
         </tbody>
       </table>
@@ -157,6 +167,11 @@
 <style>
   .play, .rate, .act { width: 1%; white-space: nowrap; }
   .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
+  .grip { color: var(--muted); }
+  .grip .icon { display: inline-block; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; vertical-align: middle; }
+  tr[draggable='true'] { cursor: grab; }
+  tr.dragged { opacity: 0.5; }
+  @media (hover: none) and (pointer: coarse) { .grip, th[aria-label='Drag'] { display: none; } } /* touch can't drag rows */
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; } /* play and play next */
   .count { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
