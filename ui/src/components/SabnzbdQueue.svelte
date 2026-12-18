@@ -2,7 +2,7 @@
   import HealthBadge from './HealthBadge.svelte';
   import { untrack } from 'svelte';
   import { api, get, post, put, message } from '../lib/api';
-  import { bytes, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
+  import { bytes, isBadLabel, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
@@ -196,8 +196,7 @@
     }
   }
   // SAB-12: the labels SABnzbd puts on a job; the ones that stop it (or will fail it) in red.
-  const badLabels = ['ENCRYPTED', 'TOO LARGE', 'INCOMPLETE', 'UNWANTED', 'FILTERED'];
-  const labelTone = (l: string) => (badLabels.some((b) => l.toUpperCase().startsWith(b)) ? 'bad' : 'warn');
+  const labelTone = (l: string) => (isBadLabel(l) ? 'bad' : 'warn');
   const labelTip: Record<string, string> = {
     ENCRYPTED: 'The download is encrypted (password-protected RAR), so SABnzbd paused it. Delete it, or resume it if you have the password.',
     DUPLICATE: 'SABnzbd has downloaded this before.',

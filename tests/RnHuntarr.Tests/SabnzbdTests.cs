@@ -375,6 +375,23 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not delete the download."), (status, err["error"]!.GetValue<string>()));
     }
 
+    [Fact] // HOME-05
+    public async Task Queue_labels_cover_the_whole_queue_once_each()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""
+            {"queue": {"status": "Downloading", "noofslots": 3, "slots": [{"nzo_id": "x", "labels": ["ENCRYPTED"]},
+              {"nzo_id": "y", "labels": ["ENCRYPTED", "DUPLICATE"]}, {"nzo_id": "z"}]}}
+            """));
+        var (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue-labels");
+        Assert.Equal(["ENCRYPTED", "DUPLICATE"], body["labels"]!.AsArray().Select(l => l!.GetValue<string>()));
+        Assert.Contains("mode=queue&start=0&limit=0&", _app.Arr.Requests[^1].Url);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Status(HttpStatusCode.InternalServerError));
+        (_, body) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue-labels");
+        Assert.Null(body["labels"]);
+    }
+
     [Fact] // SAB-14
     public async Task Queue_items_can_be_moved_and_the_queue_sorted()
     {

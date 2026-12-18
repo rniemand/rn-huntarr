@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
-  import type { SabInstance } from '../lib/sabnzbd';
+  import { isBadLabel, type SabInstance } from '../lib/sabnzbd';
   import SabnzbdQueue from '../components/SabnzbdQueue.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -13,6 +13,7 @@
   import ArrWanted from '../components/ArrWanted.svelte';
   import MediaDiscover from '../components/MediaDiscover.svelte';
   import LidarrDiscover from '../components/LidarrDiscover.svelte';
+  import ArrLookup from '../components/ArrLookup.svelte';
   import ArrQueue from '../components/ArrQueue.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
@@ -26,7 +27,8 @@
   interface Counts { hunted: number; upgraded: number }
   interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
   // STAT-05: live library counts per instance (null where the *arr version has no endpoint for one).
-  interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number }
+  interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number;
+    queue_problem: 'error' | 'warning' | null } // HOME-05
   interface LibStats { instance_id: string; counts: LibCounts | null }
   const units: Record<AppName, string> = { sonarr: 'episodes', radarr: 'films', lidarr: 'albums' };
   const libraryItems: Record<AppName, string> = { sonarr: 'shows', radarr: 'movies', lidarr: 'artists' }; // LIB-02/04/06
@@ -88,8 +90,8 @@
     new Date(iso).toDateString() === new Date().toDateString() ? time(iso) : new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   let library = $state<Record<string, LibCounts | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
-  const cardTabs = [['overview', 'Queue'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'],
-    ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01
+  const cardTabs = [['overview', 'Queue'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'], ['search', 'Search'],
+    ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01, FIND-01
   type CardTab = (typeof cardTabs)[number][0];
   // Discover: Radarr, Sonarr (SDISC-01) and Lidarr (LDISC-01)
   const tabsFor = (a: AppName) => (a === 'radarr' || a === 'sonarr' || a === 'lidarr' ? cardTabs : cardTabs.filter(([t]) => t !== 'discover'));
@@ -110,10 +112,14 @@
       .catch(() => {}); // the rows show connection problems already
   }
 
-  function loadSab() {
-    get<SabInstance[]>('/api/sabnzbd/instances')
-      .then((list) => (sabPrimary = list.find((i) => i.primary) ?? null))
-      .catch(() => {}); // the queue card shows its own errors; a failed list just leaves it as it was
+  let sabLabels = $state<string[]>([]); // HOME-05: the labels that stop a download in SABnzbd's queue
+  async function loadSab() {
+    try {
+      sabPrimary = (await get<SabInstance[]>('/api/sabnzbd/instances')).find((i) => i.primary) ?? null;
+      if (!sabPrimary) return;
+      const { labels } = await get<{ labels: string[] | null }>(`/api/sabnzbd/instances/${sabPrimary.id}/queue-labels`);
+      sabLabels = (labels ?? []).filter(isBadLabel);
+    } catch { /* the queue card shows its own errors; a failed read just leaves it as it was */ }
   }
 
   const loadProfilarr = () => get<ProfilarrStatus>('/api/profilarr/status').then((s) => (profilarr = s)).catch(() => {});
@@ -247,7 +253,8 @@
 
   const homeTabs = $derived(cards.flatMap((c): HomeTab<Card>[] => {
     const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : appTitles[c], icon: cardIcons[c] };
-    if (c === 'sabnzbd') return sabPrimary ? [{ ...base, href: sabPrimary.api_url }] : [];
+    if (c === 'sabnzbd') return sabPrimary ? [{ ...base, href: sabPrimary.api_url,
+      problem: sabLabels.length ? { tone: 'bad', text: `Download queue: ${sabLabels.join(', ').toLowerCase()}` } : null }] : [];
     if (c === 'profilarr' || c === 'prowlarr') {
       const s = c === 'profilarr' ? profilarr : prowlarr;
       return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline', href: s.api_url }] : [];
@@ -255,7 +262,9 @@
     const i = primary(c);
     if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
     const [status, tone] = connection(i);
-    return [{ ...base, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
+    const worst = library[i.instance_id]?.queue_problem;
+    const problem = worst ? { tone: worst === 'error' ? 'bad' as const : 'warn' as const, text: `Download queue has ${worst === 'error' ? 'errors' : 'warnings'}` } : null;
+    return [{ ...base, problem, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
   }));
   // the saved tab, or the first while it isn't there (yet)
   const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);
@@ -450,6 +459,10 @@
         {:else if cardTab[app] === 'discover'}
           <div role="tabpanel" id={`${app}-panel-discover`} aria-labelledby={`${app}-tab-discover`}>
             {#key i.instance_id}{#if app === 'lidarr'}<LidarrDiscover instance={i} />{:else}<MediaDiscover {app} instance={i} />{/if}{/key}
+          </div>
+        {:else if cardTab[app] === 'search'}
+          <div role="tabpanel" id={`${app}-panel-search`} aria-labelledby={`${app}-tab-search`}>
+            {#key i.instance_id}<ArrLookup {app} instance={i} />{/key}
           </div>
         {:else if cardTab[app] === 'logs'}
           <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>

@@ -15,6 +15,9 @@ public static class SabnzbdEndpoints
     /// <summary><paramref name="Queue"/> is null when SABnzbd couldn't be read; <paramref name="Error"/> says why. <paramref name="Speeds"/>: SAB-15, oldest first.</summary>
     public sealed record QueueResult(bool Online, string? Error, SabnzbdQueue? Queue, IReadOnlyList<SabnzbdSpeedSample> Speeds);
 
+    /// <summary><paramref name="Labels"/>: each label in the whole queue once; null when SABnzbd couldn't be read.</summary>
+    public sealed record QueueLabelsResult(bool Online, string? Error, List<string>? Labels);
+
     public sealed record StatsResult(bool Online, string? Error, SabnzbdStats? Stats);
 
     public sealed record HistoryResult(bool Online, string? Error, SabnzbdHistoryPage? History);
@@ -116,6 +119,13 @@ public static class SabnzbdEndpoints
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(page ?? 1, HistoryEndpoints.ClampPageSize(pageSize), ct), ct);
             if (!found) return Results.NotFound();
             return Results.Ok(new QueueResult(online, error, value, speeds.Viewed(id, value, db.GeneralSettings.Single().SabnzbdQueueRefresh)));
+        });
+
+        // HOME-05: the labels (SAB-12) anywhere in the queue, not only on the page shown. Not a view of the card, so SAB-15 isn't told.
+        g.MapGet("/instances/{id:guid}/queue-labels", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(1, 0, ct), ct); // limit 0: all of it
+            return found ? Results.Ok(new QueueLabelsResult(online, error, value?.Items.SelectMany(i => i.Labels).Distinct().ToList())) : Results.NotFound();
         });
 
         g.MapGet("/instances/{id:guid}/stats", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>

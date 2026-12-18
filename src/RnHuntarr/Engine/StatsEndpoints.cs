@@ -14,8 +14,9 @@ public sealed record StatsDto(Dictionary<string, AppStatsDto> Apps);
 
 public sealed record StatsResetRequest(string? App, Guid? InstanceId);
 
-/// <summary>STAT-05: counts read live from the *arr; a count is null when this version has no endpoint for it.</summary>
-public sealed record LibraryCountsDto(int? Missing, int? CutoffUnmet, int? Upcoming, int UpcomingDays, int Queue);
+/// <summary>STAT-05: counts read live from the *arr; a count is null when this version has no endpoint for it.
+/// <paramref name="QueueProblem"/> (HOME-05): "error", "warning" or null.</summary>
+public sealed record LibraryCountsDto(int? Missing, int? CutoffUnmet, int? Upcoming, int UpcomingDays, int Queue, string? QueueProblem);
 
 public sealed record LibraryStatsDto(Guid InstanceId, bool Online, string? Error, LibraryCountsDto? Counts);
 
@@ -88,12 +89,29 @@ public static class StatsEndpoints
             var cutoff = Total(client, "wanted/cutoff", ct);
             var upcoming = Count(client, $"calendar?start={now:yyyy-MM-ddTHH:mm:ssZ}&end={now.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}", ct);
             var queue = client.GetQueueSize(ct);
-            await Task.WhenAll(missing, cutoff, upcoming, queue);
-            return new(i.Id, true, null, new(missing.Result, cutoff.Result, upcoming.Result, days, queue.Result));
+            var problem = QueueProblem(client, ct);
+            await Task.WhenAll(missing, cutoff, upcoming, queue, problem);
+            return new(i.Id, true, null, new(missing.Result, cutoff.Result, upcoming.Result, days, queue.Result, problem.Result));
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             return new(i.Id, false, ArrErrors.Describe(e, i.App), null);
+        }
+    }
+
+    /// <summary>HOME-05: the worst state in the whole queue. Items the *arr can't match to its library (unknownErrors, unknownWarnings)
+    /// are left out, as its queue list leaves them out too.</summary>
+    private static async Task<string?> QueueProblem(ArrClient client, CancellationToken ct)
+    {
+        try
+        {
+            var status = await client.Get<JsonElement>("queue/status", ct);
+            bool Is(string name) => status.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+            return Is("errors") ? "error" : Is("warnings") ? "warning" : null;
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
         }
     }
 

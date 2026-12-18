@@ -85,6 +85,10 @@ export interface SabHistoryResult {
   history: { entries: SabHistoryItem[]; total_entries: number; total_pages: number; current_page: number } | null;
 }
 
+/** SAB-12: a label that stops its download, or will fail it. */
+const badLabels = ['ENCRYPTED', 'TOO LARGE', 'INCOMPLETE', 'UNWANTED', 'FILTERED'];
+export const isBadLabel = (l: string) => badLabels.some((b) => l.toUpperCase().startsWith(b));
+
 /** Bytes as e.g. "1.2 GB" (1024-based, as SABnzbd shows them). */
 export function bytes(n: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];

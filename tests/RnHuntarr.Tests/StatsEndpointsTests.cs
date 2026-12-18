@@ -153,6 +153,22 @@ public sealed class StatsEndpointsTests : IAsyncLifetime
         Assert.Contains("http://sonarr:8989/api/v3/calendar?start=2026-12-09T10:40:00Z&end=2026-12-16T10:40:00Z", urls);
     }
 
+    [Theory] // HOME-05
+    [InlineData("""{"errors": true, "warnings": true}""", "error")]
+    [InlineData("""{"errors": false, "warnings": true}""", "warning")]
+    [InlineData("""{"errors": false, "warnings": false, "unknownErrors": true, "unknownWarnings": true}""", null)]
+    [InlineData(null, null)] // no such endpoint
+    public async Task Library_stats_say_when_the_queue_has_a_problem(string? status, string? expected)
+    {
+        await Create("sonarr", new { api_url = "http://sonarr:8989", api_key = Key });
+        _app.Arr.Respond = (path, _) => path != "queue/status" ? Reply(path)
+            : Task.FromResult(status is null ? FakeArr.Status(HttpStatusCode.NotFound) : FakeArr.Json(status));
+
+        var c = Assert.Single((await Json("/api/library-stats")).EnumerateArray()).GetProperty("counts");
+        Assert.Equal(expected, c.GetProperty("queue_problem").GetString());
+        Assert.Equal(7, c.GetProperty("queue").GetInt32());
+    }
+
     [Fact]
     public async Task Library_stats_leave_out_missing_endpoints_and_use_a_longer_window_for_films()
     {

@@ -83,7 +83,7 @@ public sealed partial record DiscoverMovie(int TmdbId, string Title, int Year, s
         m.IsTrending, m.IsPopular, $"https://www.themoviedb.org/movie/{m.TmdbId}", PosterOf(m.Images));
 
     // DISC-04: the TMDB poster ("…/t/p/original/x.jpg") at thumbnail size; only TMDB, the one outside image host the CSP allows.
-    private static string? PosterOf(List<RemoteImage>? images) =>
+    public static string? PosterOf(List<RemoteImage>? images) =>
         images?.FirstOrDefault(i => i.CoverType == "poster")?.RemoteUrl is { } url
             && TmdbImage().Match(url) is { Success: true } m ? $"https://image.tmdb.org/t/p/w92/{m.Groups[1].Value}" : null;
 
@@ -111,6 +111,28 @@ public sealed record DiscoverShow(int TmdbId, string Title, int Year, string? Ov
     string Link, string? Poster);
 public sealed record SeriesDiscover(bool Configured, List<DiscoverShow> Shows, List<RadarrProfile> Profiles, List<string> RootFolders);
 public sealed record ArtistDiscover(List<DiscoverArtist> Artists, List<RadarrProfile> Profiles, List<string> RootFolders);
+
+/// <summary>FIND-01: a hit of Sonarr's, Radarr's or Lidarr's lookup; <paramref name="Id"/> is set when it is in the library already.</summary>
+public sealed record LookupIn(int Id, string? Title, string? ArtistName, int Year, string? Disambiguation, string? Overview, List<string>? Genres,
+    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images);
+/// <summary><paramref name="Key"/> names it when adding: the TVDB, TMDB or MusicBrainz id. <paramref name="Path"/> is its library page, if it has one.</summary>
+public sealed record LookupResult(string Key, string Title, int? Year, string? Comment, string? Overview, List<string> Genres, string Link,
+    string? Poster, string? Path)
+{
+    /// <summary>Null without an id to add it by.</summary>
+    public static LookupResult? From(LookupIn r, Instance i)
+    {
+        var (key, link, poster) = i.App switch
+        {
+            ArrApp.Sonarr => (r.TvdbId > 0 ? $"{r.TvdbId}" : null, $"https://thetvdb.com/dereferrer/series/{r.TvdbId}", $"/api/instances/{i.Id}/series-lookup/{r.TvdbId}/image"),
+            ArrApp.Radarr => (r.TmdbId > 0 ? $"{r.TmdbId}" : null, $"https://www.themoviedb.org/movie/{r.TmdbId}", DiscoverMovie.PosterOf(r.Images)),
+            _ => (Guid.TryParse(r.ForeignArtistId, out var mbid) ? $"{mbid}" : null, $"https://musicbrainz.org/artist/{mbid}", $"/api/instances/{i.Id}/artist-discover/{mbid}/image"),
+        };
+        return key is null ? null : new(key, r.Title ?? r.ArtistName ?? "", r.Year > 0 ? r.Year : null, r.Disambiguation is { Length: > 0 } c ? c : null,
+            r.Overview, r.Genres ?? [], link, poster, r.Id > 0 ? $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}/{r.Id}" : null);
+    }
+}
+public sealed record Lookup(List<LookupResult> Results, List<RadarrProfile> Profiles, List<string> RootFolders);
 
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
@@ -723,14 +745,7 @@ public static partial class LibraryEndpoints
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
                 var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var file = await covers.Get(id, $"discover/{mbid}.jpg", async () =>
-                {
-                    var url = (await LookUpArtist(client, mbid, ct))?["images"].Deserialize<List<RemoteImage>>(JsonSerializerOptions.Web)
-                        ?.FirstOrDefault(i => i.CoverType == "poster")?.RemoteUrl;
-                    return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-                        ? await GetRemoteImage(http, uri, general, clock, ct) : ([], null);
-                }, ct);
-                return file is { } f ? Results.File(f.Bytes, f.ContentType) : Results.NotFound();
+                return await RemotePoster(covers, id, $"discover/{mbid}.jpg", () => LookUpArtist(client, mbid, ct), http, general, clock, ct);
             }, cache: true));
 
         // LDISC-02: adds a discovered artist to Lidarr with the chosen quality profile, the root folder's default metadata
@@ -805,26 +820,44 @@ public static partial class LibraryEndpoints
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
             return With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
-                var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
-                var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
-                if (folder is null)
-                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Sonarr's root folders."] });
-                var (show, _, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
-                if (error is not null) return error;
-                show!["qualityProfileId"] = body.QualityProfileId;
-                show["rootFolderPath"] = folder;
-                show["monitored"] = true;
-                show["seasonFolder"] = true;
-                show["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
-                try { await client.Post("series", show, ct); }
-                finally
-                {
-                    await cache.Invalidate(id, "series", "discover"); // CACHE-04
-                    await cache.InvalidatePrefix(id, "calendar/");
-                }
-                return Results.NoContent();
+                return await AddShow(client, id, body, cache, () => LookUpShow(client, db, http, clock, tmdbId, ct), ct);
             });
         });
+
+        // FIND-01: the *arr's own search for a new artist, show or movie by name, with what adding one needs. Its lookup fills in
+        // the id of what it already has.
+        app.MapGet("/api/instances/{id:guid}/lookup", (Guid id, string? term, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        {
+            term = term?.Trim();
+            if (term is not { Length: > 0 and <= 200 })
+                return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["term"] = ["Enter a name of up to 200 characters."] }));
+            return With(null, id, db, arr, ct, async (client, instance) =>
+            {
+                var kind = instance.App switch { ArrApp.Sonarr => "series", ArrApp.Radarr => "movie", _ => "artist" };
+                var found = client.Get<List<LookupIn>>($"{kind}/lookup?term={Uri.EscapeDataString(term)}", ct);
+                var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
+                var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+                await Task.WhenAll(found, profiles, folders);
+                return Results.Ok(new Lookup(found.Result.Select(r => LookupResult.From(r, instance)).OfType<LookupResult>().DistinctBy(r => r.Key).ToList(),
+                    profiles.Result, folders.Result.Select(f => f.Path).ToList()));
+            });
+        });
+
+        // FIND-02: as SDISC-02 and LDISC-04, for a show known by its TVDB id, so no TMDB key is needed. Artists and movies use
+        // the Discover routes, which take the ids a lookup gives.
+        app.MapPost("/api/instances/{id:guid}/series-lookup/{tvdbId:int}/add", (Guid id, int tvdbId, DiscoverAdd body, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+            body.QualityProfileId is not > 0
+                ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }))
+                : With(ArrApp.Sonarr, id, db, arr, ct, (client, _) => AddShow(client, id, body, cache, () => LookUpTvdbShow(client, tvdbId, ct), ct)));
+
+        app.MapGet("/api/instances/{id:guid}/series-lookup/{tvdbId:int}/image", (Guid id, int tvdbId, HuntarrDb db, ArrClientFactory arr,
+                CoverCache covers, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                return await RemotePoster(covers, id, $"lookup/{tvdbId}.jpg", async () => (await LookUpTvdbShow(client, tvdbId, ct)).Show, http, general, clock, ct);
+            }, cache: true));
 
         // SDISC-03: ignores a discovered show: a Sonarr import list exclusion, so Discover and the import lists skip it.
         app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
@@ -962,6 +995,20 @@ public static partial class LibraryEndpoints
         return new SeriesDiscover(true, found, profiles.Result, paths);
     }
 
+    /// <summary>LDISC-04, FIND-02: the poster a lookup names, through the cover cache.</summary>
+    private static async Task<IResult> RemotePoster(CoverCache covers, Guid id, string key, Func<Task<JsonObject?>> lookUp, IHttpClientFactory http,
+        GeneralSettings general, TimeProvider clock, CancellationToken ct)
+    {
+        var file = await covers.Get(id, key, async () =>
+        {
+            var url = (await lookUp())?["images"].Deserialize<List<RemoteImage>>(JsonSerializerOptions.Web)
+                ?.FirstOrDefault(i => i.CoverType == "poster")?.RemoteUrl;
+            return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                ? await GetRemoteImage(http, uri, general, clock, ct) : ([], null);
+        }, ct);
+        return file is { } f ? Results.File(f.Bytes, f.ContentType) : Results.NotFound();
+    }
+
     /// <summary>LDISC-04: an image from the web, without the *arr's API key; at most 10 MB.</summary>
     private static async Task<(byte[] Bytes, string? ContentType)> GetRemoteImage(IHttpClientFactory factory, Uri url, GeneralSettings general,
         TimeProvider clock, CancellationToken ct)
@@ -1045,11 +1092,40 @@ public static partial class LibraryEndpoints
         }
         if (tvdbId is not { } tvdb)
             return (null, 0, Results.Json(new { error = "TMDB has no TVDB id for this show, so Sonarr can't add it." }, statusCode: StatusCodes.Status404NotFound));
+        return await LookUpTvdbShow(client, tvdb, ct);
+    }
+
+    private static async Task<(JsonObject? Show, int TvdbId, IResult? Error)> LookUpTvdbShow(ArrClient client, int tvdb, CancellationToken ct)
+    {
         var show = (await client.Get<List<JsonObject>>($"series/lookup?term=tvdb:{tvdb}", ct))
             .FirstOrDefault(s => s["tvdbId"]?.GetValue<int>() == tvdb);
         return show is null
             ? (null, 0, Results.Json(new { error = "Sonarr doesn't know this show." }, statusCode: StatusCodes.Status404NotFound))
             : (show, tvdb, null);
+    }
+
+    /// <summary>SDISC-02, FIND-02: adds the looked-up show with the chosen profile and folder, and searches for its episodes.</summary>
+    private static async Task<IResult> AddShow(ArrClient client, Guid id, DiscoverAdd body, ArrCache cache,
+        Func<Task<(JsonObject? Show, int TvdbId, IResult? Error)>> lookUp, CancellationToken ct)
+    {
+        var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+        var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
+        if (folder is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Sonarr's root folders."] });
+        var (show, _, error) = await lookUp();
+        if (error is not null) return error;
+        show!["qualityProfileId"] = body.QualityProfileId;
+        show["rootFolderPath"] = folder;
+        show["monitored"] = true;
+        show["seasonFolder"] = true;
+        show["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
+        try { await client.Post("series", show, ct); }
+        finally
+        {
+            await cache.Invalidate(id, "series", "discover"); // CACHE-04
+            await cache.InvalidatePrefix(id, "calendar/");
+        }
+        return Results.NoContent();
     }
 
     /// <summary>LDISC-02/03: Lidarr's metadata for a MusicBrainz artist id, or null when it has none.</summary>

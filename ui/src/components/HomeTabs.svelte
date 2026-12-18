@@ -4,19 +4,20 @@
     tone?: 'good' | 'warn' | 'bad' | 'muted' | null; status?: string; // the dot, and what it means
     library?: string | null; // the app's media browser in RnHuntarr, opened from the tile's corner
     dim?: boolean; // not configured
+    problem?: { tone: 'warn' | 'bad'; text: string } | null; // HOME-05: its download queue needs a look
     href?: string | null; // HOME-04: the app's own web page, opened in a new tab from the tile's corner
   }
 </script>
 
 <script lang="ts" generics="T extends string">
   import { tip } from '../lib/tooltip';
-  import { open, library } from '../lib/icons';
+  import { open, library, warning } from '../lib/icons';
   // HOME-03: Home's app tabs, as tiles (WAI-ARIA tabs: arrow keys move between them). Each shows the app's icon and name, a
   // status dot, and corner links to its media browser and its own web page. Panels use id `home-panel-{id}`.
   let { tabs, active = $bindable() }: { tabs: HomeTab<T>[]; active: T } = $props();
 
   // what the tile says, read out as its name
-  const spoken = (t: HomeTab<T>) => [t.label, t.status].filter(Boolean).join(', ');
+  const spoken = (t: HomeTab<T>) => [t.label, t.status, t.problem?.text].filter(Boolean).join(', ');
 
   function key(e: KeyboardEvent) {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -38,6 +39,7 @@
         {#if t.tone}<span class="dot {t.tone}" title={t.status}></span>{/if}
       </span>
       <span class="name">{t.label}</span>
+      {#if t.problem}<span class="icon problem {t.problem.tone}" title={t.problem.text} style:mask-image={`url("${warning}")`}></span>{/if}
     </button>
     <!-- outside the tab button: a link can't sit inside a button -->
     <span class="corner">
@@ -80,6 +82,8 @@
   @media not ((hover: none) and (pointer: coarse)) { .open:hover { color: var(--accent); background: var(--hover); } }
   .icon { flex: none; width: 1.25rem; height: 1.25rem; background: currentColor; mask: no-repeat center / contain; }
   [aria-selected='true'] .icon { background: var(--accent); }
+  .icon.problem { width: 1rem; height: 1rem; background: var(--warning); }
+  .icon.problem.bad { background: var(--error); }
   .name { font-weight: 600; min-width: 2.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the status dot sits on the icon's corner, so one line holds the name */
   .glyph { position: relative; flex: none; display: grid; }

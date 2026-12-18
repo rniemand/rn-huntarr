@@ -68,3 +68,4 @@ export { default as grip } from 'bootstrap-icons/icons/grip-vertical.svg?url';
 export { default as volume } from 'bootstrap-icons/icons/volume-up-fill.svg?url';
 export { default as volumeMute } from 'bootstrap-icons/icons/volume-mute-fill.svg?url';
 export { default as minimise } from 'bootstrap-icons/icons/chevron-down.svg?url';
+export { default as warning } from 'bootstrap-icons/icons/exclamation-triangle-fill.svg?url';

@@ -82,6 +82,7 @@ public sealed class SonarrCacheTests : IAsyncLifetime
         { "DELETE", "episodes/1/file", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "DELETE", "series/2", ["series", "series/2", "episodes/2", "discover", "calendar/x"] },
         { "POST", "series-discover/1/add", ["series", "discover", "calendar/x"] },
+        { "POST", "series-lookup/500/add", ["series", "discover", "calendar/x"] },
         { "POST", "series-discover/1/ignore", ["discover"] },
         { "POST", "upgrades/1/ignore", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "POST", "missing/1/ignore", ["series", "series/1", "episodes/1", "calendar/x"] },
