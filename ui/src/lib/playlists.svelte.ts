@@ -11,6 +11,14 @@ export const loadPlaylists = () => get<Playlist[]>('/api/saved-queues')
   .then((list) => { playlists.list = list; playlists.error = ''; })
   .catch((e) => { playlists.error = message(e); });
 
+/** QUEUE-07: the My Songs list last open (/liked, /disliked, /queues or /queues/{id}), kept in this browser: the sidebar's My Songs opens it. */
+const lastKey = 'rn-huntarr.my-songs';
+export const mySongs = $state({ path: localStorage.getItem(lastKey) ?? '/liked' });
+export function rememberMySongs(path: string) {
+  mySongs.path = path;
+  localStorage.setItem(lastKey, path);
+}
+
 export const songCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'song' : 'songs'}`;
 
 /** QUEUE-03: adds songs to the end of a playlist (ones it has already are skipped); says what happened. */

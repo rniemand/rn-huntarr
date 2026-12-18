@@ -9,7 +9,8 @@ export const leaving = $state<{ go: (() => void) | null }>({ go: null });
 
 /** `force` skips the unsaved-changes question (used for auth redirects). */
 export function navigate(path: string, replace = false, force = false) {
-  if (path === route.path) return;
+  const page = path.split('#')[0]; // a #fragment stays in the address (a page may read it) but isn't part of the route
+  if (page === route.path) return;
   if (force) clearAll();
   else if (anyDirty()) {
     leaving.go = () => navigate(path, replace, true);
@@ -17,7 +18,7 @@ export function navigate(path: string, replace = false, force = false) {
   }
   if (replace) history.replaceState(null, '', path);
   else history.pushState(null, '', path);
-  route.path = path;
+  route.path = page;
   window.scrollTo(0, 0);
 }
 

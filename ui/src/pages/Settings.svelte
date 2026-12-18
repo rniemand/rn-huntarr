@@ -127,7 +127,8 @@
   type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'notifications' | 'security' | 'advanced';
   const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'],
     ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
-  let tab = $state<Tab>('general');
+  // ENC-22: /settings#encoding (or any tab's id) opens that tab
+  let tab = $state<Tab>(tabs.find(([id]) => id === location.hash.slice(1))?.[0] ?? 'general');
   const tabOf: Record<string, Tab> = Object.fromEntries([
     ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
     ['tmdb_api_key', 'discover'],
@@ -327,6 +328,13 @@
 
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   const fieldErrors = $derived({ ...local, ...errors });
+  // ENC-23: the Encoding tab's sub-tabs, one per app plus what Sonarr and Radarr share; a sub-tab with an error is marked.
+  type EncTab = 'lidarr' | 'sonarr' | 'radarr' | 'video';
+  const encTabs = [['lidarr', 'Lidarr · music'], ['sonarr', 'Sonarr · TV'], ['radarr', 'Radarr · movies'], ['video', 'Shared video']] as const;
+  let encTab = $state<EncTab>('lidarr');
+  const encTabOf = (k: string): EncTab | null => tabOf[k] !== 'encoding' ? null
+    : k.startsWith('encoding_') ? 'lidarr' : k.endsWith('_sonarr') ? 'sonarr' : k.endsWith('_radarr') ? 'radarr' : 'video';
+  const encFlagged = $derived([...new Set(Object.keys(fieldErrors).map(encTabOf).filter((t) => t !== null))]);
   const flagged = $derived([...new Set(Object.keys(fieldErrors).map((k) => tabOf[k]).filter(Boolean))]);
 </script>
 
@@ -405,8 +413,9 @@
     </div>
 
     <div class="panel" role="tabpanel" id="panel-encoding" aria-labelledby="tab-encoding" hidden={tab !== 'encoding'}>
-    <!-- Settings → Encoding: one section per app, then what Sonarr and Radarr share. -->
-    <fieldset class="card">
+    <!-- Settings → Encoding: one sub-tab per app, then what Sonarr and Radarr share (ENC-23); hidden, not removed, so Save keeps every field. -->
+    <div class="card app-card tab-card"><Tabs tabs={encTabs} bind:active={encTab} label="Encoding" prefix="enc-settings-" flagged={encFlagged} /></div>
+    <div role="tabpanel" id="enc-settings-panel-lidarr" aria-labelledby="enc-settings-tab-lidarr" hidden={encTab !== 'lidarr'}><fieldset class="card">
       <legend>Lidarr · music</legend>
       <p class="muted small">Re-encode Lidarr track files to another format with ffmpeg. RnHuntarr must see your music folder
         <strong>read-write</strong>, at the same path Lidarr uses. Once a file is encoded, Lidarr rescans its folder to pick it up.</p>
@@ -430,18 +439,18 @@
       {/if}
       <p class="muted small">Without backups the original is deleted once its encoded file is in place. Backups are kept until you restore
         or delete them yourself.</p>
-    </fieldset>
-    <fieldset class="card">
+    </fieldset></div>
+    <div role="tabpanel" id="enc-settings-panel-sonarr" aria-labelledby="enc-settings-tab-sonarr" hidden={encTab !== 'sonarr'}><fieldset class="card">
       <legend>Sonarr · TV</legend>
       <p class="muted small">Encode Sonarr episodes with HandBrake to the video folder's <code>tv</code> folder. The originals are only read.</p>
       <SearchFields fields={sonarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
-    </fieldset>
-    <fieldset class="card">
+    </fieldset></div>
+    <div role="tabpanel" id="enc-settings-panel-radarr" aria-labelledby="enc-settings-tab-radarr" hidden={encTab !== 'radarr'}><fieldset class="card">
       <legend>Radarr · movies</legend>
       <p class="muted small">Encode Radarr movies with HandBrake to the video folder's <code>movies</code> folder. The originals are only read.</p>
       <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
-    </fieldset>
-    <fieldset class="card">
+    </fieldset></div>
+    <div role="tabpanel" id="enc-settings-panel-video" aria-labelledby="enc-settings-tab-video" hidden={encTab !== 'video'}><fieldset class="card">
       <legend>Sonarr and Radarr · shared</legend>
       <p class="muted small">How HandBrake encodes for both, and where the copies go. Each copy keeps its file's place below its show or movie folder.</p>
       {#if encodingStatus && !encodingStatus.hand_brake}
@@ -473,7 +482,7 @@
         </ul>
       {/if}
       {#if leftoverNote}<p class="small" class:error={!leftoverNote.ok} class:ok={leftoverNote.ok} role="status">{leftoverNote.text}</p>{/if}
-    </fieldset>
+    </fieldset></div>
     </div>
 
     <div class="panel" role="tabpanel" id="panel-state" aria-labelledby="tab-state" hidden={tab !== 'state'}>
@@ -574,5 +583,6 @@
   .leftovers { max-height: 14rem; overflow: auto; padding-left: 1.2rem; word-break: break-all; }
   .settings { gap: 1rem; max-width: 60rem; }
   .panel:not([hidden]) { display: grid; gap: 1rem; }
+  .tab-card { margin-bottom: 0; }
   .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom)); /* MOB-20 */ border-top: 1px solid var(--border); }
 </style>

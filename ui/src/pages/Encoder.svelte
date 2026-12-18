@@ -139,7 +139,10 @@
   {/if}
 {/snippet}
 
-<h1>Encoder</h1>
+<div class="page-head">
+  <h1>Encoder</h1>
+  <span class="tools"><IconButton plain icon={icons.settings} text="Encoding settings" label="Open the encoding settings" href="/settings#encoding" sameTab /></span><!-- ENC-22 -->
+</div>
 
 {#if error && !queue}
   <p class="error">{error}</p>
@@ -147,7 +150,7 @@
   <p class="muted">Loading…</p>
 {:else}
   {#if !queue.enabled && !queue.sonarr && !queue.radarr}
-    <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings">Settings → Encoding</a>.</p>
+    <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
   {/if}
   <Tabs {tabs} bind:active={tab} label="Encoder" prefix="enc-" counts={{ queue: total, history: queue.finished }} />
   {#if note}<p class="small" class:error={!note.ok} class:ok={note.ok} role="status">{note.text}</p>{/if}

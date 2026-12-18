@@ -6,6 +6,7 @@
   import { player, current, playNow, enqueue, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
+  import { ratingOf } from '../lib/ratings.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
   // LIKE-02: the Liked songs playlist, newest like first. Songs whose track has no file (or whose Lidarr didn't answer) are
@@ -24,7 +25,13 @@
     })
     .catch((e) => (error = message(e)));
 
-  const playable = $derived((songs ?? []).filter((s) => s.song.track_file_id > 0).map((s) => s.item));
+  // RATE-01: the Rating heading sorts: best rated first, then lowest first, then newest like first again (unrated count as 0).
+  let byRating = $state<'descending' | 'ascending' | null>(null);
+  const sortRating = () => (byRating = byRating === null ? 'descending' : byRating === 'descending' ? 'ascending' : null);
+  const shown = $derived(byRating === null ? (songs ?? [])
+    : [...(songs ?? [])].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
+
+  const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {
     if (playingHere(item)) player.paused = !player.paused;
@@ -67,9 +74,9 @@
     </div>
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Liked</th></tr></thead>
+        <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Liked</th></tr></thead>
         <tbody>
-          {#each songs as { song, item } (`${song.instance_id}:${song.track_id}`)}
+          {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
             <tr class:current={here} class:gone={song.track_file_id === 0}>
@@ -102,4 +109,7 @@
   .spacer { display: inline-block; width: 1.6rem; }
   tr.current td { font-weight: 600; }
   tr.gone td { color: var(--muted); }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
 </style>

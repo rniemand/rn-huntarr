@@ -3,6 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
+  import { mySongs } from './lib/playlists.svelte';
   import { session, logout } from './lib/session.svelte';
   import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
@@ -69,7 +70,7 @@
   $effect(() => healthPoll.start());
 
   const links = $derived([
-    ['/liked', 'My Songs', playlist], // LIKE-04: liked, disliked, playlists
+    [mySongs.path, 'My Songs', playlist], // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
@@ -145,7 +146,7 @@
       </div>
     {/if}
     {#each links as [href, label, icon] (href)}
-      <a class="item" {href} class:active={route.path === href || (href === '/liked' && /^\/(disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mySongs.path && /^\/(liked|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
       <LoadWidget /><!-- SYS-01 -->

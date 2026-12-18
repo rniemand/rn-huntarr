@@ -4,7 +4,7 @@
   import { navigate } from '../lib/router.svelte';
   import { player, playNow, enqueue } from '../lib/player.svelte';
   import { toItem, toSaved, fresh, type SavedTrack } from '../lib/savedTracks';
-  import { playlists, loadPlaylists, addToPlaylist, songCount, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
+  import { playlists, loadPlaylists, addToPlaylist, songCount, rememberMySongs, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
@@ -17,6 +17,9 @@
   const playlistId = $derived(Number(path.match(/^\/queues\/(\d+)$/)?.[1] ?? 0));
 
   loadPlaylists();
+  $effect(() => rememberMySongs(path)); // QUEUE-07
+  // QUEUE-07: a remembered playlist that's gone (deleted elsewhere) falls back to the list
+  $effect(() => { if (playlistId && playlists.list && !playlists.list.some((p) => p.id === playlistId)) navigate('/queues'); });
   let note = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
   async function run(action: () => Promise<string>) {
