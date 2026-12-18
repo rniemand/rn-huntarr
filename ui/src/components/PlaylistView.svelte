@@ -9,6 +9,7 @@
   import { songCount, SONG_DRAG } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
+  import RatingStars from './RatingStars.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import SongSearch from './SongSearch.svelte';
@@ -185,7 +186,7 @@
           {#each [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']] as const as [c, label] (c)}
             <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
           {/each}
-          <th aria-label="Actions"></th>
+          <th>Rating</th><th aria-label="Actions"></th>
         </tr>
       </thead>
       <tbody>
@@ -211,6 +212,7 @@
             <td><a href={albumUrl}>{s.title || 'Track'}</a>{#if s.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
             <td><a href={`/lidarr/${s.instance_id}/${s.artist_id}`}>{s.artist}</a></td>
             <td><a href={albumUrl}>{s.album}</a></td>
+            <td class="rate"><RatingStars item={toItem(s)} onerror={(text) => (note = { ok: false, text })} /></td><!-- RATE-01 -->
             <td class="row-actions">
               <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
               <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
@@ -218,7 +220,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan={art ? 7 : 6} class="muted">{rows.length ? 'No songs match the search.' : 'No songs yet. Use Add song, add them from an album page, or drag them here from another playlist.'}</td></tr>
+          <tr><td colspan={art ? 8 : 7} class="muted">{rows.length ? 'No songs match the search.' : 'No songs yet. Use Add song, add them from an album page, or drag them here from another playlist.'}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -260,6 +262,7 @@
   .art { width: 1%; padding-block: 0.2rem; }
   .art img { display: block; width: 2.5rem; height: 2.5rem; object-fit: cover; border-radius: var(--radius-sm); }
   .row-actions { white-space: nowrap; text-align: right; width: 1%; }
+  .rate { white-space: nowrap; width: 1%; }
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
   th[aria-sort='ascending'] button::after { content: ' ▲'; }
   th[aria-sort='descending'] button::after { content: ' ▼'; }

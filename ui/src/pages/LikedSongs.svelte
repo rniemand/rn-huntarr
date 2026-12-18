@@ -5,6 +5,7 @@
   import * as icons from '../lib/icons';
   import { player, current, playNow, enqueue, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
+  import RatingStars from '../components/RatingStars.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
   // LIKE-02: the Liked songs playlist, newest like first. Songs whose track has no file (or whose Lidarr didn't answer) are
@@ -66,7 +67,7 @@
     </div>
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Liked</th></tr></thead>
+        <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Liked</th></tr></thead>
         <tbody>
           {#each songs as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
@@ -85,6 +86,7 @@
               <td>{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
               <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
               <td><a href={item.albumUrl}>{song.album}</a></td>
+              <td class="rate"><RatingStars {item} onerror={(text) => (note = { ok: false, text })} /></td><!-- RATE-01 -->
               <td class="muted">{date(song.liked_at)}</td>
             </tr>
           {/each}
@@ -95,7 +97,7 @@
 {/if}
 
 <style>
-  .play { width: 1%; white-space: nowrap; }
+  .play, .rate { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 1.6rem; }
   tr.current td { font-weight: 600; }
