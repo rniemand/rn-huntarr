@@ -510,6 +510,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-16** (at the user's request) On desktop the sidebar's Apps heading folds the app links away and back (a chevron shows which); the choice is remembered in this browser. Folded, the app page you're on still shows. The phone menu always lists the apps.
 - **UI-17** (at the user's request) Every paged table (History, a Home card's history, SABnzbd history, Wanted, Discover) has First beside Previous, to jump back to page 1; it's disabled on page 1.
 - **UI-18** (at the user's request) In the sidebar, Sonarr, Radarr and Lidarr each have a media browser icon at the right edge of their row, in line with the Sign out button, that opens the library of the app's primary instance (HOME-01). An app with no instance has none.
+- **UI-19** (at the user's request) On desktop, while the Apps group is folded (UI-16), a line of icons in its place opens the Lidarr, Radarr and Sonarr media browsers (the same targets as UI-18). An app with no instance has none.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 

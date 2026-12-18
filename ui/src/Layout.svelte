@@ -136,6 +136,15 @@
         </div>
       {/if}
     {/each}
+    <!-- UI-19: with the apps folded away, their media browsers stay one click away -->
+    {#if !narrow.current && appsCollapsed && Object.keys(libraries).length}
+      <div class="lib-row">
+        {#each [['Lidarr', music], ['Radarr', film], ['Sonarr', tv]] as [label, icon] (label)}
+          {@const lib = libraries[`/apps/${label.toLowerCase()}`]}
+          {#if lib}<IconButton {icon} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
+        {/each}
+      </div>
+    {/if}
     {#each links as [href, label, icon] (href)}
       <a class="item" {href} class:active={route.path === href || (href === '/liked' && /^\/(disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
