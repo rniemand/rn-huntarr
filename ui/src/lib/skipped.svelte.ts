@@ -29,7 +29,7 @@ export const isAlbumSkipped = (instanceId: string, albumId?: number) => albumId 
 export const isSkipped = (song: Pick<QueueItem, 'instanceId' | 'artistId' | 'albumId'>) =>
   isArtistSkipped(song.instanceId, song.artistId) || isAlbumSkipped(song.instanceId, song.albumId);
 
-/** Skips it, or stops skipping, and says so with an Undo; a failure puts it back and says why. */
+/** Skips it, or stops skipping, and says so with an Undo; a failure puts it back, says why and returns the message. */
 async function toggle<T extends SkippedArtist>(store: Record<string, T>, k: string, url: string, name: string, item: T) {
   const was = store[k];
   if (was) delete store[k];
@@ -42,6 +42,7 @@ async function toggle<T extends SkippedArtist>(store: Record<string, T>, k: stri
     if (was) store[k] = was;
     else delete store[k];
     toast(message(e), false);
+    return message(e);
   }
 }
 

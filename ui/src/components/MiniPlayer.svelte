@@ -18,6 +18,7 @@
   import Lyrics from './Lyrics.svelte';
   import { toSaved } from '../lib/savedTracks';
   import { playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
+  import { isAlbumSkipped, isArtistSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RatingStars from './RatingStars.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
@@ -32,9 +33,9 @@
   const like = () => track && toggleLike(track).catch((e) => (player.error = message(e)));
 
   // PLAY-16: the volume and Add to playlist open small panels over the player, so they take no room until wanted.
-  let pop = $state<'volume' | 'playlist' | null>(null);
+  let pop = $state<'volume' | 'playlist' | 'more' | null>(null);
   let note = $state<{ ok: boolean; text: string } | null>(null);
-  function toggle(which: 'volume' | 'playlist') {
+  function toggle(which: 'volume' | 'playlist' | 'more') {
     pop = pop === which ? null : which;
     note = null;
     if (pop === 'playlist') loadPlaylists();
@@ -50,6 +51,12 @@
     }
   }
 
+  // SKIP-01/02: the ⋮ panel's switches. Their toast shows in the main window, so a failure is said here too.
+  async function skip(change: Promise<string | undefined>) {
+    note = null;
+    const error = await change;
+    if (error) note = { ok: false, text: error };
+  }
 
   // LYR-02: the expander grows the window (browsers allow that only from a click in it) and shows the lyrics under the song.
   const lyrics = $derived(playingLyrics(track));
@@ -73,6 +80,10 @@
   </button>
 {/snippet}
 
+{#snippet skipRow(name: string, kind: string, on: boolean, onclick: () => void)}
+  <li><button type="button" aria-pressed={on} {onclick}><span class="name"><span class="muted">{kind}:</span> {name}</span><span class={on ? 'skipping' : 'muted'}>{on ? 'On' : 'Off'}</span></button></li>
+{/snippet}
+
 {#if track}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
   <main class="mini" class:open onkeydown={(e) => e.key === 'Escape' && (pop = null)}
@@ -84,9 +95,14 @@
       {/if}
     </div>
     <div class="body">
-      <div class="what">
-        <strong title={track.title}>{track.title}</strong>
-        <span class="muted" title={`${track.artist} – ${track.album}`}>{track.artist} – {track.album}</span>
+      <div class="top">
+        <div class="what">
+          <strong title={track.title}>{track.title}</strong>
+          <span class="muted" title={`${track.artist} – ${track.album}`}>{track.artist} – {track.album}</span>
+        </div>
+        {#if track.artistId || track.albumId}
+          {@render button(icons.more, 'Skip the artist or album in Shuffle and continuous play', () => toggle('more'), false, pop === 'more' ? 'toggle active' : 'toggle')}
+        {/if}
       </div>
       <div class="controls">
         {#if track.trackId != null}
@@ -147,6 +163,19 @@
         </ul>
       </div>
     {/if}
+    {#if pop === 'more'}
+      <div class="pop playlists" role="dialog" aria-label="Skip in shuffle">
+        <div class="pop-head">
+          <strong>Skip in shuffle</strong>
+          {@render button(icons.clear, 'Close', () => (pop = null))}
+        </div>
+        {#if note}<p class="error" role="alert">{note.text}</p>{/if}
+        <ul>
+          {#if track.artistId}{@render skipRow(track.artist, 'Artist', isArtistSkipped(track.instanceId, track.artistId), () => skip(toggleArtist(track.instanceId, track.artistId!, track.artist)))}{/if}
+          {#if track.albumId}{@render skipRow(track.album, 'Album', isAlbumSkipped(track.instanceId, track.albumId), () => skip(toggleAlbum(track.instanceId, track.albumId!, track.album, track.artistId ?? 0, track.artist)))}{/if}
+        </ul>
+      </div>
+    {/if}
     {#if open && lyrics.length}<Lyrics lines={lyrics} time={ctl.time} seek={ctl.seek} />{/if}
   </main>
 {:else}
@@ -167,11 +196,14 @@
   /* RATE-01: the rating centred on the cover; unrated, it shows on hover */
   .stars { position: absolute; top: 50%; left: 50%; translate: -50% -50%; }
   .art:hover .stars :global(.rating) { opacity: 1; }
-  .body { flex: 1; min-width: 0; display: grid; gap: 0.35rem; }
-  .what { display: grid; min-width: 0; line-height: 1.3; }
+  .body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+  .top { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
+  .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .skipping { color: var(--accent); }
+  .what { flex: 1; display: grid; min-width: 0; line-height: 1.3; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .what .muted { font-size: 0.8rem; }
-  .controls { display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
+  .controls { display: flex; align-items: center; justify-content: center; gap: 0.1rem; }
   .btn { display: grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; border: none; border-radius: 50%; background: none; color: var(--text); }
   .btn:hover:not(:disabled) { background: var(--hover); }
   .btn:disabled { opacity: 0.35; }
@@ -185,7 +217,10 @@
   .seek span { min-width: 2.2rem; text-align: center; }
   .btn.active { background: var(--hover); }
   /* PLAY-16: panels over the player */
-  .volume-wrap { position: relative; }
+  .volume-wrap { position: relative; flex: 0 1 2rem; min-width: 0; }
+  .volume-wrap > .btn { width: 100%; }
+  .controls > .btn { flex: 0 1 2rem; min-width: 0; } /* they narrow to fit the window, with the lyrics' buttons too */
+  .controls .play, .top > .btn { flex: none; }
   .pop { z-index: 2; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); }
   .pop.volume { position: absolute; top: calc(100% + 0.25rem); right: 0; display: flex; align-items: center; gap: 0.35rem; width: 10rem; padding: 0.25rem 0.5rem; }
   .pop.volume .btn { width: 1.5rem; height: 1.5rem; }
