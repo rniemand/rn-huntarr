@@ -79,6 +79,7 @@ builder.Services.AddSingleton<RnHuntarr.Notify.Notifier>(); // NOTIFY-07
 builder.Services.AddSingleton<RnHuntarr.Notify.NotifyRules>(); // NOTIFY-04/05
 builder.Services.AddHostedService<RnHuntarr.Notify.NotifyWorker>();
 builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
+builder.Services.AddHostedService<RnHuntarr.Arr.SongIndexer>(); // SONG-02
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

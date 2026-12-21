@@ -33,6 +33,7 @@ public class HuntarrDb : DbContext
     public DbSet<TrackLyrics> TrackLyrics => Set<TrackLyrics>();
     public DbSet<TrackRating> TrackRatings => Set<TrackRating>();
     public DbSet<TrackPlay> TrackPlays => Set<TrackPlay>();
+    public DbSet<Song> Songs => Set<Song>();
     public DbSet<UserPref> UserPrefs => Set<UserPref>();
     public DbSet<SavedQueue> SavedQueues => Set<SavedQueue>();
     public DbSet<EncodeJob> EncodeJobs => Set<EncodeJob>();
@@ -64,6 +65,8 @@ public class HuntarrDb : DbContext
         b.Entity<TrackLyrics>().ToTable("track_lyrics").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
         b.Entity<TrackRating>().ToTable("track_ratings").HasIndex(r => new { r.UserId, r.InstanceId, r.TrackId }).IsUnique();
         b.Entity<TrackPlay>().ToTable("track_plays").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId }).IsUnique();
+        b.Entity<Song>().ToTable("songs").HasIndex(s => new { s.InstanceId, s.TrackId }).IsUnique();
+        b.Entity<Song>().HasIndex(s => new { s.InstanceId, s.ArtistId });
         b.Entity<UserPref>(e =>
         {
             e.ToTable("user_prefs");

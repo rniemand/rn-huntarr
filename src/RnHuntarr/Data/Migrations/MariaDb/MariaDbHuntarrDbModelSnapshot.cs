@@ -1186,6 +1186,69 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.Song", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Album")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("album");
+
+                    b.Property<int>("AlbumId")
+                        .HasColumnType("int")
+                        .HasColumnName("album_id");
+
+                    b.Property<string>("Artist")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("artist");
+
+                    b.Property<int>("ArtistId")
+                        .HasColumnType("int")
+                        .HasColumnName("artist_id");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("int")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<string>("Genres")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("genres");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("int")
+                        .HasColumnName("track_id");
+
+                    b.Property<int?>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "ArtistId");
+
+                    b.HasIndex("InstanceId", "TrackId")
+                        .IsUnique();
+
+                    b.ToTable("songs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.TrackLyrics", b =>
                 {
                     b.Property<long>("Id")
