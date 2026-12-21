@@ -19,6 +19,7 @@
   import { toSaved } from '../lib/savedTracks';
   import { playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
   import { isAlbumSkipped, isArtistSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
+  import RadioChoices from './RadioChoices.svelte';
   import RatingStars from './RatingStars.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
@@ -101,7 +102,7 @@
           <span class="muted" title={`${track.artist} – ${track.album}`}>{track.artist} – {track.album}</span>
         </div>
         {#if track.artistId || track.albumId}
-          {@render button(icons.more, 'Skip the artist or album in Shuffle and continuous play', () => toggle('more'), false, pop === 'more' ? 'toggle active' : 'toggle')}
+          {@render button(icons.more, 'Start a radio, or skip the artist or album in shuffle', () => toggle('more'), false, pop === 'more' ? 'toggle active' : 'toggle')}
         {/if}
       </div>
       <div class="controls">
@@ -164,16 +165,20 @@
       </div>
     {/if}
     {#if pop === 'more'}
-      <div class="pop playlists" role="dialog" aria-label="Skip in shuffle">
+      <div class="pop playlists" role="dialog" aria-label="Radio and skipping">
         <div class="pop-head">
-          <strong>Skip in shuffle</strong>
+          <strong>Start a radio</strong>
           {@render button(icons.clear, 'Close', () => (pop = null))}
         </div>
         {#if note}<p class="error" role="alert">{note.text}</p>{/if}
+        <div class="scroll">
+        <RadioChoices {track} onstart={() => (pop = null)} /><!-- PLAY-33 -->
+        <strong class="section">Skip in shuffle</strong>
         <ul>
           {#if track.artistId}{@render skipRow(track.artist, 'Artist', isArtistSkipped(track.instanceId, track.artistId), () => skip(toggleArtist(track.instanceId, track.artistId!, track.artist)))}{/if}
           {#if track.albumId}{@render skipRow(track.album, 'Album', isAlbumSkipped(track.instanceId, track.albumId), () => skip(toggleAlbum(track.instanceId, track.albumId!, track.album, track.artistId ?? 0, track.artist)))}{/if}
         </ul>
+        </div>
       </div>
     {/if}
     {#if open && lyrics.length}<Lyrics lines={lyrics} time={ctl.time} seek={ctl.seek} />{/if}
@@ -226,6 +231,8 @@
   .pop.volume .btn { width: 1.5rem; height: 1.5rem; }
   .playlists { position: fixed; inset: 0.5rem; display: flex; flex-direction: column; padding: 0.5rem; }
   .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem; }
+  .scroll { min-height: 0; overflow: auto; }
+  .section { display: block; margin: 0.5rem 0 0.25rem; }
   .playlists ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
   .playlists li button { display: flex; justify-content: space-between; width: 100%; min-height: 0; padding: 0.35rem 0.5rem; border: none; background: none;
     color: var(--text); text-align: left; }

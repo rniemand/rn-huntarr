@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+// @vitest-environment-options { "url": "http://localhost/" }
+import { beforeEach, expect, test, vi } from 'vitest';
+
+// Newer Node versions have a localStorage of their own, which hides the browser one
+const page = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
+Object.defineProperty(globalThis, 'localStorage', { value: page.localStorage, configurable: true });
+
+const { player, entry, playNow, startRadio } = await import('./player.svelte');
+const { toasts } = await import('./toast.svelte');
+
+const song = (id: number) => entry({ instanceId: 'x', trackFileId: id, trackId: id, artistId: 7, albumId: 1, title: `Song ${id}`, artist: 'Seven', album: '', albumUrl: '', cover: null });
+const radio = { instanceId: 'x', artistId: 7, what: 'songs by Seven' };
+const files = () => player.queue.map((q) => q.trackFileId);
+let found: number[];
+let asked: string;
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (!url.includes('/shuffle')) return Response.json([]);
+    asked = url;
+    return Response.json(found.map((id) => ({ track_id: id, track_file_id: id, title: '', artist_id: 7, artist_name: 'Seven', album_id: 1, album_title: '', album_images: null })));
+  });
+  [player.queue, player.index, player.continuous, player.picked, player.repeat] = [[], 0, null, null, 'off'];
+  toasts.length = 0;
+});
+
+test('a radio keeps the playing song, replaces the rest and goes on; Undo brings it all back', async () => {
+  playNow([song(1), song(2), song(3)], 1);
+  player.repeat = 'one';
+  const playing = player.queue[1].key;
+  found = [4, 2, 5];
+
+  expect(await startRadio(radio, 'Seven')).toBe(true);
+  expect(asked).toContain('artist_id=7');
+  expect(files()).toEqual([2, 4, 5]); // the playing song once
+  expect([player.queue[player.index].key, player.continuous, player.picked, player.repeat]).toEqual([playing, 'x', radio, 'off']);
+
+  toasts.at(-1)!.action!.run();
+  expect(files()).toEqual([1, 2, 3]);
+  expect([player.queue[player.index].key, player.continuous, player.picked, player.repeat]).toEqual([playing, null, null, 'one']);
+});
+
+test('a radio without songs leaves the queue alone', async () => {
+  playNow([song(1), song(2)]);
+  found = [];
+  expect(await startRadio(radio, 'Seven')).toBe(false);
+  expect([files(), player.continuous]).toEqual([[1, 2], null]);
+});

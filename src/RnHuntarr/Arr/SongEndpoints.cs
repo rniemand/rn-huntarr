@@ -26,6 +26,14 @@ public static class SongEndpoints
             return Results.Ok(new SongFilters([.. genres.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)],
                 [.. artists.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)]));
         });
+
+        // PLAY-33: a song's genres, to start a radio from. None when Lidarr has none, or the song isn't recorded yet.
+        app.MapGet("/api/instances/{id:guid}/songs/{trackId:int}/genres", async (Guid id, int trackId, HuntarrDb db, CancellationToken ct) =>
+        {
+            if (!await db.Instances.AnyAsync(i => i.Id == id && i.App == ArrApp.Lidarr && i.DeletedAt == null, ct)) return Results.NotFound();
+            var genres = await db.Songs.Where(s => s.InstanceId == id && s.TrackId == trackId).Select(s => s.Genres).FirstOrDefaultAsync(ct);
+            return Results.Ok((genres ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries));
+        });
     }
 
     /// <summary>

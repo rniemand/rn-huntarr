@@ -81,11 +81,11 @@ function go(index: number, play = true) {
 
 /** QUEUE-13: says the queue went, with an Undo that brings it back as it was, at the same place in the song. */
 function undoable(change: () => void, text: string) {
-  const { index, position, continuous, picked, paused } = player;
+  const { index, position, continuous, picked, paused, repeat } = player;
   const queue = [...player.queue];
   change();
   toast(text, true, { label: 'Undo', run: () => {
-    Object.assign(player, { queue, index, continuous, picked, paused, error: '', ended: false });
+    Object.assign(player, { queue, index, continuous, picked, paused, repeat, error: '', ended: false });
     save(position);
   } });
 }
@@ -246,6 +246,21 @@ async function randomPicked(picked: Picked): Promise<QueueItem[]> {
   return item ? [item] : [];
 }
 const randomFrom = (source: string, picked: Picked | null) => (source === LIKED ? randomLiked() : picked ? randomPicked(picked) : randomTracks(source, 1));
+
+/** PLAY-33: a radio: the song playing stays, random songs like `picked` replace the rest of the queue, and continuous play goes on
+ *  with them. Repeat goes off: it would never get to them, or never past them. False: there are none. */
+export async function startRadio(picked: Picked, name: string): Promise<boolean> {
+  const items = await randomTracks(picked.instanceId, 25, picked);
+  if (!items.length) return false;
+  const playing = current();
+  if (!playing) return true; // the player was closed meanwhile
+  undoable(() => {
+    player.queue = [playing, ...items.filter((i) => i.instanceId !== playing.instanceId || i.trackId !== playing.trackId)];
+    [player.index, player.repeat, player.paused, player.ended, player.error] = [0, 'off', false, false, ''];
+    setContinuous(picked.instanceId, picked);
+  }, `Started ${name} radio.`);
+  return true;
+}
 
 let topping = false;
 export async function topUp() {

@@ -18,6 +18,7 @@
   import { mySongs } from '../lib/playlists.svelte';
   import { mount, unmount, untrack } from 'svelte';
   import MiniPlayer, { miniHeight, type MiniControls } from './MiniPlayer.svelte';
+  import RadioChoices from './RadioChoices.svelte';
   import SongPicker from './SongPicker.svelte';
   import AddToPlaylist from './AddToPlaylist.svelte';
   import { toSaved } from '../lib/savedTracks';
@@ -264,6 +265,7 @@
 
   // QUEUE-10: drag songs in the queue to reorder them.
   let lastPlayed = ''; // UI-40: a song goes into Recently played when it starts, once per queue entry
+  let showRadio = $state(false); // PLAY-33
   let picker = $state<SongPicker>(); // PLAY-30
   let saver = $state<AddToPlaylist>(); // QUEUE-11: save the queue as a playlist (or add it to one) from the queue window
   const savable = $derived(player.queue.map(toSaved).filter((t) => t !== null));
@@ -457,6 +459,7 @@
   {@render queueButton()}
   {@render shuffleButton()}
   <IconButton plain icon={icons.pickSongs} label="Play songs by genre, artist or length" onclick={() => picker?.show()} />
+  <IconButton plain icon={icons.radio} label="Start an artist or genre radio" onclick={() => (showRadio = true)} />
   {@render repeatButton()}
   {@render continuousButton()}
   {@render sleepButton()}
@@ -551,6 +554,7 @@
         <div class="rate">Rating <RatingStars item={track} onerror={(text) => toast(text, false)} /></div><!-- RATE-01 -->
         <hr />
       {/if}
+      {@render moreItem(icons.radio, 'Start a radio…', () => { closeMore(); showRadio = true; })}
       {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
       {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
       {#if track.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
@@ -638,6 +642,13 @@
       {#each shortcuts as [key, what] (key)}<tr><th scope="row"><kbd>{key}</kbd></th><td>{what}</td></tr>{/each}
     </tbody>
   </table>
+</Modal>
+
+<Modal bind:open={showRadio} title="Start a radio">
+  {#if track}
+    <p class="muted small">Random songs, one after another, starting after “{track.title}”. They replace the rest of the queue.</p>
+    <RadioChoices {track} onstart={() => (showRadio = false)} />
+  {/if}
 </Modal>
 
 {#if track}<SongPicker bind:this={picker} id={track.instanceId} button={false} playing={track.artistId ? { id: track.artistId, name: track.artist } : null} />{/if}

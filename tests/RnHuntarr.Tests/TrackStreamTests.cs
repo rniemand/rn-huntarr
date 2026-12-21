@@ -371,6 +371,9 @@ public sealed class TrackStreamTests : IAsyncLifetime
         }
         Assert.Equal("""{"genres":[{"name":"Punk Rock","songs":1},{"name":"Rock","songs":3},{"name":"Trip Hop","songs":1}],"artists":[{"id":8,"name":"Eight","songs":2},{"id":7,"name":"Seven","songs":3}]}""",
             (await Get("song-filters")).ToJsonString());
+        Assert.Equal("[\"Rock\",\"Trip Hop\"]", (await Get("songs/1/genres")).ToJsonString()); // PLAY-33
+        Assert.Equal("[]", (await Get("songs/5/genres")).ToJsonString());
+        Assert.Equal("[]", (await Get("songs/99/genres")).ToJsonString()); // not recorded
 
         // Lidarr knows every track asked for, but track 2's file is gone since it was recorded.
         var lidarr = _app.Arr.Respond;
@@ -406,6 +409,7 @@ public sealed class TrackStreamTests : IAsyncLifetime
         down = true;
         Assert.Equal(HttpStatusCode.BadGateway, (await _http.GetAsync($"/api/instances/{id}/shuffle?genre=Rock")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/song-filters")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("radarr")}/songs/1/genres")).StatusCode);
     }
 
     [Fact] // LIKE-02
