@@ -49,6 +49,22 @@
   // "importBlocked" → "Import blocked"
   const words = (s: string | null) => (s ? s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c) => ` ${c.toLowerCase()}`) : '');
   const tone = (i: Item) => (i.tracked_status === 'error' ? 'bad' : i.tracked_status === 'warning' ? 'warn' : 'muted');
+  // HOME-11: the icon the *arrs' own queue pages show: the shape is the download's stage, the colour whether it needs attention.
+  function look(i: Item): { icon: string; tone: string; label: string } {
+    const downloaded = i.status === 'completed';
+    const failed = i.tracked_status === 'error' || i.status === 'failed' || i.state === 'failedPending' || i.state === 'failed';
+    const warned = i.tracked_status === 'warning' || i.status === 'warning' || i.state === 'importBlocked' || i.state === 'importFailed';
+    const importing = downloaded && (i.state === 'importPending' || i.state === 'importing');
+    const [icon, label] = downloaded ? [icons.saveFile, 'Downloaded']
+      : i.status === 'paused' ? [icons.pause, 'Paused']
+      : i.status === 'queued' ? [icons.queued, 'Queued']
+      : i.status === 'delay' || i.status === 'downloadClientUnavailable' ? [icons.pending, 'Pending']
+      : [icons.downloading, failed ? 'Download failed' : 'Downloading'];
+    const stage = downloaded && i.state && i.state !== 'downloading' ? `${label}: ${words(i.state).toLowerCase()}` : label;
+    return failed ? { icon, tone: 'bad', label: downloaded ? `${stage} (error)` : stage }
+      : warned ? { icon, tone: 'warn', label: `${stage} (warning)` }
+      : { icon, tone: importing ? 'importing' : '', label: stage };
+  }
   const done = (i: Item) => (i.size > 0 ? Math.round(100 * (1 - i.size_left / i.size)) : 0);
 </script>
 
@@ -58,10 +74,12 @@
   <h3 class="small qhead">Download queue</h3>
   <div class="table-wrap aqueue">
     <table class="small stack">
-      <thead><tr><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
       <tbody>
         {#each queue.items as i (i.id)}
+          {@const l = look(i)}
           <tr>
+            <td class="lead"><span class="icon qicon {l.tone}" role="img" aria-label={l.label} title={l.label} style:mask-image={`url("${l.icon}")`}></span></td>
             <td class="primary qtitle">
               {i.title}
               {#each i.messages as m, n (n)}<span class="qmsg" class:error={i.tracked_status === 'error'} class:warn={i.tracked_status === 'warning'}>{m}</span>{/each}
@@ -99,7 +117,12 @@
 <style>
   .qhead { margin: 0.75rem 0 0.25rem; }
   .aqueue { max-height: 18rem; overflow: auto; }
+  .aqueue td { vertical-align: baseline; } /* every column on the title's line, above a stuck item's messages */
   .qtitle { word-break: break-word; }
+  .qicon { vertical-align: middle; }
+  .qicon.importing { color: var(--upgrade); }
+  .qicon.warn { color: var(--warning); }
+  .qicon.bad { color: var(--error); }
   .qmsg { display: block; font-weight: normal; color: var(--muted); }
   .qmsg.warn { color: var(--warning); }
 </style>

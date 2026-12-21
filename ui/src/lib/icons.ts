@@ -83,3 +83,6 @@ export { default as speed } from 'bootstrap-icons/icons/speedometer2.svg?url';
 export { default as more } from 'bootstrap-icons/icons/three-dots-vertical.svg?url';
 export { default as nowPlaying } from 'bootstrap-icons/icons/soundwave.svg?url';
 export { default as themeSystem } from 'bootstrap-icons/icons/circle-half.svg?url';
+export { default as downloading } from 'bootstrap-icons/icons/cloud-arrow-down-fill.svg?url'; // HOME-11: the *arr queue's status icons
+export { default as queued } from 'bootstrap-icons/icons/cloud-fill.svg?url';
+export { default as pending } from 'bootstrap-icons/icons/clock-fill.svg?url';
