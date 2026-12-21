@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get, message } from '../lib/api';
-  import { enqueue, playNow, randomTracks, type SongFilter } from '../lib/player.svelte';
+  import { enqueue, player, playNow, randomTracks, save, setContinuous, type Picked } from '../lib/player.svelte';
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
 
@@ -16,6 +16,7 @@
   let artistId = $state(0);
   let minutes = $state<number | null>(null);
   let count = $state<number | null>(25);
+  let keep = $state(false); // PLAY-31: turn continuous play on, for songs like these
   let error = $state('');
   let busy = $state(false);
 
@@ -36,14 +37,24 @@
     busy = true;
     error = '';
     try {
-      const filter: SongFilter = { genre, artistId, maxSeconds: minutes ? Math.round(minutes * 60) : 0 };
-      const songs = await randomTracks(id, count || 25, filter);
+      const artist = filters?.artists.find((a) => a.id === artistId)?.name;
+      const picked: Picked | null = !genre && !artist && !minutes ? null : { instanceId: id, genre, artistId, maxSeconds: minutes ? Math.round(minutes * 60) : 0,
+        what: `${genre ? `${genre} ` : ''}songs${artist ? ` by ${artist}` : ''}${minutes ? ` under ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : ''}` };
+      const songs = await randomTracks(id, count || 25, picked ?? {});
       if (!songs.length) return void (error = 'No downloaded songs match. Try another genre or artist, or a longer length.');
       open = false;
       if (add) {
         enqueue(songs);
         toast(`Added ${songs.length} ${songs.length === 1 ? 'song' : 'songs'} to the queue.`);
-      } else playNow(songs);
+        if (keep && !player.continuous) setContinuous(id, picked);
+      } else {
+        playNow(songs);
+        if (keep || player.continuous) setContinuous(id, picked);
+        else {
+          player.picked = picked; // for continuous play, if it's turned on while these play
+          save();
+        }
+      }
     } catch (e) {
       error = message(e);
     } finally {
@@ -78,6 +89,11 @@
         <label>Shorter than (minutes)<input type="number" min="0.5" max="600" step="0.5" placeholder="Any length" bind:value={minutes} /></label>
         <label>How many songs<input type="number" min="1" max="200" required bind:value={count} /></label>
       </div>
+      {#if player.continuous}
+        <p class="muted small">Continuous play is on: with Play, it goes on with songs like these.</p>
+      {:else}
+        <label class="check"><input type="checkbox" bind:checked={keep} /> Keep playing songs like these when the queue runs out</label>
+      {/if}
       <p class="muted small">Songs come in a random order, without the ones you disliked.</p>
       {#if error}<p class="error small" role="alert">{error}</p>{/if}
       <div class="actions">

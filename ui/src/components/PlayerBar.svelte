@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, moveTo, upNext, restore, clearQueue, finished, topUp, setContinuous, startContinuous, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, save, next, previous, playAt, remove, move, moveTo, upNext, restore, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -200,9 +200,9 @@
     if (!player.paused) player.ended = false; // playing again
   });
   // PLAY-20: after the last song, keep the music going with continuous play.
-  async function keepPlaying(source: string) {
+  async function keepPlaying(source: string, picked: Picked | null = null) {
     try {
-      if (!(await startContinuous(source))) toast('No downloaded songs to play.', false);
+      if (!(await startContinuous(source, picked))) toast('No downloaded songs to play.', false);
     } catch (e) {
       toast(message(e), false);
     }
@@ -386,6 +386,7 @@
 {#snippet endPrompt()}
   {#if player.ended}
     <p class="ended small" role="status">End of the queue. Keep playing:
+      {#if pickedFor(track!.instanceId)}<button type="button" class="link" onclick={() => keepPlaying(track!.instanceId, player.picked)}>random {player.picked!.what}</button> ·{/if}
       <button type="button" class="link" onclick={() => keepPlaying(LIKED)}>random liked songs</button> ·
       <button type="button" class="link" onclick={() => keepPlaying(track!.instanceId)}>random from the library</button>
     </p>
@@ -411,7 +412,8 @@
   </span>
   <span class:on={player.continuous}>
     <IconButton plain icon={icons.continuous}
-      label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked ' : ''}songs keep playing. Turn it off` : 'Continuous play: keep playing random songs when the queue runs out'}
+      label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked songs' : pickedFor(player.continuous)?.what ?? 'songs'} keep playing. Turn it off`
+        : `Continuous play: keep playing random ${pickedFor(track!.instanceId)?.what ?? 'songs'} when the queue runs out`}
       onclick={() => setContinuous(player.continuous ? null : track!.instanceId)} />
   </span>
   <span class:on={sleep !== null}>

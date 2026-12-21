@@ -18,6 +18,11 @@ export interface QueueItem {
   cover: string | null;
 }
 
+/** PLAY-30: only songs of this genre, by this artist, under this length; empty or 0 for any. */
+export interface SongFilter { genre?: string; artistId?: number; maxSeconds?: number }
+/** PLAY-31: the last songs picked with a filter: whose, and in words ("Rock songs by Tricky"), for continuous play to go on with. */
+export interface Picked extends SongFilter { instanceId: string; what: string }
+
 const storageKey = 'rn-huntarr.player';
 /** PLAY-17: off, repeat the queue (a finished song goes to the end instead of leaving), or repeat the current song. */
 export type Repeat = 'off' | 'all' | 'one';
@@ -27,6 +32,7 @@ const saved = (() => {
     return Array.isArray(s?.queue)
       ? { queue: s.queue as QueueItem[], index: Number(s.index) || 0, position: Number(s.position) || 0,
           continuous: typeof s.continuous === 'string' ? (s.continuous as string) : null,
+          picked: (s.picked?.instanceId ? s.picked : null) as Picked | null,
           repeat: (['all', 'one'].includes(s.repeat) ? s.repeat : 'off') as Repeat }
       : null;
   } catch {
@@ -41,6 +47,7 @@ export const player = $state({
   position: saved?.position ?? 0, // where to start the current track when it loads (a restored queue)
   error: '',
   continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, LIKED, or null
+  picked: saved?.picked ?? null, // PLAY-31: narrows continuous play from the instance it names
   repeat: saved?.repeat ?? ('off' as Repeat),
   ended: false, // PLAY-20: the last song played to the end (not saved): the player offers to keep the music going
 });
@@ -53,7 +60,7 @@ export const current = () => player.queue[player.index] ?? null;
 
 export function save(position = player.position) {
   player.position = position;
-  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position, continuous: player.continuous, repeat: player.repeat }));
+  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position, continuous: player.continuous, picked: player.picked, repeat: player.repeat }));
 }
 
 function go(index: number, play = true) {
@@ -64,11 +71,11 @@ function go(index: number, play = true) {
 
 /** QUEUE-13: says the queue went, with an Undo that brings it back as it was, at the same place in the song. */
 function undoable(change: () => void, text: string) {
-  const { index, position, continuous, paused } = player;
+  const { index, position, continuous, picked, paused } = player;
   const queue = [...player.queue];
   change();
   toast(text, true, { label: 'Undo', run: () => {
-    Object.assign(player, { queue, index, continuous, paused, error: '', ended: false });
+    Object.assign(player, { queue, index, continuous, picked, paused, error: '', ended: false });
     save(position);
   } });
 }
@@ -77,6 +84,7 @@ function undoable(change: () => void, text: string) {
 export function playNow(items: QueueItem[], start = 0) {
   const replace = () => {
     player.queue = items;
+    if (!player.continuous) player.picked = null; // PLAY-31: other music: continuous play turned on later isn't about the old pick
     go(start);
   };
   const same = (a: QueueItem) => (b: QueueItem) => a.instanceId === b.instanceId && a.trackFileId === b.trackFileId;
@@ -166,7 +174,7 @@ export function restore(index: number, item: QueueItem) {
 }
 
 export function clear() {
-  [player.queue, player.index, player.paused, player.error, player.continuous, player.ended] = [[], 0, true, '', null, false];
+  [player.queue, player.index, player.paused, player.error, player.continuous, player.picked, player.ended] = [[], 0, true, '', null, null, false];
   save(0);
 }
 
@@ -190,8 +198,6 @@ export const move = (index: number, by: -1 | 1) => moveTo(index, index + by);
 // PLAY-04: random downloaded songs, from random artists, of a Lidarr instance.
 interface ShuffleTrack { track_id: number; track_file_id: number; title: string | null; artist_id: number; artist_name: string;
   album_id: number; album_title: string | null; album_images: ArrImage[] | null }
-/** PLAY-30: only songs of this genre, by this artist, under this length; empty or 0 for any. */
-export interface SongFilter { genre?: string; artistId?: number; maxSeconds?: number }
 export async function randomTracks(instanceId: string, count: number, { genre, artistId, maxSeconds }: SongFilter = {}): Promise<QueueItem[]> {
   const query = new URLSearchParams({ count: String(count), ...(genre && { genre }), ...(artistId && { artist_id: String(artistId) }),
     ...(maxSeconds && { max_seconds: String(maxSeconds) }) });
@@ -218,14 +224,28 @@ async function randomLiked(): Promise<QueueItem[]> {
   return pool.length ? [toItem(pool[Math.floor(Math.random() * pool.length)])] : [];
 }
 
+/** PLAY-31: what continuous play from this source is narrowed to, if anything. */
+export const pickedFor = (source: string | null) => (player.picked?.instanceId === source ? player.picked : null);
+
+/** PLAY-31: a random song like the ones picked, preferring one not already in the queue: an artist can have few. */
+async function randomPicked(picked: Picked): Promise<QueueItem[]> {
+  const items = await randomTracks(picked.instanceId, 5, picked);
+  const item = items.find((i) => !player.queue.some((q) => q.instanceId === i.instanceId && q.trackId === i.trackId)) ?? items[0];
+  return item ? [item] : [];
+}
+const randomFrom = (source: string, picked: Picked | null) => (source === LIKED ? randomLiked() : picked ? randomPicked(picked) : randomTracks(source, 1));
+
 let topping = false;
 export async function topUp() {
   const from = player.continuous;
   if (!from || topping || player.repeat === 'all' || player.index < player.queue.length - 1) return; // repeat all never runs out
   topping = true;
+  const picked = pickedFor(from);
+  let changed = false;
   try {
-    const items = from === LIKED ? await randomLiked() : await randomTracks(from, 1);
-    if (player.continuous !== from) return; // turned off meanwhile
+    const items = await randomFrom(from, picked);
+    changed = player.continuous !== from || pickedFor(from) !== picked; // turned off, or on for other songs, meanwhile
+    if (changed) return;
     if (!items.length) {
       [player.continuous, player.error] = [null, 'No downloaded songs to play.'];
       save();
@@ -237,21 +257,22 @@ export async function topUp() {
     player.error = message(e); // no retry loop: a queue change or turning it on again tries again
   } finally {
     topping = false;
+    if (changed) topUp();
   }
 }
 
-/** Turns continuous mode on (random songs from this instance, or LIKED) or off (null). */
-export function setContinuous(source: string | null) {
-  player.continuous = source;
+/** Turns continuous mode on (random songs from this instance, or LIKED) or off (null), going on with the songs last picked. */
+export function setContinuous(source: string | null, picked = player.picked) {
+  [player.continuous, player.picked] = [source, picked];
   save();
   topUp();
 }
 
 /** Continuous play from scratch: a random song now (replacing the queue), then more for as long as it's on. False: none to play. */
-export async function startContinuous(source: string): Promise<boolean> {
-  const items = source === LIKED ? await randomLiked() : await randomTracks(source, 1);
+export async function startContinuous(source: string, picked: Picked | null = null): Promise<boolean> {
+  const items = await randomFrom(source, picked);
   if (!items.length) return false;
   playNow(items);
-  setContinuous(source);
+  setContinuous(source, picked);
   return true;
 }
