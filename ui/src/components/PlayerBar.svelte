@@ -359,6 +359,17 @@
   $effect(() => {
     if (!track) popped?.close(); // the player closed
   });
+
+  // PLAY-32: the desktop bar's ⋮ menu, a native popover (a click elsewhere or Escape closes it), opened under its button.
+  let more = $state<HTMLDivElement>();
+  let moreButton = $state<HTMLButtonElement>();
+  let moreAt = $state({ top: 0, right: 0 });
+  function placeMore(e: ToggleEvent) {
+    if (e.newState !== 'open' || !moreButton) return;
+    const r = moreButton.getBoundingClientRect();
+    moreAt = { top: r.bottom + 6, right: document.documentElement.clientWidth - r.right };
+  }
+  const closeMore = () => more?.hidePopover();
 </script>
 
 {#snippet likes()}
@@ -366,7 +377,6 @@
     <IconButton plain icon={icons.dislike} label={`Dislike ${track.title}: skip it and leave it out of Shuffle`} onclick={dislikeCurrent} />
   {/if}
   <LikeButton item={track!} onerror={(text) => toast(text, false)} />
-  {#if track?.trackId != null}<RatingStars item={track} onerror={(text) => toast(text, false)} />{/if}<!-- RATE-01 -->
 {/snippet}
 
 {#snippet playButton(big: boolean)}
@@ -377,9 +387,11 @@
 
 {#snippet transport(big: boolean)}
   <div class="transport" class:big>
+    {#if !big}<span>{@render shuffleButton()}</span>{/if}
     <IconButton plain icon={icons.skipBack} label={restarts() ? 'Restart the song' : 'Previous track'} disabled={player.index === 0 && !restarts()} onclick={back} />
     {@render playButton(big)}
     <IconButton plain icon={icons.skipForward} label="Next track" disabled={player.index >= player.queue.length - 1} onclick={next} />
+    {#if !big}{@render repeatButton()}{/if}
   </div>
 {/snippet}
 
@@ -403,25 +415,45 @@
   </div>
 {/snippet}
 
-{#snippet queueTools()}
+{#snippet queueButton()}
   <IconButton plain icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
+{/snippet}
+{#snippet shuffleButton()}
   <IconButton plain icon={icons.shuffle} label="Shuffle the songs after this one (S)" disabled={player.queue.length - player.index < 3} onclick={shuffleRest} />
-  <IconButton plain icon={icons.pickSongs} label="Play songs by genre, artist or length" onclick={() => picker?.show()} />
+{/snippet}
+{#snippet repeatButton()}
   <span class:on={player.repeat !== 'off'}>
     <IconButton plain icon={player.repeat === 'one' ? icons.repeatOne : icons.repeat} label={`${repeatNames[player.repeat]}. Change (R)`} onclick={repeat} />
   </span>
+{/snippet}
+{#snippet continuousButton()}
   <span class:on={player.continuous}>
     <IconButton plain icon={icons.continuous}
       label={player.continuous ? `Continuous play is on: random ${player.continuous === LIKED ? 'liked songs' : pickedFor(player.continuous)?.what ?? 'songs'} keep playing. Turn it off`
         : `Continuous play: keep playing random ${pickedFor(track!.instanceId)?.what ?? 'songs'} when the queue runs out`}
       onclick={() => setContinuous(player.continuous ? null : track!.instanceId)} />
   </span>
+{/snippet}
+{#snippet sleepButton()}
   <span class:on={sleep !== null}>
     <IconButton plain icon={icons.sleep} label={`${sleepName()}. Change`} onclick={cycleSleep} />
   </span>
+{/snippet}
+{#snippet rateButton()}
   <span class:on={rate !== 1}>
     <IconButton plain icon={icons.speed} text={rate === 1 ? '' : `${rate}×`} label={`Playback speed ${rate}×. Change`} onclick={cycleRate} />
   </span>
+{/snippet}
+
+<!-- the phone card has them all in a row -->
+{#snippet queueTools()}
+  {@render queueButton()}
+  {@render shuffleButton()}
+  <IconButton plain icon={icons.pickSongs} label="Play songs by genre, artist or length" onclick={() => picker?.show()} />
+  {@render repeatButton()}
+  {@render continuousButton()}
+  {@render sleepButton()}
+  {@render rateButton()}
 {/snippet}
 
 {#snippet lyricsButton()}
@@ -437,10 +469,20 @@
 
 {#snippet links()}
   <IconButton plain icon={icons.saveFile} label={`Download ${track!.title}`} href={`/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`} />
-  <span class="nav-links">
-    <IconButton plain icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track!.instanceId}`} sameTab />
-    <IconButton plain icon={icons.playlist} label="My songs" href="/liked" sameTab />
-  </span>
+  <IconButton plain icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track!.instanceId}`} sameTab />
+  <IconButton plain icon={icons.playlist} label="My songs" href="/liked" sameTab />
+{/snippet}
+
+{#snippet moreItem(icon: string, text: string, onclick: () => void, value = '', on = false)}
+  <button type="button" class:on {onclick}>
+    <span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{text}{#if value}<span class="value">{value}</span>{/if}
+  </button>
+{/snippet}
+
+{#snippet moreLink(icon: string, text: string, href: string, newTab = false)}
+  <a {href} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined} onclick={closeMore}>
+    <span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{text}
+  </a>
 {/snippet}
 
 {#snippet byline()}
@@ -473,17 +515,35 @@
           style:--p={`${(muted ? 0 : volume) * 100}%`} />
       </div>
       {@render lyricsButton()}
-      {@render queueTools()}
-      <span class="sep" aria-hidden="true"></span>
-      {#if pipApi()}
-        <span class:on={popped}>
-          <IconButton plain icon={icons.popOut} label={popped ? 'Close the pop-out player' : 'Pop out the player: a small window that floats above other windows'} onclick={popOut} />
-        </span>
-      {/if}
-      {@render links()}
-      <IconButton plain icon={icons.keyboard} label="Keyboard shortcuts (?)" onclick={() => (showKeys = true)} />
+      <!-- PLAY-32: these three are set in the ⋮ menu, and shown here only while on -->
+      <span class="active">
+        {#if player.continuous}{@render continuousButton()}{/if}
+        {#if sleep !== null}{@render sleepButton()}{/if}
+        {#if rate !== 1}{@render rateButton()}{/if}
+      </span>
+      {@render queueButton()}
+      <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
+        <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
+      </button>
       <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
       <IconButton plain icon={icons.clear} label="Close the player" onclick={clearQueue} />
+    </div>
+    <div class="more" id="player-more" popover="auto" role="group" aria-label="More player controls" bind:this={more} onbeforetoggle={placeMore}
+      style:top={`${moreAt.top}px`} style:right={`${moreAt.right}px`}>
+      {#if track.trackId != null}
+        <div class="rate">Rating <RatingStars item={track} onerror={(text) => toast(text, false)} /></div><!-- RATE-01 -->
+        <hr />
+      {/if}
+      {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
+      {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
+      {@render moreItem(icons.sleep, 'Sleep timer', cycleSleep, sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
+      {@render moreItem(icons.speed, 'Playback speed', cycleRate, `${rate}×`, rate !== 1)}
+      <hr />
+      {#if pipApi()}{@render moreItem(icons.popOut, popped ? 'Close the pop-out player' : 'Pop out the player', () => { closeMore(); popOut(); }, '', !!popped)}{/if}
+      {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`, true)}
+      {@render moreLink(icons.library, 'Lidarr library', `/lidarr/${track.instanceId}`)}
+      {@render moreLink(icons.playlist, 'My songs', '/liked')}
+      {@render moreItem(icons.keyboard, 'Keyboard shortcuts', () => { closeMore(); showKeys = true; }, '?')}
     </div>
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
     {@render endPrompt()}
@@ -519,7 +579,7 @@
           <strong><a href={track.albumUrl}>{track.title}</a></strong>
           <span class="muted">{@render byline()}</span>
         </div>
-        <div class="likes">{@render likes()}</div>
+        <div class="likes">{@render likes()}{#if track.trackId != null}<RatingStars item={track} onerror={(text) => toast(text, false)} />{/if}<!-- RATE-01 --></div>
       </div>
       {@render seek()}
       {@render transport(true)}
@@ -550,7 +610,7 @@
   {/each}
 {/if}
 
-<svelte:window onkeydown={onkey} />
+<svelte:window onkeydown={onkey} onscroll={closeMore} onresize={closeMore} />
 
 <Modal bind:open={showKeys} title="Keyboard shortcuts">
   <p class="muted small">They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded.</p>
@@ -658,14 +718,28 @@
   .tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.1rem; flex-wrap: wrap; }
   .tools :global(.icon-btn) { width: 2rem; height: 2rem; }
   .on :global(.icon-btn) { color: var(--accent); }
-  .nav-links { display: contents; }
-  .sep { width: 1px; height: 1.25rem; margin: 0 0.35rem; background: var(--border); }
+  .transport > span:not(.on) :global(.icon-btn) { color: var(--muted); }
+  .transport > span :global(.icon-btn .icon) { width: 1rem; height: 1rem; }
+  .active { display: contents; }
+  /* PLAY-32: the ⋮ menu */
+  .more { position: fixed; inset: auto; margin: 0; min-width: 16rem; max-height: calc(100dvh - 6rem); overflow-y: auto; padding: 0.3rem; color: var(--text);
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }
+  .more:popover-open { display: grid; }
+  .more > :is(button, a) { display: flex; align-items: center; justify-content: flex-start; gap: 0.6rem; min-height: 0; padding: 0.45rem 0.6rem; border: none;
+    border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; }
+  .more > :is(button, a):is(:hover, :focus-visible) { background: var(--panel-2); }
+  .more .icon { color: var(--muted); }
+  .more .value { margin-left: auto; padding-left: 1rem; color: var(--muted); font-size: 0.85rem; }
+  .more .on :is(.icon, .value) { color: var(--accent); }
+  .rate { display: flex; align-items: center; justify-content: space-between; padding: 0.35rem 0.6rem; }
+  .more hr { width: 100%; margin: 0.25rem 0; border: none; border-top: 1px solid var(--border); }
   .volume { display: flex; align-items: center; margin-right: 0.35rem; }
   .volume input { width: 5.5rem; flex: none; }
-  /* Narrow desktops (and tablets): the volume slider and the two page links give way to the song and the seek bar. */
+  /* Narrow desktops (and tablets): the volume slider and the "on" icons give way to the song and the seek bar; the ⋮ is tinted instead. */
   @media (max-width: 1100px) {
     .player { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1.3fr) auto; gap: 0.5rem 0.75rem; }
-    .volume input, .player .nav-links, .sep { display: none; }
+    .volume input, .active { display: none; }
+    .tools .tint { color: var(--accent); }
   }
 
   /* PLAY-14 phones: the mini player, docked above the bottom edge with a progress hairline. */
