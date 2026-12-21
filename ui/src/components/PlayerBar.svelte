@@ -17,6 +17,7 @@
   import { mySongs } from '../lib/playlists.svelte';
   import { mount, unmount, untrack } from 'svelte';
   import MiniPlayer, { miniHeight, type MiniControls } from './MiniPlayer.svelte';
+  import SongPicker from './SongPicker.svelte';
   import AddToPlaylist from './AddToPlaylist.svelte';
   import { toSaved } from '../lib/savedTracks';
   import { played } from '../lib/recent.svelte';
@@ -256,6 +257,7 @@
 
   // QUEUE-10: drag songs in the queue to reorder them.
   let lastPlayed = ''; // UI-40: a song goes into Recently played when it starts, once per queue entry
+  let picker = $state<SongPicker>(); // PLAY-30
   let saver = $state<AddToPlaylist>(); // QUEUE-11: save the queue as a playlist (or add it to one) from the queue window
   const savable = $derived(player.queue.map(toSaved).filter((t) => t !== null));
   let dragFrom = $state<number | null>(null);
@@ -403,6 +405,7 @@
 {#snippet queueTools()}
   <IconButton plain icon={icons.queue} label="Show the queue" onclick={() => (showQueue = true)} />
   <IconButton plain icon={icons.shuffle} label="Shuffle the songs after this one (S)" disabled={player.queue.length - player.index < 3} onclick={shuffleRest} />
+  <IconButton plain icon={icons.pickSongs} label="Play songs by genre, artist or length" onclick={() => picker?.show()} />
   <span class:on={player.repeat !== 'off'}>
     <IconButton plain icon={player.repeat === 'one' ? icons.repeatOne : icons.repeat} label={`${repeatNames[player.repeat]}. Change (R)`} onclick={repeat} />
   </span>
@@ -556,6 +559,7 @@
   </table>
 </Modal>
 
+{#if track}<SongPicker bind:this={picker} id={track.instanceId} button={false} playing={track.artistId ? { id: track.artistId, name: track.artist } : null} />{/if}
 <AddToPlaylist bind:this={saver} button={false} songs={() => savable} />
 
 <!-- The queue, in a modal. -->

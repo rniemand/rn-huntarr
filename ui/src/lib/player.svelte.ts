@@ -190,8 +190,12 @@ export const move = (index: number, by: -1 | 1) => moveTo(index, index + by);
 // PLAY-04: random downloaded songs, from random artists, of a Lidarr instance.
 interface ShuffleTrack { track_id: number; track_file_id: number; title: string | null; artist_id: number; artist_name: string;
   album_id: number; album_title: string | null; album_images: ArrImage[] | null }
-export async function randomTracks(instanceId: string, count: number): Promise<QueueItem[]> {
-  const tracks = await get<ShuffleTrack[]>(`/api/instances/${instanceId}/shuffle?count=${count}`);
+/** PLAY-30: only songs of this genre, by this artist, under this length; empty or 0 for any. */
+export interface SongFilter { genre?: string; artistId?: number; maxSeconds?: number }
+export async function randomTracks(instanceId: string, count: number, { genre, artistId, maxSeconds }: SongFilter = {}): Promise<QueueItem[]> {
+  const query = new URLSearchParams({ count: String(count), ...(genre && { genre }), ...(artistId && { artist_id: String(artistId) }),
+    ...(maxSeconds && { max_seconds: String(maxSeconds) }) });
+  const tracks = await get<ShuffleTrack[]>(`/api/instances/${instanceId}/shuffle?${query}`);
   return tracks.map((t) => entry({
     instanceId, trackFileId: t.track_file_id, trackId: t.track_id, artistId: t.artist_id, albumId: t.album_id,
     title: t.title ?? 'Track', artist: t.artist_name, album: t.album_title ?? '', albumUrl: `/lidarr/${instanceId}/${t.artist_id}/${t.album_id}`,

@@ -22,6 +22,7 @@ export { default as skipForward } from 'bootstrap-icons/icons/skip-end-fill.svg?
 export { default as queue } from 'bootstrap-icons/icons/music-note-list.svg?url';
 export { default as continuous } from 'bootstrap-icons/icons/broadcast.svg?url';
 export { default as shuffle } from 'bootstrap-icons/icons/shuffle.svg?url';
+export { default as pickSongs } from 'bootstrap-icons/icons/funnel.svg?url'; // PLAY-30
 export { default as like } from 'bootstrap-icons/icons/heart.svg?url';
 export { default as liked } from 'bootstrap-icons/icons/heart-fill.svg?url';
 export { default as dislike } from 'bootstrap-icons/icons/hand-thumbs-down.svg?url';

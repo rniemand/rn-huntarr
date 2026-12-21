@@ -33,6 +33,7 @@
   import ArrWanted from '../../components/ArrWanted.svelte';
   import LidarrMonitored from '../../components/LidarrMonitored.svelte';
   import LidarrEncodeCandidates from '../../components/LidarrEncodeCandidates.svelte';
+  import SongPicker from '../../components/SongPicker.svelte';
   import type { InstanceStatus } from '../../lib/settings';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
@@ -192,6 +193,7 @@
         {starting ? 'Starting…' : player.continuous === id ? 'Restart continuous play' : 'Continuous play'}
       </button>
     </form>
+    <div class="pick"><SongPicker {id} /></div>
   {/if}
   <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
@@ -219,5 +221,6 @@
 
   /* A row, not the app's column form; wraps only on narrow screens. */
   .shuffle { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-bottom: 0.75rem; }
+  .pick { margin-bottom: 0.75rem; }
   .shuffle input { width: 4.5rem; text-align: right; }
 </style>

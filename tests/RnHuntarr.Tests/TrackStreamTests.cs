@@ -284,6 +284,54 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/dislikes/1", song)).StatusCode);
     }
 
+    [Fact] // PLAY-30
+    public async Task Shuffle_can_pick_by_genre_artist_and_length()
+    {
+        var id = await Create("lidarr");
+        async Task<JsonNode> Get(string path) => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/{path}"))!;
+        Assert.Equal("""{"genres":[],"artists":[]}""", (await Get("song-filters")).ToJsonString()); // nothing recorded yet
+
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            Song Song(int track, int artist, string name, string genres, int seconds) => new() { InstanceId = Guid.Parse(id), TrackId = track, ArtistId = artist,
+                Artist = name, AlbumId = 20, Album = "Twenty", Title = $"Song {track}", Genres = genres, DurationMs = seconds * 1000 };
+            db.Songs.AddRange(Song(1, 7, "Seven", "|Rock|Trip Hop|", 200), Song(2, 7, "Seven", "|Rock|", 100), Song(3, 7, "Seven", "|Punk Rock|", 180),
+                Song(4, 8, "Eight", "|Rock|", 0), Song(5, 8, "Eight", "", 400));
+            db.Songs.Add(new() { InstanceId = Guid.NewGuid(), TrackId = 1, ArtistId = 7, Artist = "Elsewhere", Genres = "|Jazz|" });
+            db.SaveChanges();
+        }
+        Assert.Equal("""{"genres":[{"name":"Punk Rock","songs":1},{"name":"Rock","songs":3},{"name":"Trip Hop","songs":1}],"artists":[{"id":8,"name":"Eight","songs":2},{"id":7,"name":"Seven","songs":3}]}""",
+            (await Get("song-filters")).ToJsonString());
+
+        // Lidarr knows every track asked for, but track 2's file is gone since it was recorded.
+        var lidarr = _app.Arr.Respond;
+        var down = false;
+        _app.Arr.Respond = (path, ct) => down ? Task.FromResult(Status(HttpStatusCode.ServiceUnavailable)) : path.StartsWith("track?trackIds=", StringComparison.Ordinal)
+            ? Task.FromResult(Json("[" + string.Join(',', path["track?".Length..].Split('&').Select(p => int.Parse(p.Split('=')[1]))
+                .Select(t => $$"""{"id": {{t}}, "albumId": 20, "title": "Now {{t}}", "hasFile": {{(t == 2 ? "false" : "true")}}, "trackFileId": {{t * 10}}}""")) + "]"))
+            : path == "album?albumIds=20" ? Task.FromResult(Json("""[{"id": 20, "title": "Twenty", "artistId": 7}]""")) : lidarr(path, ct);
+        async Task<List<int>> Pick(string filter) => [.. (await Get($"shuffle?{filter}")).AsArray().Select(t => t!["track_id"]!.GetValue<int>()).Order()];
+
+        Assert.Equal([1, 4], await Pick("genre=Rock")); // the whole genre: not Punk Rock
+        Assert.Equal([1], await Pick("genre=Trip%20Hop"));
+        Assert.Equal([1, 3], await Pick("artist_id=7"));
+        Assert.Equal([3], await Pick("max_seconds=200")); // under it, and never one of unknown length
+        Assert.Equal([4], await Pick("genre=Rock&artist_id=8"));
+        Assert.Empty(await Pick("genre=Polka"));
+        Assert.Single(await Pick("count=1&genre=Rock&artist_id=8"));
+        var song = (await Get("shuffle?genre=Trip%20Hop"))[0]!;
+        Assert.Equal(("Now 1", 10, "Seven", 7, "Twenty"), (song["title"]!.GetValue<string>(), song["track_file_id"]!.GetValue<int>(),
+            song["artist_name"]!.GetValue<string>(), song["artist_id"]!.GetValue<int>(), song["album_title"]!.GetValue<string>()));
+
+        await _http.PutAsJsonAsync($"/api/instances/{id}/dislikes/1", new { title = "B", artist = "Seven", album = "Twenty", artist_id = 7, album_id = 20 });
+        Assert.Equal([4], await Pick("genre=Rock")); // LIKE-03
+
+        down = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await _http.GetAsync($"/api/instances/{id}/shuffle?genre=Rock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/song-filters")).StatusCode);
+    }
+
     [Fact] // LIKE-02
     public async Task Liked_songs_come_with_their_current_track_file_newest_first()
     {

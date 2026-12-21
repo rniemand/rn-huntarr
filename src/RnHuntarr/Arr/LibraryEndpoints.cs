@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 using RnHuntarr.Engine.Strategies;
@@ -536,10 +537,14 @@ public static partial class LibraryEndpoints
 
         // PLAY-04: random downloaded tracks from random artists, for Shuffle on the library page (never a disliked one, LIKE-03). Artists are drawn in a shuffled
         // cycle (each once before any twice), then distinct random tracks from each; a small library can give fewer than asked.
-        app.MapGet("/api/instances/{id:guid}/shuffle", (Guid id, int? count, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        // PLAY-30: with a genre, artist or length, random songs that match, from the songs table.
+        app.MapGet("/api/instances/{id:guid}/shuffle", (Guid id, int? count, string? genre, [FromQuery(Name = "artist_id")] int? artistId,
+                [FromQuery(Name = "max_seconds")] int? maxSeconds, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
                 var n = Math.Clamp(count ?? 25, 1, MaxShuffle);
+                if (!string.IsNullOrEmpty(genre) || artistId is not null || maxSeconds is not null)
+                    return await SongEndpoints.Random(db, arr, id, n, genre, artistId, maxSeconds, ct);
                 var disliked = db.DislikedTracks.Where(d => d.InstanceId == id).Select(d => d.TrackId).ToHashSet(); // LIKE-03
                 var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0).ToArray();
                 Random.Shared.Shuffle(artists);
