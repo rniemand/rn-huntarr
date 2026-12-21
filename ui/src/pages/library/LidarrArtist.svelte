@@ -134,6 +134,12 @@
 
   // LIB-55: change the artist's quality profile. Opening reads the artist from Lidarr, as a search may have moved it (LPROF-01).
   let profileOpen = $state(false);
+  // LIB-57: the profiles' names, for the artist's current one in the head.
+  let profileNames = $state<{ id: number; name: string }[]>([]);
+  $effect(() => {
+    get<typeof profileNames>(`/api/instances/${id}/quality-profiles`).then((p) => (profileNames = p)).catch(() => {}); // only the label depends on it
+  });
+  const profileName = $derived(profileNames.find((p) => p.id === artist?.quality_profile_id)?.name);
   let profiles = $state<{ id: number; name: string }[] | null>(null);
   let profile = $state(0);
   let searchProfile = $state<number | null>(null);
@@ -146,7 +152,7 @@
         get<InstanceStatus[]>('/api/status'), one.load(true)]);
       searchProfile = instances.find((i) => i.instance_id === id)?.quality_profile_id ?? null;
       profile = artist?.quality_profile_id ?? 0;
-      profiles = list;
+      profiles = profileNames = list;
     } catch (e) {
       profileError = message(e);
     }
@@ -199,6 +205,7 @@
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
       <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
       {#if artist.statistics}<span class="muted small">{artist.statistics.track_file_count} / {artist.statistics.track_count} tracks downloaded</span>{/if}
+      {#if profileName}<span class="muted small">Quality profile: {profileName}</span>{/if}
       {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}
