@@ -5,7 +5,7 @@
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date, matches } from '../lib/library';
-  import { toItem, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
+  import { toItem, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
   import { player, current, playNow, enqueue, playNext, type QueueItem } from '../lib/player.svelte';
@@ -68,7 +68,7 @@
   </select></label>
   <IconButton plain icon={icons.play} text="Play" label="Play the top rated songs" disabled={!playable.length} onclick={() => playNow(fresh(playable))} />
   <IconButton plain icon={icons.shuffle} text="Shuffle" label="Play the top rated songs in random order" disabled={!playable.length}
-    onclick={() => playNow(shuffled(fresh(playable)))} />
+    onclick={() => shufflePlay(fresh(playable))} />
   <IconButton plain icon={icons.queue} text="Queue" label="Add the top rated songs to the queue" disabled={!playable.length}
     onclick={() => { enqueue(fresh(playable)); toast(`Added ${playable.length} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
 </div>

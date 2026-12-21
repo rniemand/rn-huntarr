@@ -3,6 +3,7 @@
 import { get, message } from './api';
 import { cover, type ArrImage } from './library';
 import { toast } from './toast.svelte';
+import { isArtistSkipped, isSkipped, loadSkipped } from './skipped.svelte';
 
 export interface QueueItem {
   key: string; // unique per queue entry: the same track can be queued twice
@@ -225,16 +226,18 @@ export const LIKED = 'liked'; // PLAY-12: continuous play from the liked songs, 
 /** PLAY-12: a random playable liked song, preferring ones not already in the queue. */
 async function randomLiked(): Promise<QueueItem[]> {
   const { toItem } = await import('./savedTracks'); // savedTracks imports this module
+  await loadSkipped();
   const { tracks } = await get<{ tracks: import('./savedTracks').SavedTrack[] }>('/api/likes/tracks');
-  const playable = tracks.filter((t) => t.track_file_id > 0);
+  const playable = tracks.filter((t) => t.track_file_id > 0 && !isSkipped({ instanceId: t.instance_id, artistId: t.artist_id, albumId: t.album_id })); // SKIP-01/02
   const queued = new Set(player.queue.map((q) => `${q.instanceId}:${q.trackId}`));
   const fresh = playable.filter((t) => !queued.has(`${t.instance_id}:${t.track_id}`));
   const pool = fresh.length ? fresh : playable;
   return pool.length ? [toItem(pool[Math.floor(Math.random() * pool.length)])] : [];
 }
 
-/** PLAY-31: what continuous play from this source is narrowed to, if anything. */
-export const pickedFor = (source: string | null) => (player.picked?.instanceId === source ? player.picked : null);
+/** PLAY-31: what continuous play from this source is narrowed to, if anything (SKIP-01: not to an artist skipped since). */
+export const pickedFor = (source: string | null) =>
+  (player.picked?.instanceId === source && !isArtistSkipped(player.picked.instanceId, player.picked.artistId) ? player.picked : null);
 
 /** PLAY-31: a random song like the ones picked, preferring one not already in the queue: an artist can have few. */
 async function randomPicked(picked: Picked): Promise<QueueItem[]> {
@@ -249,9 +252,10 @@ export async function topUp() {
   const from = player.continuous;
   if (!from || topping || player.repeat === 'all' || player.index < player.queue.length - 1) return; // repeat all never runs out
   topping = true;
-  const picked = pickedFor(from);
   let changed = false;
   try {
+    await loadSkipped(); // pickedFor needs it
+    const picked = pickedFor(from);
     const items = await randomFrom(from, picked);
     changed = player.continuous !== from || pickedFor(from) !== picked; // turned off, or on for other songs, meanwhile
     if (changed) return;

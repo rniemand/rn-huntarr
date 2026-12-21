@@ -10,7 +10,7 @@
   import { cover } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
-  import { toItem, toSaved, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
+  import { toItem, toSaved, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
   import { playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
@@ -239,7 +239,7 @@
   <div class="icon-row tight">
     <IconButton plain icon={icons.play} text="Play" label={`Play “${savedName}”`} disabled={!playable.length} onclick={() => playNow(playable.map(toItem))} />
     <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Play “${savedName}” in random order`} disabled={!playable.length}
-      onclick={() => playNow(shuffled(playable).map(toItem).filter((i) => !isDisliked(i)))} />
+      onclick={() => shufflePlay(playable.map(toItem).filter((i) => !isDisliked(i)))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
       onclick={() => { enqueue(fresh(playable.map(toItem))); toast(`Added ${songCount(playable.length)} to the queue.`); }} />
     <IconButton plain icon={icons.savedQueues} text="Add current queue" label="Add the current queue's songs to this playlist" disabled={busy || !player.queue.length}

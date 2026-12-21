@@ -14,6 +14,7 @@
   import LikeButton from '../../components/LikeButton.svelte';
   import RatingStars from '../../components/RatingStars.svelte';
   import PlayCount from '../../components/PlayCount.svelte';
+  import { isAlbumSkipped, loadSkipped, toggleAlbum } from '../../lib/skipped.svelte';
   import { summary } from '../../lib/ratings.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import { toSaved } from '../../lib/savedTracks';
@@ -52,6 +53,9 @@
   $effect(() => {
     load().catch((e) => (error = message(e)));
   });
+
+  loadSkipped();
+  const skipping = $derived(isAlbumSkipped(id, Number(albumId))); // SKIP-02
 
   // ENC-02 / ENC-05: queue the album to encode, or put back the originals of its encoded files.
   let encodeInfo = $state<{ queued: number; restorable: number } | null>(null);
@@ -193,6 +197,7 @@
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
       <MonitorToggle bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
+      {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
       {#if rated.n}<span class="small rated">★ {rated.avg.toFixed(1)} <span class="muted">average · {rated.n} of {downloaded.length} rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded{album.statistics?.size_on_disk ? ` · ${bytes(album.statistics.size_on_disk)}` : ''}</p>
@@ -211,6 +216,10 @@
         <IconButton plain icon={icons.restore} text="Restore" label={`Restore the ${encodeInfo.restorable} original files of ${album.title}`} disabled={encodingBusy}
           onclick={() => (restoring = true)} />
       {/if}
+      <span class:skipping>
+        <IconButton plain icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), album!.title, Number(artistId), artistName)}
+          label={skipping ? `Shuffle and continuous play skip ${album.title}. Stop skipping` : `Skip ${album.title} in Shuffle and continuous play`} />
+      </span>
       <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
       <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
         onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
@@ -314,6 +323,7 @@
 </Modal>
 
 <style>
+  .skipping :global(.icon-btn) { color: var(--accent); }
   .play, .acts { width: 1%; white-space: nowrap; }
   .acts { text-align: right; }
   .track-actions { display: inline-flex; }

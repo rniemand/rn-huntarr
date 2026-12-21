@@ -1186,6 +1186,91 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.SkippedAlbum", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Album")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("album");
+
+                    b.Property<int>("AlbumId")
+                        .HasColumnType("int")
+                        .HasColumnName("album_id");
+
+                    b.Property<string>("Artist")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("artist");
+
+                    b.Property<int>("ArtistId")
+                        .HasColumnType("int")
+                        .HasColumnName("artist_id");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("SkippedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("skipped_at");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "AlbumId")
+                        .IsUnique();
+
+                    b.ToTable("skipped_albums", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.SkippedArtist", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Artist")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("artist");
+
+                    b.Property<int>("ArtistId")
+                        .HasColumnType("int")
+                        .HasColumnName("artist_id");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<DateTime>("SkippedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("skipped_at");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ArtistId")
+                        .IsUnique();
+
+                    b.ToTable("skipped_artists", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Song", b =>
                 {
                     b.Property<long>("Id")

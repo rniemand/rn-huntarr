@@ -5,6 +5,7 @@
   import LikeButton from './LikeButton.svelte';
   import { dislike, toggleLike, isLiked } from '../lib/likes.svelte';
   import { toast } from '../lib/toast.svelte';
+  import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
   import Modal from './Modal.svelte';
@@ -253,6 +254,12 @@
     toast(`Playback speed ${rate}×.`);
   }
   // PLAY-24: the song's title and album open the album page, its artist the artist page.
+  // SKIP-01/02: leave the song's artist or album out of Shuffle and continuous play.
+  loadSkipped();
+  const artistSkipped = $derived(!!track && isArtistSkipped(track.instanceId, track.artistId));
+  const albumSkipped = $derived(!!track && isAlbumSkipped(track.instanceId, track.albumId));
+  const skipArtist = () => track?.artistId && toggleArtist(track.instanceId, track.artistId, track.artist);
+  const skipAlbum = () => track?.albumId && toggleAlbum(track.instanceId, track.albumId, track.album, track.artistId ?? 0, track.artist);
   const artistUrl = $derived(track?.artistId != null ? `/lidarr/${track.instanceId}/${track.artistId}` : '');
 
   // QUEUE-10: drag songs in the queue to reorder them.
@@ -468,6 +475,16 @@
 {/snippet}
 
 {#snippet links()}
+  {#if track!.artistId}
+    <span class:on={artistSkipped}>
+      <IconButton plain icon={icons.skipArtist} label={artistSkipped ? `Shuffle and continuous play skip ${track!.artist}. Stop skipping` : `Skip ${track!.artist} in Shuffle and continuous play`} onclick={skipArtist} />
+    </span>
+  {/if}
+  {#if track!.albumId}
+    <span class:on={albumSkipped}>
+      <IconButton plain icon={icons.skipAlbum} label={albumSkipped ? `Shuffle and continuous play skip the album ${track!.album}. Stop skipping` : `Skip the album ${track!.album} in Shuffle and continuous play`} onclick={skipAlbum} />
+    </span>
+  {/if}
   <IconButton plain icon={icons.saveFile} label={`Download ${track!.title}`} href={`/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`} />
   <IconButton plain icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track!.instanceId}`} sameTab />
   <IconButton plain icon={icons.playlist} label="My songs" href="/liked" sameTab />
@@ -536,6 +553,8 @@
       {/if}
       {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
       {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
+      {#if track.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
+      {#if track.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
       {@render moreItem(icons.sleep, 'Sleep timer', cycleSleep, sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
       {@render moreItem(icons.speed, 'Playback speed', cycleRate, `${rate}×`, rate !== 1)}
       <hr />

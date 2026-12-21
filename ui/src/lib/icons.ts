@@ -44,6 +44,8 @@ export { default as table } from 'bootstrap-icons/icons/table.svg?url';
 export { default as calendar } from 'bootstrap-icons/icons/calendar3.svg?url';
 export { default as releases } from 'bootstrap-icons/icons/card-list.svg?url';
 export { default as trash } from 'bootstrap-icons/icons/trash3.svg?url';
+export { default as skipArtist } from 'bootstrap-icons/icons/person-slash.svg?url'; // SKIP-01
+export { default as skipAlbum } from 'bootstrap-icons/icons/vinyl.svg?url'; // SKIP-02
 export { default as ignore } from 'bootstrap-icons/icons/eye-slash.svg?url';
 export { default as first } from 'bootstrap-icons/icons/chevron-double-left.svg?url';
 export { default as previous } from 'bootstrap-icons/icons/chevron-left.svg?url';

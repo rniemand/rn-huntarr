@@ -540,29 +540,37 @@ public static partial class LibraryEndpoints
         // cycle (each once before any twice), then distinct random tracks from each; a small library can give fewer than asked.
         // PLAY-30: with a genre, artist or length, random songs that match, from the songs table.
         app.MapGet("/api/instances/{id:guid}/shuffle", (Guid id, int? count, string? genre, [FromQuery(Name = "artist_id")] int? artistId,
-                [FromQuery(Name = "max_seconds")] int? maxSeconds, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+                [FromQuery(Name = "max_seconds")] int? maxSeconds, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
-                var n = Math.Clamp(count ?? 25, 1, MaxShuffle);
+                var (n, user) = (Math.Clamp(count ?? 25, 1, MaxShuffle), LikeEndpoints.UserId(ctx));
                 if (!string.IsNullOrEmpty(genre) || artistId is not null || maxSeconds is not null)
-                    return await SongEndpoints.Random(db, arr, id, n, genre, artistId, maxSeconds, ct);
+                    return await SongEndpoints.Random(db, arr, id, user, n, genre, artistId, maxSeconds, ct);
                 var disliked = db.DislikedTracks.Where(d => d.InstanceId == id).Select(d => d.TrackId).ToHashSet(); // LIKE-03
-                var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0).ToArray();
+                var skipped = db.SkippedArtists.Where(a => a.UserId == user && a.InstanceId == id).Select(a => a.ArtistId).ToHashSet(); // SKIP-01
+                var skippedAlbums = db.SkippedAlbums.Where(a => a.UserId == user && a.InstanceId == id).Select(a => a.AlbumId).ToHashSet(); // SKIP-02
+                var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0 && !skipped.Contains(a.Id)).ToArray();
                 Random.Shared.Shuffle(artists);
                 var picks = Enumerable.Range(0, Math.Min(n, artists.Length))
                     .Select(i => (Artist: artists[i], Want: n / artists.Length + (i < n % artists.Length ? 1 : 0)));
+                // Artists not drawn stand in for one whose songs are all disliked or on skipped albums, so continuous play (count=1) always gets a song.
+                var spares = new System.Collections.Concurrent.ConcurrentQueue<LidarrArtist>(artists.Skip(n));
                 var tracks = new System.Collections.Concurrent.ConcurrentBag<ShuffleTrack>();
                 // Two Lidarr calls per artist, a few artists at a time.
                 await Parallel.ForEachAsync(picks, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (p, ct) =>
                 {
-                    var files = (await client.Get<List<LidarrTrack>>($"track?artistId={p.Artist.Id}", ct))
-                        .Where(t => t.HasFile && t.TrackFileId > 0 && !disliked.Contains(t.Id)).ToArray();
-                    if (files.Length == 0) return;
-                    var albums = (await client.Get<List<LidarrAlbum>>($"album?artistId={p.Artist.Id}", ct)).ToDictionary(a => a.Id);
-                    Random.Shared.Shuffle(files);
-                    foreach (var t in files.Take(p.Want))
-                        tracks.Add(new ShuffleTrack(t.Id, t.TrackFileId, t.Title, p.Artist.Id, p.Artist.ArtistName, t.AlbumId,
-                            albums.GetValueOrDefault(t.AlbumId)?.Title, albums.GetValueOrDefault(t.AlbumId)?.Images));
+                    for (LidarrArtist? artist = p.Artist; artist is not null; artist = spares.TryDequeue(out var spare) ? spare : null)
+                    {
+                        var files = (await client.Get<List<LidarrTrack>>($"track?artistId={artist.Id}", ct))
+                            .Where(t => t.HasFile && t.TrackFileId > 0 && !disliked.Contains(t.Id) && !skippedAlbums.Contains(t.AlbumId)).ToArray();
+                        if (files.Length == 0) continue;
+                        var albums = (await client.Get<List<LidarrAlbum>>($"album?artistId={artist.Id}", ct)).ToDictionary(a => a.Id);
+                        Random.Shared.Shuffle(files);
+                        foreach (var t in files.Take(p.Want))
+                            tracks.Add(new ShuffleTrack(t.Id, t.TrackFileId, t.Title, artist.Id, artist.ArtistName, t.AlbumId,
+                                albums.GetValueOrDefault(t.AlbumId)?.Title, albums.GetValueOrDefault(t.AlbumId)?.Images));
+                        return;
+                    }
                 });
                 var result = tracks.ToArray();
                 Random.Shared.Shuffle(result);

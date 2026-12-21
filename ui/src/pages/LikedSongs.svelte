@@ -5,7 +5,7 @@
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date, matches } from '../lib/library';
-  import { toItem, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
+  import { toItem, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { dragSongs } from '../lib/playlists.svelte';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
@@ -121,7 +121,7 @@
     <div class="icon-row tight">
       <IconButton plain icon={icons.play} text="Play" label="Play the liked songs" disabled={!playable.length} onclick={() => playNow(fresh(playable))} />
       <IconButton plain icon={icons.shuffle} text="Shuffle" label="Play the liked songs in random order" disabled={!playable.length}
-        onclick={() => playNow(shuffled(fresh(playable)))} />
+        onclick={() => shufflePlay(fresh(playable))} />
       <IconButton plain icon={icons.continuous} text={player.continuous === LIKED ? 'Restart continuous' : 'Continuous play'} busy={starting}
         label="Continuous play: random liked songs, non-stop, until you turn it off in the player" disabled={!playable.length} onclick={continuous} />
       <IconButton plain icon={icons.queue} text="Queue" label="Add the liked songs to the queue" disabled={!playable.length}

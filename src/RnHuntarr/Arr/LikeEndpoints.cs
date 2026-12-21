@@ -7,6 +7,10 @@ namespace RnHuntarr.Arr;
 public sealed record RatingIn(int Rating);
 public sealed record RatingOut(Guid InstanceId, int TrackId, int Rating);
 public sealed record PlaysOut(Guid InstanceId, int TrackId, int Count);
+public sealed record SkipIn(string? Artist);
+public sealed record SkippedOut(Guid InstanceId, int ArtistId, string Artist, DateTime SkippedAt);
+public sealed record SkipAlbumIn(string? Album, string? Artist, int ArtistId);
+public sealed record SkippedAlbumOut(Guid InstanceId, int AlbumId, int ArtistId, string Album, string Artist, DateTime SkippedAt);
 public sealed record LikeIn(string? Title, string? Artist, string? Album, int ArtistId, int AlbumId);
 /// <summary>LIKE-02: a like with what playing it needs now; TrackFileId is 0 when the track has no file (or Lidarr didn't answer).</summary>
 public sealed record LikedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
@@ -150,6 +154,63 @@ public static class LikeEndpoints
                 catch (DbUpdateException) when (Bump()) { } // another browser's first play got in between
             }
             return Results.Ok(new PlaysOut(id, trackId, mine.AsNoTracking().Select(p => p.Count).Single()));
+        });
+
+        // SKIP-01: the artists the signed-in user leaves out of Shuffle and continuous play, newest first (users as for ratings).
+        app.MapGet("/api/skipped-artists", (HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            return db.SkippedArtists.AsNoTracking().Where(a => a.UserId == user && db.Instances.Any(i => i.Id == a.InstanceId && i.DeletedAt == null))
+                .OrderByDescending(a => a.SkippedAt).ThenByDescending(a => a.Id)
+                .Select(a => new SkippedOut(a.InstanceId, a.ArtistId, a.Artist, a.SkippedAt)).ToList();
+        });
+
+        // Idempotent: skipping a skipped artist refreshes the name and keeps the date.
+        app.MapPut("/api/instances/{id:guid}/skipped-artists/{artistId:int}", (Guid id, int artistId, SkipIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
+            var user = UserId(ctx);
+            var skip = db.SkippedArtists.SingleOrDefault(a => a.UserId == user && a.InstanceId == id && a.ArtistId == artistId);
+            if (skip is null)
+                db.SkippedArtists.Add(skip = new SkippedArtist { UserId = user, InstanceId = id, ArtistId = artistId, SkippedAt = clock.GetUtcNow().UtcDateTime });
+            skip.Artist = Clip(body.Artist);
+            db.SaveChanges();
+            return Results.Ok(new SkippedOut(skip.InstanceId, skip.ArtistId, skip.Artist, skip.SkippedAt));
+        });
+
+        app.MapDelete("/api/instances/{id:guid}/skipped-artists/{artistId:int}", (Guid id, int artistId, HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            db.SkippedArtists.Where(a => a.UserId == user && a.InstanceId == id && a.ArtistId == artistId).ExecuteDelete();
+            return Results.NoContent();
+        });
+
+        // SKIP-02: the same for albums.
+        app.MapGet("/api/skipped-albums", (HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            return db.SkippedAlbums.AsNoTracking().Where(a => a.UserId == user && db.Instances.Any(i => i.Id == a.InstanceId && i.DeletedAt == null))
+                .OrderByDescending(a => a.SkippedAt).ThenByDescending(a => a.Id)
+                .Select(a => new SkippedAlbumOut(a.InstanceId, a.AlbumId, a.ArtistId, a.Album, a.Artist, a.SkippedAt)).ToList();
+        });
+
+        app.MapPut("/api/instances/{id:guid}/skipped-albums/{albumId:int}", (Guid id, int albumId, SkipAlbumIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
+            var user = UserId(ctx);
+            var skip = db.SkippedAlbums.SingleOrDefault(a => a.UserId == user && a.InstanceId == id && a.AlbumId == albumId);
+            if (skip is null)
+                db.SkippedAlbums.Add(skip = new SkippedAlbum { UserId = user, InstanceId = id, AlbumId = albumId, SkippedAt = clock.GetUtcNow().UtcDateTime });
+            (skip.Album, skip.Artist, skip.ArtistId) = (Clip(body.Album), Clip(body.Artist), body.ArtistId);
+            db.SaveChanges();
+            return Results.Ok(new SkippedAlbumOut(skip.InstanceId, skip.AlbumId, skip.ArtistId, skip.Album, skip.Artist, skip.SkippedAt));
+        });
+
+        app.MapDelete("/api/instances/{id:guid}/skipped-albums/{albumId:int}", (Guid id, int albumId, HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = UserId(ctx);
+            db.SkippedAlbums.Where(a => a.UserId == user && a.InstanceId == id && a.AlbumId == albumId).ExecuteDelete();
+            return Results.NoContent();
         });
 
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db, TimeProvider clock) =>

@@ -17,6 +17,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
+  import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleArtist } from '../../lib/skipped.svelte';
   import { loadRatings, ratedIn, summary } from '../../lib/ratings.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
@@ -65,11 +66,15 @@
       });
   }
 
+  loadSkipped();
+  const skipping = $derived(isArtistSkipped(id, Number(artistId))); // SKIP-01
+
   // LIB-38: shuffle plays all the artist's downloaded tracks in a random order, like an artist radio.
   async function playAll(add: boolean, shuffle = false) {
     loadingTracks = true;
     try {
-      const items = await allTracks();
+      let items = await allTracks();
+      if (shuffle) items = items.filter((i) => !isAlbumSkipped(id, i.albumId)); // SKIP-02
       if (shuffle) for (let i = items.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [items[i], items[j]] = [items[j], items[i]];
@@ -205,6 +210,7 @@
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
       <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
       {#if artist.statistics}<span class="muted small">{artist.statistics.track_file_count} / {artist.statistics.track_count} tracks downloaded</span>{/if}
+      {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
       {#if profileName}<span class="muted small">Quality profile: {profileName}</span>{/if}
       {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
@@ -222,6 +228,10 @@
             busy={encodingArtist} onclick={encodeArtist} />
         {/if}
       {/if}
+      <span class:skipping>
+        <IconButton plain icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
+          label={skipping ? `Shuffle and continuous play skip ${artist.artist_name}. Stop skipping` : `Skip ${artist.artist_name} in Shuffle and continuous play`} />
+      </span>
       <IconButton plain icon={icons.sliders} text="Quality profile" label={`Change ${artist.artist_name}'s quality profile`} onclick={openProfile} />
     </div>
   </LibraryHead>
@@ -271,6 +281,7 @@
 {/if}
 
 <style>
+  .skipping :global(.icon-btn) { color: var(--accent); }
   .rated { color: #ffc83d; }
   .warn { color: var(--warning); }
   .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }

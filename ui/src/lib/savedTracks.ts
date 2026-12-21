@@ -1,5 +1,7 @@
 import { cover, type ArrImage } from './library';
-import { entry, type QueueItem } from './player.svelte';
+import { entry, playNow, type QueueItem } from './player.svelte';
+import { isSkipped, loadSkipped } from './skipped.svelte';
+import { toast } from './toast.svelte';
 
 // LIKE-02 / QUEUE-01: a saved Lidarr track (a like, a saved queue's song) as the server resolves it: track_file_id 0 when it
 // can't be played now.
@@ -25,7 +27,15 @@ export const savedOf = (s: SavedTrack) => ({ instance_id: s.instance_id, track_i
 /** A copy with fresh queue keys: the same song can be queued more than once. */
 export const fresh = (items: QueueItem[]) => items.map(({ key: _, ...rest }) => entry(rest));
 
-export function shuffled<T>(items: T[]): T[] {
+/** Plays a list in a random order, without the artists and albums the user skips (SKIP-01/02). */
+export async function shufflePlay(items: QueueItem[]) {
+  await loadSkipped();
+  const rest = items.filter((i) => !isSkipped(i));
+  if (rest.length) playNow(shuffled(rest));
+  else toast('Nothing to shuffle: these songs are all disliked, or by artists or on albums you skip.', false);
+}
+
+function shuffled<T>(items: T[]): T[] {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

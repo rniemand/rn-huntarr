@@ -30,18 +30,21 @@ public static class SongEndpoints
 
     /// <summary>
     /// Up to <paramref name="count"/> random songs that match every filter given, never a disliked one (LIKE-03), with their current
-    /// track files. A song whose length Lidarr doesn't know is not under any length.
+    /// track files; nor one by an artist the user skips (SKIP-01), unless that artist is asked for, nor from a
+    /// skipped album (SKIP-02). A song whose length Lidarr doesn't know is not under any length.
     /// </summary>
-    internal static async Task<IResult> Random(HuntarrDb db, ArrClientFactory arr, Guid id, int count, string? genre, int? artistId, int? maxSeconds,
+    internal static async Task<IResult> Random(HuntarrDb db, ArrClientFactory arr, Guid id, int user, int count, string? genre, int? artistId, int? maxSeconds,
         CancellationToken ct)
     {
-        var songs = db.Songs.AsNoTracking().Where(s => s.InstanceId == id && !db.DislikedTracks.Any(d => d.InstanceId == id && d.TrackId == s.TrackId));
+        var songs = db.Songs.AsNoTracking().Where(s => s.InstanceId == id && !db.DislikedTracks.Any(d => d.InstanceId == id && d.TrackId == s.TrackId)
+            && !db.SkippedAlbums.Any(a => a.UserId == user && a.InstanceId == id && a.AlbumId == s.AlbumId));
         if (!string.IsNullOrEmpty(genre))
         {
             var whole = $"|{genre}|";
             songs = songs.Where(s => s.Genres.Contains(whole));
         }
         if (artistId is not null) songs = songs.Where(s => s.ArtistId == artistId);
+        else songs = songs.Where(s => !db.SkippedArtists.Any(a => a.UserId == user && a.InstanceId == id && a.ArtistId == s.ArtistId));
         if (maxSeconds is { } max)
         {
             var ms = max * 1000L;

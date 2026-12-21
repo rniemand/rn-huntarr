@@ -284,6 +284,73 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/dislikes/1", song)).StatusCode);
     }
 
+    [Fact] // SKIP-01
+    public async Task Skipped_artists_are_per_user_and_left_out_of_shuffle()
+    {
+        var id = await Create("lidarr");
+        async Task<int> Shuffled() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count=50"))!.AsArray().Count;
+        async Task<JsonArray> Skipped() => JsonNode.Parse(await _http.GetStringAsync("/api/skipped-artists"))!.AsArray();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.SkippedArtists.Add(new() { UserId = 99, InstanceId = Guid.Parse(id), ArtistId = 7, Artist = "Seven" }); // someone else's
+            db.SaveChanges();
+        }
+        Assert.Empty(await Skipped());
+        Assert.Equal(3, await Shuffled());
+
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/skipped-artists/7", new { artist = "Seven" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/skipped-artists/7", new { artist = "Seven" })).StatusCode); // idempotent
+        var one = (await Skipped()).Single()!;
+        Assert.Equal((id, 7, "Seven"), (one["instance_id"]!.GetValue<string>(), one["artist_id"]!.GetValue<int>(), one["artist"]!.GetValue<string>()));
+        Assert.Equal(0, await Shuffled());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}/skipped-artists/7")).StatusCode);
+        Assert.Empty(await Skipped());
+        Assert.Equal(3, await Shuffled());
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/skipped-artists/7", new { artist = "x" })).StatusCode);
+    }
+
+    [Fact] // SKIP-02
+    public async Task Skipped_albums_are_per_user_and_left_out_of_shuffle()
+    {
+        var id = await Create("lidarr");
+        async Task<List<string>> Shuffled(int count = 50) => [.. JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/shuffle?count={count}"))!.AsArray()
+            .Select(t => t!["title"]!.GetValue<string>()).Order()];
+        async Task<JsonArray> Skipped() => JsonNode.Parse(await _http.GetStringAsync("/api/skipped-albums"))!.AsArray();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.SkippedAlbums.Add(new() { UserId = 99, InstanceId = Guid.Parse(id), AlbumId = 10 }); // someone else's
+            db.SaveChanges();
+        }
+        Assert.Empty(await Skipped());
+        Assert.Equal(["A", "B", "C"], await Shuffled());
+
+        var album = new { album = "Twenty", artist = "Seven", artist_id = 7 };
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/skipped-albums/20", album)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PutAsJsonAsync($"/api/instances/{id}/skipped-albums/20", album)).StatusCode); // idempotent
+        var one = (await Skipped()).Single()!;
+        Assert.Equal((id, 20, 7, "Twenty", "Seven"), (one["instance_id"]!.GetValue<string>(), one["album_id"]!.GetValue<int>(), one["artist_id"]!.GetValue<int>(),
+            one["album"]!.GetValue<string>(), one["artist"]!.GetValue<string>()));
+        Assert.Equal(["C"], await Shuffled());
+
+        // An artist with nothing but a skipped album: another one stands in, so one song is always found.
+        var lidarr = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "artist" => Task.FromResult(Json("""[{"id": 7, "artistName": "Seven", "statistics": {"trackFileCount": 3}}, {"id": 9, "artistName": "Nine", "statistics": {"trackFileCount": 1}}]""")),
+            "track?artistId=9" => Task.FromResult(Json("""[{"id": 90, "albumId": 20, "title": "Skipped", "hasFile": true, "trackFileId": 90}]""")),
+            _ => lidarr(path, ct),
+        };
+        for (var i = 0; i < 20; i++) Assert.Equal(["C"], await Shuffled(1));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"/api/instances/{id}/skipped-albums/20")).StatusCode);
+        Assert.Empty(await Skipped());
+        Assert.Equal(4, (await Shuffled()).Count);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/skipped-albums/20", album)).StatusCode);
+    }
+
     [Fact] // PLAY-30
     public async Task Shuffle_can_pick_by_genre_artist_and_length()
     {
@@ -326,6 +393,14 @@ public sealed class TrackStreamTests : IAsyncLifetime
 
         await _http.PutAsJsonAsync($"/api/instances/{id}/dislikes/1", new { title = "B", artist = "Seven", album = "Twenty", artist_id = 7, album_id = 20 });
         Assert.Equal([4], await Pick("genre=Rock")); // LIKE-03
+
+        // SKIP-01: a skipped artist is left out, unless asked for by name.
+        await _http.PutAsJsonAsync($"/api/instances/{id}/skipped-artists/8", new { artist = "Eight" });
+        Assert.Empty(await Pick("genre=Rock"));
+        Assert.Equal([4], await Pick("genre=Rock&artist_id=8"));
+        await _http.PutAsJsonAsync($"/api/instances/{id}/skipped-albums/20", new { album = "Twenty", artist = "Seven", artist_id = 7 }); // SKIP-02
+        Assert.Empty(await Pick("artist_id=7"));
+        await _http.DeleteAsync($"/api/instances/{id}/skipped-albums/20");
 
         down = true;
         Assert.Equal(HttpStatusCode.BadGateway, (await _http.GetAsync($"/api/instances/{id}/shuffle?genre=Rock")).StatusCode);
