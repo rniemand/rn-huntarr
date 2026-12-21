@@ -65,12 +65,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                     else
                         await Parallel.ForEachAsync(series, parallel, async (s, token) =>
                         {
-                            var episodes = await cache.Get(i, $"episodes/{s.Id}", false, async t =>
-                            {
-                                var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={s.Id}", t);
-                                var files = client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={s.Id}", t);
-                                return new SonarrEpisodesIn(await episodes, await files);
-                            }, token);
+                            var episodes = await LibraryEndpoints.Episodes(cache, i, client, s.Id, false, token);
                             foreach (var e in episodes.Value.Episodes)
                                 if (!string.IsNullOrWhiteSpace(e.Title))
                                     hits.Add(Hit("Episode", e.Title, $"{s.Title} · S{e.SeasonNumber:00}E{e.EpisodeNumber:00}",

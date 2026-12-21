@@ -162,6 +162,7 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 
 - **Library browser:** browse your shows, films and artists, and view each app's release calendar. A movie's page
   lists its file and any encoded copy in a table (quality, resolution, codecs, size), each with download and delete.
+  Sonarr's Encoded tab lists every encoded episode as a tree of shows and seasons, also with download and delete.
   Pages open at once from RnHuntarr's own cache of what each app last said, then check for changes; your own actions
   and new imports show up straight away, and if an app is down you still see its last data, with a notice.
 - **Scheduling:** pause, resume or change the API limit at set times, for everything, one app or one instance.

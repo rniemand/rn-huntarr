@@ -16,7 +16,7 @@ public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, in
 public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatistics? Statistics, List<ArrImage>? Images);
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
-    string? Link = null);
+    string? Link = null, string? Path = null);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
@@ -47,6 +47,10 @@ public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality
     string? Path = null); // same quality shape as Radarr's
 /// <summary>CACHE-01: a show's episodes and episode files, cached together as <c>episodes/{seriesId}</c>.</summary>
 public sealed record SonarrEpisodesIn(List<SonarrEpisode> Episodes, List<SonarrEpisodeFile> Files);
+/// <summary>LIB-56: the Encoded tab's tree: a show, its seasons and their episodes with an encoded copy (its file name and size).</summary>
+public sealed record EncodedShow(int Id, string Title, List<EncodedSeason> Seasons);
+public sealed record EncodedSeason(int SeasonNumber, List<EncodedEpisode> Episodes);
+public sealed record EncodedEpisode(int Id, int EpisodeNumber, string? Title, int EpisodeFileId, string Name, long Size);
 
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
@@ -230,12 +234,7 @@ public static partial class LibraryEndpoints
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
                 // LIB-14: each episode's file quality and size, from the series' episode files. VENC-05: and whether it's encoded.
-                var cached = await cache.Get(instance, $"episodes/{seriesId}", refresh == true, async t =>
-                {
-                    var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", t);
-                    var files = client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", t);
-                    return new SonarrEpisodesIn(await episodes, await files);
-                }, ct);
+                var cached = await Episodes(cache, instance, client, seriesId, refresh == true, ct);
                 cached.Describe(response);
                 var files = cached.Value.Files.ToDictionary(f => f.Id);
                 var jobs = await EncodeJobs(db, id, ct);
@@ -247,6 +246,39 @@ public static partial class LibraryEndpoints
                         Encoded = paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path)) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
                     } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
+            }));
+
+        // LIB-56: every episode with an encoded copy, by show and season. Sonarr lists episodes per show only, so only the shows
+        // with something in their encoded folder are read, a few at a time.
+        app.MapGet("/api/instances/{id:guid}/encoded-episodes", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var copies = paths.EncodedCopies(ArrApp.Sonarr);
+                string? Base(string? path) => paths.VideoBase(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, path));
+                // A made-up file's folder: VideoBase drops what looks like an extension, and a show's folder can have a dot ("Mr. Robot").
+                bool HasCopies(SonarrSeries show) => !string.IsNullOrEmpty(show.Path) && Path.GetDirectoryName(Base(show.Path.TrimEnd('/', '\\') + "/x")) is { } dir
+                    && copies.Any(c => c.StartsWith(dir + Path.DirectorySeparatorChar, copies.Comparer.Equals("a", "A") ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+                var list = await cache.Get(instance, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+                var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { list };
+                var shows = new System.Collections.Concurrent.ConcurrentBag<EncodedShow>();
+                await Parallel.ForEachAsync(list.Value.Where(HasCopies), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (show, token) =>
+                {
+                    var read = await Episodes(cache, instance, client, show.Id, refresh == true, token);
+                    reads.Add(read);
+                    var files = read.Value.Files.Where(f => Base(f.Path) is { } b && copies.Contains(b))
+                        .Select(f => (f.Id, Copy: paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path))))
+                        .Where(f => f.Copy is not null).ToDictionary(f => f.Id, f => new FileInfo(f.Copy!));
+                    var seasons = read.Value.Episodes.Where(e => e.HasFile && files.ContainsKey(e.EpisodeFileId))
+                        .GroupBy(e => e.SeasonNumber).OrderBy(g => g.Key)
+                        .Select(g => new EncodedSeason(g.Key, [.. g.OrderBy(e => e.EpisodeNumber)
+                            .Select(e => new EncodedEpisode(e.Id, e.EpisodeNumber, e.Title, e.EpisodeFileId, files[e.EpisodeFileId].Name, files[e.EpisodeFileId].Length))]))
+                        .ToList();
+                    if (seasons.Count > 0) shows.Add(new(show.Id, show.Title, seasons));
+                });
+                ArrCache.Describe(response, [.. reads]);
+                return Results.Ok(shows.OrderBy(x => x.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
         // LIB-22/23/24: the episodes airing (Sonarr), movies (Radarr) or albums (Lidarr) released between two instants (the browser sends its local
@@ -1220,6 +1252,15 @@ public static partial class LibraryEndpoints
         catch (Exception e) when (e is HttpRequestException or TimeoutException or JsonException) { } // then every artist's
         await ArtistChanged(cache, id, artistId, albumId, files);
     }
+
+    /// <summary>CACHE-01: a show's episodes and episode files.</summary>
+    internal static Task<CacheResult<SonarrEpisodesIn>> Episodes(ArrCache cache, Instance instance, ArrClient client, int seriesId, bool refresh, CancellationToken ct) =>
+        cache.Get(instance, $"episodes/{seriesId}", refresh, async t =>
+        {
+            var episodes = client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", t);
+            var files = client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", t);
+            return new SonarrEpisodesIn(await episodes, await files);
+        }, ct);
 
     /// <summary>CACHE-04: a Sonarr show changed (monitored). <paramref name="episodes"/>: its episodes too (a season's or an
     /// episode's monitored flag, a file deleted), which the calendar shows; <paramref name="gone"/>: it left the library.</summary>

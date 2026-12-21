@@ -111,6 +111,7 @@ into existing `$state` rather than re-mounting.
 | `GET series` | `series` | `series` | — |
 | `GET series/{s}` | `series/{s}` | `series/{s}` | `Link` |
 | `GET series/{s}/episodes` | `episodes/{s}` | `episode?seriesId`, `episodefile?seriesId` | `Encoded` (disk), `Encoding` (jobs) |
+| `GET encoded-episodes` | `series`, `episodes/{s}` per show with copies | `series`, `episode?seriesId`, `episodefile?seriesId` × N | which files have a copy, its name and size (folder scan) |
 | `GET movies` | `movies` | `movie` | `Encoded` (folder scan), `Favorite` |
 | `GET movies/{m}` | `movie/{m}` | `movie/{m}` | `Encoded`, `Encoding`, `Favorite`, `Files` (encoded row + ffprobe, see §8 note), `Link` |
 | `GET artists` | `artists` | `artist` | — |

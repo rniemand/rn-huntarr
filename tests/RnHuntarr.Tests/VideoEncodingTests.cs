@@ -73,6 +73,9 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         var track = Write("music/Artist/Album/01 One.flac", "flac");
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
+            // a folder with a dot, and a show with no copies (its episodes are never asked for: 404 here)
+            "series" => Json(JsonSerializer.Serialize(new[] { new { id = 7, title = "Mr. Show", path = Path.Combine(_media, "tv/Mr. Show") },
+                new { id = 8, title = "Other", path = Path.Combine(_media, "tv/Mr. Show 2") } })),
             "episodefile?seriesId=7" => Json(JsonSerializer.Serialize(files)),
             "episode?seriesId=7" => Json("""
                 [{"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 11},
@@ -103,7 +106,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     }
 
     private object EpisodeFile(int id, int season, string relative, string content) =>
-        new { id, seriesId = 7, seasonNumber = season, size = 100, path = Write($"tv/Show/{relative}", content) };
+        new { id, seriesId = 7, seasonNumber = season, size = 100, path = Write($"tv/Mr. Show/{relative}", content) };
 
     private string Write(string relative, string content)
     {
@@ -120,7 +123,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         return Path.ChangeExtension(Path.Combine(_video, folder, Path.GetRelativePath(Path.GetPathRoot(full)!, full)), container);
     }
 
-    private string Tv(string relative, string container = "mp4") => Encoded("tv", $"tv/Show/{relative}", container);
+    private string Tv(string relative, string container = "mp4") => Encoded("tv", $"tv/Mr. Show/{relative}", container);
 
     private async Task<string> Instance(string app, object settings)
     {
@@ -171,7 +174,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         var q = await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
 
         Assert.Equal("video:Fast 1080p30", File.ReadAllText(Tv("Season 1/Show - S01E01.mkv")));
-        Assert.Equal(Original, File.ReadAllText(Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv"))); // only read
+        Assert.Equal(Original, File.ReadAllText(Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E01.mkv"))); // only read
         Assert.DoesNotContain(Directory.GetFiles(_video, "*", SearchOption.AllDirectories), f => f.Contains("rnh-encoding"));
         Assert.True(Directory.Exists(Path.Combine(_video, "movies"))); // VENC-04: made at start
         Assert.False(File.Exists(Path.Combine(_video, "tv", "Old", ".x.rnh-encoding.mp4"))); // old temp files cleared at start
@@ -190,11 +193,16 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         using (var none = await _http.GetAsync($"/api/instances/{id}/videofiles/21/download?encoded=true"))
             Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
 
+        // LIB-56: the Encoded tab's tree has the show, season and episode with a copy, and nothing else.
+        async Task<string> Tree() => await _http.GetStringAsync($"/api/instances/{id}/encoded-episodes");
+        Assert.Equal("""[{"id":7,"title":"Mr. Show","seasons":[{"season_number":1,"episodes":[{"id":101,"episode_number":1,"title":null,"episode_file_id":11,"name":"Show - S01E01.mp4","size":18}]}]}]""", await Tree());
+
         // VENC-06: delete the encoded copy, never the original.
         using (var del = await _http.DeleteAsync($"/api/instances/{id}/videofiles/11/encoded"))
             Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
+        Assert.Equal("[]", await Tree());
         Assert.False(File.Exists(Tv("Season 1/Show - S01E01.mkv")));
-        Assert.True(File.Exists(Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv")));
+        Assert.True(File.Exists(Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E01.mkv")));
         Assert.Equal(1, (await Post($"/api/instances/{id}/videofiles/11/encode"))["queued"]!.GetValue<int>());
     }
 
@@ -336,7 +344,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
         await Post($"/api/instances/{id}/series/7/seasons/1/encode");
         await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
-        File.Delete(Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv")); // Sonarr upgraded or deleted it
+        File.Delete(Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E01.mkv")); // Sonarr upgraded or deleted it
 
         var found = JsonNode.Parse(await _http.GetStringAsync("/api/encoding/leftovers"))!;
         Assert.Equal([Tv("Season 1/Show - S01E01.mkv")], found["files"]!.AsArray().Select(f => f!["path"]!.GetValue<string>()));
@@ -358,13 +366,13 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
         await Post($"/api/instances/{id}/series/7/seasons/1/encode");
         await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
-        var e01 = Path.Combine(_media, "tv/Show/Season 1/Show - S01E01.mkv");
-        var e02 = Path.Combine(_media, "tv/Show/Season 1/Show - S01E02.mkv");
+        var e01 = Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E01.mkv");
+        var e02 = Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E02.mkv");
         Assert.Equal(0, (await Post($"/api/instances/{id}/videofiles/11/encode"))["queued"]!.GetValue<int>()); // already encoded
 
         // VENC-15: Sonarr replaced E01 under the same name, and E02 under a new one.
         File.SetLastWriteTimeUtc(Tv("Season 1/Show - S01E01.mkv"), File.GetLastWriteTimeUtc(e01).AddMinutes(-1)); // made before this file
-        File.Move(e02, Path.Combine(_media, "tv/Show/Season 1/Show - S01E02 Bluray.mkv"));
+        File.Move(e02, Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E02 Bluray.mkv"));
         Assert.Equal([Tv("Season 1/Show - S01E01.mkv"), Tv("Season 1/Show - S01E02.mkv")],
             JsonNode.Parse(await _http.GetStringAsync("/api/encoding/leftovers"))!["files"]!.AsArray().Select(f => f!["path"]!.GetValue<string>()).Order());
 
@@ -485,7 +493,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     public void An_encoded_copy_mirrors_the_whole_path_and_never_leaves_the_video_folder()
     {
         var paths = new EncodePaths("/backup", Path.GetFullPath("/video"));
-        Assert.Equal(Path.GetFullPath("/video/tv/tv/Show/Season 1/Show - S01E01"), paths.VideoBase(ArrApp.Sonarr, Path.GetFullPath("/tv/Show/Season 1/Show - S01E01.mkv")));
+        Assert.Equal(Path.GetFullPath("/video/tv/tv/Mr. Show/Season 1/Show - S01E01"), paths.VideoBase(ArrApp.Sonarr, Path.GetFullPath("/tv/Mr. Show/Season 1/Show - S01E01.mkv")));
         Assert.Equal(Path.GetFullPath("/video/tv/anime/Show/x"), paths.VideoBase(ArrApp.Sonarr, Path.GetFullPath("/anime/Show/x.mkv"))); // another root: another copy
         Assert.Equal(Path.GetFullPath("/video/movies/movies/Film/Film"), paths.VideoBase(ArrApp.Radarr, Path.GetFullPath("/movies/Film/Film.mkv")));
         Assert.Equal(Path.GetFullPath("/video/tv/etc/passwd"), paths.VideoBase(ArrApp.Sonarr, "/tv/x/../../../etc/passwd")); // normalised, still inside

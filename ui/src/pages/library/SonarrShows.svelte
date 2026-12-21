@@ -9,7 +9,7 @@
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
     missing: ['Most missing', gaps],
   };
-  type Tab = 'browser' | 'monitored';
+  type Tab = 'browser' | 'monitored' | 'encoded';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
 
@@ -29,6 +29,7 @@
   import Scrubber from '../../components/Scrubber.svelte';
   import Tabs from '../../components/Tabs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
+  import SonarrEncoded, { type EncodedShow } from '../../components/SonarrEncoded.svelte';
   import { bytes } from '../../lib/sabnzbd';
 
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
@@ -81,7 +82,15 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored']];
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded']];
+  // LIB-56: the encoded episodes, read when their tab opens.
+  let encoded = $state<EncodedShow[] | null>(null);
+  let encodedError = $state('');
+  const tree = new Cached<EncodedShow[]>(() => `/api/instances/${id}/encoded-episodes`, (e) => { encoded = e; encodedError = ''; });
+  const loadTree = (refresh = false) => tree.load(refresh).catch((e) => (encoded ? toast(message(e), false) : (encodedError = message(e))));
+  $effect(() => {
+    if (tab === 'encoded') untrack(() => loadTree());
+  });
   interface Row { show: Series; season: Season }
   const monitored = $derived((series ?? []).filter((s) => s.monitored)
     .flatMap((show) => (show.seasons ?? []).filter((s) => s.monitored).map((season): Row => ({ show, season })))
@@ -122,12 +131,12 @@
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
     {/if}
-    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading} onclick={reload} />
+    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading || tree.reloading} onclick={() => (tab === 'encoded' ? loadTree(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
   </div>
 </div>
 <Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
-<CacheNotice meta={data.meta} app="Sonarr" />
+<CacheNotice meta={tab === 'encoded' ? tree.meta : data.meta} app="Sonarr" />
 
 {#if error}
   <LoadError text={error} />
@@ -139,6 +148,16 @@
       sort="show" unmonitored={(r) => (r.season.monitored = false)}
       item={(r) => ({ url: `/api/instances/${id}/series/${r.show.id}/seasons/${r.season.season_number}`, name: `${r.show.title} ${seasonName(r)}`,
         parts: [r.show.title, seasonName(r)], monitored: true })} />
+  </div>
+{:else if tab === 'encoded'}
+  <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
+    {#if encodedError}
+      <LoadError text={encodedError} />
+    {:else if encoded === null}
+      <div class="skeleton" role="status" aria-label="Loading"></div>
+    {:else}
+      <SonarrEncoded {id} shows={encoded} reload={loadTree} />
+    {/if}
   </div>
 {:else}
   <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
