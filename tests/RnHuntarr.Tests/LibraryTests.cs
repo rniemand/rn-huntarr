@@ -335,6 +335,24 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(original, sent), sent.ToJsonString()); // only the flag changes
     }
 
+    [Fact] // LIB-55
+    public async Task Quality_profile_change_puts_the_artist_back_with_only_the_profile_changed()
+    {
+        var id = await Create("lidarr");
+        var expected = JsonNode.Parse(Artists)![0]!;
+        expected["qualityProfileId"] = 6;
+        var url = $"/api/instances/{id}/artists/2/quality-profile";
+
+        using var missing = await _http.PutAsync(url, System.Net.Http.Json.JsonContent.Create(new { }));
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        using var res = await _http.PutAsync(url, System.Net.Http.Json.JsonContent.Create(new { quality_profile_id = 6 }));
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        var put = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
+        Assert.EndsWith("/artist/2", put.Url);
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(put.Body!)), put.Body);
+    }
+
     [Fact]
     public async Task Monitored_toggle_needs_a_value_and_a_known_season()
     {

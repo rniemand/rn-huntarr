@@ -1,6 +1,6 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { get, post, message } from '../../lib/api';
+  import { get, post, put, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { cover, albumState, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
@@ -10,6 +10,8 @@
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
+  import Modal from '../../components/Modal.svelte';
+  import type { InstanceStatus } from '../../lib/settings';
   import * as icons from '../../lib/icons';
   import { entry, playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
@@ -18,7 +20,7 @@
   import { loadRatings, ratedIn, summary } from '../../lib/ratings.svelte';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
-  interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null }
+  interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null; quality_profile_id: number }
 
   let { id, artistId }: { id: string; artistId: string } = $props();
   let artist = $state<Artist | null>(null);
@@ -130,6 +132,42 @@
     }
   }
 
+  // LIB-55: change the artist's quality profile. Opening reads the artist from Lidarr, as a search may have moved it (LPROF-01).
+  let profileOpen = $state(false);
+  let profiles = $state<{ id: number; name: string }[] | null>(null);
+  let profile = $state(0);
+  let searchProfile = $state<number | null>(null);
+  let profileError = $state('');
+  let savingProfile = $state(false);
+  async function openProfile() {
+    [profileOpen, profiles, profileError] = [true, null, ''];
+    try {
+      const [list, instances] = await Promise.all([get<{ id: number; name: string }[]>(`/api/instances/${id}/quality-profiles`),
+        get<InstanceStatus[]>('/api/status'), one.load(true)]);
+      searchProfile = instances.find((i) => i.instance_id === id)?.quality_profile_id ?? null;
+      profile = artist?.quality_profile_id ?? 0;
+      profiles = list;
+    } catch (e) {
+      profileError = message(e);
+    }
+  }
+  async function saveProfile(event: SubmitEvent) {
+    event.preventDefault();
+    if (!artist) return;
+    savingProfile = true;
+    profileError = '';
+    try {
+      await put(`/api/instances/${id}/artists/${artist.id}/quality-profile`, { quality_profile_id: profile });
+      artist.quality_profile_id = profile;
+      profileOpen = false;
+      toast(`${artist.artist_name} now uses the ${profiles?.find((p) => p.id === profile)?.name} profile.`);
+    } catch (e) {
+      profileError = message(e);
+    } finally {
+      savingProfile = false;
+    }
+  }
+
   // LIB-38: search for a monitored album from its tile.
   let searchingId = $state<number | null>(null);
   async function searchAlbum(a: Album) {
@@ -164,8 +202,8 @@
       {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}
-    {#if artist.statistics?.track_file_count}
-      <div class="icon-row tight">
+    <div class="icon-row tight">
+      {#if artist.statistics?.track_file_count}
         <IconButton plain icon={icons.play} text="Play all" label={`Play all of ${artist.artist_name}'s downloaded tracks`} busy={loadingTracks}
           onclick={() => playAll(false)} />
         <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${artist.artist_name}'s downloaded tracks`}
@@ -176,8 +214,9 @@
           <IconButton plain icon={icons.encode} text="Encode artist" label={`Encode ${artist.artist_name}'s tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`}
             busy={encodingArtist} onclick={encodeArtist} />
         {/if}
-      </div>
-    {/if}
+      {/if}
+      <IconButton plain icon={icons.sliders} text="Quality profile" label={`Change ${artist.artist_name}'s quality profile`} onclick={openProfile} />
+    </div>
   </LibraryHead>
   <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
   <div class="gallery small-tiles">
@@ -200,10 +239,32 @@
       </div>
     {/each}
   </div>
+  <Modal bind:open={profileOpen} title="Quality profile">
+    <form onsubmit={saveProfile}>
+      {#if profiles}
+        <label>Quality profile for {artist.artist_name}
+          <select bind:value={profile} disabled={savingProfile}>
+            {#each profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+          </select>
+        </label>
+        <p class="muted small">Lidarr uses it for this artist's next downloads. Files you already have are not changed.</p>
+        {#if searchProfile !== null && profile !== searchProfile}
+          <p class="warn small">This Lidarr has a quality profile for searches ({profiles.find((p) => p.id === searchProfile)?.name ?? `profile ${searchProfile}`}), so RnHuntarr's next search for this artist moves it back to that one.
+            Change that on the <a href="/apps/lidarr">Lidarr settings page</a>.</p>
+        {/if}
+      {:else if !profileError}<p class="muted small" role="status">Loading…</p>{/if}
+      {#if profileError}<p class="error small" role="alert">{profileError}</p>{/if}
+      <div class="actions">
+        <button type="button" onclick={() => (profileOpen = false)}>Cancel</button>
+        <button class="primary" disabled={!profiles || savingProfile || !profile || profile === artist.quality_profile_id}>Save</button>
+      </div>
+    </form>
+  </Modal>
   {#if !visible(albums).length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}
 {/if}
 
 <style>
   .rated { color: #ffc83d; }
+  .warn { color: var(--warning); }
   .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 </style>

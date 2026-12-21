@@ -31,7 +31,7 @@ public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset Fe
 public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null, CoverCache? covers = null)
 {
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
-    public const int Shape = 8;
+    public const int Shape = 9;
     public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TouchEvery = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

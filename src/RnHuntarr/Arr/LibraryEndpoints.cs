@@ -136,7 +136,8 @@ public sealed record Lookup(List<LookupResult> Results, List<RadarrProfile> Prof
 
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
-    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null);
+    LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null,
+    int QualityProfileId = 0); // LIB-55
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
@@ -183,6 +184,8 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
+/// <summary>LIB-55</summary>
+public sealed record QualityProfileBody(int? QualityProfileId);
 
 /// <summary>LIB-01..24: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
@@ -548,6 +551,19 @@ public static partial class LibraryEndpoints
         app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/monitored", (Guid id, int artistId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct,
                 changed: _ => ArtistChanged(cache, id, artistId)));
+
+        // LIB-55: the artist's quality profile, put back like the monitored toggles. Lidarr refuses a profile it doesn't have.
+        app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/quality-profile", (Guid id, int artistId, QualityProfileBody body, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => body.QualityProfileId is not > 0
+            ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }))
+            : With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var artist = await client.Get<JsonObject>($"artist/{artistId}", ct);
+                artist["qualityProfileId"] = body.QualityProfileId;
+                try { await client.Put($"artist/{artistId}", artist, ct); }
+                finally { await ArtistChanged(cache, id, artistId); }
+                return Results.NoContent();
+            }));
 
         app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct,

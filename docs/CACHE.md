@@ -149,6 +149,7 @@ rows; never guess.
 | Delete movie `DELETE movies/{m}` | `movies`, `movie/{m}`, `calendar/*`, `discover`, S |
 | Movie search `POST movies/{m}/search` | nothing |
 | Artist monitored `PUT artists/{a}/monitored` | `artist/{a}`, `artists`, `albums/{a}`, `calendar/*` |
+| Artist quality profile `PUT artists/{a}/quality-profile` | `artist/{a}`, `artists`, `albums/{a}`, `calendar/*` |
 | Album monitored `PUT albums/{b}/monitored` | `albums/{a}` (artist from the album the PUT already reads), `artist/{a}`, `artists`, `calendar/*` |
 | Delete album files `DELETE albums/{b}/files` | `tracks/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `tracks/artist/{a}`, `calendar/*` |
 | Album search `POST albums/{b}/search` | nothing |

@@ -97,6 +97,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
     public static TheoryData<string, string, string[]> Writes => new()
     {
         { "PUT", "artists/2/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
+        { "PUT", "artists/2/quality-profile", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
         { "PUT", "albums/20/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
         { "DELETE", "albums/20/files", ["artists", "albums", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"] },
         { "POST", $"artist-discover/{Mbid}/add", ["artists", "albums", "discover", "calendar/x"] },
