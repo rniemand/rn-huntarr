@@ -13,6 +13,8 @@
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
+  import SongPager from '../components/SongPager.svelte';
+  import { Paged } from '../lib/paged.svelte';
   import { ratingOf, loadRatings } from '../lib/ratings.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
@@ -56,6 +58,7 @@
   const sortRating = () => (byRating = byRating === null ? 'descending' : byRating === 'descending' ? 'ascending' : null);
   const shown = $derived(byRating === null ? filtered
     : [...filtered].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
+  const paged = new Paged(() => shown, () => [query, filter, byRating]); // QUEUE-17
 
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
@@ -86,8 +89,9 @@
   function pick(item: QueueItem, e: MouseEvent) {
     [picked, lastPick] = [pickRows(picked, order, keyOf(item), lastPick, e.shiftKey), keyOf(item)];
   }
-  const allPicked = $derived(order.length > 0 && order.every((k) => picked.has(k)));
-  const pickAll = () => (picked = pickPage(picked, order));
+  const onPage = $derived(paged.rows.map((s) => keyOf(s.item)));
+  const allPicked = $derived(onPage.length > 0 && onPage.every((k) => picked.has(k)));
+  const pickAll = () => (picked = pickPage(picked, onPage));
 
   // QUEUE-15: drag a song onto a playlist in the side panel to add it there; dragging a ticked song takes all the ticked ones.
   let dragging = $state(new Set<string>());
@@ -126,9 +130,9 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act" aria-label="Drag"></th><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Plays</th><th>Liked</th></tr></thead>
+        <thead><tr><th class="act" aria-label="Drag"></th><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Plays</th><th>Liked</th></tr></thead>
         <tbody>
-          {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
+          {#each paged.rows as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
             <tr draggable="true" class:current={here} class:gone={song.track_file_id === 0} class:dragged={dragging.has(keyOf(item))}
@@ -161,6 +165,7 @@
         </tbody>
       </table>
     </div>
+    <SongPager {paged} />
   {/if}
 {/if}
 

@@ -20,7 +20,8 @@
   import { ratingOf } from '../lib/ratings.svelte';
   import { playsOf } from '../lib/plays.svelte';
   import Modal from './Modal.svelte';
-  import Pager from './Pager.svelte';
+  import SongPager from './SongPager.svelte';
+  import { Paged } from '../lib/paged.svelte';
   import SongSearch from './SongSearch.svelte';
 
   loadLikes(); // LIKE-03: Shuffle leaves disliked songs out
@@ -164,12 +165,7 @@
     return [...list].sort((a, b) => (s === 'rating' || s === 'plays' ? by(a) - by(b) : a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }))
       * (desc ? -1 : 1));
   });
-  const sizes = [25, 50, 100];
-  const sizeKey = 'rn-huntarr.playlist.page-size';
-  let pageSize = $state(sizes.find((s) => s === Number(localStorage.getItem(sizeKey))) ?? 25);
-  let page = $state(1);
-  const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
-  const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
+  const paged = new Paged(() => shown, () => query);
   const artKey = 'rn-huntarr.playlist.art';
   let art = $state(localStorage.getItem(artKey) === '1');
   $effect(() => localStorage.setItem(artKey, art ? '1' : '0'));
@@ -214,8 +210,8 @@
   function pick(row: Row, e: MouseEvent) {
     [picked, lastPick] = [pickRows(picked, shown.map((r) => r.key), row.key, lastPick, e.shiftKey), row.key];
   }
-  const allPicked = $derived(paged.length > 0 && paged.every((r) => picked.has(r.key)));
-  const pickAll = () => (picked = pickPage(picked, paged.map((r) => r.key)));
+  const allPicked = $derived(paged.rows.length > 0 && paged.rows.every((r) => picked.has(r.key)));
+  const pickAll = () => (picked = pickPage(picked, paged.rows.map((r) => r.key)));
   function removePicked() {
     takeOut(pickedRows, `Removed ${songCount(pickedRows.length)} from “${savedName}”.`).then((ok) => { if (ok) picked = new Set(); });
   }
@@ -254,7 +250,7 @@
     <button type="button" class="primary small add" onclick={() => (adding = true)}>
       <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>Add song
     </button>
-    <input type="search" class="small" bind:value={query} oninput={() => (page = 1)} placeholder="Search title, artist or album" aria-label="Search this playlist" />
+    <input type="search" class="small" bind:value={query} placeholder="Search title, artist or album" aria-label="Search this playlist" />
     <label class="inline small"><input type="checkbox" bind:checked={art} /> Album art</label>
     <span class="muted small">{query ? `${shown.length} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
   </div>
@@ -279,7 +275,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each paged as row (row.key)}
+        {#each paged.rows as row (row.key)}
           {@const s = row.song}
           {@const here = playingHere(s)}
           {@const on = here && !player.paused}
@@ -319,16 +315,7 @@
       </tbody>
     </table>
   </div>
-  {#if shown.length > sizes[0]}
-    <Pager bind:page {pages}>
-      <span class="spacer"></span>
-      <label class="inline small">Per page
-        <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); }}>
-          {#each sizes as size (size)}<option value={size}>{size}</option>{/each}
-        </select>
-      </label>
-    </Pager>
-  {/if}
+  <SongPager {paged} />
   {#if sort}<p class="muted small">Sorted by {sort}: reordering works in the playlist's own order (click the heading again to go back to it).</p>{/if}
 {/if}
 

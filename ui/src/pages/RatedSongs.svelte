@@ -12,6 +12,8 @@
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
+  import SongPager from '../components/SongPager.svelte';
+  import { Paged } from '../lib/paged.svelte';
   import LikeButton from '../components/LikeButton.svelte';
 
   // RATE-03: Top rated, a list that keeps itself: the songs rated at least `min` stars, best first, then the latest rated.
@@ -38,6 +40,7 @@
   let query = $state('');
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const shown = $derived((songs ?? []).filter((s) => found(s.item)));
+  const paged = new Paged(() => shown, () => [query, min]); // QUEUE-17
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {
@@ -54,8 +57,9 @@
   function pick(item: QueueItem, e: MouseEvent) {
     [picked, lastPick] = [pickRows(picked, order, keyOf(item), lastPick, e.shiftKey), keyOf(item)];
   }
-  const allPicked = $derived(order.length > 0 && order.every((k) => picked.has(k)));
-  const pickAll = () => (picked = pickPage(picked, order));
+  const onPage = $derived(paged.rows.map((s) => keyOf(s.item)));
+  const allPicked = $derived(onPage.length > 0 && onPage.every((k) => picked.has(k)));
+  const pickAll = () => (picked = pickPage(picked, onPage));
 </script>
 
 <div class="icon-row tight">
@@ -83,9 +87,9 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Rated</th></tr></thead>
+        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Rated</th></tr></thead>
         <tbody>
-          {#each shown as { song, item } (`${song.instance_id}:${song.track_id}`)}
+          {#each paged.rows as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
             {@const on = here && !player.paused}
             <tr class:current={here} class:gone={song.track_file_id === 0} oncontextmenu={(e) => openSongMenu(e, item)}>
@@ -116,6 +120,7 @@
         </tbody>
       </table>
     </div>
+    <SongPager {paged} />
   {/if}
 {/if}
 

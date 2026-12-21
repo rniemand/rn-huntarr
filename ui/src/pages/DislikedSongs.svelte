@@ -9,6 +9,8 @@
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
+  import SongPager from '../components/SongPager.svelte';
+  import { Paged } from '../lib/paged.svelte';
 
   // LIKE-03: the disliked songs, newest first, as saved (no Lidarr call); each can have its dislike removed.
   interface Song { instance_id: string; track_id: number; title: string; artist: string; album: string; artist_id: number; album_id: number; disliked_at: string }
@@ -51,6 +53,7 @@
     const list = (songs ?? []).filter((s) => matches(`${s.title} ${s.artist} ${s.album}`, search));
     return sort ? list.sort(sorts[sort][1]) : list;
   });
+  const paged = new Paged(() => shown, () => [search, sort]); // QUEUE-17
 </script>
 
 {#if error}
@@ -72,7 +75,7 @@
     <table>
       <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
-        {#each shown as song (`${song.instance_id}:${song.track_id}`)}
+        {#each paged.rows as song (`${song.instance_id}:${song.track_id}`)}
           <tr>
             <td>{song.title || 'Track'}</td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
@@ -90,6 +93,7 @@
       </tbody>
     </table>
   </div>
+  <SongPager {paged} />
 {/if}
 
 <style>
