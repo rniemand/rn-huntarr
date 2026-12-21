@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, save, next, previous, playAt, remove, move, moveTo, upNext, restore, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -127,7 +127,7 @@
     }
     if (audio && Date.now() - savedAt > 5000) {
       savedAt = Date.now();
-      save(audio.currentTime);
+      savePosition(audio.currentTime);
     }
   }
   // <audio> can't read the endpoint's JSON error, so ask for one byte to learn why the file wouldn't play.
@@ -545,7 +545,7 @@
       ontimeupdate={() => live && progress()}
       onplay={() => { if (live) player.paused = false; }}
       onplaying={() => { if (live) failures = 0; if (live && track && track.key !== lastPlayed) { lastPlayed = track.key; played(track); } }}
-      onpause={(e) => { if (live && !e.currentTarget.error) { /* Chrome also pauses one that failed: failed() decides that */ player.paused = true; save(e.currentTarget.currentTime); } }}
+      onpause={(e) => { if (live && !e.currentTarget.error) { /* Chrome also pauses one that failed: failed() decides that */ player.paused = true; savePosition(e.currentTarget.currentTime); } }}
       onended={() => live && ended()} onerror={() => live && failed()}></audio>
   {/each}
 {/if}

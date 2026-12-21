@@ -35,7 +35,8 @@
       error = message(e);
       loaded = true;
     }
-    timer = setTimeout(() => poll(gen), POLL_MS);
+    const again = () => { timer = setTimeout(() => (document.hidden ? again() : poll(gen)), POLL_MS); }; // not in a hidden browser tab (UI-55)
+    again();
   }
 
   // (Re)starts on mount and whenever another instance is chosen; stops when the tab closes.

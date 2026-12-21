@@ -1,7 +1,7 @@
 /**
  * Runs `fn` every `ms` while started. Each run waits for the previous one, so slow answers can't pile up or land out
  * of order. `start()` returns a stop function; a start after a pause runs at once if a run is overdue, otherwise it
- * waits out the rest of the interval. `run()` is an extra run now (e.g. the first load), which also resets the clock.
+ * waits out the rest of the interval. Nothing runs while the browser tab is hidden; coming back to it counts as such a start (UI-55). `run()` is an extra run now (e.g. the first load), which also resets the clock.
  * `ms` may be a function, read before each wait, so a changed interval applies from the next run.
  */
 export function poller(fn: () => unknown, ms: number | (() => number)) {
@@ -13,13 +13,21 @@ export function poller(fn: () => unknown, ms: number | (() => number)) {
   };
   const start = () => {
     let stopped = false;
+    let running = false;
     let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      await run();
-      if (!stopped) timer = setTimeout(tick, interval());
+    const wait = () => {
+      clearTimeout(timer);
+      if (!stopped && !running && !document.hidden) timer = setTimeout(tick, Math.max(0, last + interval() - Date.now()));
     };
-    timer = setTimeout(tick, Math.max(0, last + interval() - Date.now()));
-    return () => { stopped = true; clearTimeout(timer); };
+    const tick = async () => {
+      running = true;
+      await run();
+      running = false;
+      wait();
+    };
+    document.addEventListener('visibilitychange', wait);
+    wait();
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', wait); };
   };
   return { run, start };
 }

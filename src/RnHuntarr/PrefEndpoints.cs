@@ -10,7 +10,7 @@ public sealed record PrefsOut(int User, Dictionary<string, string> Prefs);
 public static class PrefEndpoints
 {
     public const string Prefix = "rn-huntarr.";
-    public const int MaxKeyLength = 150, MaxValueLength = 256 * 1024, MaxKeys = 300, MaxPerSave = 50;
+    public const int MaxKeyLength = 150, MaxValueLength = 2 * 1024 * 1024 /* a play queue of about 5000 songs */, MaxKeys = 300, MaxPerSave = 50;
 
     public static void MapPrefEndpoints(this WebApplication app)
     {
@@ -25,7 +25,7 @@ public static class PrefEndpoints
         {
             string? problem = body.Count > MaxPerSave ? $"At most {MaxPerSave} preferences at once."
                 : body.Keys.Any(k => !k.StartsWith(Prefix, StringComparison.Ordinal) || k.Length > MaxKeyLength) ? $"A preference key starts with \"{Prefix}\" and is at most {MaxKeyLength} characters."
-                : body.Values.Any(v => v?.Length > MaxValueLength) ? $"A preference is at most {MaxValueLength / 1024} KB."
+                : body.Values.Any(v => v?.Length > MaxValueLength) ? $"A preference is at most {MaxValueLength / 1024 / 1024} MB."
                 : null;
             if (problem is not null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["prefs"] = [problem] });
             var user = LikeEndpoints.UserId(ctx);

@@ -4,7 +4,8 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Arr;
 
-public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks);
+/// <summary><c>UpdatedAt</c> (QUEUE-16): the version this replaces, as it was read; when it has changed since, the save is refused.</summary>
+public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks, DateTime? UpdatedAt = null);
 public sealed record SavedQueueTrackIn(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string? Title, string? Artist, string? Album);
 public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, DateTime CreatedAt, DateTime UpdatedAt)
 {
@@ -44,6 +45,8 @@ public static class SavedQueueEndpoints
         app.MapPut("/api/saved-queues/{id:long}", (long id, SavedQueueIn body, HuntarrDb db, TimeProvider clock) =>
         {
             if (db.SavedQueues.SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
+            if (body.UpdatedAt is { } seen && seen.ToUniversalTime() != queue.UpdatedAt)
+                return Results.Conflict(new { error = "This playlist was changed elsewhere, so your last change wasn't saved. It now shows the latest version." });
             if (Apply(queue, body, db, clock) is { } problem) return problem;
             db.SaveChanges();
             return Results.Ok(SavedQueueSummary.From(queue));
@@ -94,7 +97,10 @@ public static class SavedQueueEndpoints
         queue.TracksJson = JsonSerializer.Serialize(tracks.Select(t => new TrackRef(t.InstanceId, t.TrackId, t.ArtistId, t.AlbumId, Clip(t.Title),
             Clip(t.Artist), Clip(t.Album))).ToList(), Json);
         queue.TrackCount = tracks.Count;
-        queue.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+        // QUEUE-16: a version stamp: whole milliseconds (as every database keeps them), and always later than the last one
+        var now = clock.GetUtcNow().UtcDateTime;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+        queue.UpdatedAt = now > queue.UpdatedAt ? now : queue.UpdatedAt.AddMilliseconds(1);
         return null;
     }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
-  import { onDestroy, untrack, type Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { connection as server } from '../lib/connection.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -169,7 +169,7 @@
     }
   }
 
-  // Polled only while the browser tab is visible: the *arrs' status and counts always (every tab shows them), Profilarr and
+  // Polled (while the browser tab is visible): the *arrs' status and counts always (every tab shows them), Profilarr and
   // Prowlarr while their tab is open. The SABnzbd list only says which instance its tab shows; that panel polls its own data.
   const polls = {
     // REFRESH-01: one call covers every *arr, so the shortest of their intervals.
@@ -181,13 +181,9 @@
     encodes: poller(loadFailedEncodes, 60_000),
   };
   for (const p of Object.values(polls)) p.run(); // the first load, which also tells which cards there are
-  let pageVisible = $state(!document.hidden);
-  const onVisibility = () => (pageVisible = !document.hidden);
-  document.addEventListener('visibilitychange', onVisibility);
-  onDestroy(() => document.removeEventListener('visibilitychange', onVisibility));
   function pollWhile(on: () => boolean, ...which: (keyof typeof polls)[]) {
     $effect(() => {
-      if (!pageVisible || !on()) return;
+      if (!on()) return;
       const stops = untrack(() => which.map((w) => polls[w].start()));
       return () => stops.forEach((stop) => stop());
     });

@@ -24,13 +24,17 @@ export interface SongFilter { genre?: string; artistId?: number; maxSeconds?: nu
 export interface Picked extends SongFilter { instanceId: string; what: string }
 
 const storageKey = 'rn-huntarr.player';
+// The place in the current song is a value of its own: it changes every few seconds, and a long queue is big to send along each time.
+const positionKey = 'rn-huntarr.player-position';
 /** PLAY-17: off, repeat the queue (a finished song goes to the end instead of leaving), or repeat the current song. */
 export type Repeat = 'off' | 'all' | 'one';
 const saved = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    const at = JSON.parse(localStorage.getItem(positionKey) ?? 'null') ?? s; // before it was split off, it was in the queue's value
+    const playing = s?.queue?.[Number(s.index) || 0]?.key;
     return Array.isArray(s?.queue)
-      ? { queue: s.queue as QueueItem[], index: Number(s.index) || 0, position: Number(s.position) || 0,
+      ? { queue: s.queue as QueueItem[], index: Number(s.index) || 0, position: at === s || at.key === playing ? Number(at.position) || 0 : 0,
           continuous: typeof s.continuous === 'string' ? (s.continuous as string) : null,
           picked: (s.picked?.instanceId ? s.picked : null) as Picked | null,
           repeat: (['all', 'one'].includes(s.repeat) ? s.repeat : 'off') as Repeat }
@@ -58,9 +62,14 @@ export const entry = (item: Omit<QueueItem, 'key'>): QueueItem => ({ ...item, ke
 
 export const current = () => player.queue[player.index] ?? null;
 
-export function save(position = player.position) {
+export function savePosition(position: number) {
   player.position = position;
-  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, position, continuous: player.continuous, picked: player.picked, repeat: player.repeat }));
+  localStorage.setItem(positionKey, JSON.stringify({ key: current()?.key ?? null, position }));
+}
+
+export function save(position = player.position) {
+  savePosition(position);
+  localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, continuous: player.continuous, picked: player.picked, repeat: player.repeat }));
 }
 
 function go(index: number, play = true) {

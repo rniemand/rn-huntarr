@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "svelte-check --fail-on-warnings && vite build",
-    "check": "svelte-check"
+    "check": "svelte-check",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@popperjs/core": "^2.11.8",
@@ -15,9 +16,11 @@
     "@types/bootstrap": "^5.2.11",
     "bootstrap": "^5.3.9",
     "bootstrap-icons": "^1.13.2",
+    "jsdom": "^29.1.1",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "typescript": "^6.0.3",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "vitest": "^4.1.12"
   }
 }

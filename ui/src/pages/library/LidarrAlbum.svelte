@@ -172,7 +172,10 @@
     toast(text);
   }
 
-  const length = (ms: number) => (ms > 0 ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}` : '—');
+  const length = (ms: number) => {
+    const s = Math.round(ms / 1000);
+    return ms > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '—';
+  };
   const discs = $derived(new Set(tracks?.map((t) => t.medium_number)).size);
 </script>
 

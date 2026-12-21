@@ -357,6 +357,29 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal("Old name", list["tracks"]![1]!["album"]!.GetValue<string>());
     }
 
+    [Fact] // QUEUE-16
+    public async Task A_playlist_save_based_on_an_old_version_is_refused()
+    {
+        var id = await Create("lidarr");
+        object Song(int track) => new { instance_id = id, track_id = track, artist_id = 7, album_id = 20, title = "T", artist = "Seven", album = "Twenty" };
+        using var created = await _http.PostAsJsonAsync("/api/saved-queues", new { name = "Mix", tracks = new[] { Song(1) } });
+        var url = $"/api/saved-queues/{JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]}";
+        async Task<string> Version() => JsonNode.Parse(await _http.GetStringAsync(url))!["updated_at"]!.GetValue<string>();
+        Task<HttpResponseMessage> Save(string version, params int[] tracks) =>
+            _http.PutAsJsonAsync(url, new { name = "Mix", tracks = tracks.Select(Song), updated_at = version });
+
+        var opened = await Version();
+        await _http.PostAsJsonAsync($"{url}/tracks", new[] { Song(3) }); // added elsewhere
+        Assert.Equal(HttpStatusCode.Conflict, (await Save(opened, 1)).StatusCode);
+        Assert.Equal(2, JsonNode.Parse(await _http.GetStringAsync(url))!["tracks"]!.AsArray().Count);
+
+        // The version a save answers with is good for the next one.
+        var saved = await Save(await Version(), 3, 1);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var next = JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["updated_at"]!.GetValue<string>();
+        Assert.Equal(HttpStatusCode.OK, (await Save(next, 3)).StatusCode);
+    }
+
     [Fact] // QUEUE-01
     public async Task Saved_queues_are_created_opened_replaced_and_deleted()
     {

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import SongBulk from './SongBulk.svelte';
   import { pickRows, pickPage } from '../lib/pick';
   import LoadError from './LoadError.svelte';
   import { toast } from '../lib/toast.svelte';
-  import { api, get, put, message } from '../lib/api';
+  import { api, ApiError, get, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
   import { openSongMenu, type SongAction } from '../lib/songMenu.svelte';
   import { cover } from '../lib/library';
@@ -12,7 +12,7 @@
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shuffled, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
-  import { songCount, dragSongs } from '../lib/playlists.svelte';
+  import { playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -36,44 +36,75 @@
   let errors = $state<string[]>([]);
   let error = $state('');
   let busy = $state(false);
+  let saving: Promise<unknown> = Promise.resolve();
   let n = 0;
 
+  // QUEUE-16: which version of the playlist this shows. A save names it, so it can't undo a change made elsewhere meanwhile.
+  let version = $state('');
+  let latest = 0; // a load that a newer load or a save has overtaken is dropped
   function load() {
-    return get<{ name: string; tracks: SavedTrack[]; errors: string[] }>(`/api/saved-queues/${id}`)
+    const mine = ++latest;
+    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string }>(`/api/saved-queues/${id}`)
       .then((q) => {
-        [savedName, name, errors, error] = [q.name, q.name, q.errors, ''];
+        if (mine !== latest) return;
+        if (name === savedName) name = q.name; // else a new name is being typed
+        [savedName, errors, error, version] = [q.name, q.errors, '', q.updated_at];
         rows = q.tracks.map((song) => ({ key: n++, song }));
       })
-      .catch((e) => (error = message(e)));
+      .catch((e) => {
+        if (mine !== latest) return;
+        if (rows) toast(message(e), false);
+        else error = message(e);
+      });
   }
   load();
+  // Songs added from anywhere (a song menu, the player, a drop on the side panel) show up as a newer version in the side panel's list.
+  $effect(() => {
+    const listed = playlists.list?.find((p) => p.id === id)?.updated_at;
+    if (listed && version && !busy && Date.parse(listed) > Date.parse(version)) untrack(load);
+  });
 
   /** Saves the playlist as `next` (shown at once; reloaded if the save fails). */
   async function save(next: Row[], newName = savedName) {
+    if (busy) return false;
     const before = rows;
+    latest++;
     rows = next;
     busy = true;
     try {
-      await put(`/api/saved-queues/${id}`, { name: newName, tracks: next.map((r) => savedOf(r.song)) });
+      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: next.map((r) => savedOf(r.song)), updated_at: version });
+      saving = request.catch(() => {});
+      const saved = await request;
+      version = saved.updated_at;
       [savedName, name] = [newName.trim(), newName.trim()];
       onchange();
       return true;
     } catch (e) {
       rows = before;
       toast(message(e), false);
+      if (e instanceof ApiError && e.status === 409) await load();
       return false;
     } finally {
       busy = false;
     }
   }
   const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && toast('Renamed.')); };
-  // UI-23: a removal can be undone from its toast (the playlist saved as it was).
-  function remove(row: Row) {
-    if (!rows) return;
-    const before = rows;
-    save(rows.filter((r) => r !== row)).then((ok) => ok && toast(`Removed ${row.song.title || 'the song'} from “${savedName}”.`, true,
-      { label: 'Undo', run: () => save(before) }));
+  // UI-23: a removal can be undone from its toast: the songs go back to their places, and later changes stay.
+  async function takeOut(gone: Row[], text: string) {
+    if (!rows) return false;
+    const places = rows.map((row, at) => ({ row, at })).filter((p) => gone.includes(p.row));
+    const ok = await save(rows.filter((r) => !gone.includes(r)));
+    if (ok) toast(text, true, { label: 'Undo', run: async () => {
+      await saving; // another change on its way
+      await tick();
+      if (!rows) return;
+      const next = [...rows];
+      for (const { row, at } of places) next.splice(at, 0, row);
+      return save(next);
+    } });
+    return ok;
   }
+  const remove = (row: Row) => takeOut([row], `Removed ${row.song.title || 'the song'} from “${savedName}”.`);
   function addCurrent() {
     if (!rows) return;
     const have = new Set(rows.map((r) => `${r.song.instance_id}:${r.song.track_id}`));
@@ -186,13 +217,7 @@
   const allPicked = $derived(paged.length > 0 && paged.every((r) => picked.has(r.key)));
   const pickAll = () => (picked = pickPage(picked, paged.map((r) => r.key)));
   function removePicked() {
-    if (!rows) return;
-    const [before, count] = [rows, pickedRows.length];
-    save(rows.filter((r) => !picked.has(r.key))).then((ok) => {
-      if (!ok) return;
-      picked = new Set();
-      toast(`Removed ${songCount(count)} from “${savedName}”.`, true, { label: 'Undo', run: () => save(before) });
-    });
+    takeOut(pickedRows, `Removed ${songCount(pickedRows.length)} from “${savedName}”.`).then((ok) => { if (ok) picked = new Set(); });
   }
 
   let adding = $state(false);
@@ -307,7 +332,7 @@
   {#if sort}<p class="muted small">Sorted by {sort}: reordering works in the playlist's own order (click the heading again to go back to it).</p>{/if}
 {/if}
 
-<SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => { toast(text); load(); onchange(); }} />
+<SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => toast(text)} />
 
 <Modal bind:open={deleting} title="Delete playlist">
   <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})? This can't be undone.</p>

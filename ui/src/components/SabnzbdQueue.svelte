@@ -11,7 +11,7 @@
   import SabnzbdCategories from './SabnzbdCategories.svelte';
   import SabnzbdServers from './SabnzbdServers.svelte';
   import SabnzbdSpeed from './SabnzbdSpeed.svelte';
-  import { scrollFade } from '../lib/poll';
+  import { poller, scrollFade } from '../lib/poll';
   import { every, setRefresh } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
   import { pickPage, pickRows } from '../lib/pick';
@@ -76,38 +76,25 @@
   const limitBytes = $derived(limit ? limit.limit_gb * 1024 ** 3 : 0);
   const limitPct = $derived(limit && limitBytes ? Math.min(100, (100 * (limit.downloaded ?? 0)) / limitBytes) : 0);
 
-  // Poll only while the card is on screen and the browser tab is visible; coming back refreshes at once. Each poll waits
+  // Poll only while the card is on screen (and the browser tab is visible); coming back refreshes at once if due. Each poll waits
   // for the previous answer, so slow answers can't pile up or land out of order.
   let card: HTMLElement;
   let onScreen = $state(true);
-  let pageVisible = $state(!document.hidden);
   $effect(() => {
     const io = new IntersectionObserver(([e]) => (onScreen = e.isIntersecting));
     io.observe(card);
-    const vis = () => (pageVisible = !document.hidden);
-    document.addEventListener('visibilitychange', vis);
-    return () => { io.disconnect(); document.removeEventListener('visibilitychange', vis); };
+    return () => io.disconnect();
   });
-  function poll(fn: () => Promise<void>, ms: () => number) {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      await fn();
-      if (!stopped) timer = setTimeout(tick, ms());
-    };
-    tick();
-    return () => { stopped = true; clearTimeout(timer); };
-  }
+  const statsPoll = poller(refreshStats, every('sabnzbd_stats_refresh'));
   $effect(() => {
-    if (!onScreen || !pageVisible) return;
-    return untrack(() => poll(refreshStats, every('sabnzbd_stats_refresh')));
+    if (onScreen) return untrack(() => statsPoll.start());
   });
   // SAB-17: a new speed applies at once, so this effect follows it (going from a minute to a second doesn't wait out the minute).
   const queueEvery = every('sabnzbd_queue_refresh');
   const seconds = $derived(queueEvery() / 1000);
+  const queuePoll = poller(refresh, queueEvery);
   $effect(() => {
-    if (!onScreen || !pageVisible || !seconds) return;
-    return untrack(() => poll(refresh, queueEvery));
+    if (onScreen && seconds) return untrack(() => queuePoll.start());
   });
   const speeds = [1, 2, 3, 5, 10, 30, 60];
   // The same setting as Queue in the SABnzbd page's Refresh section (REFRESH-01), which may hold a value not listed here.
@@ -391,7 +378,7 @@
   {/if}
   </div>
   {#if tab === 'history'}
-    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} polling={onScreen && pageVisible} ontotal={(n) => (historyCount = n)} /></div>
+    <div role="tabpanel" id="sab-panel-history" aria-labelledby="sab-tab-history"><SabnzbdHistory {instance} polling={onScreen} ontotal={(n) => (historyCount = n)} /></div>
   {/if}
   {#if tab === 'categories'}
     <div role="tabpanel" id="sab-panel-categories" aria-labelledby="sab-tab-categories"><SabnzbdCategories {instance} /></div>
