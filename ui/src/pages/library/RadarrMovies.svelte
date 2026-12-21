@@ -29,7 +29,8 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
   import { untrack } from 'svelte';
-  import { message } from '../../lib/api';
+  import { message, post } from '../../lib/api';
+  import { encoding } from '../../lib/encoding.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, type ArrImage, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
@@ -46,7 +47,8 @@
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
     id: number; title: string; year: number; monitored: boolean; has_file: boolean; is_available: boolean; images: ArrImage[] | null;
-    quality: string | null; size_on_disk: number; encoded: boolean; // VENC-05
+    quality: string | null; size_on_disk: number;
+    movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
     certification: string | null; // LIB-31
     favorite: boolean; // LIB-34
   }
@@ -73,6 +75,22 @@
     } catch (e) {
       m.favorite = !on;
       toast(message(e), false);
+    }
+  }
+  // LIB-59: encode a movie's file from its poster.
+  const encodeLabel = { queued: 'Queued', running: 'Encoding', held: 'Held' };
+  let queuing = $state<Record<number, boolean>>({});
+  async function encode(m: Movie) {
+    queuing[m.id] = true;
+    try {
+      const r = await post<{ queued: number }>(`/api/instances/${id}/videofiles/${m.movie_file_id}/encode`);
+      toast(r.queued ? `Queued ${m.title} to encode.` : 'Nothing to encode: already encoded or queued.');
+      if (r.queued) m.encoding = 'queued';
+      else await data.load();
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      queuing[m.id] = false;
     }
   }
   // The ratings this library has, most common first.
@@ -215,8 +233,14 @@
   {:else}
   <div class="gallery" bind:this={items}>
     {#each shown as m (m.id)}
-      <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={[m.year || null, m.has_file ? (m.quality ?? 'Unknown quality') : null].filter(Boolean).join(' · ')} badge={badge(m)} corner={m.encoded ? 'Encoded' : ''}
+      <div class="movie">
+      <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={[m.year || null, m.has_file ? (m.quality ?? 'Unknown quality') : null].filter(Boolean).join(' · ')} badge={badge(m)} corner={m.encoded ? 'Encoded' : m.encoding ? encodeLabel[m.encoding] : ''}
         size={m.has_file ? gb(m.size_on_disk) : ''} favorite={m.favorite} />
+      {#if encoding.radarr && m.has_file && !m.encoded && !m.encoding}
+        <!-- beside the tile, not in it: the tile is a link -->
+        <div class="over"><span><IconButton icon={icons.encodeVideo} label={`Encode this file: ${m.title}`} busy={queuing[m.id]} onclick={() => encode(m)} /></span></div>
+      {/if}
+      </div>
     {/each}
   </div>
   {/if}
@@ -228,6 +252,10 @@
 <style>
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
   .filters input[type='search'] { flex: 1; min-width: 10rem; max-width: 22rem; }
+  .movie { position: relative; min-width: 0; }
+  /* covers the poster (PosterTile's 2 / 3 art); only the button takes clicks */
+  .over { position: absolute; inset: 0 0 auto; aspect-ratio: 2 / 3; display: flex; align-items: flex-end; padding: 0.4rem; pointer-events: none; }
+  .over span { display: flex; border-radius: var(--radius-sm); background: var(--panel); pointer-events: auto; }
   .num { text-align: right; white-space: nowrap; }
   td > * + .badge { margin-left: 0.3rem; }
   .thumb { width: 2.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }

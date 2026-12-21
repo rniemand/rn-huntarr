@@ -331,10 +331,11 @@ public static partial class LibraryEndpoints
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var favorites = (await db.FavoriteMovies.AsNoTracking().Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)).ToHashSet();
+                var jobs = await EncodeJobs(db, id, ct);
                 return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => s.LocalPath(ArrApp.Radarr, p) is var local
                     && paths.VideoBase(ArrApp.Radarr, local) is { } b && copies.Contains(b)
                     && paths.EncodedFor(ArrApp.Radarr, local) is not null) // only the copies found are checked for being current
-                    with { Favorite = favorites.Contains(m.Id) })
+                    with { Favorite = favorites.Contains(m.Id), Encoding = m.MovieFile is { } f ? jobs.GetValueOrDefault(f.Id) : null })
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 

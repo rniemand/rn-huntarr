@@ -211,7 +211,11 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     {
         var id = await Instance("radarr", new { video_encoding_radarr = true, video_preset_radarr = "H.265 MKV 1080p30" });
 
+        (await _http.PostAsync("/api/encoding/pause", null)).Dispose();
         Assert.Equal(1, (await Post($"/api/instances/{id}/videofiles/31/encode"))["queued"]!.GetValue<int>());
+        var waiting = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/movies"))!.AsArray(); // LIB-59
+        Assert.Equal("queued", waiting[0]!["encoding"]!.GetValue<string>());
+        (await _http.PostAsync("/api/encoding/resume", null)).Dispose();
         await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
 
         Assert.Equal("video:H.265 MKV 1080p30", File.ReadAllText(Encoded("movies", "movies/Film (2020)/Film (2020).mkv", "mkv")));
