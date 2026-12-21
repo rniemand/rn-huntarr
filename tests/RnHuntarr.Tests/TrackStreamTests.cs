@@ -341,6 +341,7 @@ public sealed class TrackStreamTests : IAsyncLifetime
         {
             "artist" => Task.FromResult(Json("""[{"id": 7, "artistName": "Seven", "statistics": {"trackFileCount": 3}}, {"id": 9, "artistName": "Nine", "statistics": {"trackFileCount": 1}}]""")),
             "track?artistId=9" => Task.FromResult(Json("""[{"id": 90, "albumId": 20, "title": "Skipped", "hasFile": true, "trackFileId": 90}]""")),
+            "album?artistId=9" => Task.FromResult(Json("""[{"id": 20, "title": "Twenty"}]""")),
             _ => lidarr(path, ct),
         };
         for (var i = 0; i < 20; i++) Assert.Equal(["C"], await Shuffled(1));
