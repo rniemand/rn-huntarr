@@ -6,6 +6,7 @@ export interface MediaTitle {
   genres: string[]; poster: string | null; watched: boolean; unwatched: number; position: number; duration: number;
   listed: string | null; // MEDIA-14: when it was put on My List
   codec: string | null; // MEDIA-19: a movie's; a show's come from /api/media/codecs
+  uhd: string | null; // MEDIA-20: "4K", "HDR" or "4K HDR"; a show's likewise
 }
 export interface Unreachable { name: string; error: string; age: number | null }
 export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] }

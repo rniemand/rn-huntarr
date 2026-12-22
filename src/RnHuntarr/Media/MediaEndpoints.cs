@@ -8,11 +8,11 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Media;
 
 /// <summary>MEDIA-04/09: a movie or show with something to play; Unwatched: a show's episodes, Position and Duration: a movie's place;
-/// Listed: when it was put on My List (MEDIA-14); Codec: a movie's (MEDIA-19).</summary>
+/// Listed: when it was put on My List (MEDIA-14); Codec, Uhd: a movie's (MEDIA-19, 20).</summary>
 public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
-    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null);
-/// <summary>MEDIA-19: what a show's files are, the most common first.</summary>
-public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs);
+    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null);
+/// <summary>MEDIA-19: what a show's files are, the most common first. Uhd: the best any of them is (MEDIA-20).</summary>
+public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, string? Uhd);
 /// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
 public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
@@ -58,7 +58,8 @@ public static class MediaEndpoints
                     {
                         var files = (await LibraryEndpoints.Episodes(cache, i, client, s.Id, false, token)).Value.Files;
                         found.Add(new(i.Id, s.Id, [.. files.Select(f => MediaPlan.Codec(f.Path, f.MediaInfo)).OfType<string>().CountBy(c => c)
-                            .OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key)]));
+                            .OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key)],
+                            files.Select(f => MediaPlan.Uhd(f.MediaInfo)).OfType<string>().Distinct().OrderBy(u => u switch { "4K HDR" => 0, "4K" => 1, _ => 2 }).FirstOrDefault()));
                     }
                     catch (Exception) when (!token.IsCancellationRequested) { } // this show goes without
                 });
@@ -261,7 +262,7 @@ public static class MediaEndpoints
             var p = places.GetValueOrDefault(m.Id);
             return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings),
                 m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0,
-                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo));
+                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: MediaPlan.Uhd(m.MovieFile?.MediaInfo));
         })];
     }
 

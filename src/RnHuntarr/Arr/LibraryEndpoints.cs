@@ -28,7 +28,7 @@ public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, 
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
     string? Overview = null, int Runtime = 0, // MEDIA-12
-    string? Codec = null); // MEDIA-19
+    string? Codec = null, string? Uhd = null); // MEDIA-19, 20
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, SonarrSeriesTitle? Series);
@@ -71,7 +71,8 @@ public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId
     long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null, string? SceneName = null, string? ReleaseGroup = null,
     DateTimeOffset? DateAdded = null);
 public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null,
-    string? AudioLanguages = null, string? Subtitles = null); // SUBS-01: "eng/fre"; Sonarr's has the same shape
+    string? AudioLanguages = null, string? Subtitles = null, // SUBS-01: "eng/fre"; Sonarr's has the same shape
+    string? VideoDynamicRange = null); // MEDIA-20: "HDR" or empty
 /// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or an encoded copy (kind <c>encoded</c>). VENC-18: Version names a copy
 /// made with Encode as (null for the plain one); Preset is what it was encoded with, when known.</summary>
 public sealed record MovieFileRow(string Kind, string Name, long Size, string? Quality = null, string? Resolution = null, string? VideoCodec = null,
@@ -90,14 +91,14 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     List<MovieFileRow>? Files = null, // LIB-35: on the movie page; in the list only the encoded copies (VENC-18)
     List<MovieEncode>? Queue = null, // VENC-18: on the movie page only
     List<string>? Genres = null, double? Rating = null, // MEDIA-11
-    string? Codec = null) // MEDIA-19
+    string? Codec = null, string? Uhd = null) // MEDIA-19, 20
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
         MovieFileId: m.MovieFile?.Id ?? 0,
         Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim(),
         Genres: m.Genres, Rating: Media.MediaEndpoints.Score(m.Ratings),
-        Codec: Media.MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo));
+        Codec: Media.MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: Media.MediaPlan.Uhd(m.MovieFile?.MediaInfo));
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -266,7 +267,7 @@ public static partial class LibraryEndpoints
                 return Results.Ok(cached.Value.Episodes
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
-                        Quality = f.Quality?.Quality?.Name, Size = f.Size, Codec = Media.MediaPlan.Codec(f.Path, f.MediaInfo),
+                        Quality = f.Quality?.Quality?.Name, Size = f.Size, Codec = Media.MediaPlan.Codec(f.Path, f.MediaInfo), Uhd = Media.MediaPlan.Uhd(f.MediaInfo),
                         Encoded = paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path)) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
                     } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());

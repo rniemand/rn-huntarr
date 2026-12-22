@@ -37,6 +37,15 @@ public static class MediaPlan
         return $"{name} {Path.GetExtension(path)?.TrimStart('.').ToUpperInvariant()}".TrimEnd();
     }
 
+    /// <summary>MEDIA-20: "4K", "HDR" (Dolby Vision too) or "4K HDR"; null: neither, or not known. 4K is what the *arrs call 2160p: more than 2560×1440.</summary>
+    public static string? Uhd(RadarrMediaInfo? info)
+    {
+        var size = info?.Resolution?.Split('x');
+        var big = size?.Length == 2 && int.TryParse(size[0], out var w) && int.TryParse(size[1], out var h) && (w > 2560 || h > 1440);
+        var hdr = !string.IsNullOrWhiteSpace(info?.VideoDynamicRange);
+        return (big, hdr) switch { (true, true) => "4K HDR", (true, false) => "4K", (false, true) => "HDR", _ => null };
+    }
+
     internal static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
     /// <summary>WATCH-07: opened for a moment isn't begun: it would start from the beginning.</summary>
     private static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;

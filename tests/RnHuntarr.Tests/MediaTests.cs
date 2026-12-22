@@ -152,7 +152,7 @@ public sealed class MediaTests : IAsyncLifetime
     public async Task Says_what_a_shows_files_are_the_most_common_first()
     {
         _files = """
-            [{"id": 1, "path": "/tv/a.mkv", "mediaInfo": {"videoCodec": "x265"}}, {"id": 2, "path": "/tv/b.mkv", "mediaInfo": {"videoCodec": "h264"}},
+            [{"id": 1, "path": "/tv/a.mkv", "mediaInfo": {"videoCodec": "x265", "resolution": "3840x1600", "videoDynamicRange": "HDR"}}, {"id": 2, "path": "/tv/b.mkv", "mediaInfo": {"videoCodec": "h264", "resolution": "3840x2160", "videoDynamicRange": ""}},
              {"id": 3, "path": "/tv/c.mkv", "mediaInfo": {"videoCodec": "x264"}}, {"id": 4, "path": "/tv/d.mkv"}]
             """;
         await Create("radarr", "movies");
@@ -160,12 +160,19 @@ public sealed class MediaTests : IAsyncLifetime
         var show = Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/media/codecs"))!.AsArray())!;
         Assert.Equal(sonarr, show["instance_id"]!.GetValue<Guid>());
         Assert.Equal(["H.264 MKV", "HEVC MKV"], show["codecs"]!.AsArray().Select(c => (string)c!));
+        Assert.Equal("4K HDR", (string?)show["uhd"]); // MEDIA-20: the best of them
     }
 
     [Theory] // MEDIA-19
     [InlineData("/m/a.mkv", "x264", "H.264 MKV"), InlineData("/m/a.mp4", "h265", "HEVC MP4"), InlineData("/m/a.mkv", "AV1", "AV1 MKV"),
      InlineData(null, "AVC", "H.264"), InlineData("/m/a.mkv", "", null), InlineData("/m/a.mkv", null, null)]
     public void Codecs_have_one_name(string? path, string? codec, string? expected) => Assert.Equal(expected, MediaPlan.Codec(path, new(VideoCodec: codec)));
+
+    [Theory] // MEDIA-20
+    [InlineData("3840x1600", "HDR", "4K HDR"), InlineData("2880x2160", "", "4K"), InlineData("1920x1080", "HDR", "HDR"),
+     InlineData("2560x1440", null, null), InlineData(null, null, null), InlineData("odd", " ", null)]
+    public void Says_4K_and_HDR(string? resolution, string? range, string? expected) =>
+        Assert.Equal(expected, MediaPlan.Uhd(new(Resolution: resolution, VideoDynamicRange: range)));
 
     [Fact]
     public async Task Shows_what_is_watched()
