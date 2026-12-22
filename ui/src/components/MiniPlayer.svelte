@@ -15,6 +15,7 @@
   import { message } from '../lib/api';
   import * as icons from '../lib/icons';
   import { playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
+  import { session } from '../lib/session.svelte';
   import Lyrics from './Lyrics.svelte';
   import { toSaved } from '../lib/savedTracks';
   import { playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
@@ -134,7 +135,7 @@
           {/if}
         </span>
         {#if open && lyrics.length}
-          {@render button(icons.refresh, 'Wrong lyrics? Search for others', () => replaceLyrics(track, ctl.duration), searchingLyrics())}
+          {#if session.role === 'admin'}{@render button(icons.refresh, 'Wrong lyrics? Search for others', () => replaceLyrics(track, ctl.duration), searchingLyrics())}{/if}
         {/if}
         {#if lyrics.length || open}
           {@render button(open ? icons.moveUp : icons.moveDown, open ? 'Hide the lyrics' : 'Show the lyrics', toggleLyrics)}

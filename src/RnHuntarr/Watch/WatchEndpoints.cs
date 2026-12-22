@@ -63,7 +63,8 @@ public static class WatchEndpoints
                 if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path))) // VENC-05: only video files, whatever the *arr says
                     return Error(StatusCodes.Status415UnsupportedMediaType, "Not a video file.");
                 path = Path.GetFullPath(path);
-                if (!File.Exists(path)) return Error(StatusCodes.Status404NotFound, $"RnHuntarr can't find {path}. {VideoEndpoints.NotFound(instance.App)}");
+                if (!File.Exists(path)) return Error(StatusCodes.Status404NotFound,
+                    UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone));
 
                 try
                 {
@@ -102,7 +103,7 @@ public static class WatchEndpoints
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
                     return sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality) is not { } session
-                        ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
+                        ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
                             WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original)));
@@ -113,7 +114,7 @@ public static class WatchEndpoints
                 }
                 catch (EncodeException e)
                 {
-                    return Error(StatusCodes.Status409Conflict, e.Message);
+                    return Error(StatusCodes.Status409Conflict, UserAccess.Message(ctx, e.Message, "The server can't read this video."));
                 }
             }));
 
@@ -188,7 +189,7 @@ public static class WatchEndpoints
                     // opened here: it may be deleted, once watched, before the answer is written
                     SegmentState.Ready => Results.Stream(new FileStream(value!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), "video/mp2t"),
                     SegmentState.PastEnd => Error(StatusCodes.Status410Gone, "The video ends before this."), // the file claims to be longer than its picture
-                    SegmentState.Failed => Error(StatusCodes.Status500InternalServerError, value!),
+                    SegmentState.Failed => Error(StatusCodes.Status500InternalServerError, UserAccess.Message(ctx, value!, "The server can't convert this video.")),
                     SegmentState.Late => Error(StatusCodes.Status503ServiceUnavailable, value!),
                     _ => Ended(),
                 };
@@ -203,11 +204,11 @@ public static class WatchEndpoints
         app.MapGet("/api/watch/{session:guid}/subtitles", (Guid session, WatchSessions sessions) =>
             sessions.LookAgain(session) is { } all ? Results.Ok(SubtitleOut.Of(all)) : Ended());
 
-        app.MapGet("/api/watch/{session:guid}/subtitles/{key}", async (Guid session, string key, WatchSessions sessions, CancellationToken ct) =>
+        app.MapGet("/api/watch/{session:guid}/subtitles/{key}", async (Guid session, string key, WatchSessions sessions, HttpContext ctx, CancellationToken ct) =>
             await sessions.Subtitle(session, key, ct) switch
             {
                 (SegmentState.Ready, var text) => Results.Text(text, "text/vtt", System.Text.Encoding.UTF8),
-                (SegmentState.Failed, var why) => Error(StatusCodes.Status500InternalServerError, why!),
+                (SegmentState.Failed, var why) => Error(StatusCodes.Status500InternalServerError, UserAccess.Message(ctx, why!, "The server can't read this subtitle.")),
                 _ => Ended(),
             });
 

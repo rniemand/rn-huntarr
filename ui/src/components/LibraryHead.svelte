@@ -4,7 +4,7 @@
   import * as icons from '../lib/icons';
 
   // LIB-07: the top of a library detail page: breadcrumbs, then the cover beside the title and whatever the page adds.
-  // LIB-09: link is [app title, the item's page in the *arr], shown as an open button beside the title.
+  // LIB-09: link is [app title, the item's page in the *arr], shown as an open button beside the title. A page without it isn't a library's (USERS-27).
   let {
     crumbs,
     title,
@@ -38,9 +38,9 @@
     <span aria-current="page">{title}</span>
   </nav>
   <div class="tools">
-    {#if reload}<IconButton icon={icons.refresh} label={`Reload from ${link?.[0] ?? 'the app'}`} busy={reload.busy} onclick={reload.run} />{/if}
-    <!-- LIB-25: the instance's calendar from every library page; crumbs[0] is the library gallery -->
-    <IconButton icon={icons.calendar} label="Calendar" href={`${crumbs[0][1]}/calendar`} sameTab />
+    {#if reload}<IconButton icon={icons.refresh} label={`Reload from ${link?.[0] ?? 'Lidarr'}`} busy={reload.busy} onclick={reload.run} />{/if}
+    <!-- LIB-25: the instance's calendar from every library page; crumbs[0] is the library gallery. Not on My Media's music pages, which have no link. -->
+    {#if link}<IconButton icon={icons.calendar} label="Calendar" href={`${crumbs[0][1]}/calendar`} sameTab />{/if}
     {#if prev}<IconButton icon={icons.previous} text="Prev" label={prev.label} href={prev.href} sameTab />{/if}
     {#if next}<IconButton icon={icons.next} text="Next" label={next.label} href={next.href} sameTab />{/if}
   </div>

@@ -12,7 +12,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import QualityProfile from '../../components/QualityProfile.svelte';
   import * as icons from '../../lib/icons';
-  import { entry, playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
+  import { playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
+  import { artistSongs, shuffled } from '../../lib/savedTracks';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
@@ -51,18 +52,7 @@
   let loadingTracks = $state(false);
 
   async function allTracks(): Promise<QueueItem[]> {
-    const tracks = await get<Track[]>(`/api/instances/${id}/artists/${artistId}/tracks`);
-    const order = new Map((albums ?? []).map((a, i) => [a.id, i]));
-    return tracks
-      .map((t, i) => ({ t, i, at: order.get(t.album_id) ?? Number.MAX_SAFE_INTEGER }))
-      .sort((x, y) => x.at - y.at || x.i - y.i) // the server already orders each album by disc and number
-      .map(({ t }) => {
-        const album = albums?.find((a) => a.id === t.album_id);
-        return entry({
-          instanceId: id, trackFileId: t.track_file_id, trackId: t.id, artistId: Number(artistId), albumId: t.album_id, title: t.title ?? 'Track', artist: artist?.artist_name ?? '',
-          album: album?.title ?? '', albumUrl: `/lidarr/${id}/${artistId}/${t.album_id}`, cover: album ? cover(id, album.images, 'cover') : null,
-        });
-      });
+    return artistSongs(id, artistId, artist?.artist_name ?? '', (albums ?? []).map((a) => ({ ...a, cover: cover(id, a.images, 'cover') })));
   }
 
   loadSkipped();
@@ -73,11 +63,7 @@
     loadingTracks = true;
     try {
       let items = await allTracks();
-      if (shuffle) items = items.filter((i) => !isAlbumSkipped(id, i.albumId)); // SKIP-02
-      if (shuffle) for (let i = items.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [items[i], items[j]] = [items[j], items[i]];
-      }
+      if (shuffle) items = shuffled(items.filter((i) => !isAlbumSkipped(id, i.albumId))); // SKIP-02
       if (!items.length) toast('No downloaded tracks to play.', false);
       else if (add) {
         enqueue(items);

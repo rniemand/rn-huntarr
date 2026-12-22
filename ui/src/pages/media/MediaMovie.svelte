@@ -8,6 +8,7 @@
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { loadProgress, resumeAt, type Progress } from '../../lib/watch';
+  import { session } from '../../lib/session.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -18,7 +19,7 @@
   import WatchMark from '../../components/WatchMark.svelte';
 
   // MEDIA-11: a movie to watch. Its files are managed in the Radarr library.
-  interface Movie { id: number; title: string; year: number; has_file: boolean; overview: string | null; runtime: number; quality: string | null; codec: string | null; uhd: string | null; images: ArrImage[] | null;
+  interface Movie { id: number; title: string; year: number; has_file: boolean; overview: string | null; runtime: number; movie_file_id: number; quality: string | null; codec: string | null; uhd: string | null; images: ArrImage[] | null;
     certification: string | null; genres: string[] | null; rating: number | null }
   let { id, movieId }: { id: string; movieId: string } = $props(); // the page is built again for each
 
@@ -74,7 +75,8 @@
           <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}
             label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
         {/if}
-        <IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />
+        {#if movie.has_file}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
+        {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
       </div>
     </MediaHero>
   {/if}

@@ -258,6 +258,18 @@ Notes made while building go here.
   accounts and resetting passwords.
 - **U3:** the server keeps the lists apart. The browser still holds the previous account's likes in memory until the page is loaded afresh, which is
   USERS-24 (U6).
+- **U4:** messages go through `UserAccess.Message(ctx, full, plain)`: a missing file, a folder that can't be written to, and what ffmpeg or ffprobe says,
+  which can repeat the file's path. Errors of Sonarr, Radarr and Lidarr never held an address (`ArrErrors`), so they are the same for everyone.
+- **U4:** lyrics an admin removed stay removed for users, also when a user's request says `force`: only an admin's lookup brings them back.
+- **U4:** a user's search leaves out disabled instances, as My Media does. In the browser it also leaves out settings, admin pages and "Look up in …".
+  Its hits still have the library address (`/radarr/…`); opening those in My Media is the redirect of USERS-21 (U6), and music has its pages from U5.
+- **U5:** an album is found by the artist its files name, so its page reads what the artist's page already keeps, and changes in Lidarr refresh both.
+  An album with nothing downloaded answers 404.
+- **U5:** Play all on an artist page plays in the page's order, newest album first. The Lidarr page keeps the oldest first.
+- **U5:** songs played from the new pages keep the album address `/lidarr/…`, as saved songs do. So for an admin "Go to album" opens the Lidarr library;
+  users are sent on by USERS-21 (U6).
+- **U5:** without a Sonarr or Radarr, the header's box for movies and shows isn't there, and My Media in the side panel opens Music. For users the side
+  panel still asks `/api/status`, so My Media isn't in it until U6.
 
 ## 8. Slices
 
@@ -268,8 +280,8 @@ Each ends with working, tested code on the branch. Merge only after U7: before t
 | **U1** Accounts and roles | Migration, lookups by id, admin by default, the list of §4, first account, `RESET_AUTH`, bypass rules, tests of every route and of the upgrade | 01–09, 18 (server) | done |
 | **U2** Managing accounts | `/api/users`, Users page, Choose a new password | 12–15, 17–19 | done |
 | **U3** Private songs lists | Likes, dislikes and playlists per account | 16 | done |
-| **U4** Answers for users | `media/sources`, fields and messages by role, search, lyrics | 10, 11, 22 | todo |
-| **U5** Music and downloads | Music pages and their endpoints, Download on movies and episodes | 25–30 | todo |
+| **U4** Answers for users | `media/sources`, fields and messages by role, search, lyrics | 10, 11, 22 | done |
+| **U5** Music and downloads | Music pages and their endpoints, Download on movies and episodes | 25–30 | done |
 | **U6** The user's app | Side panel, redirects, no refused requests, changing accounts | 20, 21, 23, 24 | todo |
 | **U7** Whole check | The browser check of §6 on SQLite and MariaDB; README; requirements moved to SPEC.md §31, and AUTH-02, 04, 05, 06, MEDIA-01, 02, LIKE and QUEUE updated there | all | todo |
 

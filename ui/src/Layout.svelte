@@ -53,14 +53,15 @@
   ];
   // UI-18: each app's media browser, for its primary instance (HOME-01); read again on navigation, as instances can change.
   let libraries = $state<Record<string, string>>({});
-  let playable = $state(false); // MEDIA-01: an enabled Sonarr or Radarr
+  let mediaPath = $state(''); // MEDIA-01, USERS-25: with an enabled Sonarr or Radarr, or only a Lidarr
   $effect(() => {
     route.path;
     get<InstanceStatus[]>('/api/status').then((all) => {
       const found: Record<string, string> = {};
       for (const i of all) if (i.primary || !found[`/apps/${i.app}`]) found[`/apps/${i.app}`] = `/${i.app}/${i.instance_id}`;
       libraries = found;
-      playable = all.some((i) => i.enabled && (i.app === 'sonarr' || i.app === 'radarr'));
+      const enabled = (...of: string[]) => all.some((i) => i.enabled && of.includes(i.app));
+      mediaPath = enabled('sonarr', 'radarr') ? '/media' : enabled('lidarr') ? '/media/music' : '';
     }).catch(() => {});
   });
   const projectLinks = [
@@ -79,7 +80,7 @@
 
   const links = $derived([
     [mySongs.path, 'My Songs', playlist], // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
-    ...(playable ? [['/media', 'My Media', media]] : []), // MEDIA-01
+    ...(mediaPath ? [[mediaPath, 'My Media', media]] : []), // MEDIA-01
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
   ]);
   const configLinks = $derived([ // UI-58
@@ -190,7 +191,7 @@
       </div>
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
-      <a class="item" {href} class:active={route.path === href || (href === '/media' && route.path.startsWith('/media/')) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/snippet}
     {#each links as [href, label, icon] (href)}
       {#if href === mySongs.path}

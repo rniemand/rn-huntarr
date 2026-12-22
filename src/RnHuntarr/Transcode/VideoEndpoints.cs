@@ -35,7 +35,7 @@ public static class VideoEndpoints
 
         // VENC-05: the original file, or with ?encoded=true its encoded copy (VENC-18: &version= one of its versions), as a download. The
         // paths come from the *arr, never the request.
-        app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/download", (Guid id, int fileId, bool? encoded, string? version, HuntarrDb db,
+        app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/download", (Guid id, int fileId, bool? encoded, string? version, HttpContext ctx, HuntarrDb db,
                 ArrClientFactory arr, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
@@ -45,7 +45,7 @@ public static class VideoEndpoints
                 var path = encoded == true ? Copy(paths, instance.App, source, version) : Path.GetFullPath(source);
                 if (path is null) return Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound);
                 if (!System.IO.File.Exists(path))
-                    return Results.Json(new { error = $"RnHuntarr can't find {path}. {NotFound(instance.App)}" },
+                    return Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {NotFound(instance.App)}", UserAccess.FileGone) },
                         statusCode: StatusCodes.Status404NotFound);
                 return TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
                     Path.GetFileName(path), enableRangeProcessing: true);

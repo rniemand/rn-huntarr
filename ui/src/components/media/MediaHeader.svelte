@@ -3,15 +3,20 @@
   import { search } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { message } from '../../lib/api';
-  import { titles } from '../../lib/titles.svelte';
+  import { loadSources, sources, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import MediaTiles from './MediaTiles.svelte';
 
   // MEDIA-02/10: My Media's links and search box. While something is searched, the results stand in for the page.
   let { children }: { children: Snippet } = $props();
-  const links = [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows'], ['/media/list', 'My List']];
-  const title = $derived(route.path.match(/^\/media\/(movie|show)\//)?.[1]); // a title's page is under its grid's link
-  const here = $derived(title ? `/media/${title}s` : route.path);
+  // USERS-25: Music once there is a Lidarr; alone without a Sonarr or Radarr
+  const has = (...apps: string[]) => !!sources.list?.some((s) => apps.includes(s.app));
+  const videos = $derived(!sources.list || has('sonarr', 'radarr') || !has('lidarr'));
+  const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
+    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [['/media/list', 'My List']] : [])]);
+  $effect(() => void loadSources().catch(() => {})); // the links stay as they were
+  const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
+  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path);
 
   // in the address, so Back from a title and a reload keep it, and the side panel's link opens the page without it
   let text = $state(new URLSearchParams(location.search).get('q') ?? '');
@@ -34,8 +39,10 @@
       <a {href} aria-current={here === href ? (title ? 'true' : 'page') : undefined} onclick={() => (text = '')}>{label}</a>
     {/each}
   </nav>
-  <input type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" bind:value={text}
-    onkeydown={(e) => { if (e.key === 'Escape') text = ''; }} />
+  {#if videos}
+    <input type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" bind:value={text}
+      onkeydown={(e) => { if (e.key === 'Escape') text = ''; }} />
+  {/if}
 </div>
 
 {#if searching && titles.data}

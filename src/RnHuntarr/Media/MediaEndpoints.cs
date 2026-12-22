@@ -17,6 +17,16 @@ public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, st
 public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
 
+public sealed record MediaSource(Guid InstanceId, ArrApp App, string Name, bool Primary);
+
+/// <summary>USERS-26..28: Music; only what is downloaded. Songs: how many. Duration is in milliseconds, as Lidarr gives it.</summary>
+public sealed record MediaArtist(Guid InstanceId, string? InstanceName, int Id, string Name, string? Poster, int Songs);
+public sealed record MediaArtists(List<MediaArtist> Artists, List<MediaUnreachable> Unreachable);
+public sealed record MediaArtistPage(int Id, string Name, string? Overview, string? Poster, List<MediaArtistAlbum> Albums);
+public sealed record MediaArtistAlbum(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int Songs);
+public sealed record MediaAlbumPage(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int ArtistId, string Artist, List<MediaSong> Songs);
+public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, string? Title, int Duration);
+
 /// <summary>MEDIA-13: a movie, or of a show an episode, a season or, without either, all of it.</summary>
 public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched);
 
@@ -25,6 +35,10 @@ public static class MediaEndpoints
 {
     public static void MapMediaEndpoints(this IEndpointRouteBuilder app)
     {
+        // Where a user's app finds the libraries (/api/status is for admins).
+        app.MapGet("/api/media/sources", async (HuntarrDb db, CancellationToken ct) => (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled).ToListAsync(ct))
+            .OrderBy(i => i.App).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Select(i => new MediaSource(i.Id, i.App, i.Name, i.Primary)));
+
         // shortcut: every title in one answer, filtered in the browser, as the library pages do; page it if huge libraries make it slow.
         app.MapGet("/api/media/titles", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
@@ -108,6 +122,51 @@ public static class MediaEndpoints
             return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
                 Newest(rows.SelectMany(r => r.Episodes)), Unreachable(ctx.Response, read));
         });
+
+        // USERS-26
+        app.MapGet("/api/media/artists", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var read = await Every<List<MediaArtist>>(db, arr, ct, async (i, name, client) =>
+            {
+                var artists = await LibraryEndpoints.Artists(cache, i, client, refresh == true, ct);
+                return ([artists], [.. artists.Value.Where(a => a.Statistics?.TrackFileCount > 0)
+                    .Select(a => new MediaArtist(i.Id, name, a.Id, a.ArtistName, SearchIndex.Cover(i.Id, a.Images, "poster"), a.Statistics!.TrackFileCount))]);
+            }, music: true);
+            return new MediaArtists([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
+        });
+
+        // USERS-27
+        app.MapGet("/api/media/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, i) =>
+            {
+                var artist = LibraryEndpoints.Artist(cache, i, client, artistId, refresh == true, ct);
+                var albums = LibraryEndpoints.ArtistAlbums(cache, i, client, artistId, refresh == true, ct);
+                await Task.WhenAll(artist, albums);
+                ArrCache.Describe(response, artist.Result, albums.Result);
+                var a = artist.Result.Value;
+                return Results.Ok(new MediaArtistPage(a.Id, a.ArtistName, a.Overview, SearchIndex.Cover(id, a.Images, "poster"),
+                    [.. albums.Result.Value.Where(x => x.Statistics?.TrackFileCount > 0).OrderByDescending(x => x.ReleaseDate).ThenBy(x => x.Title, StringComparer.OrdinalIgnoreCase)
+                        .Select(x => new MediaArtistAlbum(x.Id, x.Title, x.AlbumType, x.ReleaseDate, SearchIndex.Cover(id, x.Images, "cover"), x.Statistics!.TrackFileCount))]));
+            }));
+
+        // USERS-28: its files say whose album it is, so it and the artist come from what the artist's page keeps.
+        app.MapGet("/api/media/{id:guid}/albums/{albumId:int}", (Guid id, int albumId, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, i) =>
+            {
+                static IResult Gone() => Results.Json(new { error = "Nothing of this album is downloaded." }, statusCode: StatusCodes.Status404NotFound);
+                var tracks = await LibraryEndpoints.AlbumTracks(cache, i, client, albumId, refresh == true, ct);
+                if (tracks.Value.Files.Find(f => f.ArtistId > 0)?.ArtistId is not { } artistId) return Gone();
+                var artist = LibraryEndpoints.Artist(cache, i, client, artistId, refresh == true, ct);
+                var albums = LibraryEndpoints.ArtistAlbums(cache, i, client, artistId, refresh == true, ct);
+                await Task.WhenAll(artist, albums);
+                if (albums.Result.Value.Find(a => a.Id == albumId) is not { } album) return Gone();
+                ArrCache.Describe(response, tracks, artist.Result, albums.Result);
+                return Results.Ok(new MediaAlbumPage(album.Id, album.Title, album.AlbumType, album.ReleaseDate, SearchIndex.Cover(id, album.Images, "cover"), artistId, artist.Result.Value.ArtistName,
+                    [.. tracks.Value.Tracks.Where(t => t.HasFile && t.TrackFileId > 0).OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber)
+                        .Select(t => new MediaSong(t.Id, t.TrackFileId, t.MediumNumber, t.TrackNumber, t.Title, t.Duration))]));
+            }));
 
         // MEDIA-15: the page adds ?file=, so the browser asks again once the file is replaced. The path comes from Sonarr, never the request.
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes/{episodeId:int}/picture", (Guid id, int seriesId, int episodeId, HttpResponse response, HuntarrDb db,
@@ -205,11 +264,11 @@ public static class MediaEndpoints
 
     private sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
 
-    /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr at once. The name is null when it's the app's only one.</summary>
+    /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr, or for music Lidarr, at once. The name is null when it's the app's only one.</summary>
     private static async Task<Read<T>[]> Every<T>(HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
-        Func<Instance, string?, ArrClient, Task<(IReadOnlyList<ICacheResult> Parts, T Value)>> read)
+        Func<Instance, string?, ArrClient, Task<(IReadOnlyList<ICacheResult> Parts, T Value)>> read, bool music = false)
     {
-        var instances = (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).ToListAsync(ct))
+        var instances = (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && (music ? i.App == ArrApp.Lidarr : i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).ToListAsync(ct))
             .Where(i => i.ApiUrl.Length > 0 && i.HasApiKey).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         return await Task.WhenAll(instances.Select(async i =>

@@ -244,13 +244,14 @@ public static partial class LibraryEndpoints
                 return Results.Ok(cached.Value.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
-        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, bool? refresh, HttpResponse response, HuntarrDb db,
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, bool? refresh, HttpContext ctx, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
                 var cached = await cache.Get(instance, $"series/{seriesId}", refresh == true, t => client.Get<SonarrSeries>($"series/{seriesId}", t), ct);
-                cached.Describe(response);
+                cached.Describe(ctx.Response);
                 var series = cached.Value;
+                if (!Auth.IsAdmin(ctx)) return Results.Ok(series with { Path = null }); // USERS-11
                 return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug) });
             }));
 
@@ -371,13 +372,14 @@ public static partial class LibraryEndpoints
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
-        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, bool? refresh, HttpResponse response, HuntarrDb db,
+        app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, bool? refresh, HttpContext ctx, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, Transcode.EncodePaths paths, Transcode.Ffmpeg ffmpeg, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
                 var cached = await cache.Get(instance, $"movie/{movieId}", refresh == true, t => client.Get<RadarrMovieIn>($"movie/{movieId}", t), ct);
-                cached.Describe(response);
+                cached.Describe(ctx.Response);
                 var movie = cached.Value;
+                if (!Auth.IsAdmin(ctx)) return Results.Ok(RadarrMovie.From(movie)); // USERS-11: without the link, files, favourite and encoding
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = new List<MovieFileRow>();
                 List<MovieEncode> queue = [];
@@ -458,7 +460,7 @@ public static partial class LibraryEndpoints
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
-                var cached = await cache.Get(instance, $"artist/{artistId}", refresh == true, t => client.Get<LidarrArtist>($"artist/{artistId}", t), ct);
+                var cached = await Artist(cache, instance, client, artistId, refresh == true, ct);
                 cached.Describe(response);
                 var artist = cached.Value;
                 return Results.Ok(artist with { Link = Link(instance, "artist", artist.ForeignArtistId) });
@@ -468,7 +470,7 @@ public static partial class LibraryEndpoints
                 HuntarrDb db, ArrClientFactory arr, ArrCache cache, Transcode.Encoder encoder, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
-                var albums = cache.Get(instance, $"albums/{artistId}", refresh == true, t => client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", t), ct);
+                var albums = ArtistAlbums(cache, instance, client, artistId, refresh == true, ct);
                 var files = ArtistFiles(cache, instance, client, artistId, refresh == true, ct);
                 await Task.WhenAll(albums, files);
                 ArrCache.Describe(response, albums.Result, files.Result);
@@ -492,12 +494,7 @@ public static partial class LibraryEndpoints
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 // Each track's file size, quality and bitrate (LIB-29), from the album's track files.
-                var cached = await cache.Get(instance, $"tracks/{albumId}", refresh == true, async t =>
-                {
-                    var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", t);
-                    var files = client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", t);
-                    return new LidarrTracksIn(await tracks, await files);
-                }, ct);
+                var cached = await AlbumTracks(cache, instance, client, albumId, refresh == true, ct);
                 cached.Describe(response);
                 var files = cached.Value.Files.ToDictionary(f => f.Id);
                 // ENC-17: an encoded file whose original is in the backup folder, by the path the encoder wrote (the newest encode).
@@ -515,7 +512,7 @@ public static partial class LibraryEndpoints
         // PLAY-01: a Lidarr track file, streamed to the browser's audio player (with ranges, for seeking). The path comes from
         // Lidarr, never the request, and only audio files are served. RnHuntarr must see the music folder at the path Lidarr does.
         // DL-01: ?download=true sends the same file as an attachment under its own name, to save it.
-        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, bool? download, HuntarrDb db, ArrClientFactory arr,
+        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, bool? download, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
                 CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
@@ -524,7 +521,7 @@ public static partial class LibraryEndpoints
                     return Results.Json(new { error = "Not an audio file RnHuntarr can play." }, statusCode: StatusCodes.Status415UnsupportedMediaType);
                 path = System.IO.Path.GetFullPath(path);
                 if (!File.Exists(path))
-                    return Results.Json(new { error = $"RnHuntarr can't find {path}. Mount your music folder in RnHuntarr at the same path Lidarr uses." },
+                    return Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. Mount your music folder in RnHuntarr at the same path Lidarr uses.", UserAccess.FileGone) },
                         statusCode: StatusCodes.Status404NotFound);
                 return TypedResults.PhysicalFile(path, type, download == true ? System.IO.Path.GetFileName(path) : null, enableRangeProcessing: true);
             }));
@@ -542,7 +539,7 @@ public static partial class LibraryEndpoints
                 if (paths.Count == 0)
                     return Results.Json(new { error = "This album has no downloaded tracks." }, statusCode: StatusCodes.Status404NotFound);
                 if (paths.FirstOrDefault(p => !File.Exists(p)) is { } gone)
-                    return Results.Json(new { error = $"RnHuntarr can't find {gone}. Mount your music folder in RnHuntarr at the same path Lidarr uses." },
+                    return Results.Json(new { error = UserAccess.Message(http, $"RnHuntarr can't find {gone}. Mount your music folder in RnHuntarr at the same path Lidarr uses.", UserAccess.FileGone) },
                         statusCode: StatusCodes.Status404NotFound);
                 var root = System.IO.Path.GetDirectoryName(paths[0]);
                 while (root is not null && !paths.All(p => p.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)))
@@ -1062,6 +1059,20 @@ public static partial class LibraryEndpoints
 
     internal static Task<CacheResult<List<LidarrArtist>>> Artists(ArrCache cache, Instance instance, ArrClient client, bool refresh,
         CancellationToken ct) => cache.Get(instance, "artists", refresh, t => client.Get<List<LidarrArtist>>("artist", t), ct);
+
+    internal static Task<CacheResult<LidarrTracksIn>> AlbumTracks(ArrCache cache, Instance instance, ArrClient client, int albumId, bool refresh,
+        CancellationToken ct) => cache.Get(instance, $"tracks/{albumId}", refresh, async t =>
+        {
+            var tracks = client.Get<List<LidarrTrack>>($"track?albumId={albumId}", t);
+            var files = client.Get<List<LidarrTrackFile>>($"trackfile?albumId={albumId}", t);
+            return new LidarrTracksIn(await tracks, await files);
+        }, ct);
+
+    internal static Task<CacheResult<LidarrArtist>> Artist(ArrCache cache, Instance instance, ArrClient client, int artistId, bool refresh, CancellationToken ct) =>
+        cache.Get(instance, $"artist/{artistId}", refresh, t => client.Get<LidarrArtist>($"artist/{artistId}", t), ct);
+
+    internal static Task<CacheResult<List<LidarrAlbum>>> ArtistAlbums(ArrCache cache, Instance instance, ArrClient client, int artistId, bool refresh, CancellationToken ct) =>
+        cache.Get(instance, $"albums/{artistId}", refresh, t => client.Get<List<LidarrAlbum>>($"album?artistId={artistId}", t), ct);
 
     internal static Task<CacheResult<List<LidarrTrackFile>>> ArtistFiles(ArrCache cache, Instance instance, ArrClient client, int artistId,
         bool refresh, CancellationToken ct) =>

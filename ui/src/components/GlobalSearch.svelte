@@ -6,6 +6,7 @@
   import { findSettings } from '../lib/settingsFields';
   import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
   import { entry, playNow } from '../lib/player.svelte';
+  import { session } from '../lib/session.svelte';
   import IconButton from './IconButton.svelte';
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
@@ -59,6 +60,8 @@
     ['/apps/sabnzbd', 'SABnzbd settings', settings, 'instances app downloads'], ['/apps/prowlarr', 'Prowlarr settings', settings, 'app indexers'],
     ['/apps/profilarr', 'Profilarr settings', settings, 'app quality profiles'],
   ];
+  const admin = session.role === 'admin'; // USERS-22: users find what they can play, their playlists and their own pages
+  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped)/.test(path);
   let connected = $state<AppName[]>([]); // the *arrs to offer a lookup in
   let searched = $state(''); // the query `hits` answer
 
@@ -75,9 +78,9 @@
     const words = q.split(/\s+/);
     const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
     return [
-      ...pages.filter(([, name, , more]) => has(`${name} ${more}`)).map(([path, title, icon]) => ({ title, path, icon, about: 'Page' })).slice(0, 4),
+      ...pages.filter(([path, name, , more]) => mine(path) && has(`${name} ${more}`)).map(([path, title, icon]) => ({ title, path, icon, about: 'Page' })).slice(0, 4),
       ...(playlists.list ?? []).filter((p) => has(p.name)).map((p) => ({ title: p.name, path: `/queues/${p.id}`, icon: playlist, about: `Playlist · ${songCount(p.track_count)}` })).slice(0, 4),
-      ...findSettings(q).map((f) => ({ title: f.label, path: `/settings#${f.key}`, icon: settings, about: `Setting · ${f.tab}` })).slice(0, 4),
+      ...(admin ? findSettings(q) : []).map((f) => ({ title: f.label, path: `/settings#${f.key}`, icon: settings, about: `Setting · ${f.tab}` })).slice(0, 4),
     ];
   });
   const lookups = $derived(query.trim() && searched === query.trim() && !loading && !error && !hits.length
@@ -98,7 +101,7 @@
     error = '';
     selected = 0;
     loadPlaylists();
-    get<InstanceStatus[]>('/api/status').then((all) => (connected = (['sonarr', 'radarr', 'lidarr'] as const).filter((a) => all.some((i) => i.app === a)))).catch(() => {});
+    if (admin) get<InstanceStatus[]>('/api/status').then((all) => (connected = (['sonarr', 'radarr', 'lidarr'] as const).filter((a) => all.some((i) => i.app === a)))).catch(() => {});
     dialog.showModal();
     input?.focus();
     get(`/api/search?q=${params}`).catch(() => {}); // builds the indexes while the user types
@@ -175,7 +178,7 @@
 <dialog class="global-search" bind:this={dialog} aria-label="Search" onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="box">
     <div class="field">
-      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder={current.placeholder}
+      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder={admin || scope ? current.placeholder : 'Search shows, movies, music and playlists…'}
         aria-label="Search" aria-controls="global-search-results" aria-activedescendant={rows.length ? `global-search-${selected}` : undefined} autocomplete="off" />
       <button type="button" class="link cancel" onclick={() => dialog.close()}>Cancel</button>
     </div>

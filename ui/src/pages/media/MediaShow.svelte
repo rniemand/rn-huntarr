@@ -9,6 +9,7 @@
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { loadContinue, loadProgress, resumeAt, type Next, type Progress } from '../../lib/watch';
+  import { session } from '../../lib/session.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -109,7 +110,7 @@
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = true)}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
-        <IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />
+        {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
       </div>
     </MediaHero>
 
@@ -140,14 +141,17 @@
               <h3>{name}</h3>
               <p class="muted small">{[lasts(e.runtime || show.runtime), e.uhd, e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
             </div>
-            <span class="mark"><IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
-              label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => mark(String(e.id), !p?.watched, { episode_id: e.id })} /></span>
+            <span class="mark">
+              <IconButton plain icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} label={`Download ${code(e)}`} />
+              <IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
+              label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => mark(String(e.id), !p?.watched, { episode_id: e.id })} />
+            </span>
             {#if e.overview}<p class="story small">{e.overview}</p>{/if}
           </li>
         {/each}
       </ol>
       {#if missing}
-        <p class="muted small">{missing} {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>.</p>
+        <p class="muted small">{missing} {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
       {/if}
     {/if}
   {/if}
@@ -176,6 +180,7 @@
   @media not ((hover: none) and (pointer: coarse)) { .still:hover .play { background: var(--accent); } }
   .line { position: absolute; inset: auto 0 0; }
   .line :global(progress) { max-width: none; height: 5px; margin: 0; border-radius: 0; }
+  .mark { display: flex; align-self: start; }
   h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
   .what p { margin: 0; }
   .story { grid-column: 2 / 4; margin: 0; max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
@@ -183,6 +188,7 @@
   @media (max-width: 600px) {
     li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }
     .still { grid-row: 1; align-self: start; }
+    .mark { flex-direction: column; }
     .mark :global(.icon-btn) { width: 44px; height: 44px; }
     .story { grid-column: 1 / 4; }
   }

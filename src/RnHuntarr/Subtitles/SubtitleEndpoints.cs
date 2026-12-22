@@ -53,7 +53,7 @@ public static class SubtitleEndpoints
             }));
 
         // SUBS-02/03: finds a subtitle and saves it beside the video. 404: no source has one. Errors say whether to stop fetching others.
-        app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles", (Guid id, int fileId, string? language, HuntarrDb db, ArrClientFactory arr,
+        app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles", (Guid id, int fileId, string? language, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
                 SubtitleSources sources, ILogger<SubtitleSources> log, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
@@ -79,9 +79,10 @@ public static class SubtitleEndpoints
                     ids = await client.Get<MediaIds>($"movie/{f.MovieId}", ct);
                 }
                 path = s.LocalPath(instance.App, path);
-                if (path is null || !File.Exists(path)) return Error($"RnHuntarr can't see this file. {VideoEndpoints.NotFound(instance.App)}", stop: false);
+                if (path is null || !File.Exists(path)) return Error(UserAccess.Message(ctx, $"RnHuntarr can't see this file. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone), stop: false);
                 if (!EncodingEndpoints.Writable(Path.GetDirectoryName(path)!))
-                    return Error($"RnHuntarr can't write to {Path.GetDirectoryName(path)}: mount the folder read-write (without :ro) to save subtitles there.", stop: true);
+                    return Error(UserAccess.Message(ctx, $"RnHuntarr can't write to {Path.GetDirectoryName(path)}: mount the folder read-write (without :ro) to save subtitles there.",
+                        "The server may not save subtitles beside this video. Tell the person who runs it."), stop: true);
                 try
                 {
                     var release = $"{Path.GetFileNameWithoutExtension(path)} {scene} {quality} {(string.IsNullOrEmpty(group) ? "" : $"-{group}")}";

@@ -11,6 +11,14 @@ export interface MediaTitle {
 export interface Unreachable { name: string; error: string; age: number | null }
 export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] }
 
+/** USERS-26..28: Music; only what is downloaded. */
+export interface MediaArtist { instance_id: string; instance_name: string | null; id: number; name: string; poster: string | null; songs: number }
+export interface MediaArtists { artists: MediaArtist[]; unreachable: Unreachable[] }
+export interface ArtistAlbum { id: number; title: string; type: string | null; release_date: string | null; cover: string | null; songs: number }
+export interface ArtistPage { id: number; name: string; overview: string | null; poster: string | null; albums: ArtistAlbum[] }
+export interface MediaSong { id: number; file_id: number; disc: number; number: string | null; title: string | null; duration: number } // ms
+export interface AlbumPage extends Omit<ArtistAlbum, 'songs'> { artist_id: number; artist: string; songs: MediaSong[] }
+
 /** MEDIA-05..07: a card on Home. id: the movie's, the episode's, or the show's; at: when it was watched or added; code: S01E02. */
 export interface MediaCard {
   kind: 'movie' | 'episode' | 'show'; instance_id: string; instance_name: string | null; id: number; series_id: number; title: string; year: number; at: string;
@@ -32,7 +40,7 @@ export const upNext = (c: MediaCard) => (resumeAt(c) ? `${lasts(Math.max(1, Math
 export const first = (h: MediaHome): MediaCard | undefined =>
   h.continue[0] ?? [h.movies[0], h.episodes[0]].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? h.list[0];
 
-const byTitle = new Intl.Collator(undefined, { numeric: true }).compare;
+export const byTitle = new Intl.Collator(undefined, { numeric: true }).compare;
 /** '' is A–Z (on My List the newest on it, MEDIA-14); the others put the largest first and ties A–Z. */
 export const sorts: Record<string, [string, (t: MediaTitle) => number]> = {
   title: ['A–Z', () => 0], added: ['Recently added', (t) => Date.parse(t.added ?? '') || 0], year: ['Newest', (t) => t.year], rating: ['Highest rated', (t) => t.rating ?? -1],
@@ -59,7 +67,7 @@ export interface Filter { genre: string; unwatched: boolean; picture: string; co
 export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.unwatched || !t.watched)
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec));
 
-const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Titles with the text in them, accents ignored; those that start with it first. */
 export function search(titles: MediaTitle[], text: string): MediaTitle[] {
   const q = plain(text.trim());

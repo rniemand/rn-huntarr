@@ -1,3 +1,4 @@
+import { get } from './api';
 import { cover, type ArrImage } from './library';
 import { entry, playNow, type QueueItem } from './player.svelte';
 import { isSkipped, loadSkipped } from './skipped.svelte';
@@ -27,6 +28,20 @@ export const savedOf = (s: SavedTrack) => ({ instance_id: s.instance_id, track_i
 /** A copy with fresh queue keys: the same song can be queued more than once. */
 export const fresh = (items: QueueItem[]) => items.map(({ key: _, ...rest }) => entry(rest));
 
+/** PLAY-03, USERS-27: an artist's downloaded songs, by the given albums' order and in each by disc and number. */
+export async function artistSongs(id: string, artistId: string, artist: string, albums: { id: number; title: string; cover: string | null }[]): Promise<QueueItem[]> {
+  const tracks = await get<{ id: number; title: string | null; track_file_id: number; album_id: number }[]>(`/api/instances/${id}/artists/${artistId}/tracks`);
+  const order = new Map(albums.map((a, i) => [a.id, i]));
+  return tracks
+    .map((t, i) => ({ t, i, at: order.get(t.album_id) ?? Number.MAX_SAFE_INTEGER }))
+    .sort((x, y) => x.at - y.at || x.i - y.i) // the server already orders each album by disc and number
+    .map(({ t }) => {
+      const album = albums.find((a) => a.id === t.album_id);
+      return entry({ instanceId: id, trackFileId: t.track_file_id, trackId: t.id, artistId: Number(artistId), albumId: t.album_id, title: t.title ?? 'Track', artist,
+        album: album?.title ?? '', albumUrl: `/lidarr/${id}/${artistId}/${t.album_id}`, cover: album?.cover ?? null });
+    });
+}
+
 /** Plays a list in a random order, without the artists and albums the user skips (SKIP-01/02). */
 export async function shufflePlay(items: QueueItem[]) {
   await loadSkipped();
@@ -35,7 +50,7 @@ export async function shufflePlay(items: QueueItem[]) {
   else toast('Nothing to shuffle: these songs are all disliked, or by artists or on albums you skip.', false);
 }
 
-function shuffled<T>(items: T[]): T[] {
+export function shuffled<T>(items: T[]): T[] {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

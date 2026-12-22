@@ -33,6 +33,9 @@
     MediaShow: () => import('./pages/media/MediaShow.svelte'),
     MediaHome: () => import('./pages/media/MediaHome.svelte'),
     MediaGrid: () => import('./pages/media/MediaGrid.svelte'),
+    MediaMusic: () => import('./pages/media/MediaMusic.svelte'),
+    MediaArtist: () => import('./pages/media/MediaArtist.svelte'),
+    MediaAlbum: () => import('./pages/media/MediaAlbum.svelte'),
     Encoder: () => import('./pages/Encoder.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
     SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
@@ -112,6 +115,7 @@
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
   const mediaMatch = $derived(route.path.match(/^\/media\/movie\/([0-9a-f-]{36})\/(\d+)$/)); // MEDIA-11
   const showMatch = $derived(route.path.match(/^\/media\/show\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // MEDIA-12
+  const musicMatch = $derived(route.path.match(/^\/media\/music\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // USERS-27, 28
   const watchMatch = $derived(route.path.match(/^\/watch\/(sonarr|radarr)\/([0-9a-f-]{36})\/(\d+)$/)); // WATCH-01
   const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})(?:\/(\d+))?(?:\/(\d+))?$/)); // LIB-02, LIB-04, LIB-06
 </script>
@@ -188,6 +192,11 @@
       {@render page(lazy.MediaGrid, { kind: 'show' })}
     {:else if route.path === '/media/list'}
       {@render page(lazy.MediaGrid, { kind: 'list' })}
+    {:else if route.path === '/media/music'}
+      {@render page(lazy.MediaMusic)}
+    {:else if musicMatch}
+      {@const [, id, artistId, albumId] = musicMatch}
+      {#key route.path}{#if albumId}{@render page(lazy.MediaAlbum, { id, artistId, albumId })}{:else}{@render page(lazy.MediaArtist, { id, artistId })}{/if}{/key}
     {:else if showMatch}
       <!-- a season is a choice on the page, not a page of its own -->
       {#key `${showMatch[1]}/${showMatch[2]}`}{@render page(lazy.MediaShow, { id: showMatch[1], seriesId: showMatch[2], season: showMatch[3] })}{/key}

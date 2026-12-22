@@ -15,7 +15,7 @@ public static partial class UserAccess
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
-        "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home",
+        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",
@@ -26,6 +26,7 @@ public static partial class UserAccess
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}",
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download",
         // music
+        "GET /api/media/artists", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
         $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
         $"GET {I}/shuffle", $"GET {I}/song-filters", $"GET {I}/songs/{{trackId}}/genres", $"POST {I}/lyrics/{{trackId}}/lookup",
         // songs lists
@@ -58,6 +59,11 @@ public static partial class UserAccess
         if (Auth.Account(ctx) is { MustChangePassword: true }) return name == ChangePassword;
         return Auth.IsAdmin(ctx) || OpenToUsers.Contains(name);
     }
+
+    /// <summary>USERS-11: a message that names a folder or repeats a tool's own words is for admins; a user gets <paramref name="plain"/>.</summary>
+    public static string Message(HttpContext ctx, string full, string plain) => Auth.IsAdmin(ctx) ? full : plain;
+
+    public const string FileGone = "The server can't find this file. Tell the person who runs it.";
 
     [GeneratedRegex(@":[a-z]+\}")]
     private static partial Regex ParameterType();

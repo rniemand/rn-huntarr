@@ -24,12 +24,14 @@ public static partial class LyricsEndpoints
     public static void MapLyricsEndpoints(this WebApplication app)
     {
         // The stored lyrics; a track without a row is looked up on LRCLIB first and the answer stored, found or not.
-        app.MapPost("/api/instances/{id:guid}/lyrics/{trackId:int}/lookup", async (Guid id, int trackId, LyricsLookupIn body, HuntarrDb db, LrcLib lrclib,
+        app.MapPost("/api/instances/{id:guid}/lyrics/{trackId:int}/lookup", async (Guid id, int trackId, LyricsLookupIn body, HttpContext ctx, HuntarrDb db, LrcLib lrclib,
             TimeProvider clock, CancellationToken ct) =>
         {
             if (!IsLidarr(db, id)) return Results.NotFound();
+            var admin = Auth.IsAdmin(ctx); // USERS-10: everyone sees the same lyrics, so only admins swap them or bring removed ones back
+            if (body.Replace && !admin) return Results.Json(new { error = "Only an admin can replace lyrics." }, statusCode: StatusCodes.Status403Forbidden);
             bool Settled(TrackLyrics? l) => !body.Replace && l is not null
-                && (l.Text.Length > 0 || (!body.Force && (l.Removed || clock.GetUtcNow().UtcDateTime - l.UpdatedAt < Retry)));
+                && (l.Text.Length > 0 || (l.Removed && !admin) || (!body.Force && (l.Removed || clock.GetUtcNow().UtcDateTime - l.UpdatedAt < Retry)));
             Task<TrackLyrics?> Stored() => db.TrackLyrics.AsNoTracking().SingleOrDefaultAsync(l => l.InstanceId == id && l.TrackId == trackId, ct);
 
             var row = await Stored();

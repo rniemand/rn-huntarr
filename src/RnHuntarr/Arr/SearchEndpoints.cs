@@ -5,9 +5,10 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Arr;
 
 /// <summary>LIB-26: one global search hit. <c>Path</c> is its RnHuntarr library page, <c>Link</c> its page in the *arr,
-/// <c>Image</c> its poster or cover through the cover endpoint (LIB-45; an episode's show, a track's album).</summary>
+/// <c>Image</c> its poster or cover through the cover endpoint (LIB-45; an episode's show, a track's album).
+/// <c>Playable</c>: something of it is downloaded (USERS-22).</summary>
 public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName, string Kind, string Title, string? Subtitle,
-    string Path, string? Link, string? Image = null, int Score = 0, SongRef? Song = null);
+    string Path, string? Link, string? Image = null, int Score = 0, SongRef? Song = null, bool Playable = false);
 
 /// <summary>QUEUE-05: what a Lidarr track hit needs to be added to a playlist, or played (UI-52); null on every other hit.</summary>
 public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Artist, string Album, bool HasFile, int TrackFileId = 0);
@@ -49,8 +50,8 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
         // The library pages' own cache entries, so search and pages share one copy (and a stale one is still good enough to search).
         async Task<T> Cached<T>(string key, string path) => (await cache.Get(i, key, false, t => client.Get<T>(path, t), ct)).Value;
         string? Link(string page, string? key) => key is { Length: > 0 } ? $"{url}/{page}/{Uri.EscapeDataString(key)}" : null;
-        SearchHit Hit(string kind, string title, string? subtitle, string path, string? link, List<ArrImage>? images, string type) =>
-            new(i.App, i.Id, i.Name, kind, title, subtitle, $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}{path}", link, Cover(i.Id, images, type));
+        SearchHit Hit(string kind, string title, string? subtitle, string path, string? link, List<ArrImage>? images, string type, bool playable) =>
+            new(i.App, i.Id, i.Name, kind, title, subtitle, $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}{path}", link, Cover(i.Id, images, type), Playable: playable);
         if (deep) await For(i, general, cache, false); // the lists it needs are then in the cache; asked of the *arr once
         var hits = new ConcurrentBag<SearchHit>();
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct };
@@ -61,7 +62,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                 case ArrApp.Sonarr:
                     var series = await Cached<List<SonarrSeries>>("series", "series");
                     if (!deep)
-                        foreach (var s in series) hits.Add(Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug), s.Images, "poster"));
+                        foreach (var s in series) hits.Add(Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug), s.Images, "poster", s.Statistics?.EpisodeFileCount > 0));
                     else
                         await Parallel.ForEachAsync(series, parallel, async (s, token) =>
                         {
@@ -69,22 +70,22 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             foreach (var e in episodes.Value.Episodes)
                                 if (!string.IsNullOrWhiteSpace(e.Title))
                                     hits.Add(Hit("Episode", e.Title, $"{s.Title} · S{e.SeasonNumber:00}E{e.EpisodeNumber:00}",
-                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug), s.Images, "poster"));
+                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug), s.Images, "poster", e.HasFile));
                         });
                     break;
                 case ArrApp.Radarr:
                     if (!deep)
                         foreach (var m in await Cached<List<RadarrMovieIn>>("movies", "movie"))
-                            hits.Add(Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster"));
+                            hits.Add(Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster", m.HasFile));
                     break;
                 case ArrApp.Lidarr:
                     var artists = (await Cached<List<LidarrArtist>>("artists", "artist")).ToDictionary(a => a.Id);
                     var albums = (await Cached<List<LidarrAlbum>>("albums", "album")).ToDictionary(a => a.Id);
                     if (!deep)
                     {
-                        foreach (var a in artists.Values) hits.Add(Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId), a.Images, "poster"));
+                        foreach (var a in artists.Values) hits.Add(Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId), a.Images, "poster", a.Statistics?.TrackFileCount > 0));
                         foreach (var a in albums.Values)
-                            hits.Add(Hit("Album", a.Title, artists.GetValueOrDefault(a.ArtistId)?.ArtistName, $"/{a.ArtistId}/{a.Id}", Link("album", a.ForeignAlbumId), a.Images, "cover"));
+                            hits.Add(Hit("Album", a.Title, artists.GetValueOrDefault(a.ArtistId)?.ArtistName, $"/{a.ArtistId}/{a.Id}", Link("album", a.ForeignAlbumId), a.Images, "cover", a.Statistics?.TrackFileCount > 0));
                     }
                     else
                         await Parallel.ForEachAsync(artists.Values, parallel, async (artist, token) =>
@@ -94,7 +95,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             foreach (var t in tracks.Value)
                                 if (!string.IsNullOrWhiteSpace(t.Title) && albums.TryGetValue(t.AlbumId, out var album))
                                     hits.Add(Hit("Track", t.Title, $"{artist.ArtistName} · {album.Title}", $"/{artist.Id}/{album.Id}",
-                                        Link("album", album.ForeignAlbumId), album.Images, "cover")
+                                        Link("album", album.ForeignAlbumId), album.Images, "cover", t.HasFile)
                                         with { Song = new(t.Id, artist.Id, album.Id, artist.ArtistName, album.Title, t.HasFile, t.TrackFileId) });
                         });
                     break;
@@ -144,14 +145,15 @@ public static class SearchEndpoints
     {
         // LIB-26: an empty q only warms the indexes (the dialog sends one on opening) and returns [].
         // LIB-44: library (sonarr, radarr or lidarr) searches only that kind of library; deep=false leaves out episodes and tracks.
-        app.MapGet("/api/search", async (string? q, string? library, bool? deep, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/search", async (string? q, string? library, bool? deep, HttpContext ctx, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
+            var admin = Auth.IsAdmin(ctx); // USERS-22: a user finds what can be played, without its page in the *arr
             ArrApp[] all = [ArrApp.Sonarr, ArrApp.Radarr, ArrApp.Lidarr];
             if (library is { Length: > 0 } && !all.Any(a => a.ToString().Equals(library, StringComparison.OrdinalIgnoreCase)))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["library"] = ["library must be sonarr, radarr or lidarr."] });
             var apps = all.Where(a => library is not { Length: > 0 } || a.ToString().Equals(library, StringComparison.OrdinalIgnoreCase)).ToArray();
             var instances = await db.Instances.AsNoTracking()
-                .Where(i => i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "" && apps.Contains(i.App))
+                .Where(i => i.DeletedAt == null && (admin || i.Enabled) && i.ApiUrl != "" && i.ApiKey != "" && apps.Contains(i.App))
                 .ToListAsync(ct);
             var general = await db.GeneralSettings.SingleAsync(ct);
             var builds = instances.Select(i => index.For(i, general, cache, false))
@@ -161,6 +163,7 @@ public static class SearchEndpoints
             await Task.WhenAny(Task.WhenAll(builds), Task.Delay(TimeSpan.FromSeconds(5), ct));
             ct.ThrowIfCancellationRequested();
             return Results.Ok(builds.Where(b => b.IsCompletedSuccessfully).SelectMany(b => b.Result)
+                .Where(h => admin || h.Playable).Select(h => admin ? h : h with { Link = null })
                 .Select(h => h with { Score = SearchIndex.Score(q, h.Title, h.Subtitle) })
                 .Where(h => h.Score > 0)
                 .OrderByDescending(h => h.Score).ThenBy(h => SearchIndex.Rank(h.Kind)).ThenBy(h => h.Title, StringComparer.OrdinalIgnoreCase)

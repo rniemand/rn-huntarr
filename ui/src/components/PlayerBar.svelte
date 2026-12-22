@@ -14,6 +14,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import Lyrics from './Lyrics.svelte';
   import { loadPlaying, playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
+  import { session } from '../lib/session.svelte';
   import { route, navigate } from '../lib/router.svelte';
   import { mySongs } from '../lib/playlists.svelte';
   import { mount, unmount, untrack } from 'svelte';
@@ -472,7 +473,7 @@
       <IconButton plain icon={icons.lyrics} label={showLyrics ? 'Hide the lyrics' : 'Show the lyrics'} onclick={() => (showLyrics = !showLyrics)} />
     </span>
     {#if showLyrics}
-      <IconButton plain icon={icons.refresh} label="Wrong lyrics? Search for others" busy={searchingLyrics()} onclick={() => replaceLyrics(track!, duration)} />
+      {#if session.role === 'admin'}<IconButton plain icon={icons.refresh} label="Wrong lyrics? Search for others" busy={searchingLyrics()} onclick={() => replaceLyrics(track!, duration)} />{/if}
     {/if}
   {/if}
 {/snippet}
