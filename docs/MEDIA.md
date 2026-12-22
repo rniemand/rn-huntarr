@@ -1,6 +1,6 @@
 # My Media: specification (`MEDIA`), v1
 
-Status: **not started** (§8). Branch `feature/my-media`, until every step is done. Kick-off prompt: `docs/MEDIA_PROMPT.md`.
+Status: **in progress** (§8). Branch `feature/my-media`, until every step is done. Kick-off prompt: `docs/MEDIA_PROMPT.md`.
 When the last step is done, §3 is folded into `docs/SPEC.md` as §30.
 
 ## 1. Goal
@@ -226,13 +226,27 @@ play sign over cards that play. Loading shows grey shapes in place of cards, so 
 
 Add decisions and deviations here as the steps are built.
 
+**M1**
+- The header has Movies and Shows; Home and My List join with their pages (M4, M5). Until M4, `/media` is Movies.
+- `GET /api/media/titles` answers `{titles, unreachable}`: an instance that doesn't answer is named there, with the age of the titles kept
+  from it. The `X-Cache` headers describe the others. Titles are sorted in the browser, so accents fall among their letters.
+- A show's unwatched number is counted from its episodes that have a file, read (cached) only for shows with a watched episode. Subtracting
+  the number watched would be wrong once a watched episode is deleted.
+- "Recently added" is the file's date for a movie, and the date added to Sonarr for a show: the date of its newest episode comes with
+  M4's import history.
+- The score is IMDb's, else TMDB's; Sonarr has only one.
+- The search text is in the address (`?q=`), so a reload and Back from a title keep it.
+- The watched line runs along the bottom of the poster, so that titles stay in line.
+- Still not checked: the new fields against a real Sonarr and Radarr. The recorded answers don't have them; a missing one only leaves its
+  sort or filter without that title's value.
+
 ## 8. Steps
 
 One at a time, in order. Each ends with something you can open and try, all tests passing and a commit on `feature/my-media`.
 
 | Step | Delivers | Requirements | Status |
 |------|----------|--------------|--------|
-| M1 | **Look around:** the side panel entry, header, and Movies and Shows as poster grids with sort, filters, A–Z and search. Titles open the existing library pages until M2 and M3. | MEDIA-01–04, 09, 10, 18 | todo |
+| M1 | **Look around:** the side panel entry, header, and Movies and Shows as poster grids with sort, filters, A–Z and search. Titles open the existing library pages until M2 and M3. | MEDIA-01–04, 09, 10, 18 | done |
 | M2 | **Movie page:** artwork head, Play, Resume, Play from the start, Watched | MEDIA-11, 13 (movies) | todo |
 | M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | todo |
 | M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | todo |

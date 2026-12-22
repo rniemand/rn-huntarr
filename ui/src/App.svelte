@@ -27,6 +27,7 @@
     Profilarr: () => import('./pages/Profilarr.svelte'),
     Prowlarr: () => import('./pages/Prowlarr.svelte'),
     MySongs: () => import('./pages/MySongs.svelte'),
+    MediaGrid: () => import('./pages/media/MediaGrid.svelte'),
     Encoder: () => import('./pages/Encoder.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
     SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
@@ -168,6 +169,10 @@
       {@render page(lazy.User)}
     {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
       {@render page(lazy.MySongs, { path: route.path })}
+    {:else if route.path === '/media' || route.path === '/media/movies'}
+      {@render page(lazy.MediaGrid, { kind: 'movie' })}
+    {:else if route.path === '/media/shows'}
+      {@render page(lazy.MediaGrid, { kind: 'show' })}
     {:else if route.path === '/encoder'}
       {@render page(lazy.Encoder)}
     {:else if route.path === '/performance'}

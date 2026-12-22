@@ -13,11 +13,16 @@ namespace RnHuntarr.Arr;
 /// <summary>An *arr image; <c>url</c> is the instance's own <c>/MediaCover/…</c> path, fetched through the cover endpoint (LIB-07).</summary>
 public sealed record ArrImage(string? CoverType, string? Url);
 
+/// <summary>MEDIA-09: a score out of 10. Sonarr gives one; Radarr one per site.</summary>
+public sealed record ArrRating(double Value);
+public sealed record RadarrRatings(ArrRating? Imdb = null, ArrRating? Tmdb = null);
+
 public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, int TotalEpisodeCount, long SizeOnDisk);
 public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatistics? Statistics, List<ArrImage>? Images);
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
-    string? Link = null, string? Path = null, int QualityProfileId = 0); // LIB-61
+    string? Link = null, string? Path = null, int QualityProfileId = 0, // LIB-61
+    List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null); // MEDIA-09
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
@@ -56,7 +61,8 @@ public sealed record EncodedEpisode(int Id, int EpisodeNumber, string? Title, in
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
 public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null,
-    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null, string? SceneName = null, string? ReleaseGroup = null);
+    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null, string? SceneName = null, string? ReleaseGroup = null,
+    DateTimeOffset? DateAdded = null);
 public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null,
     string? AudioLanguages = null, string? Subtitles = null); // SUBS-01: "eng/fre"; Sonarr's has the same shape
 /// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or an encoded copy (kind <c>encoded</c>). VENC-18: Version names a copy
@@ -67,7 +73,8 @@ public sealed record MovieFileRow(string Kind, string Name, long Size, string? Q
 public sealed record MovieEncode(string Preset, bool Version, EncodeStatus Status);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
-    string? TitleSlug = null, string? Certification = null);
+    string? TitleSlug = null, string? Certification = null,
+    List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null); // MEDIA-09
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05

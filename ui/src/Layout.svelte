@@ -5,7 +5,7 @@
   import { route } from './lib/router.svelte';
   import { mySongs } from './lib/playlists.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library, media } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -51,12 +51,14 @@
   ];
   // UI-18: each app's media browser, for its primary instance (HOME-01); read again on navigation, as instances can change.
   let libraries = $state<Record<string, string>>({});
+  let playable = $state(false); // MEDIA-01: an enabled Sonarr or Radarr
   $effect(() => {
     route.path;
     get<InstanceStatus[]>('/api/status').then((all) => {
       const found: Record<string, string> = {};
       for (const i of all) if (i.primary || !found[`/apps/${i.app}`]) found[`/apps/${i.app}`] = `/${i.app}/${i.instance_id}`;
       libraries = found;
+      playable = all.some((i) => i.enabled && (i.app === 'sonarr' || i.app === 'radarr'));
     }).catch(() => {});
   });
   const projectLinks = [
@@ -75,6 +77,7 @@
 
   const links = $derived([
     [mySongs.path, 'My Songs', playlist], // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
+    ...(playable ? [['/media', 'My Media', media]] : []), // MEDIA-01
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
     ['/history', 'History', history],
     ['/logs', 'Logs', logs],
@@ -162,7 +165,7 @@
       </div>
     {/if}
     {#each links as [href, label, icon] (href)}
-      <a class="item" {href} class:active={route.path === href || (href === mySongs.path && /^\/(liked|rated|recent|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === '/media' && route.path.startsWith('/media/')) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/each}
     <div class="footer">
       <LoadWidget /><!-- SYS-01 -->

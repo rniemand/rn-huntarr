@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Tone } from '../lib/library';
+  import type { Progress } from '../lib/watch';
   import * as icons from '../lib/icons';
+  import WatchMark from './WatchMark.svelte';
 
   // LIB-07: one gallery tile: cover art (or the title on a blank card when there is none), the title and a line under it.
   let {
@@ -19,6 +21,8 @@
     square = false,
     have = null,
     total = null,
+    progress = undefined,
+    left = 0,
   }: {
     href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string;
     status?: [string, Tone] | null; text?: string; // LIB-54: a badge and a few lines of text under the title
@@ -26,6 +30,7 @@
     check?: string; // ENC-14: a green tick at the top left, with this as its label
     size?: string; // LIB-33: a badge at the bottom right (the corner badge moves to the left)
     square?: boolean; have?: number | null; total?: number | null;
+    progress?: Progress; left?: number; // MEDIA-09: a line for how far it's watched; a show's episodes still to watch
   } = $props();
 
   let failed = $state(false);
@@ -41,7 +46,9 @@
     {#if badge}<span class="badge {badge[1]} on-art">{badge[0]}</span>{/if}
     {#if corner}<span class="badge muted corner" class:left={!!size}>{corner}</span>{/if}
     {#if size}<span class="badge muted corner">{size}</span>{/if}
+    {#if left}<span class="badge on-art left-to-watch" role="img" aria-label={`${left} not watched`} title={`${left} not watched`}>{left}</span>{/if}
     {#if check}<span class="check" role="img" aria-label={check} title={check} style:mask-image={`url("${icons.inFormat}")`}></span>{/if}
+    {#if progress}<span class="watching"><WatchMark {progress} /></span>{/if}
     {#if favorite}<span class="fav" role="img" aria-label="Favourite" style:mask-image={`url("${icons.liked}")`}></span>{/if}
   </span>
   {#if total}
@@ -65,6 +72,9 @@
   img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .blank { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.75rem; text-align: center; color: var(--muted); }
   .on-art { position: absolute; top: 0.4rem; right: 0.4rem; background: var(--panel); }
+  .watching { position: absolute; inset: auto 0 0; }
+  .watching :global(progress) { max-width: none; height: 5px; margin: 0; border-radius: 0; }
+  .left-to-watch { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .corner { position: absolute; bottom: 0.4rem; right: 0.4rem; background: var(--panel); }
   .corner.left { right: auto; left: 0.4rem; }
   .check { position: absolute; top: 0.45rem; left: 0.45rem; width: 1.1rem; height: 1.1rem; background: var(--good);
