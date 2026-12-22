@@ -137,27 +137,37 @@ public static class WatchPlan
         return text.Append("#EXT-X-ENDLIST\n").ToString();
     }
 
+    /// <summary>WATCH-27: a size to convert to: the box the picture fits in, and the most bits a second, in kbit/s.</summary>
+    public sealed record Quality(int Width, int Height, int Kbits);
+    /// <summary>The first is what a video is converted to when none is chosen.</summary>
+    public static readonly Quality[] Qualities = [new(1920, 1080, 8000), new(1280, 720, 4000), new(854, 480, 1500)];
+    /// <summary>The ones worth offering: not those the video is smaller than, except the last.</summary>
+    public static List<int> Heights(MediaStream? video) =>
+        [.. Qualities.Where((q, i) => i == Qualities.Length - 1 || video is null or { Width: 0 } || video.Width > Qualities[i + 1].Width || video.Height > Qualities[i + 1].Height).Select(q => q.Height)];
+
     public const string Cpu = "libx264";
     /// <summary>WATCH-14: the GPU encoders, the first that works is used.</summary>
     public static readonly string[] Gpus = ["h264_nvenc", "h264_qsv"];
 
     /// <summary>The encoder and its settings. A GPU's key frames have to be asked to be ones a player can start from.</summary>
-    private static string[] Encoder(string name) => name switch
+    private static string[] Encoder(string name, Quality quality) => name switch
     {
         "h264_nvenc" => ["-c:v", name, "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0", "-forced-idr", "1", "-pix_fmt", "yuv420p"],
         // by bit rate: not every Intel GPU can go by quality with a limit
-        "h264_qsv" => ["-c:v", name, "-preset", "veryfast", "-b:v", "5M", "-forced_idr", "1", "-pix_fmt", "nv12"],
+        "h264_qsv" => ["-c:v", name, "-preset", "veryfast", "-b:v", $"{quality.Kbits * 5 / 8}k", "-forced_idr", "1", "-pix_fmt", "nv12"],
         _ => ["-c:v", name, "-preset", "veryfast", "-crf", "23", "-sc_threshold", "0", "-pix_fmt", "yuv420p"],
     };
 
     /// <summary>WATCH-14: a second of black, encoded as a film would be: ffmpeg lists encoders whose GPU isn't there.</summary>
     public static List<string> Test(string encoder) =>
-        ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=size=1280x720:rate=25", "-frames:v", "25", .. Encoder(encoder), "-maxrate", "8M", "-bufsize", "16M", "-f", "null", "-"];
+        ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=size=1280x720:rate=25", "-frames:v", "25", .. Encoder(encoder, Qualities[0]), "-maxrate", "8M", "-bufsize", "16M", "-f", "null", "-"];
 
     /// <summary>WATCH-10: ffmpeg's arguments to convert from segment <paramref name="first"/> to the end, into <paramref name="folder"/>.</summary>
     /// <param name="burn">WATCH-16: a picture subtitle's stream, drawn into the video.</param>
-    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null, string encoder = Cpu)
+    /// <param name="quality">WATCH-27; null: the first.</param>
+    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null, string encoder = Cpu, Quality? quality = null)
     {
+        quality ??= Qualities[0];
         var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
         var start = (first * SegmentSeconds).ToString(CultureInfo.InvariantCulture);
         // Every run a second later than its place: B-frames push times below 0 in a run from the start, and ffmpeg would then shift that run only.
@@ -168,10 +178,10 @@ public static class WatchPlan
         if (probe.Streams.Find(s => s.Index == burn) is { Codec: "hdmv_pgs_subtitle", Width: 0 }) args.AddRange(["-canvas_size", "1920x1080"]);
         args.AddRange(["-i", $"file:{path}", "-output_ts_offset", offset]);
         // the subtitle goes on last, so HDR's conversion leaves it alone; as wide as the video and from the bottom, since a film without its black bars is lower than it
-        args.AddRange(burn is null ? ["-map", $"0:{video.Index}", "-vf", Filters(video)]
-            : ["-filter_complex", $"[0:{video.Index}]{Filters(video)}[v];[0:{burn}]scale={OutputWidth(video)}:-1[s];[v][s]overlay=0:H-h:eof_action=pass[out]", "-map", "[out]"]);
+        args.AddRange(burn is null ? ["-map", $"0:{video.Index}", "-vf", Filters(video, quality.Width, quality.Height)]
+            : ["-filter_complex", $"[0:{video.Index}]{Filters(video, quality.Width, quality.Height)}[v];[0:{burn}]scale={OutputWidth(video, quality)}:-1[s];[v][s]overlay=0:H-h:eof_action=pass[out]", "-map", "[out]"]);
         if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
-        args.AddRange([.. Encoder(encoder), "-maxrate", "8M", "-bufsize", "16M",
+        args.AddRange([.. Encoder(encoder, quality), "-maxrate", $"{quality.Kbits}k", "-bufsize", $"{quality.Kbits * 2}k",
             // a key frame at every segment's start and nowhere else: hls_time is lower than the segments, so a frame a little early still cuts
             "-g", "10000", "-force_key_frames", $"expr:gte(t,n_forced*{SegmentSeconds})*lt(n_forced,{Segments(probe.Duration) - first})",
             "-f", "hls", "-hls_time", "3", "-hls_list_size", "0", "-hls_segment_type", "mpegts", "-hls_flags", "temp_file",
@@ -179,8 +189,8 @@ public static class WatchPlan
         return args;
     }
 
-    private static int OutputWidth(MediaStream v) =>
-        v.Width == 0 ? 1920 : (int)(v.Width * Math.Min(1, Math.Min(1920.0 / v.Width, 1080.0 / Math.Max(1, v.Height)))) / 2 * 2;
+    private static int OutputWidth(MediaStream v, Quality q) =>
+        (v.Width == 0 ? q.Width : (int)(v.Width * Math.Min(1, Math.Min((double)q.Width / v.Width, (double)q.Height / Math.Max(1, v.Height))))) / 2 * 2;
 
     /// <summary>MEDIA-15: one frame, a fifth of the way in, 480 px wide.</summary>
     public static List<string> Picture(string path, MediaProbe probe, string output)
@@ -192,7 +202,7 @@ public static class WatchPlan
             "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", output];
     }
 
-    private static string Filters(MediaStream video, int width = 1920, int height = 1080)
+    private static string Filters(MediaStream video, int width, int height)
     {
         var filters = new List<string>();
         if (video.FieldOrder is "tt" or "bb" or "tb" or "bt") filters.Add("yadif");

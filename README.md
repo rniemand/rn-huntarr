@@ -393,7 +393,8 @@ encoding doesn't have to be on.
   used when the original can't be. An MKV with ordinary H.264 video up to 4K keeps its picture: only its
   sound is converted, which takes little CPU. So does one with HEVC, in a browser that plays HEVC; HDR needs a
   screen that shows it too, and Dolby Vision is always converted. Everything else is converted to H.264, up to 1080p in stereo.
-  The original of a 4K film can need 80 Mbit/s: on a slow connection pick *Up to 1080p* in the player's Quality menu.
+  The original of a 4K film can need 80 Mbit/s: on a slow connection pick 1080p, 720p or 480p in the player's
+  Quality menu, which has the server convert any video while you watch.
 - **CPU:** converting is heavy work, and 4K HDR the heaviest: a small NAS may not keep up. Encode the title first, with an
   MP4 preset, and the copy plays without converting. At most 3 videos are converted at once.
 - **With a Docker CPU limit** (`cpus:`), a video converted while the Encoder runs can stutter: they share the limit, even

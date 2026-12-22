@@ -8,10 +8,10 @@
   import type { AudioTrack, Subtitle } from '../lib/watch';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, smaller, onsmaller, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
-    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; smaller: boolean | null; onsmaller: (on: boolean) => void; late: number; onlate: (seconds: number) => void } = $props();
+    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -73,6 +73,7 @@
     video.defaultPlaybackRate = speed;
     video.playbackRate = speed;
   });
+  const mbits: Record<number, number> = { 1080: 8, 720: 4, 480: 1.5 }; // WATCH-27: as WatchPlan.Qualities
   const faster = (by: number) => (speed = speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + by))]);
 
   // WATCH-24: Firefox has its own button for it
@@ -287,20 +288,18 @@
             </div>
           {/if}
         </div>
-        {#if smaller !== null}<!-- WATCH-27 -->
-          <div class="pick">
-            <IconButton icon={icons.quality} label="Quality" onclick={() => open('quality', true)} />
-            {#if menu === 'quality'}
-              <div class="menu" role="group" aria-label="Quality">
-                {#each [false, true] as less (less)}
-                  <button type="button" aria-pressed={less === smaller} onclick={() => { if (less !== smaller) onsmaller(less); menu = ''; }} {@attach (b) => { if (untrack(() => less === smaller)) b.focus(); }}>
-                    {less ? 'Up to 1080p' : 'Original'}<span class="muted">{less ? 'Converted by the server, for a slow connection' : 'The file’s own picture'}</span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/if}
+        <div class="pick"><!-- WATCH-27 -->
+          <IconButton icon={icons.quality} label={height ? `Quality: ${height}p` : 'Quality'} disabled={!heights.length} onclick={() => open('quality', true)} />
+          {#if menu === 'quality'}
+            <div class="menu" role="group" aria-label="Quality">
+              {#each [null, ...heights] as h (h)}
+                <button type="button" aria-pressed={h === height} onclick={() => { if (h !== height) onheight(h); menu = ''; }} {@attach (b) => { if (untrack(() => h === height)) b.focus(); }}>
+                  {h ? `${h}p` : 'Automatic'}<span class="muted">{h ? `Converted, up to ${mbits[h]} Mbit/s` : height ? 'The file’s own picture if this browser can play it' : kept ? 'Now: the file’s own picture' : 'Now: converted, up to 1080p'}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
         <div class="pick">
           <IconButton icon={icons.speed} label={speed === 1 ? 'Speed' : `Speed: ${speed}×`} onclick={() => open('speed', true)} />
           {#if menu === 'speed'}

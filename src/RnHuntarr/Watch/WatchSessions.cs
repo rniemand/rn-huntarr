@@ -39,7 +39,7 @@ public sealed class WatchSessions : IDisposable
         Remove(_root); // WATCH-12: left by a crash
     }
 
-    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, double[]? cuts, Func<List<WatchSubtitle>>? look, DateTimeOffset now)
+    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, double[]? cuts, Func<List<WatchSubtitle>>? look, WatchPlan.Quality? quality, DateTimeOffset now)
     {
         /// <summary>WATCH-22: where the segments start when the picture is kept as it is; null: converted, a segment every 4 s.</summary>
         public readonly double[]? Cuts = cuts;
@@ -52,6 +52,7 @@ public sealed class WatchSessions : IDisposable
         public readonly Func<List<WatchSubtitle>>? Look = look;
         public volatile IReadOnlyList<WatchSubtitle> Subtitles = subtitles; // replaced whole, under Gate
         public readonly int? Burn = burn;
+        public readonly WatchPlan.Quality? Quality = quality;
         public readonly CancellationTokenSource Gone = new(); // the stream ended
         public readonly Dictionary<string, Task<string>> Texts = []; // subtitles read, by key; guarded by Gate
         public readonly string Path = path;
@@ -71,7 +72,8 @@ public sealed class WatchSessions : IDisposable
 
     /// <summary>Starts a stream; null when <see cref="MaxConverting"/> others are converting. Nothing is converted until a segment is asked for.</summary>
     /// <param name="look">WATCH-25: reads the subtitles again.</param>
-    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null, double[]? cuts = null, Func<List<WatchSubtitle>>? look = null)
+    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null, double[]? cuts = null, Func<List<WatchSubtitle>>? look = null,
+        WatchPlan.Quality? quality = null)
     {
         var id = Guid.NewGuid();
         lock (_adding)
@@ -83,7 +85,7 @@ public sealed class WatchSessions : IDisposable
                 if (now - converting[0].Value.Used < MayReplace) return null;
                 End(converting[0].Key);
             }
-            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, look, now);
+            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, look, quality, now);
         }
         _ = Tend(id);
         return id;
@@ -289,7 +291,7 @@ public sealed class WatchSessions : IDisposable
         }
         Directory.CreateDirectory(s.RunFolder);
         s.Run = _ffmpeg.Start(s.Cuts is { } cuts ? WatchPlan.KeepArguments(s.Path, s.Probe, n, s.RunFolder, cuts)
-            : WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!));
+            : WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!, s.Quality));
     }
 
     /// <summary>Looks after a stream each second: holds ffmpeg when it is far ahead, deletes what was watched, and ends the stream when it's left alone.</summary>

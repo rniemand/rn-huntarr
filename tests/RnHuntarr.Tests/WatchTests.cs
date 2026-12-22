@@ -267,6 +267,24 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.DoesNotContain("-canvas_size", text);
     }
 
+    [Fact] // WATCH-27
+    public void Converts_to_the_size_chosen()
+    {
+        static List<int> Sizes(int width, int height) => WatchPlan.Heights(new(0, "video", "h264", Width: width, Height: height));
+        Assert.Equal([1080, 720, 480], Sizes(3840, 1600));
+        Assert.Equal([1080, 720, 480], Sizes(1920, 800)); // without its black bars
+        Assert.Equal([720, 480], Sizes(1280, 720));
+        Assert.Equal([480], Sizes(640, 360));
+        Assert.Equal([1080, 720, 480], Sizes(0, 0)); // not known
+
+        var film = new MediaProbe(100, [new(0, "video", "h264", "yuv420p", Width: 1920, Height: 800), new(1, "subtitle", "hdmv_pgs_subtitle", Width: 1920)]);
+        string Run(string encoder, int? burn = null) => string.Join(' ', WatchPlan.Arguments("/a.mkv", film, 0, "/tmp/x", burn, encoder, WatchPlan.Qualities[1]));
+        Assert.Contains("min(1280,iw)':h='min(720,ih)'", Run(WatchPlan.Cpu));
+        Assert.Contains("-maxrate 4000k -bufsize 8000k", Run(WatchPlan.Cpu));
+        Assert.Contains("-b:v 2500k", Run("h264_qsv"));
+        Assert.Contains("scale=1280:-1[s]", Run(WatchPlan.Cpu, burn: 1));
+    }
+
     [Fact] // WATCH-15
     public void Subtitles_are_listed_by_language_from_the_file_and_beside_it()
     {

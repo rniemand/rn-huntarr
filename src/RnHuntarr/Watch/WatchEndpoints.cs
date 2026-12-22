@@ -12,16 +12,16 @@ namespace RnHuntarr.Watch;
 public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
-    /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
+    /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
-        bool HevcSegments = false, bool Hdr = false);
+        bool HevcSegments = false, bool Hdr = false, int? Height = null);
     public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture)
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
     }
-    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25).</summary>
+    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -75,7 +75,9 @@ public static class WatchEndpoints
                     List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
                     var subtitles = Look();
                     var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
-                    if (!body.Convert && burn is null)
+                    var quality = Array.Find(WatchPlan.Qualities, q => q.Height == body.Height);
+                    var convert = body.Convert || quality is not null;
+                    if (!convert && burn is null)
                     {
                         var copies = instance.App == ArrApp.Radarr ? paths.Versions(path).Select(v => v.Path)
                             : paths.EncodedFor(instance.App, path) is { } copy ? [copy] : [];
@@ -95,15 +97,15 @@ public static class WatchEndpoints
                     if (!direct && (probe.Video is null || probe.Duration <= 0))
                         return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
                     // WATCH-22: the picture as it is, when the file says where its key frames are
-                    var cuts = !direct && !body.Convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments, body.Hdr) && MatroskaIndex.KeyFrames(path) is { } keys
+                    var cuts = !direct && !convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments, body.Hdr) && MatroskaIndex.KeyFrames(path) is { } keys
                         ? WatchPlan.Cuts(keys, original) : null;
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    return sessions.Add(play, probe, direct, subtitles, burn, cuts, Look) is not { } session
+                    return sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality) is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video)));
                 }
                 catch (Win32Exception)
                 {

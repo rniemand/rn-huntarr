@@ -3,7 +3,7 @@ import { api, get, post } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
-  previous: Next | null; file_id: number } // position: where to carry on (WATCH-07)
+  previous: Next | null; file_id: number; heights: number[] } // position: where to carry on (WATCH-07)
 
 /** WATCH-21: a sound track of the file; audio_track is the key of the one playing. */
 export interface AudioTrack { key: number; language: string | null; label: string }
@@ -39,8 +39,8 @@ const hevcSegments = () => {
 // WATCH-26: this screen shows HDR; another browser window may be on one that doesn't
 const hdr = () => matchMedia('(dynamic-range: high)').matches || matchMedia('(video-dynamic-range: high)').matches;
 
-export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null) =>
-  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), hdr: hdr(), convert, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
+export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null, height: number | null) =>
+  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), hdr: hdr(), convert, height, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
 
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
 export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }
