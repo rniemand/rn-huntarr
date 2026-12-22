@@ -690,7 +690,7 @@
 <style>
   /* PLAY-14 desktop: it sticks to the top while the page scrolls (PLAY-07). */
   .player { position: sticky; top: var(--topbar-height, 0px); z-index: 1; margin: 0 0 1rem; padding: 0.75rem 1rem;
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 1.4fr) minmax(0, 1fr); align-items: center; gap: 0.5rem 1.25rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 1.4fr) minmax(max-content, 1fr); align-items: center; gap: 0.5rem 1.25rem;
     background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 9%, var(--panel)), var(--panel) 55%);
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
   .player > .error, .player > .ended { grid-column: 1 / -1; margin: 0; }
@@ -747,7 +747,7 @@
     input[type='range']::-webkit-slider-thumb { opacity: 1; width: 16px; height: 16px; margin-top: -6px; }
     input[type='range']::-moz-range-thumb { opacity: 1; width: 16px; height: 16px; }
   }
-  .tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.1rem; flex-wrap: wrap; }
+  .tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.1rem; }
   .tools :global(.icon-btn) { width: 2rem; height: 2rem; }
   .on :global(.icon-btn) { color: var(--accent); }
   .transport > span:not(.on) :global(.icon-btn) { color: var(--muted); }
@@ -767,15 +767,18 @@
   .more hr { width: 100%; margin: 0.25rem 0; border: none; border-top: 1px solid var(--border); }
   .volume { display: flex; align-items: center; margin-right: 0.35rem; }
   .volume input { width: 5.5rem; flex: none; }
-  /* Narrow desktops (and tablets): the volume slider and the "on" icons give way to the song and the seek bar; the ⋮ is tinted instead. */
-  @media (max-width: 1100px) {
-    .player { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1.3fr) auto; gap: 0.5rem 0.75rem; }
-    .volume input, .active { display: none; }
+  /* Narrow desktops (and tablets): the "on" icons, then the volume slider, give way to the song and the seek bar; the ⋮ is tinted instead. */
+  @media (max-width: 1300px) {
+    .active { display: none; }
     .tools .tint { color: var(--accent); }
   }
-  @media (max-width: 900px) { /* room for the song's name */
-    .player { grid-template-columns: minmax(0, 1fr) 13rem auto; }
-    .cover { display: none; }
+  @media (max-width: 1100px) {
+    .player { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1.3fr) auto; gap: 0.5rem 0.75rem; }
+    .volume input { display: none; }
+  }
+  @media (max-width: 1000px) { /* no room for three side by side: the transport and seek bar get a row of their own */
+    .player { grid-template-columns: minmax(0, 1fr) auto; }
+    .centre { grid-area: 2 / 1 / auto / -1; }
   }
 
   /* PLAY-14 phones: the mini player, docked above the bottom edge with a progress hairline. */
@@ -815,7 +818,7 @@
   .title-row .likes :global(.icon-btn) { width: 2.5rem; height: 2.5rem; }
   .title-row .likes :global(.icon-btn .icon) { width: 1.3rem; height: 1.3rem; }
   .sheet .seek input { height: 1.5rem; }
-  .sheet .tools { justify-content: space-around; margin-bottom: auto; }
+  .sheet .tools { flex-wrap: wrap; justify-content: space-around; margin-bottom: auto; }
   .sheet .tools :global(.icon-btn) { width: 2.75rem; height: 2.75rem; }
   .sheet .tools :global(.icon-btn .icon) { width: 1.25rem; height: 1.25rem; }
   .sheet > .error { margin: 0; }
