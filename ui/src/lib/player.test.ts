@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 const page = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
 Object.defineProperty(globalThis, 'localStorage', { value: page.localStorage, configurable: true });
 
-const { player, entry, playNow, startRadio } = await import('./player.svelte');
+const { player, entry, playNow, startContinuous, startRadio } = await import('./player.svelte');
 const { toasts } = await import('./toast.svelte');
 
 const song = (id: number) => entry({ instanceId: 'x', trackFileId: id, trackId: id, artistId: 7, albumId: 1, title: `Song ${id}`, artist: 'Seven', album: '', albumUrl: '', cover: null });
@@ -39,6 +39,15 @@ test('a radio keeps the playing song, replaces the rest and goes on; Undo brings
   toasts.at(-1)!.action!.run();
   expect(files()).toEqual([1, 2, 3]);
   expect([player.queue[player.index].key, player.continuous, player.picked, player.repeat]).toEqual([playing, null, null, 'one']);
+});
+
+test('starting continuous play turns repeat off, so it gets past the first song', async () => {
+  playNow([song(1)]);
+  player.repeat = 'all';
+  found = [4];
+  expect(await startContinuous('x')).toBe(true);
+  expect([player.repeat, player.continuous, player.paused]).toEqual(['off', 'x', false]);
+  await vi.waitFor(() => expect(player.queue.length).toBe(2)); // a next song is there
 });
 
 test('a radio without songs leaves the queue alone', async () => {

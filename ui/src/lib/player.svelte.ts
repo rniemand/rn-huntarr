@@ -301,6 +301,16 @@ export async function startContinuous(source: string, picked: Picked | null = nu
   const items = await randomFrom(source, picked);
   if (!items.length) return false;
   playNow(items);
+  player.repeat = 'off'; // or it would play this one song for ever (as PLAY-33); Undo brings it back
   setContinuous(source, picked);
   return true;
+}
+
+/** PLAY-12/34: continuous play from the liked songs; says so when it can't. */
+export async function playLiked() {
+  try {
+    if (!(await startContinuous(LIKED))) toast('No liked songs can be played.', false);
+  } catch (e) {
+    toast(message(e), false);
+  }
 }

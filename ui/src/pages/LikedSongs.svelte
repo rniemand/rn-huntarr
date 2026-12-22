@@ -9,7 +9,7 @@
   import { dragSongs } from '../lib/playlists.svelte';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
-  import { player, current, playNow, enqueue, playNext, startContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
+  import { player, current, playNow, enqueue, playNext, playLiked, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
@@ -71,13 +71,8 @@
   let starting = $state(false);
   async function continuous() {
     starting = true;
-    try {
-      if (!(await startContinuous(LIKED))) toast('No liked songs can be played.', false);
-    } catch (e) {
-      toast(message(e), false);
-    } finally {
-      starting = false;
-    }
+    await playLiked();
+    starting = false;
   }
 
   // QUEUE-12: tick songs (shift-click ticks a range) for Play next, Add to queue, Add to playlist or Rate on them all.

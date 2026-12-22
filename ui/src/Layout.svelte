@@ -4,8 +4,9 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { mySongs } from './lib/playlists.svelte';
+  import { playLiked } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, search, home, history, logs, scheduling, settings, playlist, encoder, library, media } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, playlist, encoder, library, media } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -84,6 +85,15 @@
     ['/scheduling', 'Scheduling', scheduling],
     ['/settings', 'Settings', settings],
   ]);
+
+  // PLAY-34
+  let starting = $state(false);
+  async function startPlaying() {
+    starting = true;
+    await playLiked();
+    starting = false;
+    if (menuOpen) closeMenu(); // the player is behind it
+  }
 
   $effect(() => {
     route.path; // close the mobile menu after navigating
@@ -164,8 +174,18 @@
         {/each}
       </div>
     {/if}
-    {#each links as [href, label, icon] (href)}
+    {#snippet link(href: string, label: string, icon: string)}
       <a class="item" {href} class:active={route.path === href || (href === '/media' && route.path.startsWith('/media/')) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+    {/snippet}
+    {#each links as [href, label, icon] (href)}
+      {#if href === mySongs.path}
+        <div class="app-row">
+          {@render link(href, label, icon)}
+          <IconButton icon={continuous} label="Continuous play: random liked songs, non-stop" busy={starting} onclick={startPlaying} />
+        </div>
+      {:else}
+        {@render link(href, label, icon)}
+      {/if}
     {/each}
     <div class="footer">
       <LoadWidget /><!-- SYS-01 -->
