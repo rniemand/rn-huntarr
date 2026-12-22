@@ -50,7 +50,7 @@ public static class EncodingEndpoints
             foreach (var j in active.Where(j => j.Status == EncodeStatus.Running))
                 (j.Progress, j.EtaSeconds) = (encoder.ProgressOf(j.Id), encoder.EtaOf(j.Id)); // VENC-10, ENC-13
             foreach (var j in active.Where(j => j.SizeBefore is null)) // ENC-19: the size of a file still waiting, read from disk
-                j.SizeBefore = File.Exists(j.SourcePath) ? new FileInfo(j.SourcePath).Length : null;
+                j.SizeBefore = new FileInfo(j.SourcePath) is { Exists: true } file ? file.Length : null; // one look: the encoder may replace the file meanwhile
             return new
             {
                 Enabled = settings.EncodingEnabled,
