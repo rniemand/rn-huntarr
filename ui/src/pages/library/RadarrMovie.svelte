@@ -8,6 +8,7 @@
   import { cover, gb, savedGallerySort, setFavorite, sortGallery, type ArrImage, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
@@ -171,7 +172,7 @@
         <div><dt>Size</dt><dd>{gb(movie.size_on_disk)}</dd></div>
       </dl>
     {/if}
-    {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}
+    {#if movie.overview}<Overview text={movie.overview} />{/if}
     {#snippet actions()}
       {#if movie}
         <IconButton labelled icon={icons.search} tone="primary" text="Search" label={`Search for ${movie.title}`} busy={searching} onclick={search} />

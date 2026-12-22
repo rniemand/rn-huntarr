@@ -14,6 +14,7 @@
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import QualityProfile from '../../components/QualityProfile.svelte';
 
@@ -114,7 +115,7 @@
       {/if}
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
     </dl>
-    {#if series.overview}<p class="overview">{series.overview}</p>{/if}
+    {#if series.overview}<Overview text={series.overview} />{/if}
     {#snippet actions()}
       {#if series}
         <MonitorToggle button bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
