@@ -39,7 +39,7 @@ public sealed class WatchSessions : IDisposable
         Remove(_root); // WATCH-12: left by a crash
     }
 
-    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, double[]? cuts, DateTimeOffset now)
+    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, double[]? cuts, Func<List<WatchSubtitle>>? look, DateTimeOffset now)
     {
         /// <summary>WATCH-22: where the segments start when the picture is kept as it is; null: converted, a segment every 4 s.</summary>
         public readonly double[]? Cuts = cuts;
@@ -48,7 +48,8 @@ public sealed class WatchSessions : IDisposable
         public int MaxAhead => Cuts is null ? WatchPlan.MaxAhead : 12;
         public int MinAhead => Cuts is null ? WatchPlan.MinAhead : 5;
         public int KeepBehind => Cuts is null ? WatchPlan.KeepBehind : 4;
-        public readonly IReadOnlyList<WatchSubtitle> Subtitles = subtitles;
+        public readonly Func<List<WatchSubtitle>>? Look = look;
+        public volatile IReadOnlyList<WatchSubtitle> Subtitles = subtitles; // replaced whole, under Gate
         public readonly int? Burn = burn;
         public readonly CancellationTokenSource Gone = new(); // the stream ended
         public readonly Dictionary<string, Task<string>> Texts = []; // subtitles read, by key; guarded by Gate
@@ -68,7 +69,8 @@ public sealed class WatchSessions : IDisposable
     }
 
     /// <summary>Starts a stream; null when <see cref="MaxConverting"/> others are converting. Nothing is converted until a segment is asked for.</summary>
-    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null, double[]? cuts = null)
+    /// <param name="look">WATCH-25: reads the subtitles again.</param>
+    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null, double[]? cuts = null, Func<List<WatchSubtitle>>? look = null)
     {
         var id = Guid.NewGuid();
         lock (_adding)
@@ -80,7 +82,7 @@ public sealed class WatchSessions : IDisposable
                 if (now - converting[0].Value.Used < MayReplace) return null;
                 End(converting[0].Key);
             }
-            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, now);
+            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, look, now);
         }
         _ = Tend(id);
         return id;
@@ -99,6 +101,18 @@ public sealed class WatchSessions : IDisposable
         if (!_streams.TryGetValue(id, out var s)) return null;
         lock (s.Gate) s.Used = _clock.GetUtcNow();
         return s;
+    }
+
+    /// <summary>WATCH-25: the subtitles, with files that came beside the video since. Those known keep their keys: one may be showing.</summary>
+    public IReadOnlyList<WatchSubtitle>? LookAgain(Guid id)
+    {
+        if (Use(id) is not { } s) return null;
+        var now = s.Look?.Invoke() ?? [];
+        lock (s.Gate)
+        {
+            var files = s.Subtitles.Count(t => t.Stream is null);
+            return s.Subtitles = [.. s.Subtitles, .. now.Where(t => t.Stream is null && s.Subtitles.All(k => k.File != t.File)).Select((t, i) => t with { Key = $"f{files + i}" })];
+        }
     }
 
     /// <summary>WATCH-15/18: one text subtitle as WebVTT, read once per stream: from inside a big file that can take a minute.</summary>

@@ -3,11 +3,13 @@
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import { clock, Scrub } from '../lib/scrub.svelte';
+  import { message } from '../lib/api';
+  import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
   import type { AudioTrack, Subtitle } from '../lib/watch';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, onclose, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
-    converted: boolean; failed: boolean; next: string | null; onnext: () => void; onclose: () => void;
+  let { video, length, title, detail, converted, failed, next, onnext, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+    converted: boolean; failed: boolean; next: string | null; onnext: () => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; late: number; onlate: (seconds: number) => void } = $props();
 
@@ -64,6 +66,43 @@
     if (by > 0) muted = false;
   }
 
+  // WATCH-24: kept from one episode to the next, until the player closes. A new stream starts at the default rate, so that is set too.
+  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  let speed = $state(1);
+  $effect(() => {
+    video.defaultPlaybackRate = speed;
+    video.playbackRate = speed;
+  });
+  const faster = (by: number) => (speed = speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + by))]);
+
+  // WATCH-24: Firefox has its own button for it
+  const canPip = document.pictureInPictureEnabled;
+  function pip() {
+    if (document.pictureInPictureElement) void document.exitPictureInPicture();
+    else if (ready) video.requestPictureInPicture().catch(() => {});
+  }
+
+  // WATCH-25
+  let language = $state(savedLanguage());
+  let finding = $state(false);
+  let found = $state('');
+  async function find() {
+    localStorage.setItem(languageKey, language);
+    [finding, found] = [true, ''];
+    try {
+      found = (await onfind?.(language)) ?? '';
+    } catch (e) {
+      found = message(e);
+    } finally {
+      finding = false;
+    }
+  }
+  const about = $derived(`${title} ${detail}`); // a new stream of the same one isn't another
+  $effect(() => {
+    void about;
+    found = ''; // that was about the last one
+  });
+
   // The page goes full screen, not the video, so our controls and their tooltips come along. iPhones only let the video (WATCH-03).
   type IPhoneVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
   let full = $state(document.fullscreenElement !== null);
@@ -75,8 +114,8 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  let menu = $state<'' | 'subtitles' | 'audio'>(''); // WATCH-15, WATCH-21
-  const open = (which: 'subtitles' | 'audio', any: boolean) => (menu = menu === which || !any ? '' : which);
+  let menu = $state<'' | 'subtitles' | 'audio' | 'speed'>(''); // WATCH-15, WATCH-21, WATCH-24
+  const open = (which: 'subtitles' | 'audio' | 'speed', any: boolean) => (menu = menu === which || !any ? '' : which);
   let controls = $state<HTMLElement>();
   let away = $state(false); // nobody did anything for a while
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -118,6 +157,8 @@
     session.setPositionState?.(); // the browser reads it from the video, not from the last song
     const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ['nexttrack', next ? onnext : null],
+      ['previoustrack', previous ? onprevious : null],
+      ['stop', onclose],
       ['seekbackward', (d) => scrub.skip(-(d.seekOffset || 10))],
       ['seekforward', (d) => scrub.skip(d.seekOffset || 10)],
       ['seekto', (d) => { if (d.seekTime !== undefined) seek(d.seekTime); }],
@@ -140,10 +181,11 @@
     if (failed) return;
     if (e.key === 'Escape') menu = '';
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (e.target.closest('select')) return; // letters pick a language
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), c: () => open('subtitles', subtitles.length > 0), a: () => open('audio', audioTracks.length > 1) } as Record<string, () => void>)[k];
+    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -194,8 +236,10 @@
       </div>
       <div class="buttons">
         <IconButton icon={paused ? icons.play : icons.pause} label={ended ? 'Play again' : paused ? 'Play' : 'Pause'} onclick={toggle} />
+        <IconButton icon={icons.stop} label="Stop, and keep your place" onclick={onclose} />
         <IconButton icon={icons.back10} label="Back 10 seconds" disabled={!ready} onclick={() => scrub.skip(-10)} />
         <IconButton icon={icons.forward10} label="Forward 10 seconds" disabled={!ready} onclick={() => scrub.skip(10)} />
+        {#if previous}<IconButton icon={icons.skipBack} label={`Previous episode: ${previous}`} onclick={onprevious} />{/if}
         {#if next}<IconButton icon={icons.skipForward} label={`Next episode: ${next}`} onclick={onnext} />{/if}
         <div class="volume">
           <IconButton icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
@@ -215,7 +259,7 @@
           </div>
         {/if}
         <div class="pick">
-          <IconButton icon={icons.subtitles} label={subtitles.length ? 'Subtitles' : 'No subtitles'} disabled={!subtitles.length} onclick={() => open('subtitles', true)} />
+          <IconButton icon={icons.subtitles} label="Subtitles" disabled={!subtitles.length && !onfind} onclick={() => open('subtitles', true)} />
           {#if menu === 'subtitles'}
             <div class="menu" role="group" aria-label="Subtitles">
               {#each [null, ...subtitles] as t (t?.key)}
@@ -231,9 +275,29 @@
                   <button type="button" aria-label="Show subtitles later" onclick={() => onlate(late + 0.25)}>+</button>
                 </div>
               {/if}
+              {#if onfind}
+                <div class="find" role="group" aria-label="Find subtitles online">
+                  <select aria-label="Language to find" bind:value={language} disabled={finding}>
+                    {#each languages as [code, name] (code)}<option value={code}>{name}</option>{/each}
+                  </select>
+                  <button type="button" disabled={finding} onclick={find}>{finding ? 'Searching…' : 'Find online'}</button>
+                  {#if found}<p class="muted" role="status">{found}</p>{/if}
+                </div>
+              {/if}
             </div>
           {/if}
         </div>
+        <div class="pick">
+          <IconButton icon={icons.speed} label={speed === 1 ? 'Speed' : `Speed: ${speed}×`} onclick={() => open('speed', true)} />
+          {#if menu === 'speed'}
+            <div class="menu" role="group" aria-label="Speed">
+              {#each speeds as x (x)}
+                <button type="button" aria-pressed={x === speed} onclick={() => { speed = x; menu = ''; }} {@attach (b) => { if (untrack(() => x === speed)) b.focus(); }}>{x === 1 ? 'Normal' : `${x}×`}</button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        {#if canPip}<IconButton icon={icons.popOut} label="Picture in picture" disabled={!ready} onclick={pip} />{/if}
         <span class="time">{clock(at)} / {clock(total)}</span>
         {#if canFill}<span class="end"><IconButton icon={full ? icons.fullScreenExit : icons.fullScreen} label={full ? 'Leave full screen' : 'Full screen'} onclick={fill} /></span>{/if}
       </div>
@@ -275,6 +339,10 @@
   .timing { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
   .timing span { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
   .timing button { width: 2.75rem; min-height: 2.75rem; padding: 0; text-align: center; font-size: 1.2rem; }
+  .find { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; margin-top: 0.35rem; padding: 0.5rem 0.35rem 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
+  .find button { min-height: 2.75rem; padding: 0.4rem 0.75rem; border: 1px solid rgb(255 255 255 / 0.35); border-radius: var(--radius-sm); }
+  .find select { min-height: 2.75rem; }
+  .find p { grid-column: 1 / 3; margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
   .track { position: relative; height: 1.75rem; }
   .rail { position: absolute; inset: 50% 0 auto; height: 5px; transform: translateY(-50%); border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 0.25); }
   .rail span { position: absolute; inset-block: 0; }
@@ -292,8 +360,8 @@
   .volume input::-webkit-slider-thumb { margin-top: -5px; }
   input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
-  @media (max-width: 480px) { .buttons { flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: min(2.75rem, (100vw - 1.8rem) / 8); } /* all eight in one row */
+  @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to twelve, in two rows */
     .time { order: -1; flex: 1 0 100%; }
-    .pick { position: static; } .menu { left: 1rem; right: 1rem; bottom: 6.5rem; translate: none; width: auto; } } /* a line of its own: there is no room beside the buttons */
+    .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } } /* a line of its own: there is no room beside the buttons */
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */
 </style>

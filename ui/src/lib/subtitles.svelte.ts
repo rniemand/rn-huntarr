@@ -1,5 +1,26 @@
 import { ApiError, message, post } from './api';
 
+// SUBS-01, WATCH-25: the languages to look for, and the one last used.
+export const languageKey = 'rn-huntarr.subtitles.language';
+const codes = ['ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'he', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'no', 'pl', 'pt',
+  'ro', 'ru', 'sk', 'sl', 'sr', 'sv', 'th', 'tr', 'uk', 'vi', 'zh'];
+const display = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'code' });
+export const languageName = (code: string) => {
+  try {
+    return display.of(code) ?? code;
+  } catch {
+    return code; // an *arr's own words
+  }
+};
+export const languages = codes.map((c) => [c, languageName(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+export function savedLanguage() {
+  const saved = localStorage.getItem(languageKey) ?? 'en';
+  return codes.includes(saved) ? saved : 'en';
+}
+
+export interface Fetched { name: string; source: string; match: Outcome['match'] }
+export const fetchSubtitle = (instance: string, file: number, language: string) => post<Fetched>(`/api/instances/${instance}/videofiles/${file}/subtitles?language=${language}`);
+
 // SUBS-01/02: fetching missing subtitles, one file at a time. Kept here, not in the tab, so it goes on while other pages are open.
 export interface MissingFile {
   file_id: number; media_id: number; title: string; year: number; season: number; episodes: number[]; episode_title: string | null;
@@ -23,7 +44,7 @@ export async function fetchSubtitles(instance: string, language: string, files: 
     for (const file of files) {
       if (job.cancelled) break;
       try {
-        const r = await post<{ name: string; source: string; match: Outcome['match'] }>(`/api/instances/${instance}/videofiles/${file.file_id}/subtitles?language=${language}`);
+        const r = await fetchSubtitle(instance, file.file_id, language);
         job.outcomes.push({ file, saved: r.name, source: r.source, match: r.match });
       } catch (e) {
         job.outcomes.push({ file, error: message(e) });

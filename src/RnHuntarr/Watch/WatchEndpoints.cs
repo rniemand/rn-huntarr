@@ -15,9 +15,13 @@ public static class WatchEndpoints
     /// HevcSegments: it also takes HEVC in segments (WATCH-23); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
         bool HevcSegments = false);
-    public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture);
+    public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture)
+    {
+        public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
+    }
+    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -33,7 +37,8 @@ public static class WatchEndpoints
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 string title;
                 string? detail = null, path;
-                NextOut? next = null;
+                NextOut? next = null, previous = null;
+                int fileId;
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 if (instance.App == ArrApp.Sonarr)
                 {
@@ -43,6 +48,8 @@ public static class WatchEndpoints
                     var show = await Show(cache, instance, client, e.SeriesId, e, ct);
                     sessions.Items[(id, itemId)] = Items(show, e);
                     next = WatchPlan.Next(show, e) is { } n ? Named(n) : null;
+                    previous = WatchPlan.Previous(show, e) is { } p ? Named(p) : null;
+                    fileId = file.Id;
                     title = (await client.Get<SonarrSeriesTitle>($"series/{e.SeriesId}", ct)).Title ?? "";
                     (detail, path) = ($"{Named(e).Code}{(string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}")}", file.Path);
                 }
@@ -50,7 +57,7 @@ public static class WatchEndpoints
                 {
                     var m = await client.Get<RadarrMovieIn>($"movie/{itemId}", ct);
                     if (m.MovieFile is null) return Error(StatusCodes.Status404NotFound, "This movie isn't downloaded.");
-                    (title, path) = (m.Title, m.MovieFile.Path);
+                    (title, path, fileId) = (m.Title, m.MovieFile.Path, m.MovieFile.Id);
                 }
                 path = s.LocalPath(instance.App, path);
                 if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path))) // VENC-05: only video files, whatever the *arr says
@@ -65,7 +72,8 @@ public static class WatchEndpoints
                     original = original with { Track = asked };
                     var track = original.Audio?.Index;
                     var (play, probe, direct) = (path, original, false);
-                    var subtitles = WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
+                    List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
+                    var subtitles = Look();
                     var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
                     if (!body.Convert && burn is null)
                     {
@@ -91,11 +99,11 @@ public static class WatchEndpoints
                         ? WatchPlan.Cuts(keys, original) : null;
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    return sessions.Add(play, probe, direct, subtitles, burn, cuts) is not { } session
+                    return sessions.Add(play, probe, direct, subtitles, burn, cuts, Look) is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
-                            WatchPlan.StartAt(place, probe.Duration), next, [.. subtitles.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))],
-                            WatchAudio.Of(original), track));
+                            WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
+                            WatchAudio.Of(original), track, previous, fileId));
                 }
                 catch (Win32Exception)
                 {
@@ -188,6 +196,10 @@ public static class WatchEndpoints
                 return Error(StatusCodes.Status503ServiceUnavailable, "Another place was asked for.");
             }
         });
+
+        // WATCH-25: read again, once one was fetched.
+        app.MapGet("/api/watch/{session:guid}/subtitles", (Guid session, WatchSessions sessions) =>
+            sessions.LookAgain(session) is { } all ? Results.Ok(SubtitleOut.Of(all)) : Ended());
 
         app.MapGet("/api/watch/{session:guid}/subtitles/{key}", async (Guid session, string key, WatchSessions sessions, CancellationToken ct) =>
             await sessions.Subtitle(session, key, ct) switch

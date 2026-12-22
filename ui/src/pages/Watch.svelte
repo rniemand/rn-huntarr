@@ -3,17 +3,18 @@
   import type Hls from 'hls.js';
   import { message } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
+  import { fetchSubtitle, languageName } from '../lib/subtitles.svelte';
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, readSubtitles, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0 }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -49,7 +50,8 @@
 
   // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
   const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
-  const goNext = () => { if (shown.next) navigate(`/watch/${app}/${id}/${shown.next.item_id}`, true); };
+  const go = (to: Next | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}`, true); };
+  const goNext = () => go(shown.next);
   $effect(() => {
     if (!left) return;
     const t = setTimeout(() => (left! > 1 ? left!-- : goNext()), 1000);
@@ -62,6 +64,30 @@
     rememberSubtitle(track);
     subtitle = track?.key ?? null;
     if (burned !== was) void open(); // WATCH-16: from the same place
+  }
+
+  /** WATCH-25: fetches one, saved beside the video, and shows it; playing goes on. Says how it went. */
+  async function find(language: string): Promise<string> {
+    const mine = playing;
+    // the server never writes over one, so looking would only cost a download
+    if (shown.subtitles.some((t) => t.key.startsWith('f') && t.language === language && !t.forced && !t.sdh)) return `There is already a subtitle file in ${languageName(language)} beside the video.`;
+    const got = await fetchSubtitle(id, shown.file_id, language);
+    if (closed || mine !== playing) return '';
+    const on = stream?.session;
+    const all = on ? await readSubtitles(on).catch(() => null) : null;
+    if (closed || mine !== playing) return '';
+    if (all && stream?.session === on) {
+      const fresh = all.find((t) => !shown.subtitles.some((o) => o.key === t.key));
+      stream = { ...stream!, subtitles: all };
+      shown = { ...shown, subtitles: all };
+      if (fresh) choose(fresh);
+    } else { // paused so long that the stream ended, or another began meanwhile: a new one lists it
+      rememberSubtitle({ language });
+      late = 0;
+      subtitle = undefined;
+      void open();
+    }
+    return `From ${got.source}${got.match === 'title' ? ', made for another release: the timing may be off' : ''}.`;
   }
 
   /** WATCH-21: another sound track, from the same place. */
@@ -231,7 +257,7 @@
   {/if}
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
-      next={shown.next && named(shown.next)} onnext={goNext} onclose={close}
+      next={shown.next && named(shown.next)} onnext={goNext} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
@@ -261,9 +287,11 @@
   video::cue { background: rgb(0 0 0 / 0.6); }
   /* above the controls while they show (Firefox has no such part: there they cover it) */
   .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
+  @media (max-width: 480px) { .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-9.25rem); } } /* two rows of buttons */
   .watch:has(:global(.menu)) .resumed { display: none; }
   .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(8rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
+  @media (max-width: 480px) { .resumed { bottom: calc(10.75rem + env(safe-area-inset-bottom)); } }
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
   .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
   .next p { margin: 0 0 0.75rem; }

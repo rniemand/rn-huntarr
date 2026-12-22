@@ -48,6 +48,14 @@ public static class WatchPlan
         return kind.Where(e => e.HasFile && Order(e).CompareTo(last) > 0).MinBy(Order);
     }
 
+    /// <summary>WATCH-24: the one before, likewise; of a file with several, the one it starts with.</summary>
+    public static SonarrEpisode? Previous(IEnumerable<SonarrEpisode> show, SonarrEpisode episode)
+    {
+        var kind = show.Where(e => e.HasFile && e.SeasonNumber == 0 == (episode.SeasonNumber == 0)).ToList();
+        var first = kind.Where(e => episode.HasFile && e.EpisodeFileId == episode.EpisodeFileId).Append(episode).Min(Order);
+        return kind.Where(e => Order(e).CompareTo(first) < 0).MaxBy(Order) is { } last ? kind.Where(e => e.EpisodeFileId == last.EpisodeFileId).MinBy(Order) : null;
+    }
+
     private static (int, int) Order(SonarrEpisode e) => (e.SeasonNumber, e.EpisodeNumber);
 
     /// <summary>WATCH-08: the episode a show goes on with: the one watched last if it's unfinished, else the next. Of several from the same

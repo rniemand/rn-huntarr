@@ -1,17 +1,5 @@
 <script module lang="ts">
   const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-  const languageKey = 'rn-huntarr.subtitles.language';
-  const codes = ['ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'he', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'no', 'pl', 'pt',
-    'ro', 'ru', 'sk', 'sl', 'sr', 'sv', 'th', 'tr', 'uk', 'vi', 'zh'];
-  const display = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'code' });
-  const languageName = (code: string) => {
-    try {
-      return display.of(code) ?? code;
-    } catch {
-      return code; // an *arr's own words
-    }
-  };
-  const languages = codes.map((c) => [c, languageName(c)]).sort((a, b) => a[1].localeCompare(b[1]));
 </script>
 
 <script lang="ts">
@@ -19,7 +7,7 @@
   import { get, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { matches } from '../lib/library';
-  import { fetchSubtitles, job, label, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
+  import { fetchSubtitles, job, label, languageKey, languageName, languages, savedLanguage, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
   import { toast } from '../lib/toast.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
@@ -32,8 +20,7 @@
   const noun = $derived(app === 'sonarr' ? 'episode file' : 'movie');
   const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
-  const saved = localStorage.getItem(languageKey) ?? 'en';
-  let language = $state(codes.includes(saved) ? saved : 'en');
+  let language = $state(savedLanguage());
   let report = $state.raw<MissingReport | null>(null);
   let error = $state('');
   let loading = $state(false);

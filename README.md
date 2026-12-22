@@ -402,8 +402,11 @@ encoding doesn't have to be on.
   An MKV that keeps its picture can take more: up to about 1 GB for a Blu-ray copy.
 - **Behind a reverse proxy,** allow answers to take 40 seconds: jumping to a new place can wait for the conversion.
 - **Keys:** Space or K play and pause, ← → 10 seconds, ↑ ↓ volume, 0–9 jump to that tenth of the video, F full screen, M mute,
-  A audio track, C subtitles, N next episode. On a phone, double-tap the left or right side to skip 10 seconds.
+  A audio track, C subtitles, N and P next and previous
+  episode, S stop, < and > speed, I picture in picture (not in Firefox, which has its own button). On a phone, double-tap the left or right side to skip 10 seconds.
 - **Audio track:** any but the file's default one is converted while you watch, also in a file that otherwise plays as it is.
+- **No subtitles?** Pick a language in the subtitles menu and choose **Find online**: it's fetched as in the Missing Subs tab, so
+  `/tv` and `/movies` must be writable, and movies need the OpenSubtitles.com account.
 - **Subtitles out of step:** shift them earlier or later at the bottom of the subtitles menu.
 
 **My Media** makes a small picture of each episode the first time you see it, by reading a little of its file, which can wake a

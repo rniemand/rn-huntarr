@@ -2,7 +2,8 @@
 import { api, get, post } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
-  position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null } // position: where to carry on (WATCH-07)
+  position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
+  previous: Next | null; file_id: number } // position: where to carry on (WATCH-07)
 
 /** WATCH-21: a sound track of the file; audio_track is the key of the one playing. */
 export interface AudioTrack { key: number; language: string | null; label: string }
@@ -41,10 +42,13 @@ export const startStream = (instance: string, item: string, convert: boolean, bu
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
 export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }
 
+/** WATCH-25: the subtitles as they are now, once one was fetched. */
+export const readSubtitles = (session: string) => get<Subtitle[]>(`/api/watch/${session}/subtitles`);
+
 // WATCH-17: the language last chosen, or 'off'; with the user's other preferences, so on every device
 const subtitleKey = 'rn-huntarr.subtitles';
 /** One whose language isn't known says nothing about the next thing played. */
-export const rememberSubtitle = (track: Subtitle | null) => { if (!track || track.language) localStorage.setItem(subtitleKey, track?.language ?? 'off'); };
+export const rememberSubtitle = (track: Pick<Subtitle, 'language'> | null) => { if (!track || track.language) localStorage.setItem(subtitleKey, track?.language ?? 'off'); };
 
 /** What to show at the start: of the language's tracks the full one first, and one that doesn't need converting. */
 export function preferred(tracks: Subtitle[], language = localStorage.getItem(subtitleKey)): Subtitle | null {

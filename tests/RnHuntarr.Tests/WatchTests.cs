@@ -488,6 +488,32 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Equal(next, WatchPlan.Next(show, show.Single(e => e.Id == from))?.Id);
     }
 
+    [Theory] // WATCH-24
+    [InlineData(5, 1)] // the file before holds 1 and 2: it starts with 1; 3 has no file
+    [InlineData(2, null)] // its own file starts the show
+    [InlineData(3, 1)]
+    [InlineData(11, 10)]
+    [InlineData(10, null)]
+    public void The_previous_episode_is_where_the_file_before_starts(int from, int? previous)
+    {
+        SonarrEpisode Episode(int id, int season, int number, int file) => new(id, season, number, null, null, file > 0, true, file);
+        List<SonarrEpisode> show = [Episode(5, 2, 1, 23), Episode(11, 0, 4, 32), Episode(10, 0, 1, 31), Episode(3, 1, 3, 0), Episode(2, 1, 2, 21), Episode(1, 1, 1, 21)];
+        Assert.Equal(previous, WatchPlan.Previous(show, show.Single(e => e.Id == from))?.Id);
+    }
+
+    [Fact] // WATCH-25
+    public void A_subtitle_that_came_since_is_listed_and_the_others_keep_their_keys()
+    {
+        var video = Path.Combine(_dir, "film.mkv");
+        List<WatchSubtitle> Look() => WatchSubtitle.Of(video, Film("ac3"), Directory.GetFiles(_dir, "*.srt"));
+        File.WriteAllText(Path.Combine(_dir, "film.fr.srt"), "x");
+        var id = _sessions.Add(video, Film("ac3"), direct: false, Look(), look: Look)!.Value;
+        File.WriteAllText(Path.Combine(_dir, "film.en.srt"), "x"); // before it by name
+        Assert.Equal([("f0", "fr"), ("f1", "en")], _sessions.LookAgain(id)!.Select(t => (t.Key, t.Language!)));
+        Assert.Equal(2, _sessions.LookAgain(id)!.Count);
+        Assert.Null(_sessions.LookAgain(Guid.NewGuid()));
+    }
+
     [Theory] // WATCH-08: "item:position, w when watched, @minute"
     [InlineData("", null)]
     [InlineData("1:500@1 2:500@1", 1)] // one file with two episodes: it starts with the first
