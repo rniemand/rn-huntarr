@@ -25,7 +25,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
-            "artist" => Json("""[{"id": 2, "artistName": "Portishead", "monitored": true, "statistics": {"trackFileCount": 2}}, {"id": 3, "artistName": "Massive Attack", "monitored": true, "statistics": {"trackFileCount": 0}}]"""),
+            "artist" => Json("""[{"id": 2, "artistName": "Portishead", "monitored": true, "qualityProfileId": 4, "statistics": {"trackFileCount": 2}}, {"id": 3, "artistName": "Massive Attack", "monitored": true, "statistics": {"trackFileCount": 0}}]"""),
             "artist/2" => Json("""{"id": 2, "artistName": "Portishead", "monitored": true}"""),
             "album?artistId=2" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2}]"""),
             "album" => Json("""[{"id": 20, "title": "Dummy", "monitored": true, "artistId": 2, "added": "2026-12-01T10:00:00Z"}]"""),
@@ -90,8 +90,9 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         // The formats and the albums share the artist's track files; the album's tracks and files are one row.
         Assert.Equal((1, 1, 1, 1, 1, 1, 1, 1), (Reads("artist"), Reads("artist/2"), Reads("album?artistId=2"), Reads("trackfile?artistId=2"),
             Reads("track?albumId=20"), Reads("trackfile?albumId=20"), Reads("track?artistId=2"), Reads("album")));
-        // LIB-37: the whole library's albums name their artist.
-        Assert.Equal("Portishead", JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!["artist_name"]!.GetValue<string>());
+        // LIB-37, 62: the whole library's albums name their artist, with its quality profile.
+        var album = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))![0]!;
+        Assert.Equal(("Portishead", 4), (album["artist_name"]!.GetValue<string>(), album["artist_quality_profile_id"]!.GetValue<int>()));
     }
 
     public static TheoryData<string, string, string[]> Writes => new()

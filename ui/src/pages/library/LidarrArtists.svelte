@@ -185,6 +185,7 @@
     <div><dt>Size</dt><dd>{bytes(stats.size)}</dd></div>
   </dl>
   {#if artists.some((a) => a.statistics?.track_file_count)}
+    <div class="play">
     <form class="shuffle" onsubmit={(e) => { e.preventDefault(); shuffle(); }}>
       <button type="submit" disabled={shuffling} aria-describedby="shuffle-hint" title="Add random songs from random artists to the queue">{shuffling ? 'Shuffling…' : 'Shuffle'}</button>
       <input type="number" min="1" max="200" bind:value={count} aria-label="How many random songs" />
@@ -193,7 +194,8 @@
         {starting ? 'Starting…' : player.continuous === id ? 'Restart continuous play' : 'Continuous play'}
       </button>
     </form>
-    <div class="pick"><SongPicker {id} /></div>
+    <SongPicker {id} />
+    </div>
   {/if}
   <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
@@ -220,7 +222,7 @@
   .stats dd.small { font-size: 0.75rem; font-weight: normal; }
 
   /* A row, not the app's column form; wraps only on narrow screens. */
-  .shuffle { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-bottom: 0.75rem; }
-  .pick { margin-bottom: 0.75rem; }
+  .play, .shuffle { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+  .play { margin-bottom: 0.75rem; }
   .shuffle input { width: 4.5rem; text-align: right; }
 </style>

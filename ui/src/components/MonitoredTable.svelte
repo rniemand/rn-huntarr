@@ -7,21 +7,24 @@
 </script>
 
 <script lang="ts" generics="T">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { post, put, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import { matches } from '../lib/library';
+  import { pickPage, pickRows } from '../lib/pick';
+  import { BatchSearch } from '../lib/batchSearch.svelte';
   import * as icons from '../lib/icons';
 
   // LIB-37/46/53: the table of the library pages' Monitored tabs, to filter, sort, search for, open or unmonitor. `rows` come in the
   // order that ties keep. `item` names a row and gives its address in RnHuntarr's API, which its search, releases and monitored hang off; the filter looks in its `parts`.
-  let { id, app, rows, columns, item, what, noun, placeholder, sizeKey, sort: first, desc: firstDesc = false, unmonitored }: {
+  // LIB-63: `selectable` adds tick boxes, to search for several rows.
+  let { id, app, rows, columns, item, what, noun, placeholder, sizeKey, sort: first, desc: firstDesc = false, unmonitored, selectable = false }: {
     id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; rows: T[]; columns: Column<T>[];
     item: (row: T) => { url: string; name: string; parts: string[]; monitored: boolean };
-    what: string; noun: string; placeholder: string; sizeKey: string; sort: string; desc?: boolean; unmonitored: (row: T) => void } = $props();
+    what: string; noun: string; placeholder: string; sizeKey: string; sort: string; desc?: boolean; unmonitored: (row: T) => void; selectable?: boolean } = $props();
 
   // LIB-46: sortable columns (ascending first, a second click reverses) and a page size, kept in this browser.
   const sizes = [25, 50, 100];
@@ -66,16 +69,54 @@
       delete working[url];
     }
   }
+
+  // LIB-63: ticked rows, by url (shift-click ticks a range); Search goes through them one after another, as MISS-04.
+  let picked = $state(new Set<string>());
+  let lastPick: string | null = null;
+  const pickedRows = $derived(rows.filter((r) => picked.has(item(r).url)));
+  function pick(url: string, e: MouseEvent) {
+    [picked, lastPick] = [pickRows(picked, shown.map((r) => item(r).url), url, lastPick, e.shiftKey), url];
+  }
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the tab
+  const searchPicked = () => batch.run(pickedRows, async (row) => {
+    const { url } = item(row);
+    working[url] = 'search';
+    try {
+      await post(`${url}/search`);
+      picked = new Set([...picked].filter((u) => u !== url)); // what's left ticked wasn't searched, or failed
+    } finally {
+      delete working[url];
+    }
+  }, (n) => `${n} ${noun}${n === 1 ? '' : 's'}`);
 </script>
 
 <div class="section-head">
   <input type="search" class="filter" {placeholder} aria-label={`Filter ${what}${noun}s`} bind:value={filter} oninput={() => (page = 1)} />
   <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${rows.length}` : rows.length} {what}{noun}{rows.length === 1 ? '' : 's'}</span>
 </div>
+{#if pickedRows.length || batch.progress}
+  <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
+    {#if batch.progress}
+      <span class="spinner" aria-hidden="true"></span>
+      <strong class="small" role="status">Searching {batch.progress.at} of {batch.progress.of}…</strong>
+      <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
+    {:else}
+      <strong class="small">{pickedRows.length} selected</strong>
+      <IconButton plain icon={icons.search} text="Search" label={`Search for the selected ${noun}s, one after another`} onclick={searchPicked} />
+      <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
+    {/if}
+  </div>
+{/if}
 <div class="card table-wrap">
   <table class="small">
     <thead>
       <tr>
+        {#if selectable}
+          {@const page = paged.map((r) => item(r).url)}
+          <th class="tick"><input type="checkbox" checked={page.length > 0 && page.every((u) => picked.has(u))} onclick={() => (picked = pickPage(picked, page))}
+            aria-label={`Select the ${noun}s on this page`} /></th>
+        {/if}
         {#each columns as c (c.id)}
           <th aria-sort={ariaSort(c.id)} class:num={c.num}><button type="button" class="link" onclick={() => sortBy(c.id)}>{c.label}</button></th>
         {/each}
@@ -86,6 +127,7 @@
       {#each paged as r (item(r).url)}
         {@const { url, name, parts, monitored } = item(r)}
         <tr aria-busy={url in working}>
+          {#if selectable}<td class="tick"><input type="checkbox" checked={picked.has(url)} onclick={(e) => pick(url, e)} aria-label={`Select ${name}`} /></td>{/if}
           {#each columns as c (c.id)}
             <td class:num={c.num} class:muted={!c.href && !c.tone}>
               {#if c.href}<a href={c.href(r)}>{c.text(r)}</a>{:else if c.tone}<span class="badge {c.tone(r)}">{c.text(r)}</span>{:else}{c.text(r)}{/if}
@@ -103,7 +145,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan={columns.length + 1} class="muted">{rows.length ? `No ${what}${noun} matches.` : `No ${what}${noun}s.`}</td></tr>
+        <tr><td colspan={columns.length + (selectable ? 2 : 1)} class="muted">{rows.length ? `No ${what}${noun} matches.` : `No ${what}${noun}s.`}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -124,6 +166,7 @@
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
   th[aria-sort='ascending'] button::after { content: ' ▲'; }
   th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .tick { width: 1%; }
   .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
   .foot label { margin-top: 0.6rem; }
   .foot select { min-height: 0; padding-block: 0.15rem; }

@@ -178,14 +178,8 @@
           <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if level}<span
             class="health-dot {level}" role="img" aria-label={level === 'error' ? 'has errors' : 'has warnings'} title={`${label} reports ${level === 'error' ? 'errors' : 'warnings'}`}></span>{/if}</a>
           <!-- beside the link: a link can't sit inside a link -->
-          {#if lib}<IconButton icon={library} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
+          {#if lib}<IconButton plain icon={library} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
         </div>
-      {/if}
-    {/each}
-    {@render heading('config', 'Configuration')}
-    {#each configLinks as [href, label, icon] (href)}
-      {#if narrow.current || !collapsed.config || route.path === href}
-        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
       {/if}
     {/each}
     <!-- UI-19: with the apps folded away, their media browsers stay one click away -->
@@ -193,10 +187,16 @@
       <div class="lib-row">
         {#each [['Lidarr', music], ['Radarr', film], ['Sonarr', tv]] as [label, icon] (label)}
           {@const lib = libraries[`/apps/${label.toLowerCase()}`]}
-          {#if lib}<IconButton {icon} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
+          {#if lib}<IconButton plain {icon} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
         {/each}
       </div>
     {/if}
+    {@render heading('config', 'Configuration')}
+    {#each configLinks as [href, label, icon] (href)}
+      {#if narrow.current || !collapsed.config || route.path === href}
+        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+      {/if}
+    {/each}
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
       <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
@@ -205,7 +205,7 @@
       {#if href === mySongs.path}
         <div class="app-row">
           {@render link(href, label, icon)}
-          {#if lidarrId}<IconButton icon={continuous} label="Continuous play: random songs from your library, non-stop" busy={starting} onclick={startPlaying} />{/if}
+          {#if lidarrId}<IconButton plain icon={continuous} label="Continuous play: random songs from your library, non-stop" busy={starting} onclick={startPlaying} />{/if}
         </div>
       {:else}
         {@render link(href, label, icon)}
@@ -229,7 +229,7 @@
       {#if session.mode === 'login' && session.username}
         <div class="user">
           <a class="username" href="/user" class:active={route.path === '/user'} title="Your account">{session.username}</a><!-- UI-21: the account page -->
-          <IconButton icon={signOut} label="Sign out" onclick={() => logout()} />
+          <IconButton plain icon={signOut} label="Sign out" onclick={() => logout()} />
         </div>
       {/if}
     </div>

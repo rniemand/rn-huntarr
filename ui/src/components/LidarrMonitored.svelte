@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { message } from '../lib/api';
+  import { get, message } from '../lib/api';
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
   import MonitoredTable, { type Column } from './MonitoredTable.svelte';
@@ -11,7 +11,7 @@
   // `refresh` goes up when the page's Reload is pressed on this tab. LIB-47: `recent` makes it the Recently added tab: every
   // album, newest added first, with an Added column.
   let { id, refresh = 0, recent = false }: { id: string; refresh?: number; recent?: boolean } = $props();
-  type Row = Album & { artist_id: number; artist_name: string | null };
+  type Row = Album & { artist_id: number; artist_name: string | null; artist_quality_profile_id: number | null };
 
   let albums = $state<Row[] | null>(null);
   let error = $state('');
@@ -23,11 +23,20 @@
     data.load(refresh > 0).catch((e) => (error = message(e)));
   });
 
+  // LIB-62: the names of the artists' quality profiles. Without them the column shows a dash; the table works on.
+  let profiles = $state<Record<number, string>>({});
+  $effect(() => {
+    void refresh;
+    if (!recent) get<{ id: number; name: string }[]>(`/api/instances/${id}/quality-profiles`)
+      .then((list) => (profiles = Object.fromEntries(list.map((p) => [p.id, p.name])))).catch(() => {});
+  });
+
   const time = (iso: string | null | undefined) => (iso ? Date.parse(iso) : 0);
   const columns: Column<Row>[] = [
     { id: 'album', label: 'Album', text: (a) => a.title, href: (a) => `/lidarr/${id}/${a.artist_id}/${a.id}` },
     { id: 'artist', label: 'Artist', text: name, href: (a) => `/lidarr/${id}/${a.artist_id}` },
-    ...(untrack(() => recent) ? [{ id: 'added', label: 'Added', text: (a: Row) => date(a.added ?? null), by: (a: Row) => time(a.added) }] : []),
+    untrack(() => recent) ? { id: 'added', label: 'Added', text: (a) => date(a.added ?? null), by: (a) => time(a.added) }
+      : { id: 'quality', label: 'Artist quality', text: (a) => profiles[a.artist_quality_profile_id ?? 0] ?? '—' },
     { id: 'released', label: 'Released', text: (a) => date(a.release_date), by: (a) => time(a.release_date) },
     { id: 'tracks', label: 'Tracks', num: true, text: (a) => (a.statistics ? `${a.statistics.track_file_count} / ${a.statistics.track_count}` : '—'),
       by: (a) => a.statistics?.track_file_count ?? -1 },
@@ -43,7 +52,7 @@
 {:else if albums === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
-  <MonitoredTable {id} app="Lidarr" rows={albums} {columns} what={recent ? '' : 'monitored '} noun="album" placeholder="Filter albums or artists"
+  <MonitoredTable {id} app="Lidarr" selectable={!recent} rows={albums} {columns} what={recent ? '' : 'monitored '} noun="album" placeholder="Filter albums or artists"
     sizeKey={`rn-huntarr.library.lidarr-${recent ? 'recent' : 'monitored'}-size`} sort={recent ? 'added' : 'artist'} desc={recent}
     item={(a) => ({ url: `/api/instances/${id}/albums/${a.id}`, name: a.title, parts: [name(a), a.title], monitored: a.monitored })}
     unmonitored={(a) => (albums = (albums ?? []).map((x) => (x.id === a.id ? { ...x, monitored: false } : x)).filter((x) => recent || x.monitored))} />

@@ -9,6 +9,7 @@
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
   import { pickPage, pickRows } from '../lib/pick';
+  import { BatchSearch } from '../lib/batchSearch.svelte';
 
   // UPG-01/02 and MISS-01/02: the Upgrades and Missing tabs of a Home app card (the card's primary instance, HOME-01):
   // every item that hunt will search at some point, searched, sorted and paged here (the API returns the whole list).
@@ -128,31 +129,17 @@
   function pick(item: Item, e: MouseEvent) {
     [picked, lastPick] = [pickRows(picked, shown.map((i) => i.id), item.id, lastPick, e.shiftKey), item.id];
   }
-  let batch = $state<{ at: number; of: number } | null>(null);
-  let stop = false;
-  onDestroy(() => (stop = true)); // leaving the tab: the search under way finishes, no more start
-  async function searchPicked() {
-    const list = pickedItems;
-    let [done, failed, reason] = [0, 0, ''];
-    stop = false;
-    for (const item of list) {
-      if (stop) break;
-      batch = { at: ++done, of: list.length };
-      working[item.id] = 'Searching…';
-      try {
-        await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
-        picked = new Set([...picked].filter((i) => i !== item.id)); // what's left ticked wasn't searched, or failed
-      } catch (e) {
-        failed++;
-        reason = message(e);
-      } finally {
-        delete working[item.id];
-      }
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the tab
+  const searchPicked = () => batch.run(pickedItems, async (item) => {
+    working[item.id] = 'Searching…';
+    try {
+      await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
+      picked = new Set([...picked].filter((i) => i !== item.id)); // what's left ticked wasn't searched, or failed
+    } finally {
+      delete working[item.id];
     }
-    batch = null;
-    const all = `${done - failed} of ${plural(list.length)} searched`;
-    toast(failed ? `${all}; ${failed} failed: ${reason}` : `${all}.`, !failed);
-  }
+  }, plural);
 
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 </script>
@@ -166,12 +153,12 @@
 {:else}
   <input type="search" class="upg-search small" bind:value={search} oninput={() => (page = 1)} placeholder="Search"
     aria-label={`Search ${words.what}s`} />
-  {#if pickedItems.length || batch}
+  {#if pickedItems.length || batch.progress}
     <div class="bulk" role="toolbar" aria-label="Selected items">
-      {#if batch}
+      {#if batch.progress}
         <span class="spinner" aria-hidden="true"></span>
-        <strong class="small" role="status">Searching {batch.at} of {batch.of}…</strong>
-        <button type="button" class="small" onclick={() => (stop = true)}>Stop after this one</button>
+        <strong class="small" role="status">Searching {batch.progress.at} of {batch.progress.of}…</strong>
+        <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
       {:else}
         <strong class="small">{pickedItems.length} selected</strong>
         <IconButton plain icon={icons.search} text="Search" label={`Search for the selected ${words.what}s, one after another`} disabled={busy} onclick={searchPicked} />

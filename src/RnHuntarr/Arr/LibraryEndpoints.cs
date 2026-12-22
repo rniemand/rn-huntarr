@@ -172,7 +172,8 @@ public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTi
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
     bool Encodable = false, // ENC-11: while encoding is on, it has files Encode would queue
     int ArtistId = 0, string? ArtistName = null, // LIB-37: the whole library's albums name their artist
-    DateTimeOffset? Added = null); // LIB-47: when Lidarr added it, for the Recently added tab
+    DateTimeOffset? Added = null, // LIB-47: when Lidarr added it, for the Recently added tab
+    int? ArtistQualityProfileId = null); // LIB-62: likewise its artist's, for the Monitored tab
 /// <summary>DL-02: an album with its artist, as Lidarr's album/{id} gives it, to name the album's zip.</summary>
 public sealed record LidarrAlbumOf(string Title, LidarrArtist? Artist);
 public sealed record LidarrTrackFile(int Id, string? Path = null, long Size = 0, int AlbumId = 0, int ArtistId = 0, RadarrQuality? Quality = null,
@@ -430,8 +431,9 @@ public static partial class LibraryEndpoints
                 var artists = Artists(cache, instance, client, refresh == true, ct);
                 await Task.WhenAll(albums, artists);
                 ArrCache.Describe(response, albums.Result, artists.Result);
-                var names = artists.Result.Value.ToDictionary(a => a.Id, a => a.ArtistName);
-                return Results.Ok(albums.Result.Value.Select(a => a with { ArtistName = names.GetValueOrDefault(a.ArtistId) })
+                var byId = artists.Result.Value.ToDictionary(a => a.Id);
+                return Results.Ok(albums.Result.Value.Select(a => byId.GetValueOrDefault(a.ArtistId) is { } artist
+                        ? a with { ArtistName = artist.ArtistName, ArtistQualityProfileId = artist.QualityProfileId } : a)
                     .OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ToList());
             }));
 
