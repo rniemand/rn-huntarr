@@ -1,17 +1,19 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
   import { api, post, message } from '../../lib/api';
+  import { poller } from '../../lib/poll';
   import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { navigate } from '../../lib/router.svelte';
-  import { cover, gb, savedGallerySort, setFavorite, sortGallery, type ArrImage, type Tone } from '../../lib/library';
+  import { cover, gb, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
+  import EncodeAs from '../../components/EncodeAs.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { visible } from '../../lib/libraryPrefs.svelte';
@@ -23,9 +25,9 @@
     is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
     movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
     favorite: boolean; // LIB-34
-    files: MovieFile[]; // LIB-35: Radarr's file, then its encoded copy
+    files: MovieFile[]; // LIB-35: Radarr's file, then its encoded copies
+    queue: { preset: string; version: boolean; status: 'queued' | 'running' | 'held' }[]; // VENC-18
   }
-  interface MovieFile { kind: 'original' | 'encoded'; name: string; size: number; quality: string | null; resolution: string | null; video_codec: string | null; audio_codec: string | null }
 
   let { id, movieId }: { id: string; movieId: string } = $props();
   let movie = $state<Movie | null>(null);
@@ -101,14 +103,25 @@
       encodingBusy = false;
     }
   }
-  let removingEncoded = $state(false);
+  // VENC-18: more versions, each with its own preset; Encode makes the plain copy, with the preset in Settings.
+  let encodingAs = $state(false);
+  const plain = $derived(!!movie && (movie.files.some((f) => f.kind === 'encoded' && f.version === null) || movie.queue.some((q) => !q.version)));
+  const taken = $derived(new Map([
+    ...(movie?.queue ?? []).map((q) => [q.preset, 'in the queue'] as [string, string]),
+    ...(movie?.files ?? []).filter((f) => f.preset).map((f) => [f.preset!, 'already encoded'] as [string, string]),
+  ]));
+  // while something is queued, so a finished version shows up by itself
+  const waiting = $derived(!!movie?.queue.length);
+  $effect(() => (waiting ? poller(load, 10_000).start() : undefined));
+  let removingEncoded = $state<MovieFile | null>(null);
   async function confirmRemoveEncoded(event: SubmitEvent) {
     event.preventDefault();
+    if (!removingEncoded) return;
     busy = true;
     try {
-      await api('DELETE', `${fileUrl}/encoded`);
-      toast('Deleted the encoded copy.');
-      removingEncoded = false;
+      await api('DELETE', `${fileUrl}/encoded?${versionQuery(removingEncoded)}`);
+      toast(`Deleted ${removingEncoded.name}.`);
+      removingEncoded = null;
       await load();
     } catch (err) {
       deleteError = message(err);
@@ -164,7 +177,8 @@
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
-      {#if movie.encoded}<span class="badge good">Encoded</span>{:else if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
+      {#if movie.encoded}<span class="badge good">Encoded</span>{/if}
+      {#if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
     </div>
     {#if movie.has_file}
       <dl class="summary">
@@ -187,35 +201,41 @@
     {/snippet}
   </LibraryHead>
 
-  <!-- LIB-35: the movie's file and, once encoded, its encoded copy, each with its own actions -->
+  <!-- LIB-35: the movie's file and, once encoded, its encoded copies, each with its own actions; then the versions still to come (VENC-18) -->
   <div class="card table-wrap">
     <table class="stack">
       <thead><tr><th>File</th><th>Version</th><th>Quality</th><th>Resolution</th><th>Codecs</th><th>Size</th><th></th></tr></thead>
       <tbody>
-        {#each movie.files as f (f.kind)}
+        {#each movie.files as f (f.kind + f.name)}
           {@const encoded = f.kind === 'encoded'}
           <tr>
             <td class="primary name">{f.name}</td>
-            <td>{#if encoded}<span class="badge good">Encoded</span>{:else}<span class="badge">Original</span>
-              {#if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}{/if}</td>
+            <td>{#if encoded}<span class="badge good">Encoded</span>{#if f.preset}{' '}<span class="small">{f.preset}</span>{/if}{:else}<span class="badge">Original</span>{/if}</td>
             <td class="muted nowrap">{f.quality ?? '—'}</td>
             <td class="muted">{f.resolution ?? '—'}</td>
             <td class="muted">{[f.video_codec, f.audio_codec].filter(Boolean).join(' / ') || '—'}</td>
             <td class="muted nowrap">{gb(f.size)}</td>
             <td class="full">
               <div class="icon-row">
-                <IconButton labelled icon={icons.saveFile} text="Download" label={`Download the ${encoded ? 'encoded copy' : 'file'} of ${movie.title}`}
-                  href={`${fileUrl}/download${encoded ? '?encoded=true' : ''}`} />
-                {#if !encoded && encoding.radarr && !movie.encoded && !movie.encoding}
-                  <IconButton labelled icon={icons.encodeVideo} text="Encode" label={`Encode ${movie.title}`} busy={encodingBusy} onclick={encode} />
+                <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${f.name}`}
+                  href={`${fileUrl}/download${encoded ? `?encoded=true&${versionQuery(f)}` : ''}`} />
+                {#if !encoded && encoding.radarr}
+                  {#if !plain}<IconButton labelled icon={icons.encodeVideo} text="Encode" label={`Encode ${movie.title}`} busy={encodingBusy} onclick={encode} />{/if}
+                  <IconButton labelled icon={icons.encodeVideo} text="Encode as" label={`Encode ${movie.title} as another version`} onclick={() => (encodingAs = true)} />
                 {/if}
-                <IconButton labelled icon={icons.trash} text="Delete" tone="danger" label={`Delete the ${encoded ? 'encoded copy' : 'file'} of ${movie.title}`}
-                  onclick={() => { deleteError = ''; if (encoded) removingEncoded = true; else deleting = true; }} />
+                <IconButton labelled icon={icons.trash} text="Delete" tone="danger" label={`Delete ${f.name}`}
+                  onclick={() => { deleteError = ''; if (encoded) removingEncoded = f; else deleting = true; }} />
               </div>
             </td>
           </tr>
         {:else}
           <tr><td colspan="7" class="muted">No file downloaded.</td></tr>
+        {/each}
+        {#each movie.queue as q (`${q.preset} ${q.version}`)}
+          <tr>
+            <td class="primary muted">{q.preset}</td>
+            <td colspan="6"><span class="badge warn">{encodeLabel[q.status]}</span></td>
+          </tr>
         {/each}
       </tbody>
     </table>
@@ -236,13 +256,15 @@
   </form>
 </Modal>
 
-<Modal bind:open={removingEncoded} title="Delete encoded copy">
+<EncodeAs bind:open={encodingAs} title={movie?.title ?? 'the movie'} url={fileUrl} {taken} onqueued={load} />
+
+<Modal bind:open={() => removingEncoded !== null, (v) => { if (!v) removingEncoded = null; }} title="Delete encoded copy">
   <form onsubmit={confirmRemoveEncoded}>
-    <p>Delete the encoded copy of <strong>{movie?.title}{movie?.year ? ` (${movie.year})` : ''}</strong>?</p>
-    <p class="muted small">Only the encoded file in the video folder is deleted; the original stays in Radarr. This can't be undone.</p>
+    <p>Delete <strong class="name">{removingEncoded?.name}</strong>?</p>
+    <p class="muted small">Only this encoded file in the video folder is deleted; the original and any other versions stay. This can't be undone.</p>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">
-      <button type="button" onclick={() => (removingEncoded = false)}>Cancel</button>
+      <button type="button" onclick={() => (removingEncoded = null)}>Cancel</button>
       <button class="danger" disabled={busy}>Delete encoded copy</button>
     </div>
   </form>

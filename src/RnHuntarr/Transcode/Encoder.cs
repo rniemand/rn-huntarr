@@ -22,23 +22,58 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     /// <summary>
     /// VENC-04: where a file's encoded copy goes, without its extension: the file's whole path mirrored below the app's folder
     /// (<c>/tv/Show/Season 1/x.mkv</c> → <c>/video/tv/tv/Show/Season 1/x</c>), so shows in different root folders or instances
-    /// never share a copy (one file, one copy). Null when it would land outside.
+    /// never share a copy. Null when it would land outside. VENC-18: with <paramref name="version"/> (a preset's name), that version's:
+    /// <c>x - [Fast 1080p30]</c>, beside the plain copy.
     /// </summary>
-    public string? VideoBase(ArrApp app, string? path)
+    public string? VideoBase(ArrApp app, string? path, string? version = null)
     {
         if (string.IsNullOrEmpty(path) || VideoDir.Length == 0) return null;
         var full = Path.GetFullPath(path);
         var root = Path.GetFullPath(VideoRoot(app));
         var target = Path.GetFullPath(Path.Combine(root, Path.ChangeExtension(Path.GetRelativePath(Path.GetPathRoot(full)!, full), null)));
-        return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? target : null;
+        if (!target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+        return version is null ? target : $"{target} - [{string.Join('_', version.Split(Path.GetInvalidFileNameChars()))}]";
     }
 
     /// <summary>
     /// VENC-05: the encoded copy of a file, if there is one (in any container a preset writes). A copy older than its file is
     /// of an earlier file at that path (Sonarr or Radarr upgraded it under the same name), so it doesn't count (VENC-15).
     /// </summary>
-    public string? EncodedFor(ArrApp app, string? path) =>
-        VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").FirstOrDefault(c => File.Exists(c) && !Stale(c, path!)) : null;
+    public string? EncodedFor(ArrApp app, string? path, string? version = null) =>
+        VideoBase(app, path, version) is { } b ? Current(b, path!) : null;
+
+    /// <summary>The copy at <paramref name="copyBase"/> (a path without its extension) made from the file as it is now, if there is one.</summary>
+    internal static string? Current(string copyBase, string original) =>
+        Containers.Select(c => $"{copyBase}.{c}").FirstOrDefault(c => File.Exists(c) && !Stale(c, original));
+
+    /// <summary>VENC-18: a movie copy's name without its version (<c>x - [Fast 1080p30]</c> → <c>x</c>, <c>Fast 1080p30</c>); null when it has none.
+    /// A movie's own name can end like that too, so look for an original with the whole name first.</summary>
+    private static (string Name, string Version)? SplitVersion(string name) =>
+        name.EndsWith(']') && name.LastIndexOf(" - [", StringComparison.Ordinal) is > 0 and var at ? (name[..at], name[(at + 4)..^1]) : null;
+
+    /// <summary>VENC-18: a movie file's current copies: the plain one (no version) first, then the versions made with Encode as, by name.</summary>
+    public List<(string? Version, string Path)> Versions(string? path)
+    {
+        var copies = new List<(string? Version, string Path)>();
+        if (VideoBase(ArrApp.Radarr, path) is not { } b) return copies;
+        if (Current(b, path!) is { } plain) copies.Add((null, plain));
+        var dir = Path.GetDirectoryName(b)!;
+        if (!Directory.Exists(dir)) return copies;
+        copies.AddRange(Directory.EnumerateFiles(dir).Where(IsCopy)
+            .Select(c => (Split: SplitVersion(Path.GetFileNameWithoutExtension(c)), Path: c))
+            .Where(c => c.Split?.Name == Path.GetFileName(b) && !Stale(c.Path, path!)
+                && Original(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(c.Path)) is null) // else it's another movie's plain copy
+            .Select(c => ((string?)c.Split!.Value.Version, c.Path)).OrderBy(c => c.Item1, StringComparer.OrdinalIgnoreCase));
+        return copies;
+    }
+
+    private static bool IsCopy(string file) =>
+        !Path.GetFileName(file).StartsWith('.') && Containers.Any(c => file.EndsWith("." + c, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The video file called <paramref name="name"/>, whatever its extension, in <paramref name="dir"/>.</summary>
+    private static string? Original(string dir, string name) => Directory.Exists(dir)
+        ? Directory.EnumerateFiles(dir, name + ".*").FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == name && VideoExtensions.Contains(Path.GetExtension(f)))
+        : null;
 
     /// <summary>
     /// VENC-16: <paramref name="path"/> with the folder <paramref name="from"/> (as Sonarr or Radarr sees it) swapped for
@@ -55,10 +90,6 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
         var rest = path[from.Length..];
         return to.Trim().TrimEnd('/') + (windows ? rest.Replace('\\', '/') : rest);
     }
-
-    /// <summary>Every copy of a file, current or not.</summary>
-    internal IEnumerable<string> CopiesOf(ArrApp app, string? path) =>
-        VideoBase(app, path) is { } b ? Containers.Select(c => $"{b}.{c}").Where(File.Exists) : [];
 
     // shortcut: a file's import time is its newest of birth and modified time; an upgrade imported with an old date
     // (Sonarr's "Change File Date") and no birth time on that filesystem isn't seen. Store each copy's source size if that bites.
@@ -82,13 +113,14 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 
     /// <summary>
     /// VENC-15: after a copy is made, the copies beside it whose original is gone (an upgrade under a new name leaves the old one),
-    /// with any older copy of that same file in another container.
+    /// with any older copy of that same file and version in another container.
     /// </summary>
-    internal List<string> LeftoversBeside(ArrApp app, string copy, string original)
+    internal List<string> LeftoversBeside(ArrApp app, string copy)
     {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(copy))!;
+        copy = Path.GetFullPath(copy);
+        var dir = Path.GetDirectoryName(copy)!;
         return [.. Directory.EnumerateFiles(dir).Where(c => IsLeftover(app, c, stale: false))
-            .Concat(CopiesOf(app, original).Select(Path.GetFullPath).Where(c => c != Path.GetFullPath(copy))).Distinct()];
+            .Concat(Containers.Select(c => Path.ChangeExtension(copy, c)).Where(c => c != copy && File.Exists(c))).Distinct()];
     }
 
     /// <summary>
@@ -97,7 +129,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     /// </summary>
     private bool IsLeftover(ArrApp app, string copy, bool stale)
     {
-        if (Path.GetFileName(copy).StartsWith('.') || !Containers.Any(c => copy.EndsWith("." + c, StringComparison.OrdinalIgnoreCase))) return false;
+        if (!IsCopy(copy)) return false;
         var root = Path.GetFullPath(VideoRoot(app));
         var fsRoot = Path.GetPathRoot(root)!;
         var rel = Path.GetRelativePath(root, copy);
@@ -105,8 +137,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
         if (!Directory.Exists(top) || !Directory.EnumerateFileSystemEntries(top).Any()) return false; // not mounted
         var dir = Path.Combine(fsRoot, Path.GetDirectoryName(rel)!);
         var stem = Path.GetFileNameWithoutExtension(copy);
-        var original = Directory.Exists(dir) ? Directory.EnumerateFiles(dir, stem + ".*")
-            .FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == stem && VideoExtensions.Contains(Path.GetExtension(f))) : null;
+        var original = Original(dir, stem) ?? (app == ArrApp.Radarr && SplitVersion(stem) is { } v ? Original(dir, v.Name) : null); // VENC-18
         return original is null || (stale && Stale(copy, original));
     }
 
@@ -131,7 +162,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 
     /// <summary>
     /// VENC-05: every encoded copy of an app, as <see cref="VideoBase"/> paths, read in one pass of its folder: for a whole library
-    /// (the movie list) instead of looking up each file.
+    /// (the movie list) instead of looking up each file. VENC-18: a movie's version counts as its movie's too.
     /// </summary>
     public HashSet<string> EncodedCopies(ArrApp app)
     {
@@ -140,8 +171,12 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
         if (VideoDir.Length == 0 || !Directory.Exists(root)) return copies;
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
         foreach (var file in Directory.EnumerateFiles(Path.GetFullPath(root), "*", options))
-            if (Containers.Any(c => file.EndsWith("." + c, StringComparison.OrdinalIgnoreCase)) && !Path.GetFileName(file).StartsWith('.'))
+            if (IsCopy(file))
+            {
                 copies.Add(Path.ChangeExtension(file, null));
+                if (app == ArrApp.Radarr && SplitVersion(Path.GetFileNameWithoutExtension(file)) is { } v)
+                    copies.Add(Path.Combine(Path.GetDirectoryName(file)!, v.Name));
+            }
         return copies;
     }
 }
@@ -345,20 +380,21 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// in the queue and files already encoded. Returns how many were queued.
     /// </summary>
     public async Task<int> EnqueueVideo(HuntarrDb db, Guid instanceId, ArrApp app, IEnumerable<VideoFile> files, HandBrakePreset preset,
-        string? options, CancellationToken ct)
+        string? options, CancellationToken ct, bool version = false)
     {
         var list = files.Where(f => !string.IsNullOrEmpty(f.Path)).ToList();
         var ids = list.Select(f => f.Id).ToList();
         // Files in the queue, and files this preset already made bigger (VENC-11: it would only do so again).
+        // VENC-18: a file's plain copy and its versions queue apart, each once.
         var active = (await db.EncodeJobs.AsNoTracking()
             .Where(j => j.InstanceId == instanceId && ids.Contains(j.TrackFileId)
                 && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held
-                    || (j.Status == EncodeStatus.Skipped && j.Quality == preset.Name)))
-            .Select(j => j.TrackFileId).ToListAsync(ct)).ToHashSet();
+                    || (!version && j.Status == EncodeStatus.Skipped && j.Quality == preset.Name)))
+            .Select(j => new { j.TrackFileId, j.OutputPath }).ToListAsync(ct))
+            .Select(j => (j.TrackFileId, Path.ChangeExtension(j.OutputPath, null))).ToHashSet();
         var now = clock.GetUtcNow().UtcDateTime;
-        var jobs = list.Where(f => !active.Contains(f.Id) && paths.EncodedFor(app, f.Path) is null)
-            .Select(f => (File: f, Base: paths.VideoBase(app, f.Path)))
-            .Where(f => f.Base is not null)
+        var jobs = list.Select(f => (File: f, Base: paths.VideoBase(app, f.Path, version ? preset.Name : null)))
+            .Where(f => f.Base is not null && !active.Contains((f.File.Id, f.Base)) && EncodePaths.Current(f.Base, f.File.Path!) is null)
             .Select(f => new EncodeJob
             {
                 InstanceId = instanceId, App = app, ArtistId = f.File.MediaId, AlbumId = f.File.Season, TrackFileId = f.File.Id,
@@ -674,8 +710,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var source = job.SourcePath;
         if (!File.Exists(source)) throw new EncodeException($"RnHuntarr can't find {source}. {VideoEndpoints.NotFound(job.App)}");
         var output = job.OutputPath ?? throw new EncodeException("This file has no output path.");
-        // A current copy in any container (the preset may have changed since): one copy per file.
-        if (paths.EncodedFor(job.App, source) is { } existing)
+        // A current copy in any container (the preset may have changed since): one copy per file, and one of each version (VENC-18).
+        var copyBase = Path.ChangeExtension(output, null);
+        if (EncodePaths.Current(copyBase, source) is { } existing)
             throw new EncodeException($"{Path.GetFileName(existing)} is already encoded. Delete the encoded file to encode it again.");
         var dir = Path.GetDirectoryName(output)!;
         MakeFolder(dir, Directory.Exists(paths.VideoDir) ? paths.VideoDir : Path.GetDirectoryName(source)!, "the video folder's owner");
@@ -690,7 +727,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format, job.Options), p => progress(p), ct);
             var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (size == 0) throw new EncodeException("HandBrake wrote no video.");
-            if (settings.VideoKeepSmaller && size >= need) // VENC-11: no point keeping a copy bigger than the original
+            // VENC-11: no point keeping a copy bigger than the original. VENC-18: but a version is for a device that can't play the original.
+            if (settings.VideoKeepSmaller && size >= need && copyBase == paths.VideoBase(job.App, source))
             {
                 (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Skipped, size,
                     $"The encoded file was no smaller than the original ({size / 1048576} MB vs {need / 1048576} MB), so it was discarded.");
@@ -698,7 +736,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             }
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(source)); // not the entrypoint's umask 077
             ct.ThrowIfCancellationRequested();
-            var old = paths.LeftoversBeside(job.App, output, source);
+            var old = paths.LeftoversBeside(job.App, output);
             File.Move(temp, output, overwrite: true); // over an older copy of an earlier file at this path (VENC-15)
             (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, size, null);
             foreach (var copy in old)

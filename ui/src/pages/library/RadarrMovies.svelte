@@ -32,7 +32,7 @@
   import { api, message, post } from '../../lib/api';
   import { encoding } from '../../lib/encoding.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, type ArrImage, type Tone } from '../../lib/library';
+  import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import * as icons from '../../lib/icons';
@@ -52,6 +52,7 @@
     movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
     certification: string | null; // LIB-31
     favorite: boolean; // LIB-34
+    files: MovieFile[]; // VENC-18: its encoded copies
   }
 
   let { id }: { id: string } = $props();
@@ -119,27 +120,29 @@
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
   }
   const shown = $derived(sortGallery(visible(movies ?? []).filter((m) => keep(m, { text: filter, rating, size, favorites })), sorts[sort]?.[1], (m) => m.title));
-  // LIB-42: the Browser tab (the gallery), and a table of every movie with an encoded copy.
+  // LIB-42: the Browser tab (the gallery), and a table of every encoded copy, a row for each version (VENC-18).
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
   $effect(() => {
     openTabs[id] = tab;
   });
   const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded']];
   const encoded = $derived((movies ?? []).filter((m) => m.encoded));
-  // LIB-60: delete a movie's encoded copy from the Encoded tab (VENC-06).
-  let removing = $state<Movie | null>(null);
+  const copies = $derived(encoded.flatMap((m) => m.files.map((f) => ({ m, f }))));
+  // LIB-60: delete an encoded copy from the Encoded tab (VENC-06).
+  let removing = $state<{ m: Movie; f: MovieFile } | null>(null);
   let removeError = $state('');
   let busy = $state(false);
   async function removeEncoded(event: SubmitEvent) {
     event.preventDefault();
-    const m = removing;
-    if (!m || busy) return;
+    if (!removing || busy) return;
+    const { m, f } = removing;
     busy = true;
     removeError = '';
     try {
-      await api('DELETE', `/api/instances/${id}/videofiles/${m.movie_file_id}/encoded`);
-      toast(`Deleted the encoded copy of ${m.title}.`);
-      m.encoded = false;
+      await api('DELETE', `/api/instances/${id}/videofiles/${m.movie_file_id}/encoded?${versionQuery(f)}`);
+      toast(`Deleted ${f.name}.`);
+      m.files = m.files.filter((x) => x.name !== f.name);
+      m.encoded = m.files.length > 0;
       removing = null;
     } catch (e) {
       removeError = message(e);
@@ -199,10 +202,10 @@
 {/if}
 <CacheNotice meta={data.meta} app="Radarr" />
 
-{#snippet movieTable(list: Movie[], copies = false)}
+{#snippet movieTable(list: Movie[])}
   <div class="table-wrap">
     <table class="small stack">
-      <thead><tr><th class="act" aria-label="Favourite"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th>{#if copies}<th class="act" aria-label="Actions"></th>{/if}</tr></thead>
+      <thead><tr><th class="act" aria-label="Favourite"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th></tr></thead>
       <tbody bind:this={items}>
         {#each list as m (m.id)}
           {@const b = badge(m)}
@@ -220,14 +223,34 @@
               {#if b}<span class="badge {b[1]}">{b[0]}</span>{:else}<span class="muted">Downloaded</span>{/if}
               {#if m.encoded}<span class="badge good">Encoded</span>{/if}
             </td>
-            {#if copies}
-              <td class="act">
-                <span class="icon-row tight">
-                  <IconButton plain icon={icons.saveFile} label={`Download the encoded copy of ${m.title}`} href={`/api/instances/${id}/videofiles/${m.movie_file_id}/download?encoded=true`} />
-                  <IconButton plain icon={icons.trash} label={`Delete the encoded copy of ${m.title}`} tone="danger" onclick={() => { removeError = ''; removing = m; }} />
-                </span>
-              </td>
-            {/if}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{/snippet}
+
+{#snippet copyTable()}
+  <div class="table-wrap">
+    <table class="small stack">
+      <thead><tr>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Version</th><th>File</th><th class="num">Size</th><th class="num">Original</th><th class="act" aria-label="Actions"></th></tr></thead>
+      <tbody bind:this={items}>
+        {#each copies as { m, f } (`${m.id} ${f.name}`)}
+          {@const src = libraryPrefs.radarrTablePosters ? cover(id, m.images, 'poster') : null}
+          <tr>
+            {#if libraryPrefs.radarrTablePosters}<td class="thumb">{#if src}<img {src} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}</td>{/if}
+            <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a></td>
+            <td data-label="Year">{m.year || '—'}</td>
+            <td data-label="Version">{f.preset ?? '—'}</td>
+            <td data-label="File" class="file muted">{f.name}</td>
+            <td data-label="Size" class="num">{gb(f.size)}</td>
+            <td data-label="Original" class="num muted">{gb(m.size_on_disk)}</td>
+            <td class="act">
+              <span class="icon-row tight">
+                <IconButton plain icon={icons.saveFile} label={`Download ${f.name}`} href={`/api/instances/${id}/videofiles/${m.movie_file_id}/download?encoded=true&${versionQuery(f)}`} />
+                <IconButton plain icon={icons.trash} label={`Delete ${f.name}`} tone="danger" onclick={() => { removeError = ''; removing = { m, f }; }} />
+              </span>
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -247,9 +270,9 @@
   </div>
 {:else if tab === 'encoded'}
   <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
-    <p class="muted small">{encoded.length} encoded {encoded.length === 1 ? 'movie' : 'movies'}</p>
+    <p class="muted small">{encoded.length} encoded {encoded.length === 1 ? 'movie' : 'movies'} · {copies.length} {copies.length === 1 ? 'version' : 'versions'}</p>
     {#if encoded.length}
-      <Scrubber names={encoded.map((m) => m.title)} {items} label="Jump to movies by letter">{@render movieTable(encoded, true)}</Scrubber>
+      <Scrubber names={copies.map(({ m }) => m.title)} {items} label="Jump to movies by letter">{@render copyTable()}</Scrubber>
     {:else}
       <p class="muted">No movie has an encoded copy yet.</p>
     {/if}
@@ -281,8 +304,8 @@
 
 <Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title="Delete encoded copy">
   <form onsubmit={removeEncoded}>
-    <p>Delete the encoded copy of <strong>{removing?.title}{removing?.year ? ` (${removing.year})` : ''}</strong>?</p>
-    <p class="muted small">Only the encoded file in the video folder is deleted; the original stays in Radarr. This can't be undone.</p>
+    <p>Delete <strong class="file">{removing?.f.name}</strong>?</p>
+    <p class="muted small">Only this encoded file in the video folder is deleted; the original and any other versions stay. This can't be undone.</p>
     {#if removeError}<p class="error small" role="alert">{removeError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (removing = null)}>Cancel</button>
@@ -299,6 +322,7 @@
   .over { position: absolute; inset: 0 0 auto; aspect-ratio: 2 / 3; display: flex; align-items: flex-end; padding: 0.4rem; pointer-events: none; }
   .over span { display: flex; border-radius: var(--radius-sm); background: var(--panel); pointer-events: auto; }
   .num { text-align: right; white-space: nowrap; }
+  .file { overflow-wrap: anywhere; }
   td > * + .badge { margin-left: 0.3rem; }
   .thumb { width: 2.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
   .thumb img, .thumb .ph { display: block; background: var(--panel-2); width: 2.5rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; }

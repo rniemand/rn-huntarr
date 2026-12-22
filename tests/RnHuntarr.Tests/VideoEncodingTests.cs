@@ -224,6 +224,59 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.Equal(31, movies[0]!["movie_file_id"]!.GetValue<int>());
     }
 
+    /// <summary>VENC-18: versions sit beside the plain copy; each is queued, listed, downloaded, deleted and found left over on its own.</summary>
+    [Fact]
+    public async Task A_movie_can_have_several_encoded_versions()
+    {
+        var id = await Instance("radarr", new { video_encoding_radarr = true, video_preset_radarr = "Fast 1080p30" });
+        var file = $"/api/instances/{id}/videofiles/31";
+        async Task<int> Encode(string? preset) => (await Post($"{file}/encode{(preset is null ? "" : $"?preset={Uri.EscapeDataString(preset)}")}"))["queued"]!.GetValue<int>();
+        async Task<JsonNode> Movie() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/movies/5"))!;
+        static string[] Versions(JsonNode m) => [.. m["files"]!.AsArray().Where(f => f!["kind"]!.GetValue<string>() == "encoded").Select(f => f!["version"]?.GetValue<string>() ?? "plain")];
+        string Copy(string name) => Encoded("movies", "movies/Film (2020)/x.mkv", "x")[..^3] + name;
+
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        Assert.Equal(1, await Encode("H.265 MKV 1080p30"));
+        Assert.Equal(0, await Encode("H.265 MKV 1080p30")); // queued already
+        Assert.Equal(1, await Encode("Fast 1080p30"));
+        Assert.Equal(1, await Encode(null)); // the plain copy is apart from the versions
+        Assert.Equal(0, await Encode(null));
+        Assert.Equal([true, true, false], (await Movie())["queue"]!.AsArray().Select(j => j!["version"]!.GetValue<bool>()));
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+        await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
+
+        Assert.Equal("video:H.265 MKV 1080p30", File.ReadAllText(Copy("Film (2020) - [H.265 MKV 1080p30].mkv")));
+        Assert.True(File.Exists(Copy("Film (2020) - [Fast 1080p30].mp4")));
+        Assert.True(File.Exists(Copy("Film (2020).mp4")));
+        var movie = await Movie();
+        Assert.Equal(["plain", "Fast 1080p30", "H.265 MKV 1080p30"], Versions(movie));
+        Assert.Equal("Fast 1080p30", movie["files"]![1]!["preset"]!.GetValue<string>()); // the plain copy's, from the history
+        Assert.Empty(movie["queue"]!.AsArray());
+        Assert.Equal(0, await Encode("Fast 1080p30")); // encoded already
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/encoding/leftovers"))!["files"]!.AsArray());
+
+        Assert.Equal("video:H.265 MKV 1080p30", await _http.GetStringAsync($"{file}/download?encoded=true&version=H.265%20MKV%201080p30"));
+        using (var none = await _http.GetAsync($"{file}/download?encoded=true&version=..%2F..%2Fx"))
+            Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        using (var del = await _http.DeleteAsync($"{file}/encoded")) // the plain copy only
+            Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
+        using (var del = await _http.DeleteAsync($"{file}/encoded?version=Fast%201080p30"))
+            Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
+        var listed = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/movies"))![0]!;
+        Assert.True(listed["encoded"]!.GetValue<bool>());
+        Assert.Equal(["H.265 MKV 1080p30"], Versions(listed));
+
+        // A version may be bigger than the original, which VENC-11 would discard: it's for a device that can't play the original.
+        Write("movies/Film (2020)/Film (2020).mkv", "tiny");
+        File.SetLastWriteTimeUtc(Path.Combine(_media, "movies/Film (2020)/Film (2020).mkv"), DateTime.UtcNow.AddHours(-1));
+        Assert.Equal(1, await Encode("Fast 1080p30"));
+        await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0);
+        Assert.Equal(["Fast 1080p30", "H.265 MKV 1080p30"], Versions(await Movie()));
+
+        File.Delete(Path.Combine(_media, "movies/Film (2020)/Film (2020).mkv"));
+        Assert.Equal(2, JsonNode.Parse(await _http.GetStringAsync("/api/encoding/leftovers"))!["files"]!.AsArray().Count);
+    }
+
     [Fact]
     public async Task Parallel_video_encoders_work_past_a_long_file()
     {

@@ -58,8 +58,12 @@ public sealed record RadarrQuality(RadarrQualityName? Quality);
 public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null,
     long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null);
 public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null);
-/// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or its encoded copy (kind <c>encoded</c>).</summary>
-public sealed record MovieFileRow(string Kind, string Name, long Size, string? Quality, string? Resolution, string? VideoCodec, string? AudioCodec);
+/// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or an encoded copy (kind <c>encoded</c>). VENC-18: Version names a copy
+/// made with Encode as (null for the plain one); Preset is what it was encoded with, when known.</summary>
+public sealed record MovieFileRow(string Kind, string Name, long Size, string? Quality = null, string? Resolution = null, string? VideoCodec = null,
+    string? AudioCodec = null, string? Version = null, string? Preset = null);
+/// <summary>VENC-18: an encode of the movie's file that's waiting or running; Version: made with Encode as.</summary>
+public sealed record MovieEncode(string Preset, bool Version, EncodeStatus Status);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null, string? Certification = null);
@@ -68,12 +72,12 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
     string? Certification = null, // LIB-31: the age rating (PG-13, R…), for filtering
     bool Favorite = false, // LIB-34
-    List<MovieFileRow>? Files = null) // LIB-35: on the movie page only
+    List<MovieFileRow>? Files = null, // LIB-35: on the movie page; in the list only the encoded copies (VENC-18)
+    List<MovieEncode>? Queue = null) // VENC-18: on the movie page only
 {
-    /// <param name="encoded">VENC-05: whether the movie file at a path has an encoded copy.</param>
-    public static RadarrMovie From(RadarrMovieIn m, Func<string?, bool> encoded) => new(m.Id, m.Title, m.Year, m.Status,
+    public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
-        MovieFileId: m.MovieFile?.Id ?? 0, Encoded: m.MovieFile is { } f && encoded(f.Path),
+        MovieFileId: m.MovieFile?.Id ?? 0,
         Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim());
 }
 
@@ -332,10 +336,18 @@ public static partial class LibraryEndpoints
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var favorites = (await db.FavoriteMovies.AsNoTracking().Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)).ToHashSet();
                 var jobs = await EncodeJobs(db, id, ct);
-                return Results.Ok(movies.Select(m => RadarrMovie.From(m, p => s.LocalPath(ArrApp.Radarr, p) is var local
-                    && paths.VideoBase(ArrApp.Radarr, local) is { } b && copies.Contains(b)
-                    && paths.EncodedFor(ArrApp.Radarr, local) is not null) // only the copies found are checked for being current
-                    with { Favorite = favorites.Contains(m.Id), Encoding = m.MovieFile is { } f ? jobs.GetValueOrDefault(f.Id) : null })
+                var presets = await EncodedWith(db, id, ct);
+                return Results.Ok(movies.Select(m =>
+                {
+                    var local = s.LocalPath(ArrApp.Radarr, m.MovieFile?.Path);
+                    // only the movies with copies found are looked up, for which are current
+                    var files = paths.VideoBase(ArrApp.Radarr, local) is { } b && copies.Contains(b) ? CopyRows(paths, local, presets) : [];
+                    return RadarrMovie.From(m) with
+                    {
+                        Favorite = favorites.Contains(m.Id), Encoding = m.MovieFile is { } f ? jobs.GetValueOrDefault(f.Id) : null,
+                        Encoded = files.Count > 0, Files = files,
+                    };
+                })
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 
@@ -348,22 +360,32 @@ public static partial class LibraryEndpoints
                 var movie = cached.Value;
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = new List<MovieFileRow>();
+                List<MovieEncode> queue = [];
                 if (movie.MovieFile is { } mf)
                 {
                     files.Add(new("original", mf.RelativePath ?? Path.GetFileName(mf.Path ?? ""), mf.Size > 0 ? mf.Size : movie.SizeOnDisk,
                         mf.Quality?.Quality?.Name, mf.MediaInfo?.Resolution, mf.MediaInfo?.VideoCodec, mf.MediaInfo?.AudioCodec));
-                    if (paths.EncodedFor(ArrApp.Radarr, s.LocalPath(ArrApp.Radarr, mf.Path)) is { } copy)
+                    var local = s.LocalPath(ArrApp.Radarr, mf.Path);
+                    var dir = Path.GetDirectoryName(paths.VideoBase(ArrApp.Radarr, local));
+                    foreach (var copy in CopyRows(paths, local, await EncodedWith(db, id, ct)))
                     {
-                        var (resolution, video, audio) = await ffmpeg.VideoInfo(copy, ct);
-                        files.Add(new("encoded", Path.GetFileName(copy), new FileInfo(copy).Length, null, resolution, video, audio));
+                        var (resolution, video, audio) = await ffmpeg.VideoInfo(Path.Combine(dir!, copy.Name), ct);
+                        files.Add(copy with { Resolution = resolution, VideoCodec = video, AudioCodec = audio });
                     }
+                    var plain = paths.VideoBase(ArrApp.Radarr, local);
+                    queue = [.. (await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.TrackFileId == mf.Id
+                            && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
+                        .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).ToListAsync(ct))
+                        .Select(j => new MovieEncode(j.Quality, Path.ChangeExtension(j.OutputPath, null) != plain, j.Status))];
                 }
-                return Results.Ok(RadarrMovie.From(movie, p => paths.EncodedFor(ArrApp.Radarr, s.LocalPath(ArrApp.Radarr, p)) is not null) with
+                return Results.Ok(RadarrMovie.From(movie) with
                 {
                     Link = Link(instance, "movie", movie.TitleSlug),
                     Favorite = await db.FavoriteMovies.AnyAsync(f => f.InstanceId == id && f.MovieId == movieId, ct),
-                    Encoding = movie.MovieFile is { } f ? (await EncodeJobs(db, id, ct)).GetValueOrDefault(f.Id) : null,
+                    Encoding = queue.FirstOrDefault()?.Status,
+                    Encoded = files.Count > 1,
                     Files = files,
+                    Queue = queue,
                 });
             }));
 
@@ -1332,7 +1354,19 @@ public static partial class LibraryEndpoints
         (await db.EncodeJobs.AsNoTracking()
             .Where(j => j.InstanceId == id && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
             .Select(j => new { j.TrackFileId, j.Status }).ToListAsync(ct))
-        .DistinctBy(j => j.TrackFileId).ToDictionary(j => j.TrackFileId, j => (EncodeStatus?)j.Status); // a file is queued once (EnqueueVideo)
+        .OrderByDescending(j => j.Status == EncodeStatus.Running) // VENC-18: a movie can be queued as several versions
+        .DistinctBy(j => j.TrackFileId).ToDictionary(j => j.TrackFileId, j => (EncodeStatus?)j.Status);
+
+    /// <summary>VENC-18: the preset each copy still in the encode history was made with, by its path.</summary>
+    private static async Task<Dictionary<string, string>> EncodedWith(HuntarrDb db, Guid id, CancellationToken ct) =>
+        (await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.App == ArrApp.Radarr && j.Status == EncodeStatus.Done && j.OutputPath != null)
+            .OrderByDescending(j => j.Id).Select(j => new { j.OutputPath, j.Quality }).ToListAsync(ct))
+        .DistinctBy(j => j.OutputPath).ToDictionary(j => j.OutputPath!, j => j.Quality);
+
+    /// <summary>VENC-05/18: a movie file's encoded copies.</summary>
+    private static List<MovieFileRow> CopyRows(Transcode.EncodePaths paths, string? file, Dictionary<string, string> presets) =>
+        [.. paths.Versions(file).Select(c => new MovieFileRow("encoded", Path.GetFileName(c.Path), new FileInfo(c.Path).Length,
+            Version: c.Version, Preset: presets.GetValueOrDefault(c.Path) ?? c.Version))];
 
     internal static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
         Func<ArrClient, Instance, Task<IResult>> action, bool cache = false)

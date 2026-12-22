@@ -2,6 +2,13 @@
 import { api, get } from './api';
 import type { InstanceStatus } from './settings';
 
+/** LIB-35: Radarr's file or an encoded copy. VENC-18: version names a copy made with Encode as (null: the plain one), preset what it was encoded with, when known. */
+export interface MovieFile {
+  kind: 'original' | 'encoded'; name: string; size: number; quality: string | null; resolution: string | null; video_codec: string | null; audio_codec: string | null;
+  version: string | null; preset: string | null;
+}
+/** The query that names an encoded copy to its download and delete endpoints. */
+export const versionQuery = (f: MovieFile) => (f.version === null ? '' : `version=${encodeURIComponent(f.version)}`);
 export interface ArrImage { cover_type: string | null; url: string | null }
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
 
