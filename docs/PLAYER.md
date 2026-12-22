@@ -250,6 +250,19 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
 - Subtitles move up while the controls show in Chrome and Safari's engine; in Firefox the controls cover them.
 - **Not checked:** real films and discs (made-up PGS and VobSub clips were used), styled ASS, a slow disk, Firefox, Safari and iPhone. W7.
 
+### W6, as built
+
+- **The GPU only encodes.** Decoding, scaling and HDR's conversion stay on the CPU, so 4K HDR gains little: 10 s of it took 2.6 s with an
+  RTX 5070 Ti and 3.0 s without (1080p: 40 s in 2.3 s and 3.0 s). A GPU doesn't lift the warning above for a small NAS. Doing the
+  rest on the GPU needs a chain of filters per maker: only if CPUs turn out too slow.
+- **The test encode** runs once, when the first segment is asked for; the log says which encoder is used. A GPU passed to the container later
+  needs a restart, which Docker does anyway.
+- **When the GPU fails** in a stream, the last segment is made again, as ffmpeg cuts it short, and the CPU goes on in the same place. A
+  broken film is therefore tried twice before the error shows. The next stream tries the GPU again.
+- NVIDIA goes by quality (`-cq 23`) and makes bigger segments than the CPU, within the same 8 Mbit/s limit; Intel goes by bit rate (5 Mbit/s).
+- **Checked** with an NVIDIA card: key frames on the 4 s grid, and ffmpeg killed in mid-film, before and after its first segments. **Not
+  checked: Intel.** There is none here; its arguments have never run on one.
+
 Add decisions and deviations here as the slices are built.
 
 ## 8. Slices
@@ -263,5 +276,5 @@ Each leaves the branch working. Status: `todo`, `doing`, `done`.
 | W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | done |
 | W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | done |
 | W5 | Subtitles | WATCH-15–18 | done |
-| W6 | GPU encoding | WATCH-14 | todo |
+| W6 | GPU encoding | WATCH-14 | done |
 | W7 | Phone check, README and compose notes, fold §3 into SPEC.md §29 | all | todo |

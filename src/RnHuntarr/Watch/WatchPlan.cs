@@ -64,9 +64,26 @@ public static class WatchPlan
         return text.Append("#EXT-X-ENDLIST\n").ToString();
     }
 
+    public const string Cpu = "libx264";
+    /// <summary>WATCH-14: the GPU encoders, the first that works is used.</summary>
+    public static readonly string[] Gpus = ["h264_nvenc", "h264_qsv"];
+
+    /// <summary>The encoder and its settings. A GPU's key frames have to be asked to be ones a player can start from.</summary>
+    private static string[] Encoder(string name) => name switch
+    {
+        "h264_nvenc" => ["-c:v", name, "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0", "-forced-idr", "1", "-pix_fmt", "yuv420p"],
+        // by bit rate: not every Intel GPU can go by quality with a limit
+        "h264_qsv" => ["-c:v", name, "-preset", "veryfast", "-b:v", "5M", "-forced_idr", "1", "-pix_fmt", "nv12"],
+        _ => ["-c:v", name, "-preset", "veryfast", "-crf", "23", "-sc_threshold", "0", "-pix_fmt", "yuv420p"],
+    };
+
+    /// <summary>WATCH-14: a second of black, encoded as a film would be: ffmpeg lists encoders whose GPU isn't there.</summary>
+    public static List<string> Test(string encoder) =>
+        ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=size=1280x720:rate=25", "-frames:v", "25", .. Encoder(encoder), "-maxrate", "8M", "-bufsize", "16M", "-f", "null", "-"];
+
     /// <summary>WATCH-10: ffmpeg's arguments to convert from segment <paramref name="first"/> to the end, into <paramref name="folder"/>.</summary>
     /// <param name="burn">WATCH-16: a picture subtitle's stream, drawn into the video.</param>
-    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null)
+    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null, string encoder = Cpu)
     {
         var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
         var start = (first * SegmentSeconds).ToString(CultureInfo.InvariantCulture);
@@ -81,9 +98,9 @@ public static class WatchPlan
         args.AddRange(burn is null ? ["-map", $"0:{video.Index}", "-vf", Filters(video)]
             : ["-filter_complex", $"[0:{video.Index}]{Filters(video)}[v];[0:{burn}]scale={OutputWidth(video)}:-1[s];[v][s]overlay=0:H-h:eof_action=pass[out]", "-map", "[out]"]);
         if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
-        args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
+        args.AddRange([.. Encoder(encoder), "-maxrate", "8M", "-bufsize", "16M",
             // a key frame at every segment's start and nowhere else: hls_time is lower than the segments, so a frame a little early still cuts
-            "-g", "10000", "-sc_threshold", "0", "-force_key_frames", $"expr:gte(t,n_forced*{SegmentSeconds})*lt(n_forced,{Segments(probe.Duration) - first})",
+            "-g", "10000", "-force_key_frames", $"expr:gte(t,n_forced*{SegmentSeconds})*lt(n_forced,{Segments(probe.Duration) - first})",
             "-f", "hls", "-hls_time", "3", "-hls_list_size", "0", "-hls_segment_type", "mpegts", "-hls_flags", "temp_file",
             "-start_number", first.ToString(CultureInfo.InvariantCulture), "-hls_segment_filename", Path.Combine(folder, "%d.ts"), Path.Combine(folder, "ffmpeg.m3u8")]);
         return args;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,10 +28,12 @@ public sealed class WatchSessions : IDisposable
     private readonly TimeProvider _clock;
     private readonly ILogger<WatchSessions> _log;
     private readonly string _root;
+    private readonly Lazy<Task<string>> _encoder;
 
     public WatchSessions(Ffmpeg ffmpeg, TimeProvider clock, AppPaths paths, ILogger<WatchSessions> log)
     {
         (_ffmpeg, _clock, _log) = (ffmpeg, clock, log);
+        _encoder = new(FindEncoder);
         // one folder per config folder, so two RnHuntarrs on a machine don't empty each other's
         _root = Path.Combine(Path.GetTempPath(), "rn-huntarr-watch", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(paths.ConfigDir)))[..16]);
         Remove(_root); // WATCH-12: left by a crash
@@ -48,6 +51,7 @@ public sealed class WatchSessions : IDisposable
         public readonly Lock Gate = new(); // guards everything below
         public DateTimeOffset Used = now;
         public IFfmpegRun? Run;
+        public string? Encoder; // null: nothing converted yet
         public int Runs, Head = -1, Wanted; // Head: the last whole segment of the current folder, whose segments follow one another
         public int Kept; // the first segment that isn't deleted
         public bool Finished, Ended;
@@ -127,11 +131,14 @@ public sealed class WatchSessions : IDisposable
     public async Task<(SegmentState State, string? PathOrError)> Segment(Guid id, int n, CancellationToken ct)
     {
         if (Use(id) is not { Folder: not null } s || n < 0 || n >= WatchPlan.Segments(s.Probe.Duration)) return (SegmentState.Unknown, null);
+        var encoder = await _encoder.Value.WaitAsync(ct);
         int run;
         lock (s.Gate)
         {
             if (s.Ended) return (SegmentState.Unknown, null);
             s.Wanted = n;
+            s.Encoder ??= encoder;
+            LeftGpu(s);
             Advance(s);
             var made = n >= s.Kept && n <= s.Head;
             if (!made && s.Finished && n > s.Head) return (SegmentState.PastEnd, null);
@@ -150,6 +157,7 @@ public sealed class WatchSessions : IDisposable
             {
                 if (s.Ended) return (SegmentState.Unknown, null);
                 if (s.Runs != run) return (SegmentState.Late, "Another place was asked for."); // a newer seek won
+                if (LeftGpu(s)) Start(s, s.Head + 1);
                 if (Settle(s) is { } error) return (SegmentState.Failed, error);
                 if (n <= s.Head) return (SegmentState.Ready, s.File(n));
                 if (s.Finished) return (SegmentState.PastEnd, null);
@@ -164,6 +172,40 @@ public sealed class WatchSessions : IDisposable
     private static void Advance(Stream s)
     {
         while (new FileInfo(s.File(s.Head + 1)) is { Exists: true, Length: > 0 }) s.Head++;
+    }
+
+    /// <summary>WATCH-14: the first GPU encoder that passes a test, else the CPU. Looked for once: a GPU doesn't come or go while we run.</summary>
+    private async Task<string> FindEncoder()
+    {
+        foreach (var gpu in WatchPlan.Gpus)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10)); // a stuck driver
+            try
+            {
+                await _ffmpeg.Encode(WatchPlan.Test(gpu), null, limit.Token);
+                _log.LogInformation("Videos are converted for the player with {Encoder}.", gpu);
+                return gpu;
+            }
+            catch (Exception e) when (e is EncodeException or OperationCanceledException or Win32Exception)
+            {
+                _log.LogDebug("{Encoder} can't be used: {Reason}", gpu, e.Message);
+            }
+        }
+        _log.LogInformation("Videos are converted for the player with the CPU: no working NVIDIA or Intel encoder.");
+        return WatchPlan.Cpu;
+    }
+
+    /// <summary>WATCH-14: when the GPU failed, the stream goes on with the CPU. The last segment is made again: ffmpeg cuts it short when it fails.</summary>
+    private bool LeftGpu(Stream s)
+    {
+        if (s.Encoder is null or WatchPlan.Cpu || s.Run?.Exited is not { IsCompleted: true } exited || exited.GetAwaiter().GetResult() is not { Code: not 0, Error: var why }) return false;
+        _log.LogWarning("Converting {File} with {Encoder} failed, going on with the CPU: {Error}", Path.GetFileName(s.Path), s.Encoder, why);
+        (s.Encoder, s.Run) = (WatchPlan.Cpu, null);
+        Advance(s);
+        if (s.Head >= s.Kept)
+            try { File.Delete(s.File(s.Head)); s.Head--; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // being sent, so the player has it already
+        return true;
     }
 
     /// <summary>Notes an ffmpeg that ended by itself. Returns why, when it failed.</summary>
@@ -193,7 +235,7 @@ public sealed class WatchSessions : IDisposable
             (s.Head, s.Kept, s.Finished) = (n - 1, n, false);
         }
         Directory.CreateDirectory(s.RunFolder);
-        s.Run = _ffmpeg.Start(WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn));
+        s.Run = _ffmpeg.Start(WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!));
     }
 
     /// <summary>Looks after a stream each second: holds ffmpeg when it is far ahead, deletes what was watched, and ends the stream when it's left alone.</summary>

@@ -25,6 +25,7 @@ public sealed class WatchTests : IAsyncLifetime
         public int First { get; } = int.Parse(args[args.ToList().IndexOf("-start_number") + 1]);
         public string Folder { get; } = Path.GetDirectoryName(args[^1])!;
         public string Input { get; } = args[args.ToList().IndexOf("-i") + 1];
+        public string Encoder { get; } = args[args.ToList().IndexOf("-c:v") + 1];
         public bool Killed;
         public Task<(int Code, string Error)> Exited => _exit.Task;
         public void Kill() => Killed = true;
@@ -38,6 +39,13 @@ public sealed class WatchTests : IAsyncLifetime
         public int Instant; // segments each run writes at once
         public override Task<MediaProbe> Probe(string path, CancellationToken ct) => Path.GetExtension(path) == ".mp4"
             ? Task.FromResult(Film("aac")) : File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no") : Task.FromResult(Film("ac3"));
+        public string? Gpu; // the encoder that passes the test
+        public int Tests;
+        public override Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+        {
+            Tests++;
+            return Gpu is not null && args.Contains(Gpu) ? Task.CompletedTask : throw new EncodeException("ffmpeg failed: no such device");
+        }
         public int Reads;
         public override async Task<string> WebVtt(string path, int stream, CancellationToken ct)
         {
@@ -112,6 +120,7 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Contains("-ss 40 -i file:/tv/-x.mkv -output_ts_offset 41 -map 0:1 -vf ", text); // not the cover or the first sound
         Assert.Contains("-map 0:3 -c:a aac", text);
         Assert.Contains("-start_number 10", text);
+        Assert.Contains("-c:v libx264", text);
         Assert.DoesNotContain("tonemap", text);
         Assert.DoesNotContain("yadif", text);
 
@@ -237,6 +246,46 @@ public sealed class WatchTests : IAsyncLifetime
         await Pass(TimeSpan.FromSeconds(2));
         Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "16.ts"))); // WATCH-12: watched over a minute ago
         Assert.True(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "17.ts")));
+    }
+
+    [Theory] // WATCH-14
+    [InlineData("h264_nvenc", 1), InlineData("h264_qsv", 2), InlineData(null, 2)]
+    public async Task The_first_encoder_that_passes_a_test_is_used_and_looked_for_once(string? gpu, int tests)
+    {
+        (_ffmpeg.Gpu, _ffmpeg.Instant) = (gpu, 9);
+        await Ask(Converted(), 0);
+        await Ask(Converted(), 0);
+        Assert.Equal([gpu ?? "libx264", gpu ?? "libx264"], _ffmpeg.Runs.Select(r => r.Encoder));
+        Assert.Equal(tests, _ffmpeg.Tests);
+    }
+
+    [Fact] // WATCH-14
+    public async Task A_stream_whose_GPU_fails_goes_on_with_the_CPU()
+    {
+        _ffmpeg.Gpu = "h264_nvenc";
+        var id = Converted();
+        var waiting = Ask(id, 12);
+        _ffmpeg.Runs[0].Make(12, 14);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await waiting).State);
+
+        waiting = Ask(id, 15);
+        _ffmpeg.Runs[0].Exit(1, "out of memory"); // 14 may have been cut short
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(("libx264", 14, _ffmpeg.Runs[0].Folder), (_ffmpeg.Runs[1].Encoder, _ffmpeg.Runs[1].First, _ffmpeg.Runs[1].Folder));
+        Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "14.ts")));
+        _ffmpeg.Runs[1].Make(14, 15);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await waiting).State);
+
+        waiting = Ask(id, 17);
+        _ffmpeg.Runs[1].Exit(1, "bad frame"); // it wasn't the GPU
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Failed, (await waiting).State);
+        _ = Ask(id, 100);
+        Assert.Equal("libx264", _ffmpeg.Runs[^1].Encoder);
+        _ = Ask(Converted(), 0);
+        Assert.Equal("h264_nvenc", _ffmpeg.Runs[^1].Encoder); // the next one tries it again
     }
 
     [Fact]
