@@ -1,0 +1,325 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Transcode;
+using RnHuntarr.Watch;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>WATCH-02/10/11/13/19: how a file is played, the segments made on demand, and what's left behind (nothing).</summary>
+public sealed class WatchTests : IAsyncLifetime
+{
+    /// <summary>An ffmpeg that writes segments when told to.</summary>
+    private sealed class FakeRun(IReadOnlyList<string> args) : IFfmpegRun
+    {
+        private readonly TaskCompletionSource<(int, string)> _exit = new();
+        public int First { get; } = int.Parse(args[args.ToList().IndexOf("-start_number") + 1]);
+        public string Folder { get; } = Path.GetDirectoryName(args[^1])!;
+        public string Input { get; } = args[args.ToList().IndexOf("-i") + 1];
+        public bool Killed;
+        public Task<(int Code, string Error)> Exited => _exit.Task;
+        public void Kill() => Killed = true;
+        public void Make(int from, int to) { for (var n = from; n <= to; n++) File.WriteAllText(Path.Combine(Folder, $"{n}.ts"), $"segment {n}"); }
+        public void Exit(int code, string error = "") => _exit.TrySetResult((code, error));
+    }
+
+    private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
+    {
+        public readonly List<FakeRun> Runs = [];
+        public int Instant; // segments each run writes at once
+        public override Task<MediaProbe> Probe(string path, CancellationToken ct) => Path.GetExtension(path) == ".mp4"
+            ? Task.FromResult(Film("aac")) : File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no") : Task.FromResult(Film("ac3"));
+        public override IFfmpegRun Start(IReadOnlyList<string> args)
+        {
+            var run = new FakeRun(args);
+            lock (Runs) Runs.Add(run);
+            if (Instant > 0) run.Make(run.First, run.First + Instant - 1);
+            return run;
+        }
+    }
+
+    private static MediaProbe Film(string audio, string video = "h264", string pixels = "yuv420p", double duration = 1000) =>
+        new(duration, [new(0, "video", "mjpeg", Picture: true), new(1, "video", video, pixels), new(2, "audio", "dts"), new(3, "audio", audio, Default: true)]);
+
+    private readonly FakeFfmpeg _ffmpeg = new();
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
+    private readonly string _dir = Directory.CreateTempSubdirectory("rnh-watch-").FullName;
+    private readonly WatchSessions _sessions;
+
+    public WatchTests() => _sessions = new(_ffmpeg, _clock, new(_dir), NullLogger<WatchSessions>.Instance);
+
+    public Task InitializeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        _sessions.Dispose();
+        Directory.Delete(_dir, recursive: true);
+        return Task.CompletedTask;
+    }
+
+    private Guid Converted(double duration = 1000) => _sessions.Add("/tv/x.mkv", Film("ac3", duration: duration), direct: false)!.Value;
+    private Task<(SegmentState State, string? PathOrError)> Ask(Guid id, int n) => _sessions.Segment(id, n, default);
+    private async Task Pass(TimeSpan time)
+    {
+        for (var t = TimeSpan.Zero; t < time; t += TimeSpan.FromSeconds(1)) { _clock.Advance(TimeSpan.FromSeconds(1)); await Task.Delay(1); }
+        await Task.Delay(50); // what a tick set off
+    }
+
+    [Theory]
+    [InlineData("a.mp4", "h264", "yuv420p", "aac", true)]
+    [InlineData("a.M4V", "h264", "yuv420p", "aac", true)]
+    [InlineData("a.mkv", "h264", "yuv420p", "aac", false)] // the container
+    [InlineData("a.mp4", "h264", "yuv420p10le", "aac", false)] // 10-bit H.264
+    [InlineData("a.mp4", "h264", "yuv420p", "ac3", false)]
+    [InlineData("a.mp4", "hevc", "yuv420p10le", "aac", false)] // this browser has no HEVC
+    [InlineData("a.webm", "av1", "yuv420p10le", "opus", true)]
+    public void A_file_plays_directly_when_the_browser_can(string path, string video, string pixels, string audio, bool direct) =>
+        Assert.Equal(direct, WatchPlan.Direct(path, Film(audio, video, pixels), ["h264", "av1"], ["aac", "opus"]));
+
+    [Theory]
+    [InlineData(12, 3, "4.000")]
+    [InlineData(10.5, 3, "2.500")]
+    [InlineData(8.4, 2, "4.400")] // no sliver of a segment, which could hold no picture
+    [InlineData(2, 1, "2.000")]
+    public void The_playlist_lists_the_whole_film(double duration, int segments, string last)
+    {
+        var lines = WatchPlan.Playlist(duration).Split('\n');
+        Assert.Equal(segments, lines.Count(l => l.EndsWith(".ts")));
+        Assert.Equal(["#EXTINF:" + last + ",", $"{segments - 1}.ts", "#EXT-X-ENDLIST", ""], lines[^4..]);
+        Assert.Contains($"#EXT-X-TARGETDURATION:{(last == "4.400" ? 5 : 4)}", lines);
+    }
+
+    [Fact]
+    public void Ffmpeg_gets_the_film_the_default_sound_and_the_place()
+    {
+        var args = WatchPlan.Arguments("/tv/-x.mkv", Film("ac3"), 10, "/tmp/x");
+        var text = string.Join(' ', args);
+        Assert.Contains("-ss 40 -i file:/tv/-x.mkv -output_ts_offset 41 -map 0:1 -map 0:3", text); // not the cover or the first sound
+        Assert.Contains("-start_number 10", text);
+        Assert.DoesNotContain("tonemap", text);
+        Assert.DoesNotContain("yadif", text);
+
+        var hdr = new MediaProbe(100, [new(0, "video", "hevc", "yuv420p10le", "smpte2084", "tt")]);
+        var filters = WatchPlan.Arguments("/a.mkv", hdr, 0, "/tmp/x") is var a ? a[a.IndexOf("-vf") + 1] : "";
+        Assert.StartsWith("yadif,scale=", filters);
+        Assert.Contains("tonemap", filters);
+        Assert.DoesNotContain("-c:a", a); // no sound at all
+    }
+
+    [Fact]
+    public void The_probe_reads_ffprobes_answer()
+    {
+        var probe = Ffmpeg.ParseProbe("""
+            {"streams": [{"index": 0, "codec_name": "hevc", "codec_type": "video", "pix_fmt": "yuv420p10le", "field_order": "progressive", "color_transfer": "smpte2084",
+              "disposition": {"default": 1, "attached_pic": 0}}, {"index": 1, "codec_name": "ac3", "codec_type": "audio", "disposition": {"default": 0, "attached_pic": 0}}],
+             "format": {"duration": "61.5"}}
+            """);
+        Assert.Equal(61.5, probe.Duration);
+        Assert.Equal(new MediaStream(0, "video", "hevc", "yuv420p10le", "smpte2084", "progressive", true), probe.Video);
+        Assert.Equal(1, probe.Audio!.Index);
+        Assert.Equal(0, Ffmpeg.ParseProbe("{}").Duration);
+    }
+
+    [Fact]
+    public async Task Segments_near_ffmpeg_are_waited_for_and_others_restart_it()
+    {
+        _ffmpeg.Instant = 5; // 0..4
+        var id = Converted();
+        Assert.Equal(SegmentState.Ready, (await Ask(id, 0)).State);
+        Assert.Equal("segment 4", File.ReadAllText((await Ask(id, 4)).PathOrError!));
+
+        var soon = Ask(id, 6);
+        _ffmpeg.Runs[0].Make(5, 6);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await soon).State);
+        Assert.Single(_ffmpeg.Runs);
+
+        Assert.Equal(SegmentState.Ready, (await Ask(id, 100)).State); // far ahead
+        Assert.True(_ffmpeg.Runs[0].Killed);
+        Assert.Equal(100, _ffmpeg.Runs[1].First);
+        Assert.Equal(SegmentState.Ready, (await Ask(id, 50)).State); // and back
+        Assert.True(_ffmpeg.Runs[1].Killed);
+        Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "0.ts")));
+    }
+
+    [Fact]
+    public async Task The_newest_seek_wins()
+    {
+        var id = Converted();
+        var first = Ask(id, 10);
+        var second = Ask(id, 90);
+        _ffmpeg.Runs[1].Make(90, 90);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Late, (await first).State);
+        Assert.Equal(SegmentState.Ready, (await second).State);
+    }
+
+    [Fact]
+    public async Task Ffmpeg_stops_when_far_ahead_and_goes_on_when_little_is_left()
+    {
+        _ffmpeg.Instant = 40; // 0..39
+        var id = Converted();
+        await Ask(id, 0);
+        await Pass(TimeSpan.FromSeconds(2));
+        Assert.True(_ffmpeg.Runs[0].Killed);
+        await Ask(id, 30);
+        Assert.Single(_ffmpeg.Runs);
+        await Ask(id, 32);
+        Assert.Equal(40, _ffmpeg.Runs[1].First);
+        Assert.Equal(_ffmpeg.Runs[0].Folder, _ffmpeg.Runs[1].Folder); // what was made stays
+        await Pass(TimeSpan.FromSeconds(2));
+        Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "16.ts"))); // WATCH-12: watched over a minute ago
+        Assert.True(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "17.ts")));
+    }
+
+    [Fact]
+    public async Task The_end_a_failure_and_a_slow_server_are_told_apart()
+    {
+        var id = Converted(100); // 25 segments
+        var waiting = Ask(id, 20);
+        _ffmpeg.Runs[0].Make(20, 21);
+        File.WriteAllText(Path.Combine(_ffmpeg.Runs[0].Folder, "22.ts"), ""); // as ffmpeg does with nothing left to convert
+        _ffmpeg.Runs[0].Exit(0); // the picture ends before the file says
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await waiting).State);
+        Assert.Equal(SegmentState.PastEnd, (await Ask(id, 22)).State);
+        Assert.Equal(SegmentState.Unknown, (await Ask(id, 25)).State);
+        Assert.Equal(SegmentState.Unknown, (await Ask(id, -1)).State);
+        Assert.Single(_ffmpeg.Runs);
+
+        waiting = Ask(id, 3);
+        _ffmpeg.Runs[1].Exit(1, "bad frame");
+        await Pass(TimeSpan.FromSeconds(1));
+        var (state, why) = await waiting;
+        Assert.Equal((SegmentState.Failed, true), (state, why!.Contains("bad frame")));
+
+        waiting = Ask(id, 3); // asked again: tried again
+        await Pass(TimeSpan.FromSeconds(32));
+        Assert.Equal(SegmentState.Late, (await waiting).State);
+    }
+
+    [Fact]
+    public async Task A_stream_left_alone_ends_and_leaves_nothing()
+    {
+        _ffmpeg.Instant = 1;
+        var (closed, idle) = (Converted(), Converted());
+        await Ask(closed, 0);
+        await Ask(idle, 0);
+        Assert.True(_sessions.End(closed));
+        Assert.True(_ffmpeg.Runs[0].Killed);
+        Assert.False(Directory.Exists(_ffmpeg.Runs[0].Folder));
+        Assert.Equal(SegmentState.Unknown, (await Ask(closed, 0)).State);
+
+        var folder = Path.GetDirectoryName(_ffmpeg.Runs[1].Folder)!;
+        _clock.Advance(WatchSessions.IdleEnd - TimeSpan.FromMinutes(1));
+        await Task.Delay(50);
+        Assert.True(Directory.Exists(folder));
+        for (var i = 0; i < 100 && Directory.Exists(folder); i++) { _clock.Advance(TimeSpan.FromMinutes(1)); await Task.Delay(10); }
+        Assert.True(_ffmpeg.Runs[1].Killed);
+        Assert.False(Directory.Exists(folder));
+
+        var last = Converted();
+        await Ask(last, 0);
+        _sessions.Dispose(); // RnHuntarr stops
+        Assert.True(_ffmpeg.Runs[2].Killed);
+    }
+
+    [Fact]
+    public void Three_convert_at_once_unless_one_was_left_alone()
+    {
+        var oldest = Converted();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Converted();
+        Converted();
+        Assert.Null(_sessions.Add("/a.mkv", Film("ac3"), direct: false));
+        Assert.NotNull(_sessions.Add("/a.mp4", Film("aac"), direct: true)); // costs nothing
+        _clock.Advance(WatchSessions.MayReplace + TimeSpan.FromSeconds(1));
+        Assert.NotNull(_sessions.Add("/a.mkv", Film("ac3"), direct: false));
+        Assert.Null(_sessions.Playlist(oldest));
+    }
+
+    [Fact]
+    public async Task The_api_plays_an_episode_or_movie_and_needs_a_sign_in()
+    {
+        var video = Path.Combine(_dir, "video");
+        string Write(string relative, string content)
+        {
+            var path = Path.Combine(_dir, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+            return path;
+        }
+        string Path1(string name, string content = "film") => JsonSerializer.Serialize(Write(name, content));
+        var film = Write("movies/Film.mkv", "film");
+        await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)), settings: new() { ["VIDEO_DIR"] = video });
+        app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "episode/101" => Json("""{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "Two", "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
+            "episode/102" => Json("""{"id": 102, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "hasFile": false, "monitored": true}"""),
+            "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{Path1("tv/a.mp4")}}}"""),
+            "series/7" => Json("""{"id": 7, "title": "Show"}"""),
+            "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),
+            "movie/6" => Json($$$"""{"id": 6, "title": "Notes", "year": 2020, "hasFile": true, "movieFile": {"id": 32, "movieId": 6, "path": {{{Path1("movies/notes.txt")}}}}}"""),
+            "movie/7" => Json($$$"""{"id": 7, "title": "Broken", "year": 2020, "hasFile": true, "movieFile": {"id": 33, "movieId": 7, "path": {{{Path1("movies/b.mkv", "broken")}}}}}"""),
+            "movie/8" => Json($$$"""{"id": 8, "title": "Gone", "year": 2020, "hasFile": true, "movieFile": {"id": 34, "movieId": 8, "path": {{{JsonSerializer.Serialize(Path.Combine(_dir, "gone.mkv"))}}}}}"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        var http = app.Api();
+        async Task<string> Instance(string name)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/apps/{name}/instances", new { api_url = $"http://{name}:1", api_key = "0123456789abcdef0123456789abcdef" });
+            return (await r.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
+        }
+        async Task<(HttpStatusCode Status, JsonNode Body)> Play(string instance, int item, bool convert = false)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/instances/{instance}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" }, convert });
+            return (r.StatusCode, (await r.Content.ReadFromJsonAsync<JsonNode>())!);
+        }
+        var (sonarr, radarr) = (await Instance("sonarr"), await Instance("radarr"));
+
+        var (_, episode) = await Play(sonarr, 101);
+        Assert.Equal(("direct", "Show", "S01E02 · Two"), ((string)episode["mode"]!, (string)episode["title"]!, (string)episode["detail"]!));
+        using (var part = await http.SendAsync(new(HttpMethod.Get, (string)episode["url"]!) { Headers = { Range = new(1, 2) } }))
+        {
+            Assert.Equal(HttpStatusCode.PartialContent, part.StatusCode);
+            Assert.Equal("video/mp4", part.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("il", await part.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await Play(sonarr, 102)).Status);
+        Assert.Equal("converted", (string)(await Play(sonarr, 101, convert: true)).Body["mode"]!);
+
+        _ffmpeg.Instant = 1;
+        var (_, movie) = await Play(radarr, 5);
+        var url = (string)movie["url"]!;
+        Assert.Contains("#EXTM3U", await http.GetStringAsync(url));
+        Assert.Equal("segment 9", await http.GetStringAsync(url.Replace("index.m3u8", "9.ts")));
+        Assert.Equal($"file:{Path.GetFullPath(film)}", _ffmpeg.Runs[^1].Input);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(url.Replace("index.m3u8", "9999.ts"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(url.Replace("index.m3u8", "file"))).StatusCode);
+
+        // VENC-05: an encoded copy the browser plays wins over converting the original
+        var copy = Path.ChangeExtension(Path.Combine(video, "movies", Path.GetRelativePath(Path.GetPathRoot(film)!, film)), ".mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.WriteAllText(copy, "copy");
+        Assert.Equal("copy", await http.GetStringAsync((string)(await Play(radarr, 5)).Body["url"]!));
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await Play(radarr, 6)).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await Play(radarr, 7)).Status);
+        Assert.Contains("Mount your Radarr folder", (string)(await Play(radarr, 8)).Body["error"]!);
+
+        var stranger = app.Api(signIn: false);
+        foreach (var path in new[] { url, url.Replace("index.m3u8", "9.ts"), url.Replace("index.m3u8", "file") })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PostAsJsonAsync($"/api/instances/{radarr}/watch/5", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.DeleteAsync(url.Replace("/index.m3u8", ""))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync(url.Replace("/index.m3u8", ""))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(url)).StatusCode);
+    }
+}

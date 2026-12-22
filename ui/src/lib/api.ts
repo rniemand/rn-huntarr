@@ -61,6 +61,7 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
+      keepalive: method === 'DELETE', // WATCH-13: a stream is ended as its page goes away
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;

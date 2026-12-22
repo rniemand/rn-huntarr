@@ -189,6 +189,7 @@
     {#if movie.overview}<Overview text={movie.overview} />{/if}
     {#snippet actions()}
       {#if movie}
+        {#if movie.has_file}<IconButton labelled sameTab icon={icons.play} text="Play" label={`Play ${movie.title}`} href={`/watch/radarr/${id}/${movie.id}`} />{/if}
         <IconButton labelled icon={icons.search} tone="primary" text="Search" label={`Search for ${movie.title}`} busy={searching} onclick={search} />
         <IconButton labelled icon={icons.releases} text="Pick release" label={`Pick release: interactive search for ${movie.title}`}
           onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />

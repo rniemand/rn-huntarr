@@ -16,6 +16,7 @@
     "@types/bootstrap": "^5.2.11",
     "bootstrap": "^5.3.9",
     "bootstrap-icons": "^1.13.2",
+    "hls.js": "^1.7.5",
     "jsdom": "^29.1.1",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",

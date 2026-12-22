@@ -1,0 +1,80 @@
+using System.Globalization;
+using System.Text;
+
+namespace RnHuntarr.Watch;
+
+/// <summary>One stream of a video file, as ffprobe reports it.</summary>
+public sealed record MediaStream(int Index, string Type, string Codec, string? PixelFormat = null, string? Transfer = null, string? FieldOrder = null,
+    bool Default = false, bool Picture = false);
+
+/// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
+public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
+{
+    /// <summary>The film itself, not a cover picture.</summary>
+    public MediaStream? Video => Streams.FirstOrDefault(s => s.Type == "video" && !s.Picture);
+    public MediaStream? Audio => Streams.FirstOrDefault(s => s.Type == "audio" && s.Default) ?? Streams.FirstOrDefault(s => s.Type == "audio");
+}
+
+/// <summary>WATCH-02/10/11: how a file is played: as it is, or converted by ffmpeg to HLS segments. No state, no files.</summary>
+public static class WatchPlan
+{
+    public const int SegmentSeconds = 4;
+    /// <summary>WATCH-11: ffmpeg stops this many segments ahead of the last one asked for (2 min), and goes on when this few are left (30 s).</summary>
+    public const int MaxAhead = 30, MinAhead = 8;
+    /// <summary>WATCH-12: segments kept behind the last one asked for (60 s).</summary>
+    public const int KeepBehind = 15;
+    /// <summary>WATCH-11: a segment this close after ffmpeg's last one is waited for; further away, restarting there is quicker.</summary>
+    public const int WaitWithin = 3;
+
+    private static readonly HashSet<string> DirectContainers = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".webm" };
+
+    /// <summary>WATCH-02: whether a browser that decodes these codecs plays the file as it is.</summary>
+    public static bool Direct(string path, MediaProbe probe, IReadOnlyCollection<string> video, IReadOnlyCollection<string> audio) =>
+        DirectContainers.Contains(Path.GetExtension(path)) && probe.Video is { } v && video.Contains(v.Codec)
+        && (v.Codec != "h264" || v.PixelFormat is "yuv420p" or "yuvj420p") // browsers don't decode 10-bit or 4:4:4 H.264
+        && (probe.Audio is not { } a || audio.Contains(a.Codec));
+
+    /// <summary>How many segments a film has. A last one under a second joins the one before: it could hold no picture.</summary>
+    public static int Segments(double duration) => Math.Max(1, (int)Math.Ceiling((duration - 1) / SegmentSeconds));
+
+    /// <summary>WATCH-10: the whole film's playlist, so the browser can seek to segments that don't exist yet.</summary>
+    public static string Playlist(double duration)
+    {
+        var count = Segments(duration);
+        var last = Math.Max(0.1, duration - (count - 1) * SegmentSeconds);
+        var text = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MEDIA-SEQUENCE:0\n")
+            .Append(CultureInfo.InvariantCulture, $"#EXT-X-TARGETDURATION:{(int)Math.Ceiling(Math.Max(SegmentSeconds, last))}\n");
+        for (var n = 0; n < count; n++)
+            text.Append(CultureInfo.InvariantCulture, $"#EXTINF:{(n < count - 1 ? SegmentSeconds : last):0.000},\n{n}.ts\n");
+        return text.Append("#EXT-X-ENDLIST\n").ToString();
+    }
+
+    /// <summary>WATCH-10: ffmpeg's arguments to convert from segment <paramref name="first"/> to the end, into <paramref name="folder"/>.</summary>
+    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder)
+    {
+        var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
+        var start = (first * SegmentSeconds).ToString(CultureInfo.InvariantCulture);
+        // Every run a second later than its place: B-frames push times below 0 in a run from the start, and ffmpeg would then shift that run only.
+        // The player counts from the first segment it gets, so an offset they all share doesn't show.
+        var offset = (first * SegmentSeconds + 1).ToString(CultureInfo.InvariantCulture);
+        List<string> args = ["-v", "error", "-nostdin", "-y", "-ss", start, "-i", $"file:{path}", "-output_ts_offset", offset, "-map", $"0:{video.Index}"];
+        if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
+        args.AddRange(["-vf", Filters(video), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
+            // a key frame at every segment's start and nowhere else: hls_time is lower than the segments, so a frame a little early still cuts
+            "-g", "10000", "-sc_threshold", "0", "-force_key_frames", $"expr:gte(t,n_forced*{SegmentSeconds})*lt(n_forced,{Segments(probe.Duration) - first})",
+            "-f", "hls", "-hls_time", "3", "-hls_list_size", "0", "-hls_segment_type", "mpegts", "-hls_flags", "temp_file",
+            "-start_number", first.ToString(CultureInfo.InvariantCulture), "-hls_segment_filename", Path.Combine(folder, "%d.ts"), Path.Combine(folder, "ffmpeg.m3u8")]);
+        return args;
+    }
+
+    private static string Filters(MediaStream video)
+    {
+        var filters = new List<string>();
+        if (video.FieldOrder is "tt" or "bb" or "tb" or "bt") filters.Add("yadif");
+        filters.Add("scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
+        if (video.Transfer is "smpte2084" or "arib-std-b67") // HDR; files often leave the other colour tags out, which zscale needs
+            filters.Add($"setparams=color_primaries=bt2020:color_trc={video.Transfer}:colorspace=bt2020nc,zscale=t=linear:npl=100,format=gbrpf32le,"
+                + "zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p");
+        return string.Join(',', filters);
+    }
+}

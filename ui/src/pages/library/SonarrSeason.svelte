@@ -185,6 +185,7 @@
                 <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${code(e)}: pick the release`} onclick={() => (picking = { url: `/api/instances/${id}/episodes/${e.id}/releases`, title: `${series?.title ?? ''} ${code(e)}`, what: code(e) })} />
                 {#if e.has_file}
                   <span class="divide" aria-hidden="true"></span><!-- finding a file | the file itself -->
+                  <IconButton plain sameTab icon={icons.play} text="Play" label={`Play ${code(e)}`} href={`/watch/sonarr/${id}/${e.id}`} />
                   <IconButton plain icon={icons.saveFile} text="Download" label={`Download the file for ${code(e)}`} href={`${fileUrl(e)}/download`} />
                   {#if encoding.sonarr && !e.encoded && !e.encoding}
                     <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode ${code(e)}`} busy={encodingBusy[e.id]}

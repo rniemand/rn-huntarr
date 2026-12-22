@@ -1,6 +1,6 @@
 # Media player: specification (`WATCH`), v1
 
-Status: **not started**. Branch `feature/player`. Kick-off prompt: `docs/PLAYER_PROMPT.md`. When every slice in §8 is done, §3 is
+Status: **in progress** (§8). Branch `feature/player`. Kick-off prompt: `docs/PLAYER_PROMPT.md`. When every slice in §8 is done, §3 is
 folded into `docs/SPEC.md` as §29.
 
 ## 1. Goal
@@ -131,24 +131,25 @@ network shares.
 
 ### ffmpeg
 
-What was measured, with segment `N` at `T = 4N` seconds:
+As built in W1 (`WatchPlan.Arguments`), with segment `N` at `T = 4N` seconds:
 
 ```text
-ffmpeg -ss T -i file:<path> -output_ts_offset T -map 0:v:0 -map 0:<audio>
+ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
   -vf <deinterlace, scale, tone map> -c:v libx264 -preset veryfast -crf 23 -maxrate 8M -bufsize 16M -pix_fmt yuv420p
-  -force_key_frames "expr:gte(t,n_forced*4)" -sc_threshold 0
+  -g 10000 -sc_threshold 0 -force_key_frames "expr:gte(t,n_forced*4)*lt(n_forced,<segments left>)"
   -c:a aac -ac 2 -b:a 192k
-  -f hls -hls_time 4 -hls_list_size 0 -hls_segment_type mpegts -hls_flags temp_file
+  -f hls -hls_time 3 -hls_list_size 0 -hls_segment_type mpegts -hls_flags temp_file
   -start_number N -hls_segment_filename <folder>/%d.ts <folder>/ffmpeg.m3u8
 ```
 
 - `temp_file` renames a segment when it is whole, so a segment that exists can be sent.
 - The playlist the browser gets is written by RnHuntarr from the duration, not ffmpeg's own.
 - HDR (transfer `smpte2084` or `arib-std-b67`):
-  `zscale=w=1920:h=-2:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p`.
-- The measured clips had B-frames and a muxer delay, which caused the offset in §2. Try `-muxdelay 0` in W1 if a join shows.
+  the scaling above, then `setparams` (files often lack the other colour tags), `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p`.
+- `T+1`: at offset 0, B-frames push times below zero and ffmpeg shifts that run only (the offset in §2). With the extra second every run agrees.
+- Key frames are forced every 4 s and `hls_time` is lower, so a frame that lands a little early still cuts a segment.
 - Picture subtitles: `-filter_complex` with `overlay` before scaling.
-- `Ffmpeg.Run` collects all output and waits for the end, so it doesn't fit a stream. Drain stderr, keeping the last lines for the error.
+- `Ffmpeg.Run` collects all output and waits for the end, so streams use `Ffmpeg.Start`, which keeps the last error line only.
 
 ### UI
 
@@ -174,13 +175,26 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T -map 0:v:0 -map 0:<audio>
 
 - **CPU is the main risk.** Every MKV is re-encoded in v1, and most Sonarr and Radarr files are MKVs. 4K HDR on a small NAS without a GPU
   will not keep up; WATCH-05 says so. Encoding the title first (VENC) gives a copy that plays directly.
-- **Playing while the encoder runs** shares the CPU. HandBrake already runs at low priority (`nice -n 10`), so the
-  player's ffmpeg, at normal priority, should win; check it in W1.
-- **Joins:** if a restarted segment glitches in a browser, W1 fixes that before anything is built on top. It is the design's one
-  unproven part.
+- **Playing while the encoder runs** shares the CPU. HandBrake runs at low priority (`nice -n 10`), which is enough on 4 real cores (7.0x while
+  encoding, 10.2x alone, 1080p H.264). With a Docker CPU *quota* (`cpus: 4`) on a bigger machine it isn't: 1.2x. The quota is
+  shared whatever the priority. Say so in the README (W7).
 - **Reading a subtitle out of a file** reads the whole file: about 40 s for 4 GB at 100 MB/s. It is kept for the stream's life.
 - **A reverse proxy** may time out a segment that waits 30 s; the player retries.
 - **An upgrade while watching** replaces the file. The next restart fails, and Try again plays the new one from the same place.
+
+### W1, as built
+
+- **The joins work.** Picture and sound stay within 5 ms of their place over restarts, for 23.976, 24, 25 fps, interlaced and
+  variable-rate clips. In the desktop app's browser (Chromium), playing across a join between two runs, and a hold and restart, had no stall. A seek to an
+  unconverted place took 0.7–1.0 s (4K HDR segments: 2 s). Firefox and Safari are not checked yet, nor are real films.
+- **A file longer than its picture** (a late subtitle does this) makes ffmpeg write an empty last segment. The server answers 410 past the end,
+  and the player ends the film there.
+- **The limit of 3 (WATCH-13)** makes room by ending the longest unused stream, if nobody asked anything of it for a minute. Otherwise a
+  phone that went away without saying so would hold a place for 30 minutes.
+- **The temporary folder** is `rn-huntarr-watch/<hash of the config folder>` in the system's, so two RnHuntarrs don't empty each other's.
+- **A last segment under a second** joins the one before it.
+- A server restart while watching shows "Can't reach RnHuntarr" with Try again (from the same place) when it is asked for something meanwhile.
+- `POST …/watch/{item_id}` doesn't return `position`, `watched`, `subtitles` or `next`, nor take `burn`, until the slices that use them.
 
 Add decisions and deviations here as the slices are built.
 
@@ -190,7 +204,7 @@ Each leaves the branch working. Status: `todo`, `doing`, `done`.
 
 | Slice | Delivers | IDs | Status |
 |-------|----------|-----|--------|
-| W1 | Streams: probe, direct or converted, segments on demand, limits and clean-up; Play buttons and a bare player page with the browser's own controls. Proves the joins. | WATCH-01, 02, 10–13, 19 | todo |
+| W1 | Streams: probe, direct or converted, segments on demand, limits and clean-up; Play buttons and a bare player page with the browser's own controls. Proves the joins. | WATCH-01, 02, 10–13, 19 | done |
 | W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | todo |
 | W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | todo |
 | W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | todo |

@@ -20,6 +20,7 @@
     Logs: () => import('./pages/Logs.svelte'),
     History: () => import('./pages/History.svelte'),
     Settings: () => import('./pages/Settings.svelte'),
+    Watch: () => import('./pages/Watch.svelte'),
     User: () => import('./pages/User.svelte'),
     Scheduling: () => import('./pages/Scheduling.svelte'),
     Sabnzbd: () => import('./pages/Sabnzbd.svelte'),
@@ -103,6 +104,7 @@
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
+  const watchMatch = $derived(route.path.match(/^\/watch\/(sonarr|radarr)\/([0-9a-f-]{36})\/(\d+)$/)); // WATCH-01
   const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})(?:\/(\d+))?(?:\/(\d+))?$/)); // LIB-02, LIB-04, LIB-06
 </script>
 
@@ -127,6 +129,8 @@
   {@render page(lazy.Setup)}
 {:else if route.path === '/login'}
   <Login />
+{:else if session.authenticated && watchMatch}
+  {#key route.path}{@render page(lazy.Watch, { app: watchMatch[1], id: watchMatch[2], item: watchMatch[3] })}{/key}
 {:else if session.authenticated}
   <Layout>
     {#key pageKey.n}

@@ -6,6 +6,13 @@ namespace RnHuntarr.Transcode;
 
 public sealed class EncodeException(string message) : Exception(message);
 
+/// <summary>WATCH-11: an ffmpeg at work. Exited gives its exit code and last error line.</summary>
+public interface IFfmpegRun
+{
+    Task<(int Code, string Error)> Exited { get; }
+    void Kill();
+}
+
 /// <summary>ENC-01: runs ffmpeg and ffprobe (FFMPEG_PATH / FFPROBE_PATH, else from PATH). Virtual so tests can stand in for it.</summary>
 public class Ffmpeg(IConfiguration config)
 {
@@ -81,6 +88,25 @@ public class Ffmpeg(IConfiguration config)
             audio.ValueKind == System.Text.Json.JsonValueKind.Object ? Prop(audio, "codec_name") : null);
     }
 
+    /// <summary>WATCH-02: a video file's length and streams.</summary>
+    public virtual async Task<Watch.MediaProbe> Probe(string path, CancellationToken ct)
+    {
+        var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-show_entries",
+            "format=duration:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order:stream_disposition=default,attached_pic", "-of", "json", $"file:{path}"], ct);
+        return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
+    }
+
+    public static Watch.MediaProbe ParseProbe(string json)
+    {
+        var root = System.Text.Json.JsonDocument.Parse(json).RootElement;
+        static string? Text(System.Text.Json.JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ToString() : null;
+        static bool Flag(System.Text.Json.JsonElement e, string name) => e.TryGetProperty("disposition", out var d) && Text(d, name) == "1";
+        var duration = root.TryGetProperty("format", out var f) && double.TryParse(Text(f, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : 0;
+        return new(duration, root.TryGetProperty("streams", out var streams) ? [.. streams.EnumerateArray().Select(e => new Watch.MediaStream(
+            e.GetProperty("index").GetInt32(), Text(e, "codec_type") ?? "", Text(e, "codec_name") ?? "", Text(e, "pix_fmt"), Text(e, "color_transfer"), Text(e, "field_order"),
+            Flag(e, "default"), Flag(e, "attached_pic")))] : []);
+    }
+
     /// <summary>ENC-10: the file's length, for the progress bar; null when ffprobe can't tell.</summary>
     public virtual async Task<TimeSpan?> Duration(string path, CancellationToken ct)
     {
@@ -103,6 +129,42 @@ public class Ffmpeg(IConfiguration config)
             ? await Run(FfmpegExe, args, ct)
             : await Run(FfmpegExe, ["-progress", "pipe:1", "-nostats", .. args], ct, line => { if (Progress(line) is { } t) progress(t); });
         if (code != 0) throw new EncodeException($"ffmpeg failed: {LastLine(error)}");
+    }
+
+    /// <summary>WATCH-11: starts ffmpeg without waiting for it.</summary>
+    public virtual IFfmpegRun Start(IReadOnlyList<string> args) => new FfmpegRun(FfmpegExe, args);
+
+    private sealed class FfmpegRun : IFfmpegRun
+    {
+        private readonly Process _process;
+        public Task<(int Code, string Error)> Exited { get; }
+
+        public FfmpegRun(string exe, IReadOnlyList<string> args)
+        {
+            var start = new ProcessStartInfo(exe) { RedirectStandardError = true, UseShellExecute = false };
+            foreach (var a in args) start.ArgumentList.Add(a);
+            _process = Process.Start(start) ?? throw new Win32Exception($"Can't start {exe}.");
+            Exited = Wait();
+        }
+
+        private async Task<(int, string)> Wait()
+        {
+            var last = "no details"; // a damaged file can give an error per frame: only the last is kept
+            while (await _process.StandardError.ReadLineAsync() is { } line)
+                if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
+            await _process.WaitForExitAsync();
+            return (_process.ExitCode, last);
+        }
+
+        public void Kill()
+        {
+            try
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(2000); // it writes nothing more after this
+            }
+            catch (Exception e) when (e is InvalidOperationException or Win32Exception) { /* already gone */ }
+        }
     }
 
     /// <summary>The time encoded so far, from one line of ffmpeg's <c>-progress</c> output (<c>out_time_us=…</c>).</summary>

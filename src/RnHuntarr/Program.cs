@@ -70,6 +70,7 @@ builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Engine.Scheduler>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.HandBrake>();
+builder.Services.AddSingleton<RnHuntarr.Watch.WatchSessions>(); // WATCH-13
 builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeWatcher>();
@@ -99,6 +100,7 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 
 var app = builder.Build();
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
+app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(); // WATCH-12: empties its temporary folder
 
 using (var scope = app.Services.CreateScope())
 {
@@ -140,6 +142,7 @@ app.MapProwlarrEndpoints();
 app.MapEncodingEndpoints();
 app.MapVideoEndpoints();
 RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
+RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);
 app.MapPages();
 
 app.Run();

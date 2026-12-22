@@ -160,6 +160,7 @@ public static class Auth
     {
         var h = ctx.Response.Headers;
         h.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; "
+            + "media-src 'self' blob:; " // WATCH-10: hls.js feeds <video> through a blob URL
             + "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
         h.XContentTypeOptions = "nosniff";
         h.XFrameOptions = "DENY";
