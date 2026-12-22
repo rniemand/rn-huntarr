@@ -51,7 +51,8 @@
 
   const pages: [string, string, string, string][] = [ // path, name, icon, other words for it
     ['/', 'Home', home, 'dashboard queue'], ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
-    ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'], ['/encoder', 'Encoder', encoder, 'encoding compress'],
+    ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'],
+    ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/encoder', 'Encoder', encoder, 'encoding compress'],
     ['/history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
     ['/settings', 'Settings', settings, 'options preferences'], ['/performance', 'Performance', settings, 'cpu memory load'],
     ['/apps/sonarr', 'Sonarr settings', tv, 'instances app'], ['/apps/radarr', 'Radarr settings', film, 'instances app'], ['/apps/lidarr', 'Lidarr settings', music, 'instances app'],

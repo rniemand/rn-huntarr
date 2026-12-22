@@ -3,7 +3,6 @@
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
   import { date } from '../lib/library';
-  import { skippedArtists, skippedAlbums, loadSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import { dislike, undislike } from '../lib/likes.svelte';
   import { matches } from '../lib/library';
   import * as icons from '../lib/icons';
@@ -20,11 +19,6 @@
   let error = $state('');
 
   get<Song[]>('/api/dislikes').then((s) => (songs = s)).catch((e) => (error = message(e)));
-
-  // SKIP-01/02: the artists and albums skipped, listed under the songs
-  loadSkipped();
-  const artists = $derived(Object.values(skippedArtists).sort((a, b) => a.artist.localeCompare(b.artist)));
-  const albums = $derived(Object.values(skippedAlbums).sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album)));
 
   async function remove(song: Song) {
     try {
@@ -100,53 +94,6 @@
     </table>
   </div>
   <SongPager {paged} />
-{/if}
-
-<h2>Skipped artists</h2>
-{#if artists.length}
-  <p class="muted small">Never picked by Shuffle or continuous play. You can still play and queue them yourself.</p>
-  <div class="card table-wrap">
-    <table>
-      <thead><tr><th>Artist</th><th>Skipped</th><th aria-label="Actions"></th></tr></thead>
-      <tbody>
-        {#each artists as a (`${a.instance_id}:${a.artist_id}`)}
-          <tr>
-            <td><a href={`/lidarr/${a.instance_id}/${a.artist_id}`}>{a.artist || 'Artist'}</a></td>
-            <td class="muted">{date(a.skipped_at)}</td>
-            <td class="row-actions">
-              <IconButton plain icon={icons.clear} text="Remove" label={`Stop skipping ${a.artist}`} onclick={() => toggleArtist(a.instance_id, a.artist_id, a.artist)} />
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-{:else}
-  <p class="muted">No skipped artists. Use “Skip this artist in shuffle” in the player's ⋮ menu, or the button on an artist's page.</p>
-{/if}
-
-<h2>Skipped albums</h2>
-{#if albums.length}
-  <p class="muted small">Never picked by Shuffle or continuous play. You can still play and queue them yourself.</p>
-  <div class="card table-wrap">
-    <table>
-      <thead><tr><th>Album</th><th>Artist</th><th>Skipped</th><th aria-label="Actions"></th></tr></thead>
-      <tbody>
-        {#each albums as a (`${a.instance_id}:${a.album_id}`)}
-          <tr>
-            <td><a href={`/lidarr/${a.instance_id}/${a.artist_id}/${a.album_id}`}>{a.album || 'Album'}</a></td>
-            <td><a href={`/lidarr/${a.instance_id}/${a.artist_id}`}>{a.artist}</a></td>
-            <td class="muted">{date(a.skipped_at)}</td>
-            <td class="row-actions">
-              <IconButton plain icon={icons.clear} text="Remove" label={`Stop skipping ${a.album}`} onclick={() => toggleAlbum(a.instance_id, a.album_id, a.album, a.artist_id, a.artist)} />
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-{:else}
-  <p class="muted">No skipped albums. Use “Skip this album in shuffle” in the player's ⋮ menu, or the button on an album's page.</p>
 {/if}
 
 <style>

@@ -8,17 +8,20 @@ export interface SkippedArtist { instance_id: string; artist_id: number; artist:
 export interface SkippedAlbum extends SkippedArtist { album_id: number; album: string }
 export const skippedArtists = $state<Record<string, SkippedArtist>>({});
 export const skippedAlbums = $state<Record<string, SkippedAlbum>>({});
-let loaded: Promise<void> | null = null;
+let loaded: Promise<string> | null = null;
 const key = (instanceId: string, itemId: number) => `${instanceId}:${itemId}`;
 
+/** Resolves to '', or to what went wrong. */
 export function loadSkipped() {
   loaded ??= Promise.all([get<SkippedArtist[]>('/api/skipped-artists'), get<SkippedAlbum[]>('/api/skipped-albums')])
     .then(([artists, albums]) => {
       artists.forEach((a) => (skippedArtists[key(a.instance_id, a.artist_id)] = a));
       albums.forEach((a) => (skippedAlbums[key(a.instance_id, a.album_id)] = a));
+      return '';
     })
-    .catch(() => {
+    .catch((e) => {
       loaded = null; // try again next time
+      return message(e);
     });
   return loaded;
 }

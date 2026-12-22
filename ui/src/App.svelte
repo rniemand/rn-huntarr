@@ -172,7 +172,7 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       {@render page(lazy.User)}
-    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
+    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || route.path === '/skipped-artists' || route.path === '/skipped-albums' || /^\/queues(\/\d+)?$/.test(route.path)}
       {@render page(lazy.MySongs, { path: route.path })}
     {:else if route.path === '/media'}
       {@render page(lazy.MediaHome)}

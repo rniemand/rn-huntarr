@@ -10,12 +10,13 @@
   import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
   import DislikedSongs from './DislikedSongs.svelte';
+  import Skipped from './Skipped.svelte';
   import RatedSongs from './RatedSongs.svelte';
   import RecentSongs from './RecentSongs.svelte';
   import PlaylistView from '../components/PlaylistView.svelte';
 
-  // LIKE-04 / QUEUE-02: My Songs: a side panel of Liked songs, Disliked songs (always first, fixed) and the playlists, and the
-  // one picked in the main panel. The pick is the path (/liked, /disliked, /queues/{id}); /queues alone saves the current queue.
+  // LIKE-04 / QUEUE-02: My Songs: a side panel of the fixed lists (Liked songs to Skipped albums, always first) and the playlists, and the
+  // one picked in the main panel. The pick is the path (/liked, /skipped-artists, /queues/{id}…); /queues alone saves the current queue.
   let { path }: { path: string } = $props();
   const playlistId = $derived(Number(path.match(/^\/queues\/(\d+)$/)?.[1] ?? 0));
 
@@ -116,6 +117,12 @@
       <li class:on={path === '/disliked'}>
         <a href="/disliked"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.dislike}")`}></span>Disliked songs</a>
       </li>
+      <li class:on={path === '/skipped-artists'}>
+        <a href="/skipped-artists"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.skipArtist}")`}></span>Skipped artists</a>
+      </li>
+      <li class:on={path === '/skipped-albums'}>
+        <a href="/skipped-albums"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.skipAlbum}")`}></span>Skipped albums</a>
+      </li>
       {#each playlists.list ?? [] as p (p.id)}
         <li class:on={p.id === playlistId} class:over={over === p.id}
           ondragover={(e) => { if (takes(e)) { e.preventDefault(); over = p.id; } }}
@@ -153,6 +160,12 @@
     {:else if path === '/disliked'}
       <h2>Disliked songs</h2>
       <DislikedSongs />
+    {:else if path === '/skipped-artists'}
+      <h2>Skipped artists</h2>
+      <Skipped kind="artists" />
+    {:else if path === '/skipped-albums'}
+      <h2>Skipped albums</h2>
+      <Skipped kind="albums" />
     {:else if playlistId}
       {#key playlistId}<PlaylistView id={playlistId} onchange={loadPlaylists} />{/key}
     {:else}
@@ -191,7 +204,7 @@
   .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
-  li:nth-child(4) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  li:nth-child(6) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
   li.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   li.over { box-shadow: inset 0 0 0 2px var(--accent); }
   li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; color: var(--text); text-decoration: none; }
