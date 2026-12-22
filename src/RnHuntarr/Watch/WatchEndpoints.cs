@@ -85,11 +85,14 @@ public static class WatchEndpoints
                     }
                     if (!direct && (probe.Video is null || probe.Duration <= 0))
                         return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
+                    // WATCH-22: the picture as it is, when the file says where its key frames are
+                    var cuts = !direct && !body.Convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? []) && MatroskaIndex.KeyFrames(path) is { } keys
+                        ? WatchPlan.Cuts(keys, original) : null;
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    return sessions.Add(play, probe, direct, subtitles, burn) is not { } session
+                    return sessions.Add(play, probe, direct, subtitles, burn, cuts) is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
-                        : Results.Ok(new WatchOut(session, direct ? "direct" : "converted", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
+                        : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, [.. subtitles.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))],
                             WatchAudio.Of(original), track));
                 }

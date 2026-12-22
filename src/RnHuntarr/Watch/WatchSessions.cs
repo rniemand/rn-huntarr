@@ -39,8 +39,15 @@ public sealed class WatchSessions : IDisposable
         Remove(_root); // WATCH-12: left by a crash
     }
 
-    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, DateTimeOffset now)
+    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, double[]? cuts, DateTimeOffset now)
     {
+        /// <summary>WATCH-22: where the segments start when the picture is kept as it is; null: converted, a segment every 4 s.</summary>
+        public readonly double[]? Cuts = cuts;
+        public int Count => Cuts?.Length ?? WatchPlan.Segments(Probe.Duration);
+        // repackaging is quick to start again, and a film's own picture can be big
+        public int MaxAhead => Cuts is null ? WatchPlan.MaxAhead : 12;
+        public int MinAhead => Cuts is null ? WatchPlan.MinAhead : 5;
+        public int KeepBehind => Cuts is null ? WatchPlan.KeepBehind : 4;
         public readonly IReadOnlyList<WatchSubtitle> Subtitles = subtitles;
         public readonly int? Burn = burn;
         public readonly CancellationTokenSource Gone = new(); // the stream ended
@@ -55,12 +62,13 @@ public sealed class WatchSessions : IDisposable
         public int Runs, Head = -1, Wanted; // Head: the last whole segment of the current folder, whose segments follow one another
         public int Kept; // the first segment that isn't deleted
         public bool Finished, Ended;
+        public bool Misplaced; // WATCH-22: ffmpeg didn't cut where the file's index said
         public string RunFolder => System.IO.Path.Combine(Folder!, Runs.ToString(CultureInfo.InvariantCulture));
         public string File(int n) => System.IO.Path.Combine(RunFolder, $"{n}.ts");
     }
 
     /// <summary>Starts a stream; null when <see cref="MaxConverting"/> others are converting. Nothing is converted until a segment is asked for.</summary>
-    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null)
+    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null, double[]? cuts = null)
     {
         var id = Guid.NewGuid();
         lock (_adding)
@@ -72,7 +80,7 @@ public sealed class WatchSessions : IDisposable
                 if (now - converting[0].Value.Used < MayReplace) return null;
                 End(converting[0].Key);
             }
-            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, now);
+            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, now);
         }
         _ = Tend(id);
         return id;
@@ -84,7 +92,7 @@ public sealed class WatchSessions : IDisposable
     /// <summary>WATCH-02: the file of a direct stream.</summary>
     public string? DirectFile(Guid id) => Use(id) is { Folder: null } s ? s.Path : null;
 
-    public string? Playlist(Guid id) => Use(id) is { Folder: not null } s ? WatchPlan.Playlist(s.Probe.Duration) : null;
+    public string? Playlist(Guid id) => Use(id) is { Folder: not null } s ? WatchPlan.Playlist(s.Probe.Duration, s.Cuts) : null;
 
     private Stream? Use(Guid id)
     {
@@ -133,8 +141,8 @@ public sealed class WatchSessions : IDisposable
     /// <summary>WATCH-11: segment <paramref name="n"/>, made now if it has to be.</summary>
     public async Task<(SegmentState State, string? PathOrError)> Segment(Guid id, int n, CancellationToken ct)
     {
-        if (Use(id) is not { Folder: not null } s || n < 0 || n >= WatchPlan.Segments(s.Probe.Duration)) return (SegmentState.Unknown, null);
-        var encoder = await _encoder.Value.WaitAsync(ct);
+        if (Use(id) is not { Folder: not null } s || n < 0 || n >= s.Count) return (SegmentState.Unknown, null);
+        var encoder = s.Cuts is null ? await _encoder.Value.WaitAsync(ct) : null;
         int run;
         lock (s.Gate)
         {
@@ -147,7 +155,7 @@ public sealed class WatchSessions : IDisposable
             if (!made && s.Finished && n > s.Head) return (SegmentState.PastEnd, null);
             if (made)
             {
-                if (s.Run is null && !s.Finished && s.Head - n < WatchPlan.MinAhead) Start(s, s.Head + 1);
+                if (s.Run is null && !s.Finished && s.Head - n < s.MinAhead) Start(s, s.Head + 1);
                 return (SegmentState.Ready, s.File(n));
             }
             if (s.Run is null || n < s.Kept || n > s.Head + WatchPlan.WaitWithin) Start(s, n);
@@ -174,7 +182,29 @@ public sealed class WatchSessions : IDisposable
     /// <summary>Notes how far ffmpeg got: segments appear whole, one after another. Started past the picture's end it writes an empty one.</summary>
     private static void Advance(Stream s)
     {
+        if (s.Cuts is { } cuts)
+        {
+            foreach (var (n, end) in Listed(Path.Combine(s.RunFolder, WatchPlan.KeepList)))
+            {
+                if (n != s.Head + 1 || s.Misplaced) continue;
+                if (n + 1 < cuts.Length && Math.Abs(end - 1 - cuts[n + 1]) > 0.5) s.Misplaced = true; // later segments would be at the wrong place
+                else s.Head++;
+            }
+            return;
+        }
         while (new FileInfo(s.File(s.Head + 1)) is { Exists: true, Length: > 0 }) s.Head++;
+    }
+
+    /// <summary>WATCH-22: the whole segments ffmpeg lists, "5.ts,21.85,25.98", and when each ends.</summary>
+    private static List<(int Number, double End)> Listed(string list)
+    {
+        try
+        {
+            using var file = new StreamReader(new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return [.. file.ReadToEnd().Split('\n')[..^1].Select(l => l.TrimEnd('\r').Split(',')).Where(p => p.Length == 3)
+                .Select(p => (int.Parse(Path.GetFileNameWithoutExtension(p[0]), CultureInfo.InvariantCulture), double.Parse(p[2], CultureInfo.InvariantCulture)))];
+        }
+        catch (IOException) { return []; } // not there yet
     }
 
     /// <summary>WATCH-14: the first GPU encoder that passes a test, else the CPU. Looked for once: a GPU doesn't come or go while we run.</summary>
@@ -216,6 +246,11 @@ public sealed class WatchSessions : IDisposable
     {
         var ended = s.Run?.Exited is { IsCompleted: true } exited ? exited.GetAwaiter().GetResult() : ((int Code, string Error)?)null; // before Advance: its last segments count
         Advance(s);
+        if (s.Misplaced)
+        {
+            _log.LogWarning("{File} can't be played with its own picture: its index doesn't match its key frames.", Path.GetFileName(s.Path));
+            return "This video's index is wrong.";
+        }
         if (ended is not { } e) return null;
         s.Run = null;
         if (e.Code == 0)
@@ -238,7 +273,8 @@ public sealed class WatchSessions : IDisposable
             (s.Head, s.Kept, s.Finished) = (n - 1, n, false);
         }
         Directory.CreateDirectory(s.RunFolder);
-        s.Run = _ffmpeg.Start(WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!));
+        s.Run = _ffmpeg.Start(s.Cuts is { } cuts ? WatchPlan.KeepArguments(s.Path, s.Probe, n, s.RunFolder, cuts)
+            : WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!));
     }
 
     /// <summary>Looks after a stream each second: holds ffmpeg when it is far ahead, deletes what was watched, and ends the stream when it's left alone.</summary>
@@ -255,12 +291,12 @@ public sealed class WatchSessions : IDisposable
                 else
                 {
                     if (s.Run is null || !s.Run.Exited.IsCompleted) Advance(s); // an ended one is settled by the request that needs it
-                    if (s.Run is not null && !s.Run.Exited.IsCompleted && s.Head - s.Wanted >= WatchPlan.MaxAhead)
+                    if (s.Run is not null && !s.Run.Exited.IsCompleted && s.Head - s.Wanted >= s.MaxAhead)
                     {
                         s.Run.Kill();
                         s.Run = null;
                     }
-                    for (; s.Kept < s.Wanted - WatchPlan.KeepBehind && s.Kept <= s.Head; s.Kept++)
+                    for (; s.Kept < s.Wanted - s.KeepBehind && s.Kept <= s.Head; s.Kept++)
                         try { File.Delete(s.File(s.Kept)); }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // being sent: it goes with the stream
                 }

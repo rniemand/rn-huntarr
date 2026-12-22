@@ -22,7 +22,7 @@ public sealed class WatchTests : IAsyncLifetime
     private sealed class FakeRun(IReadOnlyList<string> args) : IFfmpegRun
     {
         private readonly TaskCompletionSource<(int, string)> _exit = new();
-        public int First { get; } = int.Parse(args[args.ToList().IndexOf("-start_number") + 1]);
+        public int First { get; } = int.Parse(args[args.ToList().FindIndex(a => a is "-start_number" or "-segment_start_number") + 1]);
         public string Folder { get; } = Path.GetDirectoryName(args[^1])!;
         public string Input { get; } = args[args.ToList().IndexOf("-i") + 1];
         public string Encoder { get; } = args[args.ToList().IndexOf("-c:v") + 1];
@@ -30,6 +30,12 @@ public sealed class WatchTests : IAsyncLifetime
         public Task<(int Code, string Error)> Exited => _exit.Task;
         public void Kill() => Killed = true;
         public void Make(int from, int to) { for (var n = from; n <= to; n++) File.WriteAllText(Path.Combine(Folder, $"{n}.ts"), $"segment {n}"); }
+        /// <summary>WATCH-22: segments of a kept picture, and the list ffmpeg makes of the whole ones.</summary>
+        public void Keep(int from, params double[] ends)
+        {
+            Make(from, from + ends.Length); // the last isn't whole yet
+            File.AppendAllLines(Path.Combine(Folder, "list.csv"), ends.Select((end, i) => FormattableString.Invariant($"{from + i}.ts,0.000000,{end:0.000000}")));
+        }
         public void Exit(int code, string error = "") => _exit.TrySetResult((code, error));
     }
 
@@ -129,6 +135,82 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.StartsWith("yadif,scale=", filters);
         Assert.Contains("tonemap", filters);
         Assert.DoesNotContain("-c:a", a); // no sound at all
+    }
+
+    /// <summary>A Matroska element; sizes always in 8 bytes.</summary>
+    private static byte[] Mkv(string id, params byte[][] parts)
+    {
+        var body = parts.SelectMany(p => p).ToArray();
+        var size = BitConverter.GetBytes((ulong)body.Length).Reverse().ToArray();
+        size[0] = 1;
+        return [.. Convert.FromHexString(id), .. size, .. body];
+    }
+
+    [Theory] // WATCH-22
+    [InlineData(false), InlineData(true)]
+    public void Key_frames_come_from_the_files_index_at_its_start_or_end(bool atEnd)
+    {
+        static byte[] N(int n) => [(byte)(n >> 8), (byte)n];
+        byte[] Point(int time, int track) => Mkv("BB", Mkv("B3", N(time)), Mkv("B7", Mkv("F7", N(track))));
+        var info = Mkv("1549A966", Mkv("2AD7B1", [0x1E, 0x84, 0x80])); // 2 ms
+        var tracks = Mkv("1654AE6B", Mkv("AE", Mkv("D7", N(1)), Mkv("83", [2])), Mkv("AE", Mkv("D7", N(2)), Mkv("83", [1])));
+        var cues = Mkv("1C53BB6B", Point(0, 2), Point(2500, 2), Point(2600, 1), Point(5000, 2)); // 1 is the sound
+        var film = Mkv("1F43B675", new byte[5000]);
+        byte[] Head(int place) => Mkv("114D9B74", Mkv("4DBB", Mkv("53AB", Convert.FromHexString("1C53BB6B")), Mkv("53AC", N(place))));
+        var place = Head(0).Length + info.Length + tracks.Length + film.Length;
+        byte[] file = [.. Mkv("1A45DFA3", new byte[20]), .. Mkv("18538067", atEnd ? [Head(place), info, tracks, film, cues] : [info, tracks, cues, film])];
+        Assert.Equal([0.0, 5.0, 10.0], MatroskaIndex.KeyFrames(new MemoryStream(file))!);
+
+        // damaged, cut short, or something else altogether: no answer, and no exception from the file version
+        var path = Path.Combine(_dir, "x.mkv");
+        foreach (var bad in new[] { [], file[..^10], "not a film at all"u8.ToArray(), Mkv("1A45DFA3", new byte[5]), [.. file[..40], .. new byte[200]] })
+        {
+            File.WriteAllBytes(path, bad);
+            if (bad.Length == file.Length - 10 && !atEnd) continue; // only the film is cut
+            Assert.Null(MatroskaIndex.KeyFrames(path));
+        }
+        Assert.Null(MatroskaIndex.KeyFrames(Path.Combine(_dir, "gone.mkv")));
+    }
+
+    [Fact] // WATCH-22
+    public void A_picture_is_kept_when_browsers_show_it_right_and_it_can_be_cut()
+    {
+        MediaProbe Of(MediaStream video, double duration = 30) => new(duration, [video]);
+        var fine = new MediaStream(0, "video", "h264", "yuv420p", FieldOrder: "progressive", Width: 1920, Height: 1080, PixelShape: "1:1");
+        Assert.True(WatchPlan.KeepsPicture("/a.MKV", Of(fine), ["h264"]));
+        Assert.False(WatchPlan.KeepsPicture("/a.ts", Of(fine), ["h264"]));
+        Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(fine), ["vp9"]));
+        foreach (var other in new[] { fine with { Codec = "hevc" }, fine with { PixelFormat = "yuv420p10le" }, fine with { FieldOrder = "tt" }, fine with { PixelShape = "16:15" }, fine with { Width = 3840 } })
+            Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(other), ["h264"]));
+
+        Assert.Equal([0, 5, 9, 20], WatchPlan.Cuts([0, 5, 6, 9, 20, 29.5], Of(fine))!); // not 1 s after another, nor just before the end
+        Assert.Equal([0, 5], WatchPlan.Cuts([0.5, 5.5], Of(fine, 20) with { Start = 0.5 })!);
+        Assert.Null(WatchPlan.Cuts([0, 5], Of(fine))); // 25 s without one
+        Assert.Contains("#EXTINF:11.000,\n2.ts\n#EXTINF:10.000,\n3.ts\n#EXT-X-ENDLIST", WatchPlan.Playlist(30, [0, 5, 9, 20]));
+        Assert.Contains("#EXT-X-TARGETDURATION:11\n", WatchPlan.Playlist(30, [0, 5, 9, 20]));
+        var text = string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(fine), 1, "/tmp/x", [0, 5, 9, 20]));
+        Assert.Contains("-ss 4.998 -i file:/a.mkv -copypriorss 0 -output_ts_offset 5.998 -map 0:0 -c:v copy", text);
+        Assert.Contains("-segment_times 4.002,15.002 -segment_start_number 1", text);
+    }
+
+    [Fact] // WATCH-22
+    public async Task A_kept_pictures_segments_are_sent_once_whole_and_checked_against_the_index()
+    {
+        var id = _sessions.Add("/tv/x.mkv", Film("ac3", duration: 100), direct: false, cuts: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90])!.Value;
+        var waiting = Ask(id, 2);
+        _ffmpeg.Runs[0].Make(2, 2); // still being written
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(0, _ffmpeg.Tests); // no encoder is looked for
+        _ffmpeg.Runs[0].Keep(2, 31.0, 41.04);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal("segment 2", File.ReadAllText((await waiting).PathOrError!));
+        Assert.Equal(SegmentState.Unknown, (await Ask(id, 10)).State);
+
+        waiting = Ask(id, 4);
+        _ffmpeg.Runs[0].Keep(4, 57.0); // the index said 50
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Failed, (await waiting).State);
     }
 
     [Fact] // WATCH-21

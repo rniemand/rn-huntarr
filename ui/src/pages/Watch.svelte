@@ -116,11 +116,11 @@
         if (burned) return void open(); // the same again, with it in the picture
       }
       if (saved === null) saved = place = resumed = fromStart ? 0 : started.position;
-      if (started.mode === 'converted' && lib.default.isSupported()) {
+      if (started.mode !== 'direct' && lib.default.isSupported()) {
         const Lib = lib.default;
         hls = new Lib({
           enableWorker: false, // the CSP has no blob: scripts
-          startPosition: place, maxBufferLength: 30, backBufferLength: 60,
+          startPosition: place, maxBufferLength: 30, backBufferLength: started.mode === 'repackaged' ? 20 : 60, // a film's own picture can be big
           fragLoadPolicy: { default: { maxTimeToFirstByteMs: 40_000, maxLoadTimeMs: 60_000, // the server waits up to 30 s for ffmpeg
             timeoutRetry: { maxNumRetry: 1, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: 1000, maxRetryDelayMs: 1000 } } },
         });
@@ -128,6 +128,7 @@
         current.on(Lib.Events.ERROR, (_, data) => {
           if (!data.fatal || current !== hls) return;
           if (data.type === Lib.ErrorTypes.NETWORK_ERROR) void failed(data.frag?.url ?? started.url, () => current.trigger(Lib.Events.BUFFER_EOS, { type: null }));
+          else if (started.mode === 'repackaged') { convert = true; void open(); } // WATCH-22
           else fail(data.error?.message ?? data.details);
         });
         current.loadSource(started.url);
@@ -150,11 +151,11 @@
   /** The browser couldn't go on with `url`: a stream that ended starts again, a file it can't play is converted, the rest is said. */
   async function failed(url: string, ended: () => void) {
     const mine = attempt;
-    const direct = stream?.mode === 'direct';
+    const mode = stream?.mode;
     const { status, error: why } = await whyNot(url);
     if (closed || mine !== attempt) return;
     if (status === 410) ended(); // the file says it is longer than it is
-    else if (status === 200 && direct) { convert = true; void open(); }
+    else if ((status === 200 && mode === 'direct') || (status === 500 && mode === 'repackaged')) { convert = true; void open(); }
     else if ((status === 404 || status === 200) && renewals++ < 2) void open(); // WATCH-13; or it was only late
     else fail(status === 200 ? "This browser couldn't play the video." : why);
   }
@@ -222,7 +223,7 @@
     <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
   {/if}
   {#if video}
-    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error}
+    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
       next={shown.next && named(shown.next)} onnext={goNext} onclose={close}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}

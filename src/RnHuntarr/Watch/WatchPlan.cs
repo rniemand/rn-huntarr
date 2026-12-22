@@ -7,13 +7,16 @@ namespace RnHuntarr.Watch;
 
 /// <summary>One stream of a video file, as ffprobe reports it.</summary>
 public sealed record MediaStream(int Index, string Type, string Codec, string? PixelFormat = null, string? Transfer = null, string? FieldOrder = null,
-    bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false);
+    bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false,
+    string? PixelShape = null);
 
 /// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
 public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
 {
     /// <summary>The film itself, not a cover picture.</summary>
     public MediaStream? Video => Streams.FirstOrDefault(s => s.Type == "video" && !s.Picture);
+    /// <summary>The time the file's own clock starts at; ffmpeg counts from there.</summary>
+    public double Start { get; init; }
     /// <summary>WATCH-21: the sound track chosen; null: the default one.</summary>
     public int? Track { get; init; }
     public MediaStream? Audio => Streams.FirstOrDefault(s => s.Type == "audio" && s.Index == Track) ?? DefaultAudio;
@@ -67,18 +70,56 @@ public static class WatchPlan
         && (v.Codec != "h264" || v.PixelFormat is "yuv420p" or "yuvj420p") // browsers don't decode 10-bit or 4:4:4 H.264
         && (probe.Audio is not { } a || (audio.Contains(a.Codec) && a == probe.DefaultAudio));
 
+    /// <summary>WATCH-22: whether the picture can go to the browser as it is, in segments: only the sound is converted. Interlaced video and
+    /// pixels that aren't square are left to ffmpeg, as browsers get those wrong.</summary>
+    public static bool KeepsPicture(string path, MediaProbe probe, IReadOnlyCollection<string> video) =>
+        Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase) && video.Contains("h264")
+        && probe.Video is { Codec: "h264", PixelFormat: "yuv420p", FieldOrder: null or "progressive" or "unknown", PixelShape: null or "1:1" or "0:1", Width: <= 1920, Height: <= 1088,
+            Transfer: not ("smpte2084" or "arib-std-b67") };
+
+    /// <summary>WATCH-22: where the segments start: at key frames, at least <see cref="SegmentSeconds"/> apart. Null: they are too far apart to seek well.</summary>
+    public static double[]? Cuts(IReadOnlyList<double> keyFrames, MediaProbe probe)
+    {
+        List<double> cuts = [0];
+        foreach (var at in keyFrames.Select(k => k - probe.Start))
+            if (at - cuts[^1] >= SegmentSeconds - 0.02 && probe.Duration - at >= 1) cuts.Add(at);
+        return cuts.Append(probe.Duration).Zip(cuts.Skip(1).Append(probe.Duration), (from, to) => to - from).Max() <= MaxSegment ? [.. cuts] : null;
+    }
+    private const double MaxSegment = 20;
+
+    /// <summary>WATCH-22: ffmpeg's arguments to repackage from segment <paramref name="first"/> to the end. It lists each segment once it is whole.</summary>
+    public static List<string> KeepArguments(string path, MediaProbe probe, int first, string folder, double[] cuts)
+    {
+        static string Text(double seconds) => seconds.ToString("0.###", CultureInfo.InvariantCulture);
+        // from just before the key frame, and nothing from before that: seeking alone may land on the one before
+        var start = Math.Max(0, cuts[first] - 0.002);
+        List<string> args = ["-v", "error", "-nostdin", "-y", "-ss", Text(start), "-i", $"file:{path}", "-copypriorss", "0", "-output_ts_offset", Text(start + 1),
+            // copytb: the file's own clock; ffmpeg would round to whole frames, and miss a cut. The decoder's settings go with every key frame, so the browser can start at each
+            "-map", $"0:{probe.Video!.Index}", "-c:v", "copy", "-copytb", "1", "-bsf:v", "h264_mp4toannexb,dump_extra=freq=keyframe"];
+        if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
+        args.AddRange(["-f", "segment", "-segment_format", "mpegts", "-segment_time_delta", "0.05"]);
+        // counted from this run's start; without any, ffmpeg would cut every 2 s
+        args.AddRange(["-segment_times", first + 1 < cuts.Length ? string.Join(',', cuts.Skip(first + 1).Select(c => Text(c - start))) : Text(probe.Duration + 3600)]);
+        args.AddRange(["-segment_start_number", first.ToString(CultureInfo.InvariantCulture), "-segment_list", Path.Combine(folder, KeepList), "-segment_list_type", "csv",
+            Path.Combine(folder, "%d.ts")]);
+        return args;
+    }
+    public const string KeepList = "list.csv";
+
     /// <summary>How many segments a film has. A last one under a second joins the one before: it could hold no picture.</summary>
     public static int Segments(double duration) => Math.Max(1, (int)Math.Ceiling((duration - 1) / SegmentSeconds));
 
     /// <summary>WATCH-10: the whole film's playlist, so the browser can seek to segments that don't exist yet.</summary>
-    public static string Playlist(double duration)
+    /// <param name="cuts">WATCH-22: where each starts, when that isn't every 4 s.</param>
+    public static string Playlist(double duration, double[]? cuts = null)
     {
-        var count = Segments(duration);
-        var last = Math.Max(0.1, duration - (count - 1) * SegmentSeconds);
+        var count = cuts?.Length ?? Segments(duration);
+        double Start(int n) => cuts?[n] ?? n * SegmentSeconds;
+        double Length(int n) => n < count - 1 ? Start(n + 1) - Start(n) : Math.Max(0.1, duration - Start(n));
         var text = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MEDIA-SEQUENCE:0\n")
-            .Append(CultureInfo.InvariantCulture, $"#EXT-X-TARGETDURATION:{(int)Math.Ceiling(Math.Max(SegmentSeconds, last))}\n");
+            .Append(CultureInfo.InvariantCulture, $"#EXT-X-TARGETDURATION:{(int)Math.Ceiling(Math.Max(SegmentSeconds, Enumerable.Range(0, count).Max(Length)))}\n");
         for (var n = 0; n < count; n++)
-            text.Append(CultureInfo.InvariantCulture, $"#EXTINF:{(n < count - 1 ? SegmentSeconds : last):0.000},\n{n}.ts\n");
+            text.Append(CultureInfo.InvariantCulture, $"#EXTINF:{Length(n):0.000},\n{n}.ts\n");
         return text.Append("#EXT-X-ENDLIST\n").ToString();
     }
 
