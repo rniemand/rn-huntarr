@@ -1,0 +1,199 @@
+# Media player: specification (`WATCH`), v1
+
+Status: **not started**. Branch `feature/player`. Kick-off prompt: `docs/PLAYER_PROMPT.md`. When every slice in §8 is done, §3 is
+folded into `docs/SPEC.md` as §29.
+
+## 1. Goal
+
+Watch a downloaded Sonarr episode or Radarr movie in the browser, on a computer or phone, without leaving RnHuntarr:
+
+- play and pause, and scrubbing to any point;
+- carrying on where you left off, on any device you sign in on;
+- the next episode, in a series;
+- subtitles, from inside the file or beside it;
+- files the browser can't play are converted while they play.
+
+### Not in v1
+
+| Left out | Why, or what to do instead |
+|----------|----------------------------|
+| Repackaging H.264 MKVs without re-encoding the picture | The best first follow-up: far less CPU. It needs each file's keyframe times, which means reading the whole file or parsing the MKV index. |
+| Choosing the audio track or the quality | v1 plays the default audio track in stereo, at up to 1080p. |
+| "Continue watching" on Home, a watchlist, marking things watched by hand | v1 carries on from the show and movie pages. |
+| Preview pictures while scrubbing, skip intro, picture-in-picture controls, casting | Not asked for. |
+| Styled subtitles (ASS colours, positions, karaoke) | Shown as plain text. |
+| Fetching missing subtitles from the player | The Missing Subs tab does it (SUBS-02). |
+
+## 2. What exists
+
+| Piece | Where | Use |
+|-------|-------|-----|
+| File lookup from an *arr id, path translation, "not found" help | `VideoEndpoints.File`, `GeneralSettings.LocalPath` (VENC-16), `VideoEndpoints.NotFound` | Reuse. Paths come from the *arr, never the request. |
+| Encoded copies and versions | `EncodePaths.EncodedFor`, `EncodePaths.Versions` (VENC-05/18) | Often playable as they are. |
+| ffmpeg and ffprobe | `Ffmpeg` (`Run`, virtual methods for tests); ffmpeg 6.1.1 in the image | Add the probe and the playback run here. |
+| Files with ranges | `trackfiles/{id}/stream` (PLAY-01) | Pattern for direct play. |
+| Subtitle files beside a video | `SubtitleFiles.In`, `.For`, `.Text`, `.Code` | Reuse; `For` has to return the file as well. |
+| Episodes of a show | `LibraryEndpoints.Episodes` (cached) | Next episode. |
+| Per-user rows | `TrackPlay`, `LikeEndpoints.UserId` | Pattern for progress, including the no-login modes. |
+| Music player | `ui/src/lib/player.svelte.ts`, `PlayerBar.svelte` (seek bar, keys, media session) | Follow its look and keys. Separate state: it is built around a song queue. |
+| Page routing | `ui/src/App.svelte`, `router.svelte.ts` | One new route. |
+| Content security policy | `Auth.SecurityHeaders` | Needs `media-src 'self' blob:`. |
+
+### Measured while writing this spec
+
+Synthetic clips, in the published image (0.2.154), limited to 4 threads of an i7-14700F. A NAS will be several times slower.
+
+| Playing | Speed (1x = just fast enough) |
+|---------|-------|
+| 1080p H.264, CPU | 10.5x |
+| 1080p 10-bit HEVC, CPU | 5.8x |
+| 4K HDR HEVC to 1080p SDR, CPU | 2.2x |
+| 1080p 10-bit HEVC, NVIDIA encoder | 10.9x (decoding on the CPU is the limit) |
+
+Starting at a new place in an H.264 file gave the first segment in 1.0 s (all threads). Restarted segments carried timestamps within
+0.13 s of an uninterrupted run. **Not yet proven:** that the join plays cleanly in browsers (W1 must), Intel Quick Sync, real films, and
+network shares.
+
+## 3. Requirements
+
+### Playing
+
+| ID | Requirement |
+|----|-------------|
+| WATCH-01 | A downloaded episode (season page) and movie (movie page) has a **Play** button. It opens the player at `/watch/sonarr/{instance}/{episode_id}` or `/watch/radarr/{instance}/{movie_id}`, filling the window. Closing it goes back to where you were. The address works after a reload. Opening it pauses the music player. |
+| WATCH-02 | The server picks how to play, from what the browser says it can decode. **Direct:** the first of the original and its encoded copies which is an MP4, M4V or WebM with a video and audio codec this browser plays. It is sent as it is, with ranges. **Converted:** otherwise the original, as in WATCH-10. If direct play fails in the browser, the player retries once, converted, from the same place. |
+| WATCH-03 | Controls: play/pause, back and forward 10 s, seek bar, time and length, volume and mute, subtitles, next episode (series), full screen, close. They hide after 3 s without input while playing, and never while paused, focused by keyboard or with a menu open. Keys: Space or K, ← →, F, M, C (subtitles), N (next). Everything works by touch and keyboard, with labels. On iPhone, full screen is the system player. |
+| WATCH-04 | **Scrubbing** reaches the whole length from the start, converted or not. The bar shows what is loaded and, on hover or drag, the time. A drag seeks once, on release. Seeking to an unconverted place shows a spinner until it plays. |
+| WATCH-05 | Failures are said in the player, with what to do: file not found (VENC-16's text), ffmpeg missing, the file can't be read, too many streams, the server can't keep up (nothing new for 15 s while ffmpeg runs). **Try again** starts from the same place. |
+
+### Carrying on
+
+| ID | Requirement |
+|----|-------------|
+| WATCH-06 | The place is saved per user, for each movie and episode, every 10 s while playing and on pause, seek and leaving. It belongs to the movie or episode, not the file, so an upgrade keeps it. At 90% the item is **watched** and its place is cleared. |
+| WATCH-07 | Play carries on from the saved place when that is past the first 30 s, less 5 s so you catch up, and offers **Start over** for a few seconds. A watched item starts at the beginning, and stays watched. |
+| WATCH-08 | The season and movie pages show a progress line and a Watched mark. The show page has **Continue S02E04**, for the last watched episode if unfinished, else the next one with a file; it isn't shown until something was watched. |
+| WATCH-09 | **Next episode:** the next one, by season then number, which has a file. Specials follow only specials. After a file holding several episodes it is the one after the last, and all of its episodes share progress. When an episode ends, the next starts after a 10 s countdown with **Play now** and **Cancel**. The player says when there is none. |
+
+### Converting while playing
+
+| ID | Requirement |
+|----|-------------|
+| WATCH-10 | Converted video is HLS: H.264 up to 1080p (never enlarged) in 8-bit colour, and stereo AAC. HDR is mapped to normal colours and interlaced video is deinterlaced. The playlist lists the whole film at once, in 4 s segments, so the browser knows the length and can seek anywhere. |
+| WATCH-11 | Segments are made on demand. Asking for one that isn't made, or is about to be, restarts ffmpeg there; when requests overlap the newest place wins. ffmpeg stops once it is 2 minutes ahead of the last request and starts again when 30 s remain. |
+| WATCH-12 | Disk use is bounded: segments more than 60 s behind are deleted. Files live in the system's temporary folder, which is emptied of them at start-up. |
+| WATCH-13 | A stream ends when the player closes, or after 30 minutes without a request. That kills ffmpeg and deletes its files, as does stopping RnHuntarr. A player whose stream has ended (a long pause) gets a new one at the same place, unasked. At most 3 convert at once; direct play doesn't count. |
+| WATCH-14 | A working GPU encoder is used when there is one (NVIDIA, then Intel), found by a real test encode the first time it's needed. If it fails during playback, that stream goes on with the CPU. No setting. |
+
+### Subtitles
+
+| ID | Requirement |
+|----|-------------|
+| WATCH-15 | The subtitles menu lists Off, the text tracks in the file and the subtitle files beside it, by language, with "SDH" and "Forced" where known. They are served as WebVTT, in UTF-8. They come from the original, also while an encoded copy plays. |
+| WATCH-16 | Picture subtitles (PGS, VobSub) in the file are listed too, and drawn into the video. Picking one restarts the stream, converted, at the same place. |
+| WATCH-17 | The chosen language, or Off, is remembered and used for the next thing played. With none remembered, or no such track, subtitles are off. |
+| WATCH-18 | A subtitle inside the file can take a while to read on a slow disk. Playback doesn't wait: the menu says it is loading, and a failure is said there. |
+
+### Safety
+
+| ID | Requirement |
+|----|-------------|
+| WATCH-19 | Everything needs a sign-in, as the rest of the API. No request holds a path, and ffmpeg arguments never include text from one: only a checked segment number, stream index or subtitle key. Only video files are opened (VENC-05), read-only. Inputs are passed as `file:` so a name can't be read as another protocol. |
+
+## 4. API
+
+| Call | Does |
+|------|------|
+| `POST /api/instances/{id}/watch/{item_id}` `{video: [], audio: [], convert, burn}` | Starts a stream. `video`/`audio`: codecs the browser plays. `convert`: don't try direct. `burn`: a picture subtitle's key. Returns `{session, mode, url, title, detail, duration, position, watched, subtitles: [{key, language, label, picture}], next: {item_id, code, title} \| null}`. 404, 409 or 503 with `{error}`. |
+| `GET /api/watch/{session}/file` | Direct play, with ranges. |
+| `GET /api/watch/{session}/index.m3u8`, `…/{n}.ts` | Converted. A segment waits for ffmpeg, at most 30 s, then 503. |
+| `GET /api/watch/{session}/subtitles/{key}` | One subtitle as WebVTT. |
+| `DELETE /api/watch/{session}` | Ends the stream. Sent with `fetch(…, { keepalive: true })`, since `sendBeacon` can't carry the CSRF header. |
+| `PUT /api/instances/{id}/watch/{item_id}/progress` `{position, duration}` | Saves the place, for every episode in the file. |
+| `GET /api/instances/{id}/watch?series_id=` | `[{item_id, series_id, position, duration, watched, updated_at}]` for the library pages. Without `series_id`, all of the instance's. |
+
+`item_id` is Sonarr's episode id or Radarr's movie id; the instance says which. An unknown or ended session is 404.
+
+## 5. Design
+
+### Backend: `src/RnHuntarr/Watch/`
+
+- `WatchEndpoints.cs`: §4.
+- `WatchSessions.cs`: singleton holding the streams in memory, plus the hosted service that ends idle ones. One lock per stream around
+  start, stop and restart of its ffmpeg.
+- `WatchPlan.cs`: pure functions, so they can be tested without ffmpeg: direct or converted, ffmpeg's arguments, the playlist, whether a
+  request restarts ffmpeg, the next episode.
+- `Data/WatchProgress.cs` → table `watch_progress`: `Id`, `UserId`, `InstanceId`, `ItemId`, `SeriesId` (0 for a movie), `Position`,
+  `Duration` (seconds), `Watched`, `UpdatedAt`; unique on user, instance and item. Two migrations (DB-13).
+- `Ffmpeg` gains a probe of duration, streams (codec, pixel format, colour transfer, height, field order, language, default/forced)
+  and a long-running start which returns the process.
+- `Auth.SecurityHeaders`: `media-src 'self' blob:`.
+
+### ffmpeg
+
+What was measured, with segment `N` at `T = 4N` seconds:
+
+```text
+ffmpeg -ss T -i file:<path> -output_ts_offset T -map 0:v:0 -map 0:<audio>
+  -vf <deinterlace, scale, tone map> -c:v libx264 -preset veryfast -crf 23 -maxrate 8M -bufsize 16M -pix_fmt yuv420p
+  -force_key_frames "expr:gte(t,n_forced*4)" -sc_threshold 0
+  -c:a aac -ac 2 -b:a 192k
+  -f hls -hls_time 4 -hls_list_size 0 -hls_segment_type mpegts -hls_flags temp_file
+  -start_number N -hls_segment_filename <folder>/%d.ts <folder>/ffmpeg.m3u8
+```
+
+- `temp_file` renames a segment when it is whole, so a segment that exists can be sent.
+- The playlist the browser gets is written by RnHuntarr from the duration, not ffmpeg's own.
+- HDR (transfer `smpte2084` or `arib-std-b67`):
+  `zscale=w=1920:h=-2:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p`.
+- The measured clips had B-frames and a muxer delay, which caused the offset in §2. Try `-muxdelay 0` in W1 if a join shows.
+- Picture subtitles: `-filter_complex` with `overlay` before scaling.
+- `Ffmpeg.Run` collects all output and waits for the end, so it doesn't fit a stream. Drain stderr, keeping the last lines for the error.
+
+### UI
+
+- `ui/src/pages/Watch.svelte`, outside `Layout`, as Login is, and `ui/src/lib/watch.svelte.ts` (starting a stream, progress, codec check).
+- **New dependency: `hls.js`** (1.7.5, Apache-2.0, no dependencies), light build, 120 KB gzipped, loaded with the player page only. Without it
+  Firefox can't play HLS. Set `enableWorker: false`, since the CSP forbids blob workers. Where `Hls.isSupported()` is false (iPhones before
+  iOS 17.1), give the playlist to `<video>` directly.
+- Text subtitles are `<track>` elements, so the iPhone's own player shows them too.
+- Codecs: `MediaSource.isTypeSupported` / `canPlayType` for H.264, HEVC, AV1, VP9, AAC, MP3, Opus, FLAC, AC-3 and E-AC-3.
+
+## 6. Testing
+
+- xUnit, with `Ffmpeg` stood in for, as the encoder tests do: direct or converted (10-bit H.264 isn't direct; an encoded copy wins over an
+  MKV original), arguments, playlist length and last segment, restart or wait, stop when ahead, idle end, stream limit, next episode (gaps,
+  specials, several episodes in a file, last one), progress (90%, 30 s, per user, no-login mode), WebVTT from a non-UTF-8 SRT, sign-in
+  needed on every route, unknown keys and segment numbers refused.
+- The development PC has no ffmpeg. Check playback in the Docker image built from the branch, with a throwaway config folder, made-up
+  clips and a stand-in Sonarr or Radarr. Never the real dev config.
+- In a browser, for each slice that shows: play, seek forward and back across a restart, pause, reload, close. Check that ffmpeg is
+  gone after closing and that the temporary folder is empty.
+
+## 7. Notes and risks
+
+- **CPU is the main risk.** Every MKV is re-encoded in v1, and most Sonarr and Radarr files are MKVs. 4K HDR on a small NAS without a GPU
+  will not keep up; WATCH-05 says so. Encoding the title first (VENC) gives a copy that plays directly.
+- **Playing while the encoder runs** shares the CPU. HandBrake already runs at low priority (`nice -n 10`), so the
+  player's ffmpeg, at normal priority, should win; check it in W1.
+- **Joins:** if a restarted segment glitches in a browser, W1 fixes that before anything is built on top. It is the design's one
+  unproven part.
+- **Reading a subtitle out of a file** reads the whole file: about 40 s for 4 GB at 100 MB/s. It is kept for the stream's life.
+- **A reverse proxy** may time out a segment that waits 30 s; the player retries.
+- **An upgrade while watching** replaces the file. The next restart fails, and Try again plays the new one from the same place.
+
+Add decisions and deviations here as the slices are built.
+
+## 8. Slices
+
+Each leaves the branch working. Status: `todo`, `doing`, `done`.
+
+| Slice | Delivers | IDs | Status |
+|-------|----------|-----|--------|
+| W1 | Streams: probe, direct or converted, segments on demand, limits and clean-up; Play buttons and a bare player page with the browser's own controls. Proves the joins. | WATCH-01, 02, 10–13, 19 | todo |
+| W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | todo |
+| W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | todo |
+| W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | todo |
+| W5 | Subtitles | WATCH-15–18 | todo |
+| W6 | GPU encoding | WATCH-14 | todo |
+| W7 | Phone check, README and compose notes, fold §3 into SPEC.md §29 | all | todo |
