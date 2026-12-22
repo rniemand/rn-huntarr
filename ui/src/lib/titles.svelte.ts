@@ -2,7 +2,7 @@
 // between pages and Back doesn't start from nothing.
 import { get } from './api';
 import { Cached } from './cache.svelte';
-import type { MediaHome, MediaTitles } from './media';
+import type { Files, MediaHome, MediaTitle, MediaTitles } from './media';
 
 class Kept<T> {
   data = $state.raw<T | null>(null);
@@ -13,9 +13,12 @@ class Kept<T> {
 }
 export const titles = new Kept<MediaTitles>('/api/media/titles');
 /** MEDIA-19/20: what each show's files are, by instance and show; read once the posters are there, as the first time takes a while. */
-export const showCodecs = $state<{ of: Record<string, { codecs: string[]; uhd: string | null }> }>({ of: {} });
+export const showCodecs = $state<{ of: Record<string, Files> }>({ of: {} });
 export async function loadShowCodecs() {
-  const all = await get<{ instance_id: string; id: number; codecs: string[]; uhd: string | null }[]>('/api/media/codecs');
+  const all = await get<({ instance_id: string; id: number } & Files)[]>('/api/media/codecs');
   showCodecs.of = Object.fromEntries(all.map((s) => [`${s.instance_id}/${s.id}`, s]));
 }
+/** Undefined: a show whose files aren't known (yet). */
+export const filesOf = (t: MediaTitle): Files | undefined =>
+  t.kind === 'show' ? showCodecs.of[`${t.instance_id}/${t.id}`] : { codecs: t.codec ? [t.codec] : [], uhd: t.uhd };
 export const home = new Kept<MediaHome>('/api/media/home');

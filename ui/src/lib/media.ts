@@ -51,8 +51,13 @@ export function firstUp<T extends { season_number: number }>(episodes: T[], watc
   return list.find((e) => !watched(e)) ?? list[0];
 }
 
-export interface Filter { genre: string; unwatched: boolean }
-export const keep = (t: MediaTitle, f: Filter) => (!f.genre || t.genres.includes(f.genre)) && (!f.unwatched || !t.watched);
+/** MEDIA-19/20: what the badges say of a title's files. */
+export interface Files { codecs: string[]; uhd: string | null }
+/** MEDIA-21: "4K" and "HDR" are also in "4K HDR". */
+export const pictures = ['4K', 'HDR', '4K HDR'];
+export interface Filter { genre: string; unwatched: boolean; picture: string; codec: string }
+export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.unwatched || !t.watched)
+  && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec));
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Titles with the text in them, accents ignored; those that start with it first. */

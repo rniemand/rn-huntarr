@@ -9,8 +9,8 @@
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { keep, sorted, sorts } from '../../lib/media';
-  import { loadShowCodecs, titles } from '../../lib/titles.svelte';
+  import { keep, pictures, sorted, sorts } from '../../lib/media';
+  import { filesOf, loadShowCodecs, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -39,8 +39,10 @@
   const saved = untrack(() => filters[kind]);
   let genre = $state(saved?.genre ?? '');
   let unwatched = $state(saved?.unwatched ?? false);
+  let picture = $state(saved?.picture ?? ''); // MEDIA-21
+  let codec = $state(saved?.codec ?? '');
   $effect(() => {
-    filters[kind] = { genre, unwatched };
+    filters[kind] = { genre, unwatched, picture, codec };
   });
   const sortKey = untrack(() => `rn-huntarr.media-${kind}.sort`);
   const savedSort = localStorage.getItem(sortKey) ?? '';
@@ -49,11 +51,22 @@
 
   const all = $derived((data?.titles ?? []).filter((t) => (kind === 'list' ? t.listed : t.kind === kind)));
   const genres = $derived([...new Set(all.flatMap((t) => t.genres))].sort());
-  const kept = $derived(all.filter((t) => keep(t, { genre, unwatched })));
+  // MEDIA-21: only what some title has, so nothing until the shows' files are known
+  const uhds = $derived(pictures.filter((p) => all.some((t) => filesOf(t)?.uhd?.includes(p))));
+  const codecs = $derived([...new Set(all.flatMap((t) => filesOf(t)?.codecs ?? []))].sort());
+  const kept = $derived(all.filter((t) => keep(t, { genre, unwatched, picture, codec }, filesOf(t))));
   const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => Date.parse(b.listed ?? '') - Date.parse(a.listed ?? '')) : sorted(kept, sort));
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   let items = $state<HTMLElement>();
 </script>
+
+{#snippet choose(label: string, any: string, options: string[], value: string, set: (v: string) => void)}
+  <select aria-label={label} disabled={!options.length && !value} bind:value={() => value, set}>
+    <option value="">{any}</option>
+    {#each options as o (o)}<option value={o}>{o}</option>{/each}
+    {#if value && !options.includes(value)}<option {value}>{value}</option>{/if}
+  </select>
+{/snippet}
 
 <MediaHeader>
   <div class="page-head">
@@ -61,11 +74,9 @@
     <div class="title"><h1>{heading}</h1>{#if data}<span class="muted">{shown.length}</span>{/if}</div>
     <div class="tools">
       {#if all.length}
-        <select aria-label="Genre" bind:value={genre}>
-          <option value="">All genres</option>
-          {#each genres as g (g)}<option value={g}>{g}</option>{/each}
-          {#if genre && !genres.includes(genre)}<option value={genre}>{genre}</option>{/if}
-        </select>
+        {@render choose('Genre', 'All genres', genres, genre, (v) => (genre = v))}
+        {@render choose('Picture', 'Any picture', uhds, picture, (v) => (picture = v))}
+        {@render choose('Codec', 'All codecs', codecs, codec, (v) => (codec = v))}
         <select aria-label={`Sort ${noun}`} bind:value={sort}>
           <option value="">{kind === 'list' ? 'Newest on the list' : 'A–Z'}</option>
           {#each Object.entries(sorts).filter(([k]) => kind === 'list' || k !== 'title') as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
@@ -86,7 +97,7 @@
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No {noun} to play yet. They show here once {kind === 'movie' ? 'Radarr' : 'Sonarr'} has downloaded one.</p>{/if}
   {:else if !shown.length}
-    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = ''; unwatched = false; }}>Clear the filters</button></p>
+    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = ''; unwatched = false; }}>Clear the filters</button></p>
   {:else}
     <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>
       <MediaTiles titles={shown} kinds={kind === 'list'} bind:items />

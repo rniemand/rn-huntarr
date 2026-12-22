@@ -18,10 +18,18 @@ test('search ignores accents and case, and puts titles that start with the text 
   expect(search(list, '  ')).toEqual([]);
 });
 
+const any = { genre: '', unwatched: false, picture: '', codec: '' };
 test('filters by genre and unwatched together', () => {
   const list = [title('A', { genres: ['Drama'], watched: true }), title('B', { genres: ['Drama'] }), title('C')];
-  expect(names(list.filter((t) => keep(t, { genre: 'Drama', unwatched: true })))).toEqual(['B']);
-  expect(names(list.filter((t) => keep(t, { genre: '', unwatched: false })))).toEqual(['A', 'B', 'C']);
+  expect(names(list.filter((t) => keep(t, { ...any, genre: 'Drama', unwatched: true })))).toEqual(['B']);
+  expect(names(list.filter((t) => keep(t, any)))).toEqual(['A', 'B', 'C']);
+});
+
+test('filters by picture and codec, on what the files are', () => {
+  const files = { A: { codecs: ['HEVC MKV'], uhd: '4K HDR' }, B: { codecs: ['H.264 MKV', 'HEVC MKV'], uhd: 'HDR' }, C: { codecs: ['H.264 MKV'], uhd: '4K' }, D: { codecs: [], uhd: null } };
+  const kept = (f: Partial<typeof any>) => [...Object.entries(files), ['E', undefined] as const].filter(([n, of]) => keep(title(n), { ...any, ...f }, of)).map(([n]) => n).join('');
+  expect([kept({}), kept({ picture: '4K' }), kept({ picture: 'HDR' }), kept({ picture: '4K HDR' })]).toEqual(['ABCDE', 'AC', 'AB', 'A']);
+  expect([kept({ codec: 'HEVC MKV' }), kept({ codec: 'H.264 MKV', picture: '4K' })]).toEqual(['AB', 'C']);
 });
 
 test('says how long something lasts', () => {

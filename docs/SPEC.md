@@ -1007,6 +1007,7 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 
 - **MEDIA-19** (at the user's request) A badge on each poster gives the video codec and file type ("H.264 MKV"), from Radarr's and Sonarr's media info. A show has its most common one and how many others ("H.264 MKV +1"), all of them on hover; these come after the posters, as Sonarr is asked per show the first time. A movie's page and a show's episodes say it too. It describes the downloaded file, not an encoded copy.
 - **MEDIA-20** (at the user's request) A second badge on the poster, beside the codec's (below it on a small poster), says **4K**, **HDR** or **4K HDR**, from the same media info; a file that is neither has none. 4K is what Radarr and Sonarr call 2160p (larger than 2560 × 1440); HDR includes Dolby Vision. A show has the best any of its files is, so it may be only some episodes. A movie's page and a show's episodes say it too.
+- **MEDIA-21** (at the user's request) Movies, Shows and My List also filter by **picture** (4K, HDR, 4K HDR) and by **codec** ("HEVC MKV"), on what the badges say (MEDIA-19, 20), together with the other filters. 4K and HDR each include 4K HDR. A show is kept when any of its files has the codec; its picture is the best it has. Only what some title has is offered, so for shows not until their files are known.
 
 ### A title's page
 
