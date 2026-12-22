@@ -131,6 +131,29 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.DoesNotContain("-c:a", a); // no sound at all
     }
 
+    [Fact] // WATCH-21
+    public void The_sound_is_the_track_asked_for_then_the_language_then_the_files_default()
+    {
+        MediaStream Sound(int index, string? language, string? title = null, bool main = false) => new(index, "audio", "aac", Language: language, Title: title, Default: main);
+        MediaProbe File(params MediaStream[] sounds) => new(100, [new(0, "video", "h264", "yuv420p"), .. sounds]);
+        var film = File(Sound(1, "jpn", main: true), Sound(2, "eng", "Commentary by the director"), Sound(3, "eng", "English"), Sound(4, "und", "Surround 5.1"));
+        Assert.Equal(["1 ja Japanese · AAC", "2 en English · Commentary by the director", "3 en English · AAC", "4  Unknown language · Surround 5.1"],
+            WatchAudio.Of(film).Select(t => $"{t.Key} {t.Language} {t.Label}"));
+        Assert.Equal(new int?[] { 2, 3, 3, null, null }, [WatchAudio.Pick(film, 2, "ja"), WatchAudio.Pick(film, null, "en"), WatchAudio.Pick(film, 0, "en"), // 0 is the picture
+            WatchAudio.Pick(film, null, "fr"), WatchAudio.Pick(film, null, null)]);
+
+        // a browser only plays the default one
+        Assert.True(WatchPlan.Direct("a.mp4", film, ["h264"], ["aac"]));
+        Assert.True(WatchPlan.Direct("a.mp4", film with { Track = 1 }, ["h264"], ["aac"]));
+        Assert.False(WatchPlan.Direct("a.mp4", film with { Track = 3 }, ["h264"], ["aac"]));
+        Assert.Contains("-map 0:3 -c:a aac", string.Join(' ', WatchPlan.Arguments("/a.mp4", film with { Track = 3 }, 0, "/tmp/x")));
+
+        // an encoded copy numbers its tracks anew, and may lack some
+        Assert.Equal(2, WatchAudio.Same(film with { Track = 3 }, File(Sound(1, "eng", main: true), Sound(2, "eng"))));
+        Assert.Null(WatchAudio.Same(film with { Track = 3 }, File(Sound(1, "jpn", main: true))));
+        Assert.Equal(1, WatchAudio.Same(File(Sound(5, "eng")), File(Sound(1, null)))); // only one: it's that
+    }
+
     [Fact] // WATCH-16
     public void A_picture_subtitle_is_drawn_into_the_converted_video()
     {
@@ -548,6 +571,13 @@ public sealed class WatchTests : IAsyncLifetime
         Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
         File.WriteAllText(copy, "copy");
         Assert.Equal("copy", await http.GetStringAsync((string)(await Play(radarr, 5)).Body["url"]!));
+
+        // WATCH-21: another sound than the default is converted, from the original
+        using (var r = await http.PostAsJsonAsync($"/api/instances/{radarr}/watch/5", new { video = new[] { "h264" }, audio = new[] { "aac" }, audio_track = 2 }))
+        {
+            var other = (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+            Assert.Equal(("converted", 2, 2), ((string)other["mode"]!, (int)other["audio_track"]!, other["audio_tracks"]!.AsArray().Count));
+        }
 
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await Play(radarr, 6)).Status);
         Assert.Equal(HttpStatusCode.Conflict, (await Play(radarr, 7)).Status);

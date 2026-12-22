@@ -27,7 +27,7 @@ public sealed partial record WatchSubtitle(string Key, string File, int? Stream,
         return [.. found.OrderBy(t => t.Language is null).ThenBy(t => Name(t.Language), StringComparer.Ordinal)];
     }
 
-    private static string Name(string? code) => code is null ? "Unknown language" : CultureInfo.GetCultureInfo(code).EnglishName;
+    internal static string Name(string? code) => code is null ? "Unknown language" : CultureInfo.GetCultureInfo(code).EnglishName;
 
     private static string Describe(string name, bool forced, bool sdh, string? more)
     {

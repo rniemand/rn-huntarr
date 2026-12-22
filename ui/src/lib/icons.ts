@@ -11,6 +11,7 @@ export { default as details } from 'bootstrap-icons/icons/info-circle.svg?url'; 
 export { default as restart } from 'bootstrap-icons/icons/skip-start-fill.svg?url'; // MEDIA-11
 export { default as markWatched } from 'bootstrap-icons/icons/check-circle.svg?url'; // MEDIA-13
 export { default as media } from 'bootstrap-icons/icons/play-btn.svg?url'; // MEDIA-01
+export { default as audioTrack } from 'bootstrap-icons/icons/soundwave.svg?url';
 export { default as subtitles } from 'bootstrap-icons/icons/badge-cc.svg?url'; // SUBS-01
 export { default as film } from 'bootstrap-icons/icons/film.svg?url';
 export { default as music } from 'bootstrap-icons/icons/music-note-beamed.svg?url';

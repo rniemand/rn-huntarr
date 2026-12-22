@@ -11,10 +11,12 @@ namespace RnHuntarr.Watch;
 /// <summary>WATCH-01/02/06/10: playing a Sonarr episode or Radarr movie in the browser, and how far each user is.</summary>
 public static class WatchEndpoints
 {
-    /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key.</summary>
-    public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null);
+    /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
+    /// AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
+    public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null);
     public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture);
-    public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles);
+    public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
+        List<WatchAudio> AudioTracks, int? AudioTrack);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -58,6 +60,9 @@ public static class WatchEndpoints
                 try
                 {
                     var original = await ffmpeg.Probe(path, ct);
+                    var asked = WatchAudio.Pick(original, body.AudioTrack, body.AudioLanguage);
+                    original = original with { Track = asked };
+                    var track = original.Audio?.Index;
                     var (play, probe, direct) = (path, original, false);
                     var subtitles = WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
                     var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
@@ -70,8 +75,11 @@ public static class WatchEndpoints
                             MediaProbe found;
                             try { found = file == path ? original : await ffmpeg.Probe(file, ct); }
                             catch (EncodeException) { continue; } // a broken copy doesn't stop the original
+                            var same = file == path ? track : WatchAudio.Same(original, found);
+                            if (same is null && asked is not null) continue; // a copy without the sound asked for
+                            if (file != path) found = found with { Track = same };
                             if (!WatchPlan.Direct(file, found, body.Video ?? [], body.Audio ?? [])) continue;
-                            (play, probe, direct) = (file, found, true);
+                            (play, probe, direct, track) = (file, found, true, same is null ? null : track);
                             break;
                         }
                     }
@@ -82,7 +90,8 @@ public static class WatchEndpoints
                     return sessions.Add(play, probe, direct, subtitles, burn) is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : "converted", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
-                            WatchPlan.StartAt(place, probe.Duration), next, [.. subtitles.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))]));
+                            WatchPlan.StartAt(place, probe.Duration), next, [.. subtitles.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))],
+                            WatchAudio.Of(original), track));
                 }
                 catch (Win32Exception)
                 {

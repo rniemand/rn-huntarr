@@ -18,7 +18,7 @@ Watch a downloaded Sonarr episode or Radarr movie in the browser, on a computer 
 | Left out | Why, or what to do instead |
 |----------|----------------------------|
 | Repackaging H.264 MKVs without re-encoding the picture | The best first follow-up: far less CPU. It needs each file's keyframe times, which means reading the whole file or parsing the MKV index. |
-| Choosing the audio track or the quality | v1 plays the default audio track in stereo, at up to 1080p. |
+| Choosing the audio track or the quality | v1 plays the default audio track in stereo, at up to 1080p. The audio track came later (WATCH-21). |
 | "Continue watching" on Home, a watchlist, marking things watched by hand | v1 carries on from the show and movie pages. |
 | Preview pictures while scrubbing, skip intro, picture-in-picture controls, casting | Not asked for. |
 | Styled subtitles (ASS colours, positions, karaoke) | Shown as plain text. |

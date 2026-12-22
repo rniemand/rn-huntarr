@@ -14,7 +14,11 @@ public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
 {
     /// <summary>The film itself, not a cover picture.</summary>
     public MediaStream? Video => Streams.FirstOrDefault(s => s.Type == "video" && !s.Picture);
-    public MediaStream? Audio => Streams.FirstOrDefault(s => s.Type == "audio" && s.Default) ?? Streams.FirstOrDefault(s => s.Type == "audio");
+    /// <summary>WATCH-21: the sound track chosen; null: the default one.</summary>
+    public int? Track { get; init; }
+    public MediaStream? Audio => Streams.FirstOrDefault(s => s.Type == "audio" && s.Index == Track) ?? DefaultAudio;
+    /// <summary>The one a browser plays: it can't be told to play another.</summary>
+    public MediaStream? DefaultAudio => Streams.FirstOrDefault(s => s.Type == "audio" && s.Default) ?? Streams.FirstOrDefault(s => s.Type == "audio");
 }
 
 /// <summary>WATCH-02/10/11: how a file is played: as it is, or converted by ffmpeg to HLS segments. No state, no files.</summary>
@@ -61,7 +65,7 @@ public static class WatchPlan
     public static bool Direct(string path, MediaProbe probe, IReadOnlyCollection<string> video, IReadOnlyCollection<string> audio) =>
         DirectContainers.Contains(Path.GetExtension(path)) && probe.Video is { } v && video.Contains(v.Codec)
         && (v.Codec != "h264" || v.PixelFormat is "yuv420p" or "yuvj420p") // browsers don't decode 10-bit or 4:4:4 H.264
-        && (probe.Audio is not { } a || audio.Contains(a.Codec));
+        && (probe.Audio is not { } a || (audio.Contains(a.Codec) && a == probe.DefaultAudio));
 
     /// <summary>How many segments a film has. A last one under a second joins the one before: it could hold no picture.</summary>
     public static int Segments(double duration) => Math.Max(1, (int)Math.Ceiling((duration - 1) / SegmentSeconds));

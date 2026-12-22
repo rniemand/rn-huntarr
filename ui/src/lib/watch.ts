@@ -2,7 +2,10 @@
 import { api, get, post } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'converted'; url: string; title: string; detail: string | null; duration: number;
-  position: number; next: Next | null; subtitles: Subtitle[] } // position: where to carry on (WATCH-07)
+  position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null } // position: where to carry on (WATCH-07)
+
+/** WATCH-21: a sound track of the file; audio_track is the key of the one playing. */
+export interface AudioTrack { key: number; language: string | null; label: string }
 
 /** WATCH-09: an episode to play; code: S01E02. */
 export interface Next { item_id: number; code: string; title: string | null }
@@ -17,13 +20,17 @@ const AUDIO: Record<string, string> = {
   flac: 'audio/mp4; codecs="flac"', ac3: 'audio/mp4; codecs="ac-3"', eac3: 'audio/mp4; codecs="ec-3"',
 };
 
+// WATCH-21: the language last chosen; as the subtitles' (WATCH-17)
+const audioKey = 'rn-huntarr.audio';
+export const rememberAudio = (track: AudioTrack) => { if (track.language) localStorage.setItem(audioKey, track.language); };
+
 const playable = (types: Record<string, string>) => {
   const video = document.createElement('video');
   return Object.keys(types).filter((codec) => video.canPlayType(types[codec]) !== '');
 };
 
-export const startStream = (instance: string, item: string, convert: boolean, burn: string | null) =>
-  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), convert, burn });
+export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null) =>
+  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), convert, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
 
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
 export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }

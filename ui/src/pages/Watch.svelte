@@ -6,14 +6,14 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[] }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -26,6 +26,7 @@
   let offer: ReturnType<typeof setTimeout> | undefined;
   let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: there is none
   let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
+  let audio: number | null = null; // WATCH-21: the sound track picked for this one
   let late = $state(0); // WATCH-20: the subtitle shows this many seconds later than its file says, or earlier below 0
   let moved = 0; // how far the lines of the one that's loaded are moved already
   let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
@@ -61,6 +62,13 @@
     rememberSubtitle(track);
     subtitle = track?.key ?? null;
     if (burned !== was) void open(); // WATCH-16: from the same place
+  }
+
+  /** WATCH-21: another sound track, from the same place. */
+  function listen(track: AudioTrack) {
+    rememberAudio(track);
+    audio = track.key;
+    void open();
   }
 
   /** WATCH-18: the text of the chosen subtitle: it can take a while, and playing doesn't wait for it. */
@@ -99,7 +107,7 @@
     drop();
     error = '';
     try {
-      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned), import('hls.js/light')]);
+      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio), import('hls.js/light')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
@@ -173,6 +181,7 @@
       playing = item;
       convert = false;
       subtitle = undefined;
+      audio = null;
       late = 0;
       clearTimeout(offer);
       [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
@@ -216,6 +225,7 @@
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error}
       next={shown.next && named(shown.next)} onnext={goNext} onclose={close}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
+      audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
   {/if}
   {#if left !== null && !error}
