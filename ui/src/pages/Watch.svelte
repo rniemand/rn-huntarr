@@ -6,14 +6,14 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, saveProgress, whyNot, type Next, type Stream } from '../lib/watch';
+  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -25,10 +25,13 @@
   let playing = ''; // the item this is about: `item` is already the next one while this one is put away
   let offer: ReturnType<typeof setTimeout> | undefined;
   let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: there is none
+  let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
+  let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
+  const burned = $derived(shown.subtitles.find((t) => t.key === subtitle)?.picture ? subtitle! : null); // WATCH-16
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
   function save() {
-    if (!stream || place === saved) return;
+    if (!stream || saved === null || place === saved) return;
     saved = place;
     saveProgress(id, playing, place, shown.duration);
   }
@@ -49,8 +52,29 @@
     return () => clearTimeout(t);
   });
 
+  function choose(track: Subtitle | null) {
+    const was = burned;
+    rememberSubtitle(track);
+    subtitle = track?.key ?? null;
+    if (burned !== was) void open(); // WATCH-16: from the same place
+  }
+
+  /** WATCH-18: the text of the chosen subtitle: it can take a while, and playing doesn't wait for it. */
+  const text = $derived(stream && subtitle && !burned && stream.subtitles.some((t) => t.key === subtitle) ? `/api/watch/${stream.session}/subtitles/${subtitle}` : null);
+  $effect(() => { subtitleState = text ? 'Loading…' : ''; });
+  function showing(el: Element) {
+    const { track } = el as HTMLTrackElement;
+    track.mode = 'showing';
+  }
+  async function unread(url: string) {
+    const { error: why } = await whyNot(url);
+    if (url === text) subtitleState = why;
+  }
+
   function drop() {
     save();
+    // before the video goes: Chrome goes on showing the last line of a track that's taken away after it
+    for (const track of video?.textTracks ?? []) track.mode = 'disabled';
     hls?.destroy();
     hls = null;
     if (stream) endStream(stream.session);
@@ -62,10 +86,14 @@
     drop();
     error = '';
     try {
-      const [started, lib] = await Promise.all([startStream(id, playing, convert), import('hls.js/light')]);
+      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned), import('hls.js/light')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
+      if (subtitle === undefined) {
+        subtitle = preferred(started.subtitles)?.key ?? null;
+        if (burned) return void open(); // the same again, with it in the picture
+      }
       if (saved === null) saved = place = resumed = started.position;
       if (started.mode === 'converted' && lib.default.isSupported()) {
         const Lib = lib.default;
@@ -131,6 +159,7 @@
       }
       playing = item;
       convert = false;
+      subtitle = undefined;
       clearTimeout(offer);
       [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
       void open();
@@ -150,19 +179,27 @@
 </script>
 
 <main class="watch">
-  <!-- svelte-ignore a11y_media_has_caption : subtitles come in W5 (WATCH-15) -->
+  <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
     onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); if (app === 'sonarr') left = shown.next ? 10 : 0; }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
-    onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}></video>
+    onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}>
+    {#key text}
+      {#if text}
+        <track kind="subtitles" src={text} default label="Subtitles" onload={() => (subtitleState = '')} onerror={() => void unread(text)}
+          {@attach showing} />
+      {/if}
+    {/key}
+  </video>
   {#if resumed && !error}
     <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
   {/if}
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error}
-      next={shown.next && named(shown.next)} onnext={goNext} onclose={close} />
+      next={shown.next && named(shown.next)} onnext={goNext} onclose={close}
+      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} />
   {/if}
   {#if left !== null && !error}
     <div class="problem next">
@@ -186,6 +223,10 @@
     --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; }
   video[hidden] { display: none; }
+  video::cue { background: rgb(0 0 0 / 0.6); }
+  /* above the controls while they show (Firefox has no such part: there they cover it) */
+  .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
+  .watch:has(:global(.menu)) .resumed { display: none; }
   .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(7rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }

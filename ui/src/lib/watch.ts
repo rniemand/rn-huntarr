@@ -2,7 +2,7 @@
 import { api, get, post } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'converted'; url: string; title: string; detail: string | null; duration: number;
-  position: number; next: Next | null } // position: where to carry on (WATCH-07)
+  position: number; next: Next | null; subtitles: Subtitle[] } // position: where to carry on (WATCH-07)
 
 /** WATCH-09: an episode to play; code: S01E02. */
 export interface Next { item_id: number; code: string; title: string | null }
@@ -22,8 +22,22 @@ const playable = (types: Record<string, string>) => {
   return Object.keys(types).filter((codec) => video.canPlayType(types[codec]) !== '');
 };
 
-export const startStream = (instance: string, item: string, convert: boolean) =>
-  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), convert });
+export const startStream = (instance: string, item: string, convert: boolean, burn: string | null) =>
+  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), convert, burn });
+
+/** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
+export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }
+
+// WATCH-17: the language last chosen, or 'off'; with the user's other preferences, so on every device
+const subtitleKey = 'rn-huntarr.subtitles';
+/** One whose language isn't known says nothing about the next thing played. */
+export const rememberSubtitle = (track: Subtitle | null) => { if (!track || track.language) localStorage.setItem(subtitleKey, track?.language ?? 'off'); };
+
+/** What to show at the start: of the language's tracks the full one first, and one that doesn't need converting. */
+export function preferred(tracks: Subtitle[], language = localStorage.getItem(subtitleKey)): Subtitle | null {
+  const cost = (t: Subtitle) => (t.forced ? 4 : 0) + (t.picture ? 2 : 0) + (t.sdh ? 1 : 0);
+  return tracks.filter((t) => t.language && t.language === language).sort((a, b) => cost(a) - cost(b))[0] ?? null;
+}
 
 /** WATCH-13: also as the page goes away. One that already ended is fine. */
 export const endStream = (session: string) => void api('DELETE', `/api/watch/${session}`).catch(() => {});

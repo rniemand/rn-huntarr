@@ -104,7 +104,7 @@ network shares.
 
 | Call | Does |
 |------|------|
-| `POST /api/instances/{id}/watch/{item_id}` `{video: [], audio: [], convert, burn}` | Starts a stream. `video`/`audio`: codecs the browser plays. `convert`: don't try direct. `burn`: a picture subtitle's key. Returns `{session, mode, url, title, detail, duration, position, watched, subtitles: [{key, language, label, picture}], next: {item_id, code, title} \| null}`. 404, 409 or 503 with `{error}`. |
+| `POST /api/instances/{id}/watch/{item_id}` `{video: [], audio: [], convert, burn}` | Starts a stream. `video`/`audio`: codecs the browser plays. `convert`: don't try direct. `burn`: a picture subtitle's key. Returns `{session, mode, url, title, detail, duration, position, watched, subtitles: [{key, language, label, forced, sdh, picture}], next: {item_id, code, title} \| null}`. 404, 409 or 503 with `{error}`. |
 | `GET /api/watch/{session}/file` | Direct play, with ranges. |
 | `GET /api/watch/{session}/index.m3u8`, `…/{n}.ts` | Converted. A segment waits for ffmpeg, at most 30 s, then 503. |
 | `GET /api/watch/{session}/subtitles/{key}` | One subtitle as WebVTT. |
@@ -149,7 +149,7 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
   the scaling above, then `setparams` (files often lack the other colour tags), `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p`.
 - `T+1`: at offset 0, B-frames push times below zero and ffmpeg shifts that run only (the offset in §2). With the extra second every run agrees.
 - Key frames are forced every 4 s and `hls_time` is lower, so a frame that lands a little early still cuts a segment.
-- Picture subtitles: `-filter_complex` with `overlay` before scaling.
+- Picture subtitles: `-filter_complex` with `overlay`, after scaling (see W5).
 - `Ffmpeg.Run` collects all output and waits for the end, so streams use `Ffmpeg.Start`, which keeps the last error line only.
 
 ### UI
@@ -236,6 +236,20 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
 - On narrow screens the time has a line of its own, as the buttons no longer leave room for it.
 - **Not checked:** staying in full screen over the change (the test browser refuses full screen), and whether an iPhone's own player stays open. W7.
 
+### W5, as built
+
+- **Picture subtitles go on after scaling and HDR's conversion**, not before: they keep their own colours. They are made as wide as the video
+  and placed from the bottom, so they fit films stored without their black bars. A Blu-ray subtitle whose size ffmpeg doesn't know yet is
+  taken to be 1920×1080.
+- **Subtitles are read once per stream**, in memory, and reading stops with the stream. Failed reads are tried again when picked again.
+- **A file beside the video** is decoded as the Missing Subs tab does it, then converted by ffmpeg. `.sup` and `.sub` files aren't listed:
+  only pictures inside the video can be drawn.
+- **The language is remembered with the user's other preferences**, so it holds on every device. Of its tracks the full text one goes first,
+  then SDH, pictures, and forced last. A track without a known language can be picked but isn't remembered.
+- A remembered language that only has pictures converts the video from the start, by starting the stream twice.
+- Subtitles move up while the controls show in Chrome and Safari's engine; in Firefox the controls cover them.
+- **Not checked:** real films and discs (made-up PGS and VobSub clips were used), styled ASS, a slow disk, Firefox, Safari and iPhone. W7.
+
 Add decisions and deviations here as the slices are built.
 
 ## 8. Slices
@@ -248,6 +262,6 @@ Each leaves the branch working. Status: `todo`, `doing`, `done`.
 | W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | done |
 | W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | done |
 | W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | done |
-| W5 | Subtitles | WATCH-15–18 | todo |
+| W5 | Subtitles | WATCH-15–18 | done |
 | W6 | GPU encoding | WATCH-14 | todo |
 | W7 | Phone check, README and compose notes, fold §3 into SPEC.md §29 | all | todo |

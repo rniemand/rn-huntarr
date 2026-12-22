@@ -38,6 +38,13 @@ public sealed class WatchTests : IAsyncLifetime
         public int Instant; // segments each run writes at once
         public override Task<MediaProbe> Probe(string path, CancellationToken ct) => Path.GetExtension(path) == ".mp4"
             ? Task.FromResult(Film("aac")) : File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no") : Task.FromResult(Film("ac3"));
+        public int Reads;
+        public override async Task<string> WebVtt(string path, int stream, CancellationToken ct)
+        {
+            Reads++;
+            if (stream == 9) await Task.Delay(Timeout.Infinite, ct); // a big file on a slow disk
+            return stream == 8 ? throw new EncodeException("This subtitle can't be read: no") : $"WEBVTT {stream} {await File.ReadAllTextAsync(path, ct)}";
+        }
         public override IFfmpegRun Start(IReadOnlyList<string> args)
         {
             var run = new FakeRun(args);
@@ -102,7 +109,8 @@ public sealed class WatchTests : IAsyncLifetime
     {
         var args = WatchPlan.Arguments("/tv/-x.mkv", Film("ac3"), 10, "/tmp/x");
         var text = string.Join(' ', args);
-        Assert.Contains("-ss 40 -i file:/tv/-x.mkv -output_ts_offset 41 -map 0:1 -map 0:3", text); // not the cover or the first sound
+        Assert.Contains("-ss 40 -i file:/tv/-x.mkv -output_ts_offset 41 -map 0:1 -vf ", text); // not the cover or the first sound
+        Assert.Contains("-map 0:3 -c:a aac", text);
         Assert.Contains("-start_number 10", text);
         Assert.DoesNotContain("tonemap", text);
         Assert.DoesNotContain("yadif", text);
@@ -114,17 +122,68 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.DoesNotContain("-c:a", a); // no sound at all
     }
 
+    [Fact] // WATCH-16
+    public void A_picture_subtitle_is_drawn_into_the_converted_video()
+    {
+        MediaProbe Film(int width, int height, int canvas = 0) => new(100, [new(0, "video", "hevc", "yuv420p", Width: width, Height: height), new(1, "audio", "ac3"),
+            new(2, "subtitle", "hdmv_pgs_subtitle", Width: canvas)]);
+        var text = string.Join(' ', WatchPlan.Arguments("/a.mkv", Film(3840, 1600), 0, "/tmp/x", burn: 2));
+        Assert.Contains("-canvas_size 1920x1080 -i file:/a.mkv", text);
+        Assert.Matches(@"-filter_complex \[0:0\]scale=.*\[v\];\[0:2\]scale=1920:-1\[s\];\[v\]\[s\]overlay=\S+\[out\] -map \[out\] -map 0:1", text);
+        Assert.DoesNotContain("-vf", text);
+        text = string.Join(' ', WatchPlan.Arguments("/a.mkv", Film(1440, 1440, 720), 0, "/tmp/x", burn: 2));
+        Assert.Contains("scale=1080:-1", text);
+        Assert.DoesNotContain("-canvas_size", text);
+    }
+
+    [Fact] // WATCH-15
+    public void Subtitles_are_listed_by_language_from_the_file_and_beside_it()
+    {
+        var probe = new MediaProbe(100, [new(0, "video", "h264"), new(2, "subtitle", "subrip", Language: "ger"), new(3, "subtitle", "ass", Language: "eng", Title: "Signs & Songs"),
+            new(4, "subtitle", "hdmv_pgs_subtitle", Language: "eng", Title: "English SDH"), new(5, "subtitle", "mov_text", Language: "und", Forced: true), new(6, "subtitle", "eia_608")]);
+        string[] files = ["/tv/a.en.srt", "/tv/a.fr.forced.ass", "/tv/a.en.sup", "/tv/b.en.srt"];
+        Assert.Equal(["s3 English · Signs & Songs", "s4 English (SDH) picture", "f0 English · subtitle file", "f1 French (Forced) · subtitle file", "s2 German", "s5 Unknown language (Forced)"],
+            WatchSubtitle.Of("/tv/a.mkv", probe, files).Select(t => $"{t.Key} {t.Label}{(t.Picture ? " picture" : "")}"));
+    }
+
+    [Fact] // WATCH-15/18
+    public async Task A_subtitle_is_read_once_whatever_its_encoding_and_stops_with_the_stream()
+    {
+        var beside = Path.Combine(_dir, "x.de.srt");
+        File.WriteAllBytes(beside, [.. "1\n00:00:01,000 --> 00:00:02,000\nsch"u8, 0xF6, .. "n"u8]); // Windows-1252
+        WatchSubtitle Track(string key, int? stream, bool picture = false) => new(key, stream is null ? beside : "/tv/x.mkv", stream, "de", key, false, false, picture);
+        var id = _sessions.Add("/tv/x.mkv", Film("ac3"), direct: true, [Track("file", null), Track("bad", 8), Track("slow", 9), Track("picture", 4, picture: true)])!.Value;
+        Task<(SegmentState State, string? Text)> Read(string key) => _sessions.Subtitle(id, key, default);
+
+        Assert.EndsWith("schön", (await Read("file")).Text);
+        await Read("file");
+        Assert.Equal(1, _ffmpeg.Reads);
+        Assert.Equal((SegmentState.Failed, "This subtitle can't be read: no"), await Read("bad"));
+        await Read("bad"); // tried again
+        Assert.Equal(3, _ffmpeg.Reads);
+        Assert.Equal(SegmentState.Unknown, (await Read("picture")).State);
+        Assert.Equal(SegmentState.Unknown, (await Read("../x")).State);
+
+        var slow = Read("slow");
+        Assert.False(slow.IsCompleted);
+        _sessions.End(id);
+        Assert.Equal(SegmentState.Unknown, (await slow.WaitAsync(TimeSpan.FromSeconds(5))).State);
+        Assert.Equal(SegmentState.Unknown, (await Read("file")).State);
+    }
+
     [Fact]
     public void The_probe_reads_ffprobes_answer()
     {
         var probe = Ffmpeg.ParseProbe("""
             {"streams": [{"index": 0, "codec_name": "hevc", "codec_type": "video", "pix_fmt": "yuv420p10le", "field_order": "progressive", "color_transfer": "smpte2084",
-              "disposition": {"default": 1, "attached_pic": 0}}, {"index": 1, "codec_name": "ac3", "codec_type": "audio", "disposition": {"default": 0, "attached_pic": 0}}],
+              "disposition": {"default": 1, "attached_pic": 0}}, {"index": 1, "codec_name": "ac3", "codec_type": "audio", "disposition": {"default": 0, "attached_pic": 0}},
+              {"index": 2, "codec_name": "subrip", "codec_type": "subtitle", "disposition": {"forced": 1, "hearing_impaired": 1}, "tags": {"language": "eng", "title": "x"}}],
              "format": {"duration": "61.5"}}
             """);
         Assert.Equal(61.5, probe.Duration);
         Assert.Equal(new MediaStream(0, "video", "hevc", "yuv420p10le", "smpte2084", "progressive", true), probe.Video);
         Assert.Equal(1, probe.Audio!.Index);
+        Assert.Equal(new MediaStream(2, "subtitle", "subrip", Language: "eng", Title: "x", Forced: true, Sdh: true), probe.Streams[2]);
         Assert.Equal(0, Ffmpeg.ParseProbe("{}").Duration);
     }
 
@@ -392,6 +451,17 @@ public sealed class WatchTests : IAsyncLifetime
             Assert.Equal("il", await part.Content.ReadAsStringAsync());
         }
         Assert.Equal(HttpStatusCode.NotFound, (await Play(sonarr, 102)).Status);
+
+        Write("tv/a.en.srt", "hello"); // WATCH-15
+        (_, episode) = await Play(sonarr, 101);
+        Assert.Equal(("f0", "en"), ((string)episode["subtitles"]![0]!["key"]!, (string)episode["subtitles"]![0]!["language"]!));
+        var subtitle = ((string)episode["url"]!).Replace("/file", "/subtitles/f0");
+        using (var r = await http.GetAsync(subtitle))
+        {
+            Assert.Equal("text/vtt; charset=utf-8", r.Content.Headers.ContentType!.ToString());
+            Assert.EndsWith("hello", await r.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(subtitle.Replace("f0", "f1"))).StatusCode);
         Assert.Equal("converted", (string)(await Play(sonarr, 101, convert: true)).Body["mode"]!);
 
         _ffmpeg.Instant = 1;
@@ -414,7 +484,7 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Contains("Mount your Radarr folder", (string)(await Play(radarr, 8)).Body["error"]!);
 
         var stranger = app.Api(signIn: false);
-        foreach (var path in new[] { url, url.Replace("index.m3u8", "9.ts"), url.Replace("index.m3u8", "file") })
+        foreach (var path in new[] { subtitle, url, url.Replace("index.m3u8", "9.ts"), url.Replace("index.m3u8", "file") })
             Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PostAsJsonAsync($"/api/instances/{radarr}/watch/5", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.DeleteAsync(url.Replace("/index.m3u8", ""))).StatusCode);

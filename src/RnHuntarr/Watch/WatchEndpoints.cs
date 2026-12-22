@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Subtitles;
 using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Watch;
@@ -10,9 +11,10 @@ namespace RnHuntarr.Watch;
 /// <summary>WATCH-01/02/06/10: playing a Sonarr episode or Radarr movie in the browser, and how far each user is.</summary>
 public static class WatchEndpoints
 {
-    /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is.</summary>
-    public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false);
-    public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next);
+    /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key.</summary>
+    public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null);
+    public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture);
+    public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -57,7 +59,9 @@ public static class WatchEndpoints
                 {
                     var original = await ffmpeg.Probe(path, ct);
                     var (play, probe, direct) = (path, original, false);
-                    if (!body.Convert)
+                    var subtitles = WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
+                    var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
+                    if (!body.Convert && burn is null)
                     {
                         var copies = instance.App == ArrApp.Radarr ? paths.Versions(path).Select(v => v.Path)
                             : paths.EncodedFor(instance.App, path) is { } copy ? [copy] : [];
@@ -75,10 +79,10 @@ public static class WatchEndpoints
                         return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    return sessions.Add(play, probe, direct) is not { } session
+                    return sessions.Add(play, probe, direct, subtitles, burn) is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : "converted", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
-                            WatchPlan.StartAt(place, probe.Duration), next));
+                            WatchPlan.StartAt(place, probe.Duration), next, [.. subtitles.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))]));
                 }
                 catch (Win32Exception)
                 {
@@ -178,6 +182,14 @@ public static class WatchEndpoints
                 return Error(StatusCodes.Status503ServiceUnavailable, "Another place was asked for.");
             }
         });
+
+        app.MapGet("/api/watch/{session:guid}/subtitles/{key}", async (Guid session, string key, WatchSessions sessions, CancellationToken ct) =>
+            await sessions.Subtitle(session, key, ct) switch
+            {
+                (SegmentState.Ready, var text) => Results.Text(text, "text/vtt", System.Text.Encoding.UTF8),
+                (SegmentState.Failed, var why) => Error(StatusCodes.Status500InternalServerError, why!),
+                _ => Ended(),
+            });
 
         app.MapDelete("/api/watch/{session:guid}", (Guid session, WatchSessions sessions) => sessions.End(session) ? Results.NoContent() : Results.NotFound());
     }

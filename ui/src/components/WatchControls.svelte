@@ -3,10 +3,12 @@
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import { clock, Scrub } from '../lib/scrub.svelte';
+  import type { Subtitle } from '../lib/watch';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, onclose }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
-    converted: boolean; failed: boolean; next: string | null; onnext: () => void; onclose: () => void } = $props();
+  let { video, length, title, detail, converted, failed, next, onnext, onclose, subtitles, subtitle, subtitleState, onsubtitle }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+    converted: boolean; failed: boolean; next: string | null; onnext: () => void; onclose: () => void;
+    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -66,10 +68,11 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
+  let menu = $state(false); // WATCH-15: the subtitles
   let controls = $state<HTMLElement>();
   let away = $state(false); // nobody did anything for a while
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const shown = $derived(!away || paused || failed || scrub.target !== null);
+  const shown = $derived(!away || paused || failed || menu || scrub.target !== null);
   function wake() {
     away = false;
     clearTimeout(timer);
@@ -81,7 +84,8 @@
   });
   // A mouse plays and pauses by clicking the picture; a finger shows and hides the controls.
   function tapped(e: MouseEvent) {
-    if ((e as PointerEvent).pointerType !== 'touch') toggle();
+    if (menu) menu = false;
+    else if ((e as PointerEvent).pointerType !== 'touch') toggle();
     else if (shown && !paused) away = true;
     else wake();
   }
@@ -90,10 +94,11 @@
     if (e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
     wake();
     if (failed) return;
+    if (e.key === 'Escape') menu = false;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume')) return; // and arrows move the volume
-    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), f: fill, m: () => (muted = !muted), n: () => next && onnext() } as Record<string, () => void>)[k];
+    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), f: fill, m: () => (muted = !muted), n: () => next && onnext(), c: () => (menu = !menu && subtitles.length > 0) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -148,6 +153,19 @@
           <IconButton icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
           <input type="range" min="0" max="1" step="0.05" bind:value={volume} oninput={() => (muted = false)} onpointerup={letGo} aria-label="Volume" style:--p={`${(muted ? 0 : volume) * 100}%`} />
         </div>
+        <div class="subtitles">
+          <IconButton icon={icons.subtitles} label={subtitles.length ? 'Subtitles' : 'No subtitles'} disabled={!subtitles.length} onclick={() => (menu = !menu)} />
+          {#if menu}
+            <div class="menu" role="group" aria-label="Subtitles">
+              {#each [null, ...subtitles] as t (t?.key)}
+                {@const on = (t?.key ?? null) === subtitle}
+                <button type="button" aria-pressed={on} onclick={() => { if (!on) onsubtitle(t); menu = false; }} {@attach (b) => { if (on) b.focus(); }}>
+                  {t?.label ?? 'Off'}{#if on && subtitleState}<span class="muted" role="status">{subtitleState}</span>{:else if t?.picture}<span class="muted">Pictures: the video is converted to show them</span>{/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
         <span class="time">{clock(at)} / {clock(total)}</span>
         {#if canFill}<span class="end"><IconButton icon={full ? icons.fullScreenExit : icons.fullScreen} label={full ? 'Leave full screen' : 'Full screen'} onclick={fill} /></span>{/if}
       </div>
@@ -178,6 +196,13 @@
   .volume input { width: 6rem; }
   .time { padding: 0 0.5rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .end { margin-left: auto; }
+  .subtitles { position: relative; }
+  .menu { position: absolute; bottom: calc(100% + 0.5rem); left: 50%; translate: -50%; display: grid; width: max-content; max-width: min(22rem, 100vw - 2rem); max-height: 55vh; overflow-y: auto;
+    padding: 0.35rem; border-radius: var(--radius); background: rgb(20 24 29 / 0.97); text-shadow: none; }
+  .menu button { display: block; min-height: 2.5rem; padding: 0.4rem 0.75rem 0.4rem 2rem; border: none; background: none; color: inherit; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+  .menu button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
+  .menu button[aria-pressed='true']::before { content: '✓'; margin-left: -1.35rem; margin-right: 0.5rem; }
+  .menu button .muted { display: block; font-size: 0.8rem; font-weight: 400; }
   .track { position: relative; height: 1.75rem; }
   .rail { position: absolute; inset: 50% 0 auto; height: 5px; transform: translateY(-50%); border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 0.25); }
   .rail span { position: absolute; inset-block: 0; }
@@ -195,6 +220,7 @@
   .volume input::-webkit-slider-thumb { margin-top: -5px; }
   input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
-  @media (max-width: 480px) { .buttons { flex-wrap: wrap; } .time { order: -1; flex: 1 0 100%; } } /* a line of its own: there is no room beside the buttons */
+  @media (max-width: 480px) { .buttons { flex-wrap: wrap; } .time { order: -1; flex: 1 0 100%; }
+    .subtitles { position: static; } .menu { left: 1rem; right: 1rem; bottom: 6.5rem; translate: none; width: auto; } } /* a line of its own: there is no room beside the buttons */
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */
 </style>

@@ -6,7 +6,7 @@ namespace RnHuntarr.Watch;
 
 /// <summary>One stream of a video file, as ffprobe reports it.</summary>
 public sealed record MediaStream(int Index, string Type, string Codec, string? PixelFormat = null, string? Transfer = null, string? FieldOrder = null,
-    bool Default = false, bool Picture = false);
+    bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false);
 
 /// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
 public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
@@ -65,22 +65,32 @@ public static class WatchPlan
     }
 
     /// <summary>WATCH-10: ffmpeg's arguments to convert from segment <paramref name="first"/> to the end, into <paramref name="folder"/>.</summary>
-    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder)
+    /// <param name="burn">WATCH-16: a picture subtitle's stream, drawn into the video.</param>
+    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null)
     {
         var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
         var start = (first * SegmentSeconds).ToString(CultureInfo.InvariantCulture);
         // Every run a second later than its place: B-frames push times below 0 in a run from the start, and ffmpeg would then shift that run only.
         // The player counts from the first segment it gets, so an offset they all share doesn't show.
         var offset = (first * SegmentSeconds + 1).ToString(CultureInfo.InvariantCulture);
-        List<string> args = ["-v", "error", "-nostdin", "-y", "-ss", start, "-i", $"file:{path}", "-output_ts_offset", offset, "-map", $"0:{video.Index}"];
+        List<string> args = ["-v", "error", "-nostdin", "-y", "-ss", start];
+        // ffmpeg learns a Blu-ray subtitle's size from its first picture, which can be minutes in. Then: the size Blu-rays have.
+        if (probe.Streams.Find(s => s.Index == burn) is { Codec: "hdmv_pgs_subtitle", Width: 0 }) args.AddRange(["-canvas_size", "1920x1080"]);
+        args.AddRange(["-i", $"file:{path}", "-output_ts_offset", offset]);
+        // the subtitle goes on last, so HDR's conversion leaves it alone; as wide as the video and from the bottom, since a film without its black bars is lower than it
+        args.AddRange(burn is null ? ["-map", $"0:{video.Index}", "-vf", Filters(video)]
+            : ["-filter_complex", $"[0:{video.Index}]{Filters(video)}[v];[0:{burn}]scale={OutputWidth(video)}:-1[s];[v][s]overlay=0:H-h:eof_action=pass[out]", "-map", "[out]"]);
         if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
-        args.AddRange(["-vf", Filters(video), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
+        args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
             // a key frame at every segment's start and nowhere else: hls_time is lower than the segments, so a frame a little early still cuts
             "-g", "10000", "-sc_threshold", "0", "-force_key_frames", $"expr:gte(t,n_forced*{SegmentSeconds})*lt(n_forced,{Segments(probe.Duration) - first})",
             "-f", "hls", "-hls_time", "3", "-hls_list_size", "0", "-hls_segment_type", "mpegts", "-hls_flags", "temp_file",
             "-start_number", first.ToString(CultureInfo.InvariantCulture), "-hls_segment_filename", Path.Combine(folder, "%d.ts"), Path.Combine(folder, "ffmpeg.m3u8")]);
         return args;
     }
+
+    private static int OutputWidth(MediaStream v) =>
+        v.Width == 0 ? 1920 : (int)(v.Width * Math.Min(1, Math.Min(1920.0 / v.Width, 1080.0 / Math.Max(1, v.Height)))) / 2 * 2;
 
     private static string Filters(MediaStream video)
     {

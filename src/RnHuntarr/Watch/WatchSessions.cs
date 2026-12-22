@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using RnHuntarr.Subtitles;
 using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Watch;
@@ -35,8 +36,12 @@ public sealed class WatchSessions : IDisposable
         Remove(_root); // WATCH-12: left by a crash
     }
 
-    private sealed class Stream(string path, MediaProbe probe, string? folder, DateTimeOffset now)
+    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, DateTimeOffset now)
     {
+        public readonly IReadOnlyList<WatchSubtitle> Subtitles = subtitles;
+        public readonly int? Burn = burn;
+        public readonly CancellationTokenSource Gone = new(); // the stream ended
+        public readonly Dictionary<string, Task<string>> Texts = []; // subtitles read, by key; guarded by Gate
         public readonly string Path = path;
         public readonly MediaProbe Probe = probe;
         public readonly string? Folder = folder; // null: direct
@@ -51,7 +56,7 @@ public sealed class WatchSessions : IDisposable
     }
 
     /// <summary>Starts a stream; null when <see cref="MaxConverting"/> others are converting. Nothing is converted until a segment is asked for.</summary>
-    public Guid? Add(string path, MediaProbe probe, bool direct)
+    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null)
     {
         var id = Guid.NewGuid();
         lock (_adding)
@@ -63,7 +68,7 @@ public sealed class WatchSessions : IDisposable
                 if (now - converting[0].Value.Used < MayReplace) return null;
                 End(converting[0].Key);
             }
-            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), now);
+            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, now);
         }
         _ = Tend(id);
         return id;
@@ -79,6 +84,43 @@ public sealed class WatchSessions : IDisposable
         if (!_streams.TryGetValue(id, out var s)) return null;
         lock (s.Gate) s.Used = _clock.GetUtcNow();
         return s;
+    }
+
+    /// <summary>WATCH-15/18: one text subtitle as WebVTT, read once per stream: from inside a big file that can take a minute.</summary>
+    public async Task<(SegmentState State, string? TextOrError)> Subtitle(Guid id, string key, CancellationToken ct)
+    {
+        if (Use(id) is not { } s || s.Subtitles.FirstOrDefault(t => t.Key == key && !t.Picture) is not { } track) return (SegmentState.Unknown, null);
+        Task<string>? read;
+        lock (s.Gate)
+        {
+            if (s.Ended) return (SegmentState.Unknown, null);
+            if (!s.Texts.TryGetValue(key, out read) || read.IsFaulted) s.Texts[key] = read = Read(track, s.Gone.Token);
+        }
+        try { return (SegmentState.Ready, await read.WaitAsync(ct)); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (SegmentState.Unknown, null); }
+        catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning("Can't read the subtitle {Label} of {File}: {Reason}", track.Label, Path.GetFileName(track.File), e.Message);
+            return (SegmentState.Failed, e is EncodeException ? e.Message : "This subtitle file can't be read.");
+        }
+    }
+
+    private async Task<string> Read(WatchSubtitle track, CancellationToken ct)
+    {
+        if (track.Stream is { } stream) return await _ffmpeg.WebVtt(track.File, stream, ct);
+        // a file beside the video can be in any encoding; ffmpeg gets it in UTF-8
+        var text = SubtitleFiles.Decode(await File.ReadAllBytesAsync(track.File, ct), track.Language ?? "en");
+        var temp = Path.Combine(_root, $"{Guid.NewGuid():N}{Path.GetExtension(track.File).ToLowerInvariant()}");
+        Directory.CreateDirectory(_root);
+        try
+        {
+            await File.WriteAllTextAsync(temp, text, ct);
+            return await _ffmpeg.WebVtt(temp, 0, ct);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
 
     /// <summary>WATCH-11: segment <paramref name="n"/>, made now if it has to be.</summary>
@@ -151,7 +193,7 @@ public sealed class WatchSessions : IDisposable
             (s.Head, s.Kept, s.Finished) = (n - 1, n, false);
         }
         Directory.CreateDirectory(s.RunFolder);
-        s.Run = _ffmpeg.Start(WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder));
+        s.Run = _ffmpeg.Start(WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn));
     }
 
     /// <summary>Looks after a stream each second: holds ffmpeg when it is far ahead, deletes what was watched, and ends the stream when it's left alone.</summary>
@@ -189,6 +231,7 @@ public sealed class WatchSessions : IDisposable
         IFfmpegRun? run;
         lock (s.Gate) (run, s.Run, s.Ended) = (s.Run, null, true);
         run?.Kill();
+        s.Gone.Cancel();
         if (s.Folder is not null) Remove(s.Folder);
         return true;
     }
