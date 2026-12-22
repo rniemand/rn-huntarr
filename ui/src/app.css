@@ -146,7 +146,7 @@ button:focus-visible, a:focus-visible, [role='tab']:focus-visible { outline: 2px
 }
 @media (max-width: 600px) { :is(td, [role='tabpanel']) .icon-btn:has(.icon-text) { width: auto; padding: 0; } } /* MOB-05 labels: icon + text, still bare */
 /* UI-56: a page's main actions: icon and words in a real button at every width, also in table rows. */
-.icon-btn.labelled:not(.plain) { width: auto; height: var(--control-h); grid-auto-flow: column; gap: 0.5rem; padding: 0 0.85rem; border-color: var(--border); background: var(--panel-2); color: var(--text); text-decoration: none; }
+.icon-btn.labelled:not(.plain) { width: auto; height: var(--control-h); grid-auto-flow: column; justify-content: center; gap: 0.5rem; padding: 0 0.85rem; border-color: var(--border); background: var(--panel-2); color: var(--text); text-decoration: none; }
 .icon-btn.labelled .icon-text { display: inline; font-size: 0.9rem; font-weight: 500; white-space: nowrap; }
 .icon-btn.labelled.primary:not(.plain) { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .icon-btn.labelled.danger:not(.plain) { color: var(--error); border-color: color-mix(in srgb, var(--error) 40%, var(--border)); }

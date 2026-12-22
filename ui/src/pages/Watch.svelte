@@ -1,0 +1,236 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import type Hls from 'hls.js/light';
+  import { message } from '../lib/api';
+  import { navigate } from '../lib/router.svelte';
+  import { player } from '../lib/player.svelte';
+  import { clock } from '../lib/scrub.svelte';
+  import WatchControls from '../components/WatchControls.svelte';
+  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, type Next, type Stream, type Subtitle } from '../lib/watch';
+
+  // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
+  let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
+
+  let video = $state<HTMLVideoElement>();
+  let stream = $state<Stream | null>(null);
+  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[] }); // of the last stream, so they stay while a new one starts
+  let error = $state('');
+  let hls: Hls | null = null;
+  let convert = false; // direct play failed: converted from now on
+  let place = 0; // seconds; where a new stream carries on
+  let saved: number | null = null; // WATCH-06: the place the server has; null before the first stream
+  let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
+  let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
+  let closed = false;
+  let playing = ''; // the item this is about: `item` is already the next one while this one is put away
+  let offer: ReturnType<typeof setTimeout> | undefined;
+  let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: there is none
+  let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
+  let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
+  const burned = $derived(shown.subtitles.find((t) => t.key === subtitle)?.picture ? subtitle! : null); // WATCH-16
+  let attempt = 0; // the latest open(): an earlier one still on its way is dropped
+
+  function save() {
+    if (!stream || saved === null || place === saved) return;
+    saved = place;
+    saveProgress(id, playing, place, shown.duration);
+  }
+
+  function startOver() {
+    resumed = place = 0;
+    if (!video) return;
+    video.currentTime = 0;
+    video.play().catch(() => {});
+  }
+
+  // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
+  const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
+  const goNext = () => { if (shown.next) navigate(`/watch/${app}/${id}/${shown.next.item_id}`, true); };
+  $effect(() => {
+    if (!left) return;
+    const t = setTimeout(() => (left! > 1 ? left!-- : goNext()), 1000);
+    return () => clearTimeout(t);
+  });
+
+  function choose(track: Subtitle | null) {
+    const was = burned;
+    rememberSubtitle(track);
+    subtitle = track?.key ?? null;
+    if (burned !== was) void open(); // WATCH-16: from the same place
+  }
+
+  /** WATCH-18: the text of the chosen subtitle: it can take a while, and playing doesn't wait for it. */
+  const text = $derived(stream && subtitle && !burned && stream.subtitles.some((t) => t.key === subtitle) ? `/api/watch/${stream.session}/subtitles/${subtitle}` : null);
+  $effect(() => { subtitleState = text ? 'Loading…' : ''; });
+  function showing(el: Element) {
+    const { track } = el as HTMLTrackElement;
+    track.mode = 'showing';
+  }
+  async function unread(url: string) {
+    const { error: why } = await whyNot(url);
+    if (url === text) subtitleState = why;
+  }
+
+  function drop() {
+    save();
+    // before the video goes: Chrome goes on showing the last line of a track that's taken away after it
+    for (const track of video?.textTracks ?? []) track.mode = 'disabled';
+    hls?.destroy();
+    hls = null;
+    if (stream) endStream(stream.session);
+    stream = null;
+  }
+
+  async function open() {
+    const mine = ++attempt;
+    drop();
+    error = '';
+    try {
+      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned), import('hls.js/light')]);
+      if (closed || mine !== attempt || !video) return endStream(started.session);
+      stream = started;
+      shown = started;
+      if (subtitle === undefined) {
+        subtitle = preferred(started.subtitles)?.key ?? null;
+        if (burned) return void open(); // the same again, with it in the picture
+      }
+      if (saved === null) saved = place = resumed = started.position;
+      if (started.mode === 'converted' && lib.default.isSupported()) {
+        const Lib = lib.default;
+        hls = new Lib({
+          enableWorker: false, // the CSP has no blob: scripts
+          startPosition: place, maxBufferLength: 30, backBufferLength: 60,
+          fragLoadPolicy: { default: { maxTimeToFirstByteMs: 40_000, maxLoadTimeMs: 60_000, // the server waits up to 30 s for ffmpeg
+            timeoutRetry: { maxNumRetry: 1, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: 1000, maxRetryDelayMs: 1000 } } },
+        });
+        const current = hls;
+        current.on(Lib.Events.ERROR, (_, data) => {
+          if (!data.fatal || current !== hls) return;
+          if (data.type === Lib.ErrorTypes.NETWORK_ERROR) void failed(data.frag?.url ?? started.url, () => current.trigger(Lib.Events.BUFFER_EOS, { type: null }));
+          else fail(data.error?.message ?? data.details);
+        });
+        current.loadSource(started.url);
+        current.attachMedia(video);
+      } else {
+        video.src = started.url;
+        video.currentTime = place;
+      }
+      video.play().catch(() => {}); // a browser may want a click first: the controls are there
+    } catch (e) {
+      if (mine === attempt && !closed) fail(message(e));
+    }
+  }
+
+  function fail(text: string) {
+    drop();
+    error = text;
+  }
+
+  /** The browser couldn't go on with `url`: a stream that ended starts again, a file it can't play is converted, the rest is said. */
+  async function failed(url: string, ended: () => void) {
+    const mine = attempt;
+    const direct = stream?.mode === 'direct';
+    const { status, error: why } = await whyNot(url);
+    if (closed || mine !== attempt) return;
+    if (status === 410) ended(); // the file says it is longer than it is
+    else if (status === 200 && direct) { convert = true; void open(); }
+    else if ((status === 404 || status === 200) && renewals++ < 2) void open(); // WATCH-13; or it was only late
+    else fail(status === 200 ? "This browser couldn't play the video." : why);
+  }
+
+  function retry() {
+    renewals = 0;
+    void open();
+  }
+
+  function close() {
+    if (history.state?.from) history.back(); // WATCH-01: opened from a page of ours: back to it, where it was scrolled
+    else navigate(`/${app}/${id}`);
+  }
+
+  // Each episode or movie starts afresh.
+  $effect(() => {
+    void item;
+    untrack(() => {
+      drop();
+      if (playing && video) { // the last one stops now, not when this one is there
+        video.removeAttribute('src');
+        video.load();
+      }
+      playing = item;
+      convert = false;
+      subtitle = undefined;
+      clearTimeout(offer);
+      [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
+      void open();
+    });
+  });
+
+  onMount(() => {
+    player.paused = true; // WATCH-01: the music stops
+    const leave = () => { save(); if (stream) endStream(stream.session); };
+    addEventListener('pagehide', leave);
+    return () => {
+      closed = true;
+      removeEventListener('pagehide', leave);
+      drop();
+    };
+  });
+</script>
+
+<main class="watch">
+  <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
+  <video bind:this={video} playsinline hidden={!!error}
+    ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
+    onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); if (app === 'sonarr') left = shown.next ? 10 : 0; }}
+    onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
+    onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}>
+    {#key text}
+      {#if text}
+        <track kind="subtitles" src={text} default label="Subtitles" onload={() => (subtitleState = '')} onerror={() => void unread(text)}
+          {@attach showing} />
+      {/if}
+    {/key}
+  </video>
+  {#if resumed && !error}
+    <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
+  {/if}
+  {#if video}
+    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error}
+      next={shown.next && named(shown.next)} onnext={goNext} onclose={close}
+      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} />
+  {/if}
+  {#if left !== null && !error}
+    <div class="problem next">
+      {#if left && shown.next}
+        <p role="status">Next: <strong>{named(shown.next)}</strong></p>
+        <p class="muted">Starts in {left} s</p>
+        <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left = null)}>Cancel</button>
+      {:else}
+        <p role="status">There is no next episode to play.</p>
+      {/if}
+    </div>
+  {/if}
+  {#if error}
+    <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={retry}>Try again</button></div>
+  {/if}
+</main>
+
+<style>
+  /* Always dark, whatever the theme: it's a cinema. */
+  .watch { position: fixed; inset: 0; overflow: hidden; color-scheme: dark; background: #000; color: var(--text);
+    --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; }
+  video[hidden] { display: none; }
+  video::cue { background: rgb(0 0 0 / 0.6); }
+  /* above the controls while they show (Firefox has no such part: there they cover it) */
+  .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
+  .watch:has(:global(.menu)) .resumed { display: none; }
+  .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(8rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
+  .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
+  .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
+  .next p { margin: 0 0 0.75rem; }
+  .next p:only-child { margin: 0; }
+</style>

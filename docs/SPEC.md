@@ -932,3 +932,41 @@ An optional MariaDB server in place of the SQLite file (ARCH-08). Design, decisi
 - **SUBS-02** `POST /api/instances/{id}/videofiles/{file_id}/subtitles?language=en` finds one. Episodes: Gestdown (free, no key) by TVDB id, then OpenSubtitles.com; movies: OpenSubtitles.com, which needs an API key (`open_subtitles_api_key`, and `open_subtitles_username`/`open_subtitles_password` for the account's daily downloads; key and password are write-only, SEC-07) from Settings → Subtitles. Best first: made for this very file (OpenSubtitles' file hash), same release group, same source (web, Blu-ray, TV, DVD), not for the hearing impaired, most downloaded. Machine translations, foreign-parts-only and incomplete ones are left out. A file with several episodes only takes one made for it. The answer's `match` is `exact`, `release` or `title`. 404: none found; 409 `{error, stop}`: `stop` when the next file would fail too (no key, day's downloads used up; not asked again until they reset).
 - **SUBS-03** It's saved beside the video as `<video name>.<language>.srt` (`.sdh.srt` for the hearing impaired), which Plex and VLC pick up: converted to UTF-8, written whole, never over an existing file. What isn't SRT text is discarded for the next candidate. The folder must be writable.
 - **SUBS-04** **Fetch** on a row, or **Fetch all** for the filtered list: one at a time, going on while other pages of the same browser tab are open, with progress, **Stop**, and each file's result.
+
+## 29. Media player — `WATCH` (at the user's request)
+
+Plays downloaded episodes and movies in the browser. API, design, measurements and what isn't in v1: `docs/PLAYER.md`.
+
+### Playing
+
+- **WATCH-01** A downloaded episode (season page) and movie (movie page) has a **Play** button. It opens the player at `/watch/sonarr/{instance}/{episode_id}` or `/watch/radarr/{instance}/{movie_id}`, filling the window. Closing it goes back to where you were. The address works after a reload. Opening it pauses the music player.
+- **WATCH-02** The server picks how to play, from what the browser says it can decode. **Direct:** the first of the original and its encoded copies which is an MP4, M4V or WebM with a video and audio codec this browser plays. It is sent as it is, with ranges. **Converted:** otherwise the original, as in WATCH-10. If direct play fails in the browser, the player retries once, converted, from the same place.
+- **WATCH-03** Controls: play/pause, back and forward 10 s, seek bar, time and length, volume and mute, subtitles, next episode (series), full screen, close. They hide after 3 s without input while playing, and never while paused, focused by keyboard or with a menu open. Keys: Space or K, ← →, F, M, C (subtitles), N (next). Everything works by touch and keyboard, with labels. On iPhone, full screen is the system player.
+- **WATCH-04** **Scrubbing** reaches the whole length from the start, converted or not. The bar shows what is loaded and, on hover or drag, the time. A drag seeks once, on release. Seeking to an unconverted place shows a spinner until it plays.
+- **WATCH-05** Failures are said in the player, with what to do: file not found (VENC-16's text), ffmpeg missing, the file can't be read, too many streams, the server can't keep up (nothing new for 15 s while ffmpeg runs). **Try again** starts from the same place.
+
+### Carrying on
+
+- **WATCH-06** The place is saved per user, for each movie and episode, every 10 s while playing and on pause, seek and leaving. It belongs to the movie or episode, not the file, so an upgrade keeps it. At 90% the item is **watched** and its place is cleared.
+- **WATCH-07** Play carries on from the saved place when that is past the first 30 s, less 5 s so you catch up, and offers **Start over** for a few seconds. A watched item starts at the beginning, and stays watched.
+- **WATCH-08** The season and movie pages show a progress line and a Watched mark. The show page has **Continue S02E04**, for the last watched episode if unfinished, else the next one with a file; it isn't shown until something was watched.
+- **WATCH-09** **Next episode:** the next one, by season then number, which has a file. Specials follow only specials. After a file holding several episodes it is the one after the last, and all of its episodes share progress. When an episode ends, the next starts after a 10 s countdown with **Play now** and **Cancel**. The player says when there is none.
+
+### Converting while playing
+
+- **WATCH-10** Converted video is HLS: H.264 up to 1080p (never enlarged) in 8-bit colour, and stereo AAC. HDR is mapped to normal colours and interlaced video is deinterlaced. The playlist lists the whole film at once, in 4 s segments, so the browser knows the length and can seek anywhere.
+- **WATCH-11** Segments are made on demand. Asking for one that isn't made, or is about to be, restarts ffmpeg there; when requests overlap the newest place wins. ffmpeg stops once it is 2 minutes ahead of the last request and starts again when 30 s remain.
+- **WATCH-12** Disk use is bounded: segments more than 60 s behind are deleted. Files live in the system's temporary folder, which is emptied of them at start-up.
+- **WATCH-13** A stream ends when the player closes, or after 30 minutes without a request. That kills ffmpeg and deletes its files, as does stopping RnHuntarr. A player whose stream has ended (a long pause) gets a new one at the same place, unasked. At most 3 convert at once; direct play doesn't count.
+- **WATCH-14** A working GPU encoder is used when there is one (NVIDIA, then Intel), found by a real test encode the first time it's needed. If it fails during playback, that stream goes on with the CPU. No setting.
+
+### Subtitles
+
+- **WATCH-15** The subtitles menu lists Off, the text tracks in the file and the subtitle files beside it, by language, with "SDH" and "Forced" where known. They are served as WebVTT, in UTF-8. They come from the original, also while an encoded copy plays.
+- **WATCH-16** Picture subtitles (PGS, VobSub) in the file are listed too, and drawn into the video. Picking one restarts the stream, converted, at the same place.
+- **WATCH-17** The chosen language, or Off, is remembered and used for the next thing played. With none remembered, or no such track, subtitles are off.
+- **WATCH-18** A subtitle inside the file can take a while to read on a slow disk. Playback doesn't wait: the menu says it is loading, and a failure is said there.
+
+### Safety
+
+- **WATCH-19** Everything needs a sign-in, as the rest of the API. No request holds a path, and ffmpeg arguments never include text from one: only a checked segment number, stream index or subtitle key. Only video files are opened (VENC-05), read-only. Inputs are passed as `file:` so a name can't be read as another protocol.

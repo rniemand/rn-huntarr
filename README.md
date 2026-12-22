@@ -41,7 +41,7 @@ dashboard. It runs as a single small Docker container.
          #                              # (drop :ro to re-encode tracks, see Encoding below)
          # - /path/to/backup:/backup    # optional: originals kept before encoding, when backups are on
          # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (other paths: see Video encoding),
-         # - /path/to/movies:/movies:ro #   to download episodes and movies and encode them (see Video encoding);
+         # - /path/to/movies:/movies:ro #   to watch, download and encode episodes and movies (see Video encoding);
          #                              # drop :ro to fetch missing subtitles
          # - /path/to/encoded:/video    # optional: where encoded episodes and movies go (tv/ and movies/ inside)
        environment:
@@ -159,6 +159,14 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   View, add, edit or delete them per song on a Lidarr album's page.
 - Continuous play keeps adding random songs so the music never runs out. Save and load queues.
 - Close the player (×) to stop the music and clear the queue; it comes back when you play something.
+
+**Video player**
+
+- Play downloaded Sonarr episodes and Radarr movies in the browser, on a computer or phone. Files the browser can't play
+  are converted while you watch, so you can jump to any point at once.
+- Carries on where you left off, on any device you sign in on. The next episode starts by itself, and the show page has a
+  **Continue** button.
+- Subtitles from inside the file or beside it; your language is remembered. See [Watching](#watching-sonarr-radarr).
 
 **Everything else**
 
@@ -366,6 +374,25 @@ GPU; without one they're hidden. Pass the GPU to the container:
   `NVIDIA_DRIVER_CAPABILITIES`.
 - **Intel Quick Sync** (amd64 images): pass the render device, `devices: ["/dev/dri:/dev/dri"]`. RnHuntarr keeps the
   device's group when it drops to `PUID`/`PGID`, so no `group_add` is needed.
+
+#### Watching (Sonarr, Radarr)
+
+The **Play** button on a season's or movie's page needs `/tv` and `/movies` mounted as above; read-only is enough, and
+encoding doesn't have to be on.
+
+- **What needs converting:** MP4, M4V and WebM files the browser can decode are sent as they are, and an encoded copy is
+  used when the original can't be. Everything else, MKV included, is converted to H.264, up to 1080p in stereo.
+- **CPU:** converting is heavy work, and 4K HDR the heaviest: a small NAS may not keep up. Encode the title first, with an
+  MP4 preset, and the copy plays without converting. At most 3 videos are converted at once.
+- **With a Docker CPU limit** (`cpus:`), a video converted while the Encoder runs can stutter: they share the limit, even
+  though the Encoder runs at low priority. Hold the Encoder while you watch, or raise the limit.
+- **GPU:** one passed to the container ([Hardware encoding](#video-encoding-sonarr-radarr), NVIDIA or Intel) is used by
+  itself. It only does part of the work, so it helps less with 4K HDR.
+- **Disk:** a converted video keeps about 3 minutes in the container's `/tmp`, some 200 MB each, deleted as you go.
+- **Behind a reverse proxy,** allow answers to take 40 seconds: jumping to a new place can wait for the conversion.
+- **Keys:** Space or K play and pause, ← → 10 seconds, F full screen, M mute, C subtitles, N next episode.
+
+Blu-ray and DVD subtitles inside a file are pictures: choosing one converts the video to draw them in.
 
 ### Refresh intervals
 

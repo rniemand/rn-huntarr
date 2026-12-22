@@ -194,8 +194,10 @@ public sealed class SubtitleTests : IAsyncLifetime
     [Fact]
     public void Names_say_the_language_and_whether_its_forced()
     {
-        SubtitleFiles.Local[] expected = [new("en", false), new("hi", false), new("en", true), new(null, false)];
-        Assert.Equal(expected, SubtitleFiles.For("/m/Film (2020).mkv", ["Film (2020).en.hi.srt", "film (2020).hi.srt", "Film (2020).eng.Forced.ass", "Film (2020).srt", "Film (2020) 2.en.srt"]));
+        SubtitleFiles.Local[] expected = [new("/m/Film (2020).en.hi.srt", "en", false, true), new("/m/Subs/film (2020).hi.srt", "hi", false, false),
+            new("/m/Film (2020).eng.Forced.ass", "en", true, false), new("/m/Film (2020).srt", null, false, false), new("/m/Film (2020).SDH.fr.srt", "fr", false, true)];
+        Assert.Equal(expected, SubtitleFiles.For("/m/Film (2020).mkv", ["/m/Film (2020).en.hi.srt", "/m/Subs/film (2020).hi.srt", "/m/Film (2020).eng.Forced.ass",
+            "/m/Film (2020).srt", "/m/Film (2020).SDH.fr.srt", "/m/Film (2020) 2.en.srt"]));
     }
 
     [Fact] // the documented example of OpenSubtitles' hash: size plus the 64-bit words of both ends

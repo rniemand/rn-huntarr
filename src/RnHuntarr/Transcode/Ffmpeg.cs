@@ -6,6 +6,13 @@ namespace RnHuntarr.Transcode;
 
 public sealed class EncodeException(string message) : Exception(message);
 
+/// <summary>WATCH-11: an ffmpeg at work. Exited gives its exit code and last error line.</summary>
+public interface IFfmpegRun
+{
+    Task<(int Code, string Error)> Exited { get; }
+    void Kill();
+}
+
 /// <summary>ENC-01: runs ffmpeg and ffprobe (FFMPEG_PATH / FFPROBE_PATH, else from PATH). Virtual so tests can stand in for it.</summary>
 public class Ffmpeg(IConfiguration config)
 {
@@ -81,6 +88,35 @@ public class Ffmpeg(IConfiguration config)
             audio.ValueKind == System.Text.Json.JsonValueKind.Object ? Prop(audio, "codec_name") : null);
     }
 
+    /// <summary>WATCH-02: a video file's length and streams.</summary>
+    public virtual async Task<Watch.MediaProbe> Probe(string path, CancellationToken ct)
+    {
+        var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-show_entries",
+            "format=duration:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title", "-of", "json", $"file:{path}"], ct);
+        return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
+    }
+
+    public static Watch.MediaProbe ParseProbe(string json)
+    {
+        var root = System.Text.Json.JsonDocument.Parse(json).RootElement;
+        static string? Text(System.Text.Json.JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ToString() : null;
+        static bool Flag(System.Text.Json.JsonElement e, string name) => e.TryGetProperty("disposition", out var d) && Text(d, name) == "1";
+        static string? Tag(System.Text.Json.JsonElement e, string name) => e.TryGetProperty("tags", out var t) ? Text(t, name) : null;
+        static int Size(System.Text.Json.JsonElement e, string name) => int.TryParse(Text(e, name), out var n) ? n : 0;
+        var duration = root.TryGetProperty("format", out var f) && double.TryParse(Text(f, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : 0;
+        return new(duration, root.TryGetProperty("streams", out var streams) ? [.. streams.EnumerateArray().Select(e => new Watch.MediaStream(
+            e.GetProperty("index").GetInt32(), Text(e, "codec_type") ?? "", Text(e, "codec_name") ?? "", Text(e, "pix_fmt"), Text(e, "color_transfer"), Text(e, "field_order"),
+            Flag(e, "default"), Flag(e, "attached_pic"), Size(e, "width"), Size(e, "height"), Tag(e, "language"), Tag(e, "title"),
+            Flag(e, "forced"), Flag(e, "hearing_impaired")))] : []);
+    }
+
+    /// <summary>WATCH-15: a text subtitle as WebVTT. Reads the whole file when it's a video.</summary>
+    public virtual async Task<string> WebVtt(string path, int stream, CancellationToken ct)
+    {
+        var (code, output, error) = await Run(FfmpegExe, ["-v", "error", "-nostdin", "-i", $"file:{path}", "-map", $"0:{stream}", "-f", "webvtt", "pipe:1"], ct);
+        return code == 0 ? output : throw new EncodeException($"This subtitle can't be read: {LastLine(error)}");
+    }
+
     /// <summary>ENC-10: the file's length, for the progress bar; null when ffprobe can't tell.</summary>
     public virtual async Task<TimeSpan?> Duration(string path, CancellationToken ct)
     {
@@ -105,6 +141,42 @@ public class Ffmpeg(IConfiguration config)
         if (code != 0) throw new EncodeException($"ffmpeg failed: {LastLine(error)}");
     }
 
+    /// <summary>WATCH-11: starts ffmpeg without waiting for it.</summary>
+    public virtual IFfmpegRun Start(IReadOnlyList<string> args) => new FfmpegRun(FfmpegExe, args);
+
+    private sealed class FfmpegRun : IFfmpegRun
+    {
+        private readonly Process _process;
+        public Task<(int Code, string Error)> Exited { get; }
+
+        public FfmpegRun(string exe, IReadOnlyList<string> args)
+        {
+            var start = new ProcessStartInfo(exe) { RedirectStandardError = true, UseShellExecute = false };
+            foreach (var a in args) start.ArgumentList.Add(a);
+            _process = Process.Start(start) ?? throw new Win32Exception($"Can't start {exe}.");
+            Exited = Wait();
+        }
+
+        private async Task<(int, string)> Wait()
+        {
+            var last = "no details"; // a damaged file can give an error per frame: only the last is kept
+            while (await _process.StandardError.ReadLineAsync() is { } line)
+                if (!string.IsNullOrWhiteSpace(line)) last = line.Trim();
+            await _process.WaitForExitAsync();
+            return (_process.ExitCode, last);
+        }
+
+        public void Kill()
+        {
+            try
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(2000); // it writes nothing more after this
+            }
+            catch (Exception e) when (e is InvalidOperationException or Win32Exception) { /* already gone */ }
+        }
+    }
+
     /// <summary>The time encoded so far, from one line of ffmpeg's <c>-progress</c> output (<c>out_time_us=…</c>).</summary>
     public static TimeSpan? Progress(string line) =>
         line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var us) && us >= 0
@@ -123,7 +195,7 @@ public class Ffmpeg(IConfiguration config)
     internal static async Task<(int Code, string Output, string Error)> Run(string exe, IEnumerable<string> args, CancellationToken ct,
         Action<string>? onLine = null)
     {
-        var start = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var start = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = System.Text.Encoding.UTF8 };
         foreach (var a in args) start.ArgumentList.Add(a);
         using var p = Process.Start(start) ?? throw new Win32Exception($"Can't start {exe}.");
         var output = onLine is null ? p.StandardOutput.ReadToEndAsync(CancellationToken.None) : Lines(p.StandardOutput, onLine);

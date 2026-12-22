@@ -1,0 +1,544 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Transcode;
+using RnHuntarr.Watch;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>WATCH-02/10/11/13/19: how a file is played, the segments made on demand, and what's left behind (nothing).</summary>
+public sealed class WatchTests : IAsyncLifetime
+{
+    /// <summary>An ffmpeg that writes segments when told to.</summary>
+    private sealed class FakeRun(IReadOnlyList<string> args) : IFfmpegRun
+    {
+        private readonly TaskCompletionSource<(int, string)> _exit = new();
+        public int First { get; } = int.Parse(args[args.ToList().IndexOf("-start_number") + 1]);
+        public string Folder { get; } = Path.GetDirectoryName(args[^1])!;
+        public string Input { get; } = args[args.ToList().IndexOf("-i") + 1];
+        public string Encoder { get; } = args[args.ToList().IndexOf("-c:v") + 1];
+        public bool Killed;
+        public Task<(int Code, string Error)> Exited => _exit.Task;
+        public void Kill() => Killed = true;
+        public void Make(int from, int to) { for (var n = from; n <= to; n++) File.WriteAllText(Path.Combine(Folder, $"{n}.ts"), $"segment {n}"); }
+        public void Exit(int code, string error = "") => _exit.TrySetResult((code, error));
+    }
+
+    private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
+    {
+        public readonly List<FakeRun> Runs = [];
+        public int Instant; // segments each run writes at once
+        public override Task<MediaProbe> Probe(string path, CancellationToken ct) => Path.GetExtension(path) == ".mp4"
+            ? Task.FromResult(Film("aac")) : File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no") : Task.FromResult(Film("ac3"));
+        public string? Gpu; // the encoder that passes the test
+        public int Tests;
+        public override Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+        {
+            Tests++;
+            return Gpu is not null && args.Contains(Gpu) ? Task.CompletedTask : throw new EncodeException("ffmpeg failed: no such device");
+        }
+        public int Reads;
+        public override async Task<string> WebVtt(string path, int stream, CancellationToken ct)
+        {
+            Reads++;
+            if (stream == 9) await Task.Delay(Timeout.Infinite, ct); // a big file on a slow disk
+            return stream == 8 ? throw new EncodeException("This subtitle can't be read: no") : $"WEBVTT {stream} {await File.ReadAllTextAsync(path, ct)}";
+        }
+        public override IFfmpegRun Start(IReadOnlyList<string> args)
+        {
+            var run = new FakeRun(args);
+            lock (Runs) Runs.Add(run);
+            if (Instant > 0) run.Make(run.First, run.First + Instant - 1);
+            return run;
+        }
+    }
+
+    private static MediaProbe Film(string audio, string video = "h264", string pixels = "yuv420p", double duration = 1000) =>
+        new(duration, [new(0, "video", "mjpeg", Picture: true), new(1, "video", video, pixels), new(2, "audio", "dts"), new(3, "audio", audio, Default: true)]);
+
+    private readonly FakeFfmpeg _ffmpeg = new();
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
+    private readonly string _dir = Directory.CreateTempSubdirectory("rnh-watch-").FullName;
+    private readonly WatchSessions _sessions;
+
+    public WatchTests() => _sessions = new(_ffmpeg, _clock, new(_dir), NullLogger<WatchSessions>.Instance);
+
+    public Task InitializeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        _sessions.Dispose();
+        Directory.Delete(_dir, recursive: true);
+        return Task.CompletedTask;
+    }
+
+    private Guid Converted(double duration = 1000) => _sessions.Add("/tv/x.mkv", Film("ac3", duration: duration), direct: false)!.Value;
+    private Task<(SegmentState State, string? PathOrError)> Ask(Guid id, int n) => _sessions.Segment(id, n, default);
+    private async Task Pass(TimeSpan time)
+    {
+        for (var t = TimeSpan.Zero; t < time; t += TimeSpan.FromSeconds(1)) { _clock.Advance(TimeSpan.FromSeconds(1)); await Task.Delay(1); }
+        await Task.Delay(50); // what a tick set off
+    }
+
+    [Theory]
+    [InlineData("a.mp4", "h264", "yuv420p", "aac", true)]
+    [InlineData("a.M4V", "h264", "yuv420p", "aac", true)]
+    [InlineData("a.mkv", "h264", "yuv420p", "aac", false)] // the container
+    [InlineData("a.mp4", "h264", "yuv420p10le", "aac", false)] // 10-bit H.264
+    [InlineData("a.mp4", "h264", "yuv420p", "ac3", false)]
+    [InlineData("a.mp4", "hevc", "yuv420p10le", "aac", false)] // this browser has no HEVC
+    [InlineData("a.webm", "av1", "yuv420p10le", "opus", true)]
+    public void A_file_plays_directly_when_the_browser_can(string path, string video, string pixels, string audio, bool direct) =>
+        Assert.Equal(direct, WatchPlan.Direct(path, Film(audio, video, pixels), ["h264", "av1"], ["aac", "opus"]));
+
+    [Theory]
+    [InlineData(12, 3, "4.000")]
+    [InlineData(10.5, 3, "2.500")]
+    [InlineData(8.4, 2, "4.400")] // no sliver of a segment, which could hold no picture
+    [InlineData(2, 1, "2.000")]
+    public void The_playlist_lists_the_whole_film(double duration, int segments, string last)
+    {
+        var lines = WatchPlan.Playlist(duration).Split('\n');
+        Assert.Equal(segments, lines.Count(l => l.EndsWith(".ts")));
+        Assert.Equal(["#EXTINF:" + last + ",", $"{segments - 1}.ts", "#EXT-X-ENDLIST", ""], lines[^4..]);
+        Assert.Contains($"#EXT-X-TARGETDURATION:{(last == "4.400" ? 5 : 4)}", lines);
+    }
+
+    [Fact]
+    public void Ffmpeg_gets_the_film_the_default_sound_and_the_place()
+    {
+        var args = WatchPlan.Arguments("/tv/-x.mkv", Film("ac3"), 10, "/tmp/x");
+        var text = string.Join(' ', args);
+        Assert.Contains("-ss 40 -i file:/tv/-x.mkv -output_ts_offset 41 -map 0:1 -vf ", text); // not the cover or the first sound
+        Assert.Contains("-map 0:3 -c:a aac", text);
+        Assert.Contains("-start_number 10", text);
+        Assert.Contains("-c:v libx264", text);
+        Assert.DoesNotContain("tonemap", text);
+        Assert.DoesNotContain("yadif", text);
+
+        var hdr = new MediaProbe(100, [new(0, "video", "hevc", "yuv420p10le", "smpte2084", "tt")]);
+        var filters = WatchPlan.Arguments("/a.mkv", hdr, 0, "/tmp/x") is var a ? a[a.IndexOf("-vf") + 1] : "";
+        Assert.StartsWith("yadif,scale=", filters);
+        Assert.Contains("tonemap", filters);
+        Assert.DoesNotContain("-c:a", a); // no sound at all
+    }
+
+    [Fact] // WATCH-16
+    public void A_picture_subtitle_is_drawn_into_the_converted_video()
+    {
+        MediaProbe Film(int width, int height, int canvas = 0) => new(100, [new(0, "video", "hevc", "yuv420p", Width: width, Height: height), new(1, "audio", "ac3"),
+            new(2, "subtitle", "hdmv_pgs_subtitle", Width: canvas)]);
+        var text = string.Join(' ', WatchPlan.Arguments("/a.mkv", Film(3840, 1600), 0, "/tmp/x", burn: 2));
+        Assert.Contains("-canvas_size 1920x1080 -i file:/a.mkv", text);
+        Assert.Matches(@"-filter_complex \[0:0\]scale=.*\[v\];\[0:2\]scale=1920:-1\[s\];\[v\]\[s\]overlay=\S+\[out\] -map \[out\] -map 0:1", text);
+        Assert.DoesNotContain("-vf", text);
+        text = string.Join(' ', WatchPlan.Arguments("/a.mkv", Film(1440, 1440, 720), 0, "/tmp/x", burn: 2));
+        Assert.Contains("scale=1080:-1", text);
+        Assert.DoesNotContain("-canvas_size", text);
+    }
+
+    [Fact] // WATCH-15
+    public void Subtitles_are_listed_by_language_from_the_file_and_beside_it()
+    {
+        var probe = new MediaProbe(100, [new(0, "video", "h264"), new(2, "subtitle", "subrip", Language: "ger"), new(3, "subtitle", "ass", Language: "eng", Title: "Signs & Songs"),
+            new(4, "subtitle", "hdmv_pgs_subtitle", Language: "eng", Title: "English SDH"), new(5, "subtitle", "mov_text", Language: "und", Forced: true), new(6, "subtitle", "eia_608")]);
+        string[] files = ["/tv/a.en.srt", "/tv/a.fr.forced.ass", "/tv/a.en.sup", "/tv/b.en.srt"];
+        Assert.Equal(["s3 English · Signs & Songs", "s4 English (SDH) picture", "f0 English · subtitle file", "f1 French (Forced) · subtitle file", "s2 German", "s5 Unknown language (Forced)"],
+            WatchSubtitle.Of("/tv/a.mkv", probe, files).Select(t => $"{t.Key} {t.Label}{(t.Picture ? " picture" : "")}"));
+    }
+
+    [Fact] // WATCH-15/18
+    public async Task A_subtitle_is_read_once_whatever_its_encoding_and_stops_with_the_stream()
+    {
+        var beside = Path.Combine(_dir, "x.de.srt");
+        File.WriteAllBytes(beside, [.. "1\n00:00:01,000 --> 00:00:02,000\nsch"u8, 0xF6, .. "n"u8]); // Windows-1252
+        WatchSubtitle Track(string key, int? stream, bool picture = false) => new(key, stream is null ? beside : "/tv/x.mkv", stream, "de", key, false, false, picture);
+        var id = _sessions.Add("/tv/x.mkv", Film("ac3"), direct: true, [Track("file", null), Track("bad", 8), Track("slow", 9), Track("picture", 4, picture: true)])!.Value;
+        Task<(SegmentState State, string? Text)> Read(string key) => _sessions.Subtitle(id, key, default);
+
+        Assert.EndsWith("schön", (await Read("file")).Text);
+        await Read("file");
+        Assert.Equal(1, _ffmpeg.Reads);
+        Assert.Equal((SegmentState.Failed, "This subtitle can't be read: no"), await Read("bad"));
+        await Read("bad"); // tried again
+        Assert.Equal(3, _ffmpeg.Reads);
+        Assert.Equal(SegmentState.Unknown, (await Read("picture")).State);
+        Assert.Equal(SegmentState.Unknown, (await Read("../x")).State);
+
+        var slow = Read("slow");
+        Assert.False(slow.IsCompleted);
+        _sessions.End(id);
+        Assert.Equal(SegmentState.Unknown, (await slow.WaitAsync(TimeSpan.FromSeconds(5))).State);
+        Assert.Equal(SegmentState.Unknown, (await Read("file")).State);
+    }
+
+    [Fact]
+    public void The_probe_reads_ffprobes_answer()
+    {
+        var probe = Ffmpeg.ParseProbe("""
+            {"streams": [{"index": 0, "codec_name": "hevc", "codec_type": "video", "pix_fmt": "yuv420p10le", "field_order": "progressive", "color_transfer": "smpte2084",
+              "disposition": {"default": 1, "attached_pic": 0}}, {"index": 1, "codec_name": "ac3", "codec_type": "audio", "disposition": {"default": 0, "attached_pic": 0}},
+              {"index": 2, "codec_name": "subrip", "codec_type": "subtitle", "disposition": {"forced": 1, "hearing_impaired": 1}, "tags": {"language": "eng", "title": "x"}}],
+             "format": {"duration": "61.5"}}
+            """);
+        Assert.Equal(61.5, probe.Duration);
+        Assert.Equal(new MediaStream(0, "video", "hevc", "yuv420p10le", "smpte2084", "progressive", true), probe.Video);
+        Assert.Equal(1, probe.Audio!.Index);
+        Assert.Equal(new MediaStream(2, "subtitle", "subrip", Language: "eng", Title: "x", Forced: true, Sdh: true), probe.Streams[2]);
+        Assert.Equal(0, Ffmpeg.ParseProbe("{}").Duration);
+    }
+
+    [Fact]
+    public async Task Segments_near_ffmpeg_are_waited_for_and_others_restart_it()
+    {
+        _ffmpeg.Instant = 5; // 0..4
+        var id = Converted();
+        Assert.Equal(SegmentState.Ready, (await Ask(id, 0)).State);
+        Assert.Equal("segment 4", File.ReadAllText((await Ask(id, 4)).PathOrError!));
+
+        var soon = Ask(id, 6);
+        _ffmpeg.Runs[0].Make(5, 6);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await soon).State);
+        Assert.Single(_ffmpeg.Runs);
+
+        Assert.Equal(SegmentState.Ready, (await Ask(id, 100)).State); // far ahead
+        Assert.True(_ffmpeg.Runs[0].Killed);
+        Assert.Equal(100, _ffmpeg.Runs[1].First);
+        Assert.Equal(SegmentState.Ready, (await Ask(id, 50)).State); // and back
+        Assert.True(_ffmpeg.Runs[1].Killed);
+        Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "0.ts")));
+    }
+
+    [Fact]
+    public async Task The_newest_seek_wins()
+    {
+        var id = Converted();
+        var first = Ask(id, 10);
+        var second = Ask(id, 90);
+        _ffmpeg.Runs[1].Make(90, 90);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Late, (await first).State);
+        Assert.Equal(SegmentState.Ready, (await second).State);
+    }
+
+    [Fact]
+    public async Task Ffmpeg_stops_when_far_ahead_and_goes_on_when_little_is_left()
+    {
+        _ffmpeg.Instant = 40; // 0..39
+        var id = Converted();
+        await Ask(id, 0);
+        await Pass(TimeSpan.FromSeconds(2));
+        Assert.True(_ffmpeg.Runs[0].Killed);
+        await Ask(id, 30);
+        Assert.Single(_ffmpeg.Runs);
+        await Ask(id, 32);
+        Assert.Equal(40, _ffmpeg.Runs[1].First);
+        Assert.Equal(_ffmpeg.Runs[0].Folder, _ffmpeg.Runs[1].Folder); // what was made stays
+        await Pass(TimeSpan.FromSeconds(2));
+        Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "16.ts"))); // WATCH-12: watched over a minute ago
+        Assert.True(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "17.ts")));
+    }
+
+    [Theory] // WATCH-14
+    [InlineData("h264_nvenc", 1), InlineData("h264_qsv", 2), InlineData(null, 2)]
+    public async Task The_first_encoder_that_passes_a_test_is_used_and_looked_for_once(string? gpu, int tests)
+    {
+        (_ffmpeg.Gpu, _ffmpeg.Instant) = (gpu, 9);
+        await Ask(Converted(), 0);
+        await Ask(Converted(), 0);
+        Assert.Equal([gpu ?? "libx264", gpu ?? "libx264"], _ffmpeg.Runs.Select(r => r.Encoder));
+        Assert.Equal(tests, _ffmpeg.Tests);
+    }
+
+    [Fact] // WATCH-14
+    public async Task A_stream_whose_GPU_fails_goes_on_with_the_CPU()
+    {
+        _ffmpeg.Gpu = "h264_nvenc";
+        var id = Converted();
+        var waiting = Ask(id, 12);
+        _ffmpeg.Runs[0].Make(12, 14);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await waiting).State);
+
+        waiting = Ask(id, 15);
+        _ffmpeg.Runs[0].Exit(1, "out of memory"); // 14 may have been cut short
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(("libx264", 14, _ffmpeg.Runs[0].Folder), (_ffmpeg.Runs[1].Encoder, _ffmpeg.Runs[1].First, _ffmpeg.Runs[1].Folder));
+        Assert.False(File.Exists(Path.Combine(_ffmpeg.Runs[0].Folder, "14.ts")));
+        _ffmpeg.Runs[1].Make(14, 15);
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await waiting).State);
+
+        waiting = Ask(id, 17);
+        _ffmpeg.Runs[1].Exit(1, "bad frame"); // it wasn't the GPU
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Failed, (await waiting).State);
+        _ = Ask(id, 100);
+        Assert.Equal("libx264", _ffmpeg.Runs[^1].Encoder);
+        _ = Ask(Converted(), 0);
+        Assert.Equal("h264_nvenc", _ffmpeg.Runs[^1].Encoder); // the next one tries it again
+    }
+
+    [Fact]
+    public async Task The_end_a_failure_and_a_slow_server_are_told_apart()
+    {
+        var id = Converted(100); // 25 segments
+        var waiting = Ask(id, 20);
+        _ffmpeg.Runs[0].Make(20, 21);
+        File.WriteAllText(Path.Combine(_ffmpeg.Runs[0].Folder, "22.ts"), ""); // as ffmpeg does with nothing left to convert
+        _ffmpeg.Runs[0].Exit(0); // the picture ends before the file says
+        await Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal(SegmentState.Ready, (await waiting).State);
+        Assert.Equal(SegmentState.PastEnd, (await Ask(id, 22)).State);
+        Assert.Equal(SegmentState.Unknown, (await Ask(id, 25)).State);
+        Assert.Equal(SegmentState.Unknown, (await Ask(id, -1)).State);
+        Assert.Single(_ffmpeg.Runs);
+
+        waiting = Ask(id, 3);
+        _ffmpeg.Runs[1].Exit(1, "bad frame");
+        await Pass(TimeSpan.FromSeconds(1));
+        var (state, why) = await waiting;
+        Assert.Equal((SegmentState.Failed, true), (state, why!.Contains("bad frame")));
+
+        waiting = Ask(id, 3); // asked again: tried again
+        await Pass(TimeSpan.FromSeconds(32));
+        Assert.Equal(SegmentState.Late, (await waiting).State);
+    }
+
+    [Fact]
+    public async Task A_stream_left_alone_ends_and_leaves_nothing()
+    {
+        _ffmpeg.Instant = 1;
+        var (closed, idle) = (Converted(), Converted());
+        await Ask(closed, 0);
+        await Ask(idle, 0);
+        Assert.True(_sessions.End(closed));
+        Assert.True(_ffmpeg.Runs[0].Killed);
+        Assert.False(Directory.Exists(_ffmpeg.Runs[0].Folder));
+        Assert.Equal(SegmentState.Unknown, (await Ask(closed, 0)).State);
+
+        var folder = Path.GetDirectoryName(_ffmpeg.Runs[1].Folder)!;
+        _clock.Advance(WatchSessions.IdleEnd - TimeSpan.FromMinutes(1));
+        await Task.Delay(50);
+        Assert.True(Directory.Exists(folder));
+        for (var i = 0; i < 100 && Directory.Exists(folder); i++) { _clock.Advance(TimeSpan.FromMinutes(1)); await Task.Delay(10); }
+        Assert.True(_ffmpeg.Runs[1].Killed);
+        Assert.False(Directory.Exists(folder));
+
+        var last = Converted();
+        await Ask(last, 0);
+        _sessions.Dispose(); // RnHuntarr stops
+        Assert.True(_ffmpeg.Runs[2].Killed);
+    }
+
+    [Fact]
+    public void Three_convert_at_once_unless_one_was_left_alone()
+    {
+        var oldest = Converted();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Converted();
+        Converted();
+        Assert.Null(_sessions.Add("/a.mkv", Film("ac3"), direct: false));
+        Assert.NotNull(_sessions.Add("/a.mp4", Film("aac"), direct: true)); // costs nothing
+        _clock.Advance(WatchSessions.MayReplace + TimeSpan.FromSeconds(1));
+        Assert.NotNull(_sessions.Add("/a.mkv", Film("ac3"), direct: false));
+        Assert.Null(_sessions.Playlist(oldest));
+    }
+
+    [Theory] // WATCH-07
+    [InlineData(30, 0)] // hardly begun
+    [InlineData(31, 26)]
+    [InlineData(100, 0)] // a shorter file since
+    public void Playing_carries_on_a_little_before_the_saved_place(double saved, double start) => Assert.Equal(start, WatchPlan.StartAt(saved, 100));
+
+    [Theory] // WATCH-09
+    [InlineData(1, 5)] // the file holds 1 and 2; 3 has no file; on to the next season
+    [InlineData(2, 5)]
+    [InlineData(3, 5)] // without a file itself
+    [InlineData(5, null)] // the last one
+    [InlineData(10, 11)] // specials
+    [InlineData(11, null)]
+    public void The_next_episode_is_the_first_with_a_file_after_this_ones(int from, int? next)
+    {
+        SonarrEpisode Episode(int id, int season, int number, int file) => new(id, season, number, null, null, file > 0, true, file);
+        List<SonarrEpisode> show = [Episode(5, 2, 1, 23), Episode(11, 0, 4, 32), Episode(10, 0, 1, 31), Episode(3, 1, 3, 0), Episode(2, 1, 2, 21), Episode(1, 1, 1, 21), Episode(6, 2, 2, 0)];
+        Assert.Equal(next, WatchPlan.Next(show, show.Single(e => e.Id == from))?.Id);
+    }
+
+    [Fact] // WATCH-06/07
+    public async Task The_place_is_saved_per_user_for_every_episode_in_the_file()
+    {
+        var file = Path.Combine(_dir, "a.mp4");
+        File.WriteAllText(file, "film");
+        await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)));
+        app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "episode/1" or "episode/2" or "episode/3" => Json($$"""{"id": {{path[^1]}}, "seriesId": 7, "seasonNumber": 1, "episodeNumber": {{path[^1]}}, "hasFile": true, "monitored": true, "episodeFileId": {{(path[^1] == '3' ? 12 : 11)}}}"""),
+            "episode?seriesId=7" => Json("""
+                [{"id": 3, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "title": "Three", "hasFile": true, "monitored": true, "episodeFileId": 12},
+                 {"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 11},
+                 {"id": 2, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true, "episodeFileId": 11}]
+                """),
+            "episodefile?seriesId=7" => Json("[]"),
+            "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{JsonSerializer.Serialize(file)}}}"""),
+            "series/7" => Json("""{"id": 7, "title": "Show"}"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        var http = app.Api();
+        async Task<string> Instance(string name)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/apps/{name}/instances", new { api_url = $"http://{name}:1", api_key = "0123456789abcdef0123456789abcdef" });
+            return (await r.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
+        }
+        var (sonarr, radarr, lidarr) = (await Instance("sonarr"), await Instance("radarr"), await Instance("lidarr"));
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.WatchProgress.Add(new() { UserId = 99, InstanceId = Guid.Parse(sonarr), ItemId = 1, SeriesId = 7, Position = 900, Duration = 1000 }); // someone else's
+            db.SaveChanges();
+        }
+        async Task<HttpStatusCode> Save(string instance, int item, double position, double duration = 1000) =>
+            (await http.PutAsJsonAsync($"/api/instances/{instance}/watch/{item}/progress", new { position, duration })).StatusCode;
+        async Task<string> Saved(string instance, string query = "") => string.Join(" ", JsonNode.Parse(await http.GetStringAsync($"/api/instances/{instance}/watch{query}"))!.AsArray()
+            .OrderBy(p => (int)p!["item_id"]!).Select(p => $"{p!["item_id"]}:{p["position"]}{((bool)p["watched"]! ? "w" : "")}"));
+        async Task<string?> Continue(int series = 7) =>
+            await http.GetStringAsync($"/api/instances/{sonarr}/watch/continue?series_id={series}") is { Length: > 0 } text ? (string?)JsonNode.Parse(text)!["code"] : null;
+        async Task<double> StartsAt(int item)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/instances/{sonarr}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" } });
+            var body = (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+            Assert.Equal((3, "S01E03", "Three"), ((int)body["next"]!["item_id"]!, (string)body["next"]!["code"]!, (string)body["next"]!["title"]!)); // WATCH-09
+            return (double)body["position"]!;
+        }
+
+        Assert.Equal(0, await StartsAt(1));
+        Assert.Equal("", await Saved(sonarr));
+        Assert.Null(await Continue()); // someone else watched it
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Save(sonarr, 1, 500))), s => Assert.Equal(HttpStatusCode.NoContent, s)); // at once
+        Assert.Equal("1:500 2:500", await Saved(sonarr, "?series_id=7"));
+        Assert.Equal("", await Saved(sonarr, "?series_id=8"));
+        Assert.Equal(495, await StartsAt(2));
+        Assert.Equal("S01E01", await Continue()); // WATCH-08
+
+        await Save(sonarr, 2, 900); // 90%
+        Assert.Equal("1:0w 2:0w", await Saved(sonarr));
+        Assert.Equal("S01E03", await Continue());
+        Assert.Equal(0, await StartsAt(1));
+        await Save(sonarr, 1, 200); // watched again: it stays watched, and carries on
+        Assert.Equal("1:200w 2:200w", await Saved(sonarr));
+        Assert.Equal("S01E01", await Continue());
+        Assert.Equal(HttpStatusCode.NoContent, await Save(sonarr, 3, 950));
+        Assert.Null(await Continue()); // nothing left
+
+        await Save(radarr, 5, 40); // never played since RnHuntarr started
+        Assert.Equal("5:40", await Saved(radarr));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(radarr, 5, -1));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(radarr, 5, 1, 0));
+        Assert.Equal(HttpStatusCode.NotFound, await Save(lidarr, 5, 40));
+
+        var stranger = app.Api(signIn: false);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync($"/api/instances/{sonarr}/watch")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PutAsJsonAsync($"/api/instances/{sonarr}/watch/1/progress", new { position = 1, duration = 2 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_api_plays_an_episode_or_movie_and_needs_a_sign_in()
+    {
+        var video = Path.Combine(_dir, "video");
+        string Write(string relative, string content)
+        {
+            var path = Path.Combine(_dir, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+            return path;
+        }
+        string Path1(string name, string content = "film") => JsonSerializer.Serialize(Write(name, content));
+        var film = Write("movies/Film.mkv", "film");
+        await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)), settings: new() { ["VIDEO_DIR"] = video });
+        app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "episode/101" => Json("""{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "Two", "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
+            "episode/102" => Json("""{"id": 102, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "hasFile": false, "monitored": true}"""),
+            "episode?seriesId=7" => Json("""[{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true, "episodeFileId": 11}]"""),
+            "episodefile?seriesId=7" => Json("[]"),
+            "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{Path1("tv/a.mp4")}}}"""),
+            "series/7" => Json("""{"id": 7, "title": "Show"}"""),
+            "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),
+            "movie/6" => Json($$$"""{"id": 6, "title": "Notes", "year": 2020, "hasFile": true, "movieFile": {"id": 32, "movieId": 6, "path": {{{Path1("movies/notes.txt")}}}}}"""),
+            "movie/7" => Json($$$"""{"id": 7, "title": "Broken", "year": 2020, "hasFile": true, "movieFile": {"id": 33, "movieId": 7, "path": {{{Path1("movies/b.mkv", "broken")}}}}}"""),
+            "movie/8" => Json($$$"""{"id": 8, "title": "Gone", "year": 2020, "hasFile": true, "movieFile": {"id": 34, "movieId": 8, "path": {{{JsonSerializer.Serialize(Path.Combine(_dir, "gone.mkv"))}}}}}"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        var http = app.Api();
+        async Task<string> Instance(string name)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/apps/{name}/instances", new { api_url = $"http://{name}:1", api_key = "0123456789abcdef0123456789abcdef" });
+            return (await r.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
+        }
+        async Task<(HttpStatusCode Status, JsonNode Body)> Play(string instance, int item, bool convert = false)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/instances/{instance}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" }, convert });
+            return (r.StatusCode, (await r.Content.ReadFromJsonAsync<JsonNode>())!);
+        }
+        var (sonarr, radarr) = (await Instance("sonarr"), await Instance("radarr"));
+
+        var (_, episode) = await Play(sonarr, 101);
+        Assert.Equal(("direct", "Show", "S01E02 · Two"), ((string)episode["mode"]!, (string)episode["title"]!, (string)episode["detail"]!));
+        using (var part = await http.SendAsync(new(HttpMethod.Get, (string)episode["url"]!) { Headers = { Range = new(1, 2) } }))
+        {
+            Assert.Equal(HttpStatusCode.PartialContent, part.StatusCode);
+            Assert.Equal("video/mp4", part.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("il", await part.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await Play(sonarr, 102)).Status);
+
+        Write("tv/a.en.srt", "hello"); // WATCH-15
+        (_, episode) = await Play(sonarr, 101);
+        Assert.Equal(("f0", "en"), ((string)episode["subtitles"]![0]!["key"]!, (string)episode["subtitles"]![0]!["language"]!));
+        var subtitle = ((string)episode["url"]!).Replace("/file", "/subtitles/f0");
+        using (var r = await http.GetAsync(subtitle))
+        {
+            Assert.Equal("text/vtt; charset=utf-8", r.Content.Headers.ContentType!.ToString());
+            Assert.EndsWith("hello", await r.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(subtitle.Replace("f0", "f1"))).StatusCode);
+        Assert.Equal("converted", (string)(await Play(sonarr, 101, convert: true)).Body["mode"]!);
+
+        _ffmpeg.Instant = 1;
+        var (_, movie) = await Play(radarr, 5);
+        var url = (string)movie["url"]!;
+        Assert.Contains("#EXTM3U", await http.GetStringAsync(url));
+        Assert.Equal("segment 9", await http.GetStringAsync(url.Replace("index.m3u8", "9.ts")));
+        Assert.Equal($"file:{Path.GetFullPath(film)}", _ffmpeg.Runs[^1].Input);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(url.Replace("index.m3u8", "9999.ts"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(url.Replace("index.m3u8", "file"))).StatusCode);
+
+        // VENC-05: an encoded copy the browser plays wins over converting the original
+        var copy = Path.ChangeExtension(Path.Combine(video, "movies", Path.GetRelativePath(Path.GetPathRoot(film)!, film)), ".mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.WriteAllText(copy, "copy");
+        Assert.Equal("copy", await http.GetStringAsync((string)(await Play(radarr, 5)).Body["url"]!));
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await Play(radarr, 6)).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await Play(radarr, 7)).Status);
+        Assert.Contains("Mount your Radarr folder", (string)(await Play(radarr, 8)).Body["error"]!);
+
+        var stranger = app.Api(signIn: false);
+        foreach (var path in new[] { subtitle, url, url.Replace("index.m3u8", "9.ts"), url.Replace("index.m3u8", "file") })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PostAsJsonAsync($"/api/instances/{radarr}/watch/5", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.DeleteAsync(url.Replace("/index.m3u8", ""))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync(url.Replace("/index.m3u8", ""))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(url)).StatusCode);
+    }
+}

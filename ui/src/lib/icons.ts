@@ -93,3 +93,7 @@ export { default as themeSystem } from 'bootstrap-icons/icons/circle-half.svg?ur
 export { default as downloading } from 'bootstrap-icons/icons/cloud-arrow-down-fill.svg?url'; // HOME-11: the *arr queue's status icons
 export { default as queued } from 'bootstrap-icons/icons/cloud-fill.svg?url';
 export { default as pending } from 'bootstrap-icons/icons/clock-fill.svg?url';
+export { default as back10 } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url'; // WATCH-03
+export { default as forward10 } from 'bootstrap-icons/icons/arrow-clockwise.svg?url';
+export { default as fullScreen } from 'bootstrap-icons/icons/fullscreen.svg?url';
+export { default as fullScreenExit } from 'bootstrap-icons/icons/fullscreen-exit.svg?url';

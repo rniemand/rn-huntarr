@@ -1,0 +1,291 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using RnHuntarr.Subtitles;
+using RnHuntarr.Transcode;
+
+namespace RnHuntarr.Watch;
+
+public enum SegmentState { Ready, Unknown, PastEnd, Failed, Late }
+
+/// <summary>WATCH-10..13: the streams being watched. Each converted one has at most one ffmpeg, writing segments a little ahead of the viewer.</summary>
+public sealed class WatchSessions : IDisposable
+{
+    public const int MaxConverting = 3;
+    public static readonly TimeSpan IdleEnd = TimeSpan.FromMinutes(30);
+    /// <summary>At the limit, a stream nobody has asked anything of for this long makes room: its player gets a new one if it goes on.</summary>
+    public static readonly TimeSpan MayReplace = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SegmentWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>WATCH-06: the show and episodes of the files played, by instance and episode, so saving a place doesn't ask Sonarr each time.</summary>
+    public readonly ConcurrentDictionary<(Guid Instance, int Episode), (int Series, List<int> Ids)> Items = new();
+
+    private readonly ConcurrentDictionary<Guid, Stream> _streams = new();
+    private readonly Lock _adding = new();
+    private readonly Ffmpeg _ffmpeg;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<WatchSessions> _log;
+    private readonly string _root;
+    private readonly Lazy<Task<string>> _encoder;
+
+    public WatchSessions(Ffmpeg ffmpeg, TimeProvider clock, AppPaths paths, ILogger<WatchSessions> log)
+    {
+        (_ffmpeg, _clock, _log) = (ffmpeg, clock, log);
+        _encoder = new(FindEncoder);
+        // one folder per config folder, so two RnHuntarrs on a machine don't empty each other's
+        _root = Path.Combine(Path.GetTempPath(), "rn-huntarr-watch", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(paths.ConfigDir)))[..16]);
+        Remove(_root); // WATCH-12: left by a crash
+    }
+
+    private sealed class Stream(string path, MediaProbe probe, string? folder, IReadOnlyList<WatchSubtitle> subtitles, int? burn, DateTimeOffset now)
+    {
+        public readonly IReadOnlyList<WatchSubtitle> Subtitles = subtitles;
+        public readonly int? Burn = burn;
+        public readonly CancellationTokenSource Gone = new(); // the stream ended
+        public readonly Dictionary<string, Task<string>> Texts = []; // subtitles read, by key; guarded by Gate
+        public readonly string Path = path;
+        public readonly MediaProbe Probe = probe;
+        public readonly string? Folder = folder; // null: direct
+        public readonly Lock Gate = new(); // guards everything below
+        public DateTimeOffset Used = now;
+        public IFfmpegRun? Run;
+        public string? Encoder; // null: nothing converted yet
+        public int Runs, Head = -1, Wanted; // Head: the last whole segment of the current folder, whose segments follow one another
+        public int Kept; // the first segment that isn't deleted
+        public bool Finished, Ended;
+        public string RunFolder => System.IO.Path.Combine(Folder!, Runs.ToString(CultureInfo.InvariantCulture));
+        public string File(int n) => System.IO.Path.Combine(RunFolder, $"{n}.ts");
+    }
+
+    /// <summary>Starts a stream; null when <see cref="MaxConverting"/> others are converting. Nothing is converted until a segment is asked for.</summary>
+    public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null)
+    {
+        var id = Guid.NewGuid();
+        lock (_adding)
+        {
+            var now = _clock.GetUtcNow();
+            var converting = _streams.Where(s => s.Value.Folder is not null).OrderBy(s => s.Value.Used).ToList();
+            if (!direct && converting.Count >= MaxConverting)
+            {
+                if (now - converting[0].Value.Used < MayReplace) return null;
+                End(converting[0].Key);
+            }
+            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, now);
+        }
+        _ = Tend(id);
+        return id;
+    }
+
+    /// <summary>WATCH-02: the file of a direct stream.</summary>
+    public string? DirectFile(Guid id) => Use(id) is { Folder: null } s ? s.Path : null;
+
+    public string? Playlist(Guid id) => Use(id) is { Folder: not null } s ? WatchPlan.Playlist(s.Probe.Duration) : null;
+
+    private Stream? Use(Guid id)
+    {
+        if (!_streams.TryGetValue(id, out var s)) return null;
+        lock (s.Gate) s.Used = _clock.GetUtcNow();
+        return s;
+    }
+
+    /// <summary>WATCH-15/18: one text subtitle as WebVTT, read once per stream: from inside a big file that can take a minute.</summary>
+    public async Task<(SegmentState State, string? TextOrError)> Subtitle(Guid id, string key, CancellationToken ct)
+    {
+        if (Use(id) is not { } s || s.Subtitles.FirstOrDefault(t => t.Key == key && !t.Picture) is not { } track) return (SegmentState.Unknown, null);
+        Task<string>? read;
+        lock (s.Gate)
+        {
+            if (s.Ended) return (SegmentState.Unknown, null);
+            if (!s.Texts.TryGetValue(key, out read) || read.IsFaulted) s.Texts[key] = read = Read(track, s.Gone.Token);
+        }
+        try { return (SegmentState.Ready, await read.WaitAsync(ct)); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (SegmentState.Unknown, null); }
+        catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning("Can't read the subtitle {Label} of {File}: {Reason}", track.Label, Path.GetFileName(track.File), e.Message);
+            return (SegmentState.Failed, e is EncodeException ? e.Message : "This subtitle file can't be read.");
+        }
+    }
+
+    private async Task<string> Read(WatchSubtitle track, CancellationToken ct)
+    {
+        if (track.Stream is { } stream) return await _ffmpeg.WebVtt(track.File, stream, ct);
+        // a file beside the video can be in any encoding; ffmpeg gets it in UTF-8
+        var text = SubtitleFiles.Decode(await File.ReadAllBytesAsync(track.File, ct), track.Language ?? "en");
+        var temp = Path.Combine(_root, $"{Guid.NewGuid():N}{Path.GetExtension(track.File).ToLowerInvariant()}");
+        Directory.CreateDirectory(_root);
+        try
+        {
+            await File.WriteAllTextAsync(temp, text, ct);
+            return await _ffmpeg.WebVtt(temp, 0, ct);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    /// <summary>WATCH-11: segment <paramref name="n"/>, made now if it has to be.</summary>
+    public async Task<(SegmentState State, string? PathOrError)> Segment(Guid id, int n, CancellationToken ct)
+    {
+        if (Use(id) is not { Folder: not null } s || n < 0 || n >= WatchPlan.Segments(s.Probe.Duration)) return (SegmentState.Unknown, null);
+        var encoder = await _encoder.Value.WaitAsync(ct);
+        int run;
+        lock (s.Gate)
+        {
+            if (s.Ended) return (SegmentState.Unknown, null);
+            s.Wanted = n;
+            s.Encoder ??= encoder;
+            LeftGpu(s);
+            Advance(s);
+            var made = n >= s.Kept && n <= s.Head;
+            if (!made && s.Finished && n > s.Head) return (SegmentState.PastEnd, null);
+            if (made)
+            {
+                if (s.Run is null && !s.Finished && s.Head - n < WatchPlan.MinAhead) Start(s, s.Head + 1);
+                return (SegmentState.Ready, s.File(n));
+            }
+            if (s.Run is null || n < s.Kept || n > s.Head + WatchPlan.WaitWithin) Start(s, n);
+            run = s.Runs;
+        }
+        var until = _clock.GetUtcNow() + SegmentWait;
+        while (true)
+        {
+            lock (s.Gate)
+            {
+                if (s.Ended) return (SegmentState.Unknown, null);
+                if (s.Runs != run) return (SegmentState.Late, "Another place was asked for."); // a newer seek won
+                if (LeftGpu(s)) Start(s, s.Head + 1);
+                if (Settle(s) is { } error) return (SegmentState.Failed, error);
+                if (n <= s.Head) return (SegmentState.Ready, s.File(n));
+                if (s.Finished) return (SegmentState.PastEnd, null);
+                s.Used = _clock.GetUtcNow();
+            }
+            if (_clock.GetUtcNow() > until) return (SegmentState.Late, "The server can't convert this video fast enough.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+        }
+    }
+
+    /// <summary>Notes how far ffmpeg got: segments appear whole, one after another. Started past the picture's end it writes an empty one.</summary>
+    private static void Advance(Stream s)
+    {
+        while (new FileInfo(s.File(s.Head + 1)) is { Exists: true, Length: > 0 }) s.Head++;
+    }
+
+    /// <summary>WATCH-14: the first GPU encoder that passes a test, else the CPU. Looked for once: a GPU doesn't come or go while we run.</summary>
+    private async Task<string> FindEncoder()
+    {
+        foreach (var gpu in WatchPlan.Gpus)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10)); // a stuck driver
+            try
+            {
+                await _ffmpeg.Encode(WatchPlan.Test(gpu), null, limit.Token);
+                _log.LogInformation("Videos are converted for the player with {Encoder}.", gpu);
+                return gpu;
+            }
+            catch (Exception e) when (e is EncodeException or OperationCanceledException or Win32Exception)
+            {
+                _log.LogDebug("{Encoder} can't be used: {Reason}", gpu, e.Message);
+            }
+        }
+        _log.LogInformation("Videos are converted for the player with the CPU: no working NVIDIA or Intel encoder.");
+        return WatchPlan.Cpu;
+    }
+
+    /// <summary>WATCH-14: when the GPU failed, the stream goes on with the CPU. The last segment is made again: ffmpeg cuts it short when it fails.</summary>
+    private bool LeftGpu(Stream s)
+    {
+        if (s.Encoder is null or WatchPlan.Cpu || s.Run?.Exited is not { IsCompleted: true } exited || exited.GetAwaiter().GetResult() is not { Code: not 0, Error: var why }) return false;
+        _log.LogWarning("Converting {File} with {Encoder} failed, going on with the CPU: {Error}", Path.GetFileName(s.Path), s.Encoder, why);
+        (s.Encoder, s.Run) = (WatchPlan.Cpu, null);
+        Advance(s);
+        if (s.Head >= s.Kept)
+            try { File.Delete(s.File(s.Head)); s.Head--; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // being sent, so the player has it already
+        return true;
+    }
+
+    /// <summary>Notes an ffmpeg that ended by itself. Returns why, when it failed.</summary>
+    private string? Settle(Stream s)
+    {
+        var ended = s.Run?.Exited is { IsCompleted: true } exited ? exited.GetAwaiter().GetResult() : ((int Code, string Error)?)null; // before Advance: its last segments count
+        Advance(s);
+        if (ended is not { } e) return null;
+        s.Run = null;
+        if (e.Code == 0)
+        {
+            s.Finished = true;
+            return null;
+        }
+        _log.LogWarning("Converting {File} to play it failed: {Error}", Path.GetFileName(s.Path), e.Error);
+        return $"This video can't be converted: {e.Error}";
+    }
+
+    /// <summary>(Re)starts ffmpeg at a segment: on from the last one in the same folder, elsewhere in a new one.</summary>
+    private void Start(Stream s, int n)
+    {
+        s.Run?.Kill();
+        if (s.Runs == 0 || n != s.Head + 1)
+        {
+            if (s.Runs > 0) Remove(s.RunFolder); // what an open request still reads or ffmpeg still held goes with the stream
+            s.Runs++;
+            (s.Head, s.Kept, s.Finished) = (n - 1, n, false);
+        }
+        Directory.CreateDirectory(s.RunFolder);
+        s.Run = _ffmpeg.Start(WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!));
+    }
+
+    /// <summary>Looks after a stream each second: holds ffmpeg when it is far ahead, deletes what was watched, and ends the stream when it's left alone.</summary>
+    private async Task Tend(Guid id)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), _clock);
+        while (await timer.WaitForNextTickAsync() && _streams.TryGetValue(id, out var s))
+        {
+            var idle = false;
+            lock (s.Gate)
+            {
+                idle = _clock.GetUtcNow() - s.Used > IdleEnd;
+                if (s.Ended || s.Folder is null || s.Runs == 0 || idle) { }
+                else
+                {
+                    if (s.Run is null || !s.Run.Exited.IsCompleted) Advance(s); // an ended one is settled by the request that needs it
+                    if (s.Run is not null && !s.Run.Exited.IsCompleted && s.Head - s.Wanted >= WatchPlan.MaxAhead)
+                    {
+                        s.Run.Kill();
+                        s.Run = null;
+                    }
+                    for (; s.Kept < s.Wanted - WatchPlan.KeepBehind && s.Kept <= s.Head; s.Kept++)
+                        try { File.Delete(s.File(s.Kept)); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // being sent: it goes with the stream
+                }
+            }
+            if (idle) End(id);
+        }
+    }
+
+    /// <summary>WATCH-13: stops the stream's ffmpeg and deletes its files.</summary>
+    public bool End(Guid id)
+    {
+        if (!_streams.TryRemove(id, out var s)) return false;
+        IFfmpegRun? run;
+        lock (s.Gate) (run, s.Run, s.Ended) = (s.Run, null, true);
+        run?.Kill();
+        s.Gone.Cancel();
+        if (s.Folder is not null) Remove(s.Folder);
+        return true;
+    }
+
+    private void Remove(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log.LogWarning("Can't delete {Folder}: {Reason}", folder, e.Message); }
+    }
+
+    public void Dispose()
+    {
+        foreach (var id in _streams.Keys) End(id);
+    }
+}

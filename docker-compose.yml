@@ -10,7 +10,7 @@ services:
       # - /path/to/music:/music:ro   # optional: play Lidarr tracks; mount it at the path Lidarr uses
       #                              # (drop :ro to re-encode tracks: Settings → Encoding)
       # - /path/to/backup:/backup    # optional: where originals go before encoding, when backups are on
-      # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (video encoding); if Sonarr uses
+      # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (watching, encoding); if Sonarr uses
       #                              # another path, set it under Settings → Encoding → Sonarr
       # - /path/to/movies:/movies:ro #   (drop :ro on both to fetch missing subtitles)
       # - /path/to/encoded:/video    # optional: where encoded episodes and movies go
@@ -21,13 +21,15 @@ services:
       # Optional: keep the data in MariaDB (the service below) instead of ./config/rn-huntarr.db (README: Using MariaDB)
       # - DB_ENGINE=mariadb
       # - DB_CONNECTION_STRING=Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=change-me
-    # Hardware video encoding (optional; Settings → Encoding shows the GPU presets once HandBrake finds one):
+    # Hardware video encoding (optional; Settings → Encoding shows the GPU presets once HandBrake finds one, and the
+    # player uses it to convert what you watch):
     # Intel Quick Sync (amd64):
     # devices:
     #   - /dev/dri:/dev/dri
     # NVIDIA (needs the NVIDIA Container Toolkit on the host):
     # runtime: nvidia
     # environment: add NVIDIA_VISIBLE_DEVICES=all to the list above
+    # A CPU limit (cpus:) is shared by the player and the Encoder: a converted video can stutter while a file encodes
     restart: unless-stopped
 
   # mariadb:

@@ -7,8 +7,8 @@ namespace RnHuntarr.Subtitles;
 /// <summary>SUBS-01/03: the subtitle files beside a video, named as Plex and VLC read them: <c>Film (2020).en.srt</c>.</summary>
 public static partial class SubtitleFiles
 {
-    /// <summary>A subtitle's language ("en"; null: its name doesn't say), and whether it only covers foreign dialogue.</summary>
-    public sealed record Local(string? Language, bool Forced);
+    /// <summary>A subtitle file, its language ("en"; null: its name doesn't say), and whether it only covers foreign dialogue or also describes sounds.</summary>
+    public sealed record Local(string File, string? Language, bool Forced, bool Sdh);
 
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase) { ".srt", ".ass", ".ssa", ".vtt", ".sub", ".smi", ".sup" };
     private static readonly string[] Folders = ["Subs", "Subtitles"]; // Plex and VLC look in these too
@@ -45,7 +45,7 @@ public static partial class SubtitleFiles
         {
             if (!Directory.Exists(folder)) return null;
             return [.. new[] { folder }.Concat(Directory.EnumerateDirectories(folder).Where(d => Folders.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)))
-                .SelectMany(Directory.EnumerateFiles).Where(f => Extensions.Contains(Path.GetExtension(f))).Select(f => Path.GetFileName(f)!)];
+                .SelectMany(Directory.EnumerateFiles).Where(f => Extensions.Contains(Path.GetExtension(f)))];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -54,33 +54,36 @@ public static partial class SubtitleFiles
     }
 
     /// <summary>Which of a folder's subtitle files belong to <paramref name="video"/>, by name.</summary>
-    public static List<Local> For(string video, IEnumerable<string> names)
+    public static List<Local> For(string video, IEnumerable<string> files)
     {
         var name = Path.GetFileNameWithoutExtension(video);
-        return [.. names.Where(n => n.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)).Select(n =>
+        return [.. files.Where(f => Path.GetFileName(f).StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)).Select(n =>
         {
             var tags = Path.GetFileNameWithoutExtension(n)[Math.Min(name.Length, Path.GetFileNameWithoutExtension(n).Length)..]
-                .Split('.', StringSplitOptions.RemoveEmptyEntries);
+                .ToLowerInvariant().Split('.', StringSplitOptions.RemoveEmptyEntries);
             // the first tag that is a language: in "en.hi" hi means hearing impaired, alone it's Hindi
-            return new Local(tags.Select(Code).FirstOrDefault(c => c is not null), tags.Any(t => t.ToLowerInvariant() is "forced" or "foreign"));
+            var language = Array.FindIndex(tags, t => Code(t) is not null);
+            return new Local(n, language < 0 ? null : Code(tags[language]), tags.Any(t => t is "forced" or "foreign"),
+                tags.Any(t => t is "sdh" or "cc") || Array.LastIndexOf(tags, "hi") > language);
         })];
     }
 
     /// <summary>SUBS-03: the text of a downloaded SRT file, whatever its encoding; null when it isn't one.</summary>
-    public static string? Text(byte[] bytes, string language)
+    public static string? Text(byte[] bytes, string language) => Decode(bytes, language) is var text && Cue().IsMatch(text) ? text : null;
+
+    /// <summary>A subtitle file's text, whatever its encoding.</summary>
+    public static string Decode(byte[] bytes, string language)
     {
-        string text;
         try
         {
             using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, throwOnInvalidBytes: true)); // honours a UTF-16 mark
-            text = reader.ReadToEnd();
+            return reader.ReadToEnd();
         }
         catch (DecoderFallbackException)
         {
             // older files are in their language's Windows code page
-            text = CodePagesEncodingProvider.Instance.GetEncoding(CultureInfo.GetCultureInfo(language).TextInfo.ANSICodePage)?.GetString(bytes) ?? Encoding.Latin1.GetString(bytes);
+            return CodePagesEncodingProvider.Instance.GetEncoding(CultureInfo.GetCultureInfo(language).TextInfo.ANSICodePage)?.GetString(bytes) ?? Encoding.Latin1.GetString(bytes);
         }
-        return Cue().IsMatch(text) ? text : null;
     }
 
     /// <summary>SUBS-03: writes UTF-8 beside the video, whole or not at all, never over a file that's there. Returns its name.</summary>

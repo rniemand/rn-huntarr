@@ -21,7 +21,7 @@
 </script>
 
 {#if href}
-  <a class="icon-btn" class:plain class:labelled {href} target={sameTab ? undefined : '_blank'} rel={sameTab ? undefined : 'noopener noreferrer'} aria-label={label} use:tip={label}>
+  <a class="icon-btn {tone}" class:plain class:labelled {href} target={sameTab ? undefined : '_blank'} rel={sameTab ? undefined : 'noopener noreferrer'} aria-label={label} use:tip={label}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{#if text}<span class="icon-text" aria-hidden="true">{text}</span>{/if}
   </a>
 {:else}

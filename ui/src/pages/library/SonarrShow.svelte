@@ -6,6 +6,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { bySeason, cover, gb, type ArrImage, showStatus } from '../../lib/library';
+  import { loadContinue, type Next } from '../../lib/watch';
   import { navigate } from '../../lib/router.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
@@ -37,6 +38,11 @@
   // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
   const data = new Cached<Series>(() => `/api/instances/${id}/series/${seriesId}`, (s) => (series = s));
   const seasons = $derived(bySeason(series?.seasons));
+
+  let goOn = $state<Next | null>(null); // WATCH-08
+  $effect(() => {
+    loadContinue(id, seriesId).then((n) => (goOn = n)).catch(() => {}); // only its button depends on it
+  });
 
   // LIB-61
   let profileOpen = $state(false);
@@ -118,6 +124,7 @@
     {#if series.overview}<Overview text={series.overview} />{/if}
     {#snippet actions()}
       {#if series}
+        {#if goOn}<IconButton labelled sameTab icon={icons.play} tone="primary" text={`Continue ${goOn.code}`} label={`Continue ${series.title} with ${goOn.code}`} href={`/watch/sonarr/${id}/${goOn.item_id}`} />{/if}
         <MonitorToggle button bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
         <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change quality profile of ${series.title}`} onclick={() => (profileOpen = true)} />
         {#if encoding.sonarr && series.statistics?.episode_file_count}
