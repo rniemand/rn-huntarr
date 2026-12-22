@@ -27,6 +27,10 @@
     Profilarr: () => import('./pages/Profilarr.svelte'),
     Prowlarr: () => import('./pages/Prowlarr.svelte'),
     MySongs: () => import('./pages/MySongs.svelte'),
+    MediaMovie: () => import('./pages/media/MediaMovie.svelte'),
+    MediaShow: () => import('./pages/media/MediaShow.svelte'),
+    MediaHome: () => import('./pages/media/MediaHome.svelte'),
+    MediaGrid: () => import('./pages/media/MediaGrid.svelte'),
     Encoder: () => import('./pages/Encoder.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
     SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
@@ -104,6 +108,8 @@
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
+  const mediaMatch = $derived(route.path.match(/^\/media\/movie\/([0-9a-f-]{36})\/(\d+)$/)); // MEDIA-11
+  const showMatch = $derived(route.path.match(/^\/media\/show\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // MEDIA-12
   const watchMatch = $derived(route.path.match(/^\/watch\/(sonarr|radarr)\/([0-9a-f-]{36})\/(\d+)$/)); // WATCH-01
   const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})(?:\/(\d+))?(?:\/(\d+))?$/)); // LIB-02, LIB-04, LIB-06
 </script>
@@ -168,6 +174,19 @@
       {@render page(lazy.User)}
     {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
       {@render page(lazy.MySongs, { path: route.path })}
+    {:else if route.path === '/media'}
+      {@render page(lazy.MediaHome)}
+    {:else if route.path === '/media/movies'}
+      {@render page(lazy.MediaGrid, { kind: 'movie' })}
+    {:else if route.path === '/media/shows'}
+      {@render page(lazy.MediaGrid, { kind: 'show' })}
+    {:else if route.path === '/media/list'}
+      {@render page(lazy.MediaGrid, { kind: 'list' })}
+    {:else if showMatch}
+      <!-- a season is a choice on the page, not a page of its own -->
+      {#key `${showMatch[1]}/${showMatch[2]}`}{@render page(lazy.MediaShow, { id: showMatch[1], seriesId: showMatch[2], season: showMatch[3] })}{/key}
+    {:else if mediaMatch}
+      {#key route.path}{@render page(lazy.MediaMovie, { id: mediaMatch[1], movieId: mediaMatch[2] })}{/key}
     {:else if route.path === '/encoder'}
       {@render page(lazy.Encoder)}
     {:else if route.path === '/performance'}

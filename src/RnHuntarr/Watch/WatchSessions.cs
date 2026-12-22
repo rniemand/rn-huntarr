@@ -78,6 +78,9 @@ public sealed class WatchSessions : IDisposable
         return id;
     }
 
+    /// <summary>MEDIA-15: whether an ffmpeg is converting for a player right now.</summary>
+    public bool Converting => _streams.Values.Any(s => { lock (s.Gate) return s.Run is { Exited.IsCompleted: false }; });
+
     /// <summary>WATCH-02: the file of a direct stream.</summary>
     public string? DirectFile(Guid id) => Use(id) is { Folder: null } s ? s.Path : null;
 

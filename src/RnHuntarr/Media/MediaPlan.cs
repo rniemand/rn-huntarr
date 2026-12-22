@@ -1,0 +1,80 @@
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Watch;
+
+namespace RnHuntarr.Media;
+
+/// <summary>MEDIA-05..07: something on Home. Kind: movie, episode (Id is its id) or show (with new episodes). At: when it was watched or added.
+/// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new; Picture: an episode's own (MEDIA-15).</summary>
+public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
+    string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
+public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes);
+public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaUnreachable> Unreachable);
+
+/// <summary>What stands in Home's rows, one instance at a time; the endpoint merges them, newest first.</summary>
+public static class MediaPlan
+{
+    /// <summary>MEDIA-06/07: cards in a row.</summary>
+    public const int Most = 20;
+    /// <summary>How many imports are read for 20 shows: a season arrives as one per episode.</summary>
+    public const int Imports = 300;
+    /// <summary>MEDIA-07: a show's episodes imported this close to its newest one arrived together, and count as new.</summary>
+    public static readonly TimeSpan Together = TimeSpan.FromDays(1);
+
+    internal static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
+    /// <summary>WATCH-07: opened for a moment isn't begun: it would start from the beginning.</summary>
+    private static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;
+
+    public static MediaRows Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress, IEnumerable<MediaListItem> list)
+    {
+        var places = progress.ToDictionary(p => p.ItemId);
+        MediaCard Card(RadarrMovieIn m, DateTimeOffset at) => new("movie", i.Id, name, m.Id, 0, m.Title, m.Year, at, SearchIndex.Cover(i.Id, m.Images, "poster"),
+            SearchIndex.Cover(i.Id, m.Images, "fanart"), m.Overview, places.GetValueOrDefault(m.Id)?.Watched ?? false,
+            places.GetValueOrDefault(m.Id)?.Position ?? 0, places.GetValueOrDefault(m.Id)?.Duration ?? 0);
+        var here = movies.Where(m => m.HasFile).ToList();
+        return new([.. here.Where(m => places.TryGetValue(m.Id, out var p) && HasPlace(p) && !p.Hidden).Select(m => Card(m, Utc(places[m.Id].UpdatedAt)))],
+            [.. here.Join(list, m => m.Id, l => l.ItemId, (m, l) => Card(m, Utc(l.CreatedAt)))],
+            [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], []);
+    }
+
+    /// <summary>MEDIA-14: the shows on My List; At is when they were put there.</summary>
+    public static List<MediaCard> Listed(Instance i, string? name, List<SonarrSeries> shows, IEnumerable<MediaListItem> list) =>
+        [.. shows.Where(s => s.Statistics?.EpisodeFileCount > 0).Join(list, s => s.Id, l => l.ItemId, (s, l) => new MediaCard("show", i.Id, name, s.Id, s.Id, s.Title, s.Year,
+            Utc(l.CreatedAt), SearchIndex.Cover(i.Id, s.Images, "poster"), SearchIndex.Cover(i.Id, s.Images, "fanart"), s.Overview))];
+
+    /// <summary>MEDIA-06: the shows watched latest, whose episodes are worth reading.</summary>
+    public static List<SonarrSeries> Begun(List<SonarrSeries> shows, IEnumerable<WatchProgress> progress)
+    {
+        var latest = progress.GroupBy(p => p.SeriesId).Where(g => g.Any(p => p.Watched || HasPlace(p)) && g.Any(p => !p.Hidden)).ToDictionary(g => g.Key, g => g.Max(p => p.UpdatedAt));
+        return [.. shows.Where(s => latest.ContainsKey(s.Id) && s.Statistics?.EpisodeFileCount > 0).OrderByDescending(s => latest[s.Id]).Take(Most)];
+    }
+
+    /// <summary>MEDIA-06: the episode a show goes on with; null when nothing is left.</summary>
+    public static MediaCard? GoOn(Instance i, string? name, SonarrSeries show, List<SonarrEpisode> episodes, IEnumerable<WatchProgress> progress)
+    {
+        var rows = progress.Where(p => p.SeriesId == show.Id).ToList();
+        if (WatchPlan.Continue(episodes, rows) is not { } e) return null;
+        var place = rows.Find(p => p.ItemId == e.Id);
+        return new("episode", i.Id, name, e.Id, show.Id, show.Title, show.Year, Utc(rows.Max(p => p.UpdatedAt)), SearchIndex.Cover(i.Id, show.Images, "poster"),
+            SearchIndex.Cover(i.Id, show.Images, "fanart"), string.IsNullOrWhiteSpace(e.Overview) ? show.Overview : e.Overview, place?.Watched ?? false,
+            place?.Position ?? 0, place?.Duration ?? 0, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber), e.Title, e.SeasonNumber,
+            Picture: $"/api/instances/{i.Id}/series/{show.Id}/episodes/{e.Id}/picture?file={e.EpisodeFileId}");
+    }
+
+    /// <summary>MEDIA-07: the shows with the newest episodes, each once.</summary>
+    public static List<MediaCard> Episodes(Instance i, string? name, List<SonarrSeries> shows, List<SonarrImport> imports)
+    {
+        var here = shows.Where(s => s.Statistics?.EpisodeFileCount > 0).ToDictionary(s => s.Id);
+        // an old Sonarr may not know the filter; one whose file is gone isn't new
+        return [.. imports.Where(e => e.EventType == "downloadFolderImported" && e.Episode is null or { HasFile: true } && here.ContainsKey(e.SeriesId))
+            .GroupBy(e => e.SeriesId).Select(g =>
+            {
+                var at = g.Max(e => e.Date);
+                var arrived = g.Where(e => at - e.Date <= Together).OrderByDescending(e => e.Date).DistinctBy(e => e.EpisodeId).ToList(); // an upgrade is imported again
+                var (show, one) = (here[g.Key], arrived is [{ Episode: { } only }] ? only : null);
+                return new MediaCard("show", i.Id, name, show.Id, show.Id, show.Title, show.Year, at, SearchIndex.Cover(i.Id, show.Images, "poster"),
+                    SearchIndex.Cover(i.Id, show.Images, "fanart"), show.Overview, Code: one is null ? null : WatchEndpoints.Code(one.SeasonNumber, one.EpisodeNumber),
+                    EpisodeTitle: one?.Title, Season: arrived.Max(e => e.Episode?.SeasonNumber ?? 0), New: arrived.Count);
+            }).OrderByDescending(c => c.At).Take(Most)];
+    }
+}

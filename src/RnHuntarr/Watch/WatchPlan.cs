@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using RnHuntarr.Arr;
+using RnHuntarr.Data;
 
 namespace RnHuntarr.Watch;
 
@@ -38,7 +39,20 @@ public static class WatchPlan
         var kind = show.Where(e => e.SeasonNumber == 0 == (episode.SeasonNumber == 0)).ToList();
         var last = kind.Where(e => episode.HasFile && e.EpisodeFileId == episode.EpisodeFileId).Append(episode).Max(Order);
         return kind.Where(e => e.HasFile && Order(e).CompareTo(last) > 0).MinBy(Order);
-        static (int, int) Order(SonarrEpisode e) => (e.SeasonNumber, e.EpisodeNumber);
+    }
+
+    private static (int, int) Order(SonarrEpisode e) => (e.SeasonNumber, e.EpisodeNumber);
+
+    /// <summary>WATCH-08: the episode a show goes on with: the one watched last if it's unfinished, else the next. Of several from the same
+    /// moment (a season marked as watched, a file with two episodes) the last counts. Null: nothing watched, or nothing left.</summary>
+    public static SonarrEpisode? Continue(IReadOnlyCollection<SonarrEpisode> show, IEnumerable<WatchProgress> watched)
+    {
+        // rows of episodes that left Sonarr fall out of the join
+        var last = watched.Join(show, p => p.ItemId, e => e.Id, (p, e) => (Row: p, Episode: e)).OrderBy(x => x.Row.UpdatedAt).ThenBy(x => Order(x.Episode)).LastOrDefault();
+        if (last.Episode is not { } episode) return null;
+        return episode.HasFile && (last.Row.Position > 0 || !last.Row.Watched)
+            ? show.Where(e => e.HasFile && e.EpisodeFileId == episode.EpisodeFileId).Append(episode).MinBy(Order) // the file starts with this one
+            : Next(show, episode);
     }
 
     private static readonly HashSet<string> DirectContainers = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".webm" };
@@ -109,11 +123,21 @@ public static class WatchPlan
     private static int OutputWidth(MediaStream v) =>
         v.Width == 0 ? 1920 : (int)(v.Width * Math.Min(1, Math.Min(1920.0 / v.Width, 1080.0 / Math.Max(1, v.Height)))) / 2 * 2;
 
-    private static string Filters(MediaStream video)
+    /// <summary>MEDIA-15: one frame, a fifth of the way in, 480 px wide.</summary>
+    public static List<string> Picture(string path, MediaProbe probe, string output)
+    {
+        var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
+        // a JPEG has no pixel shape, so a DVD's are made square; sar is 0 when it isn't known, and a width of 0 keeps the file's
+        return ["-v", "error", "-nostdin", "-y", "-ss", (Math.Max(0, probe.Duration) / 5).ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
+            "-map", $"0:{video.Index}", "-frames:v", "1", "-vf", $"scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1,{Filters(video, 480, 480)}",
+            "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", output];
+    }
+
+    private static string Filters(MediaStream video, int width = 1920, int height = 1080)
     {
         var filters = new List<string>();
         if (video.FieldOrder is "tt" or "bb" or "tb" or "bt") filters.Add("yadif");
-        filters.Add("scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
+        filters.Add($"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
         if (video.Transfer is "smpte2084" or "arib-std-b67") // HDR; files often leave the other colour tags out, which zscale needs
             filters.Add($"setparams=color_primaries=bt2020:color_trc={video.Transfer}:colorspace=bt2020nc,zscale=t=linear:npl=100,format=gbrpf32le,"
                 + "zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p");

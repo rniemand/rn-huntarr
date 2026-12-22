@@ -13,14 +13,21 @@ namespace RnHuntarr.Arr;
 /// <summary>An *arr image; <c>url</c> is the instance's own <c>/MediaCover/…</c> path, fetched through the cover endpoint (LIB-07).</summary>
 public sealed record ArrImage(string? CoverType, string? Url);
 
+/// <summary>MEDIA-09: a score out of 10. Sonarr gives one; Radarr one per site.</summary>
+public sealed record ArrRating(double Value);
+public sealed record RadarrRatings(ArrRating? Imdb = null, ArrRating? Tmdb = null);
+
 public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, int TotalEpisodeCount, long SizeOnDisk);
 public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatistics? Statistics, List<ArrImage>? Images);
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
-    string? Link = null, string? Path = null, int QualityProfileId = 0); // LIB-61
+    string? Link = null, string? Path = null, int QualityProfileId = 0, // LIB-61
+    List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null, // MEDIA-09
+    string? Certification = null, int Runtime = 0); // MEDIA-12
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
-    bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
+    bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
+    string? Overview = null, int Runtime = 0); // MEDIA-12
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, SonarrSeriesTitle? Series);
@@ -48,6 +55,10 @@ public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality
     string? Path = null, string? SceneName = null, string? ReleaseGroup = null, RadarrMediaInfo? MediaInfo = null); // same quality shape as Radarr's
 /// <summary>CACHE-01: a show's episodes and episode files, cached together as <c>episodes/{seriesId}</c>.</summary>
 public sealed record SonarrEpisodesIn(List<SonarrEpisode> Episodes, List<SonarrEpisodeFile> Files);
+/// <summary>MEDIA-07: Sonarr's newest imports (its history, with <c>includeEpisode</c>), cached as <c>imports</c>.</summary>
+public sealed record SonarrImportsIn(List<SonarrImport> Records);
+public sealed record SonarrImport(string? EventType, DateTimeOffset Date, int SeriesId, int EpisodeId, SonarrImportEpisode? Episode = null);
+public sealed record SonarrImportEpisode(int SeasonNumber, int EpisodeNumber, string? Title, bool HasFile);
 /// <summary>LIB-56: the Encoded tab's tree: a show, its seasons and their episodes with an encoded copy (its file name and size).</summary>
 public sealed record EncodedShow(int Id, string Title, List<EncodedSeason> Seasons);
 public sealed record EncodedSeason(int SeasonNumber, List<EncodedEpisode> Episodes);
@@ -56,7 +67,8 @@ public sealed record EncodedEpisode(int Id, int EpisodeNumber, string? Title, in
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
 public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null,
-    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null, string? SceneName = null, string? ReleaseGroup = null);
+    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null, string? SceneName = null, string? ReleaseGroup = null,
+    DateTimeOffset? DateAdded = null);
 public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null,
     string? AudioLanguages = null, string? Subtitles = null); // SUBS-01: "eng/fre"; Sonarr's has the same shape
 /// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or an encoded copy (kind <c>encoded</c>). VENC-18: Version names a copy
@@ -67,19 +79,22 @@ public sealed record MovieFileRow(string Kind, string Name, long Size, string? Q
 public sealed record MovieEncode(string Preset, bool Version, EncodeStatus Status);
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
-    string? TitleSlug = null, string? Certification = null);
+    string? TitleSlug = null, string? Certification = null,
+    List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null); // MEDIA-09
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
     string? Certification = null, // LIB-31: the age rating (PG-13, R…), for filtering
     bool Favorite = false, // LIB-34
     List<MovieFileRow>? Files = null, // LIB-35: on the movie page; in the list only the encoded copies (VENC-18)
-    List<MovieEncode>? Queue = null) // VENC-18: on the movie page only
+    List<MovieEncode>? Queue = null, // VENC-18: on the movie page only
+    List<string>? Genres = null, double? Rating = null) // MEDIA-11
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
         MovieFileId: m.MovieFile?.Id ?? 0,
-        Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim());
+        Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim(),
+        Genres: m.Genres, Rating: Media.MediaEndpoints.Score(m.Ratings));
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -1009,11 +1024,11 @@ public static partial class LibraryEndpoints
 
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
-        // The 500 px copy the *arr keeps first, then the original.
-        app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, HuntarrDb db, ArrClientFactory arr, CoverCache covers,
+        // The 500 px copy the *arr keeps first, then the original. MEDIA-06: size=360, fanart's own small copy.
+        app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, int? size, HuntarrDb db, ArrClientFactory arr, CoverCache covers,
                 CancellationToken ct) =>
         {
-            if (CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
+            if (size is not (null or 360) || CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
             return With(null, id, db, arr, ct, async (client, instance) =>
             {
                 // Sonarr/Radarr: mediacover/{id}/{file}; Lidarr: mediacover/artist|album/{id}/{file}.
@@ -1028,9 +1043,9 @@ public static partial class LibraryEndpoints
                 var (number, name) = (m.Groups[2].Value, m.Groups[3].Value);
                 var dot = name.LastIndexOf('.');
                 // LIB-45: from the disk cache when it has it.
-                var file = await covers.Get(id, path, async () =>
+                var file = await covers.Get(id, size is null ? path : $"{size}/{path}", async () =>
                 {
-                    try { return await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-500{name[dot..]}", ct); }
+                    try { return await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-{size ?? 500}{name[dot..]}", ct); }
                     catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
                     {
                         return await client.GetFile($"mediacover/{folder}{number}/{name}", ct);
@@ -1304,11 +1319,12 @@ public static partial class LibraryEndpoints
             // Sonarr didn't say which show: every show's.
             await cache.InvalidatePrefix(id, "series");
             await cache.InvalidatePrefix(id, "episodes/");
+            await cache.Invalidate(id, "imports");
             await cache.InvalidatePrefix(id, "calendar/");
             return;
         }
         List<string> keys = ["series", $"series/{seriesId}"];
-        if (episodes || gone) keys.Add($"episodes/{seriesId}");
+        if (episodes || gone) keys.AddRange([$"episodes/{seriesId}", "imports"]);
         if (gone) keys.Add("discover");
         await cache.Invalidate(id, [.. keys]);
         if (episodes || gone) await cache.InvalidatePrefix(id, "calendar/");

@@ -1,0 +1,481 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RnHuntarr.Data;
+using RnHuntarr.Transcode;
+using RnHuntarr.Watch;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>MEDIA-04/09/18: every instance's playable titles in one list.</summary>
+public sealed class MediaTests : IAsyncLifetime
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+    private const string MovieJson = """
+        [{"id": 1, "title": "Dune", "year": 2021, "hasFile": true, "genres": ["Drama"], "added": "2020-01-01T00:00:00Z",
+          "ratings": {"imdb": {"votes": 9, "value": 8.04}, "tmdb": {"value": 7}}, "movieFile": {"id": 5, "dateAdded": "2024-02-03T00:00:00Z"},
+          "images": [{"coverType": "poster", "url": "/MediaCover/1/poster.jpg?lastWrite=1"}]},
+         {"id": 2, "title": "Not here", "year": 2022, "hasFile": false},
+         {"id": 3, "title": "Unrated", "year": 2001, "hasFile": true, "ratings": {"imdb": {"value": 0}, "tmdb": {"value": 6.5}}}]
+        """;
+    private const string SeriesJson = """
+        [{"id": 1, "title": "Firefly", "year": 2002, "added": "2023-01-01T00:00:00Z", "ratings": {"votes": 1, "value": 9}, "genres": ["Western"],
+          "statistics": {"episodeFileCount": 2, "episodeCount": 3, "totalEpisodeCount": 3}},
+         {"id": 2, "title": "Nothing yet", "statistics": {"episodeFileCount": 0}}]
+        """;
+    // episode 1 was watched and then deleted; 2 and 3 have files
+    private const string EpisodeJson = """
+        [{"id": 1, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 1, "hasFile": false},
+         {"id": 2, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 2},
+         {"id": 3, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 3, "hasFile": true, "episodeFileId": 3}]
+        """;
+    /// <summary>MEDIA-15: "broken" can't be read, "short" has no frame there; "slow" waits for Go.</summary>
+    private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
+    {
+        public int Made, Now, Most;
+        public readonly SemaphoreSlim Go = new(0);
+        public override Task<MediaProbe> Probe(string path, CancellationToken ct) => File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no")
+            : Task.FromResult(new MediaProbe(1000, [new(0, "video", "mjpeg", Picture: true), new(1, "video", "h264")]));
+        public override async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+        {
+            if (!args.Contains("mjpeg")) throw new EncodeException("no GPU"); // the player looking for one
+            Interlocked.Increment(ref Made);
+            var now = Interlocked.Increment(ref Now);
+            lock (Go) Most = Math.Max(Most, now);
+            try
+            {
+                var text = File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]["file:".Length..]);
+                if (text == "slow") await Go.WaitAsync(ct);
+                if (text != "short") File.WriteAllText(args[^1], $"picture of {text}");
+            }
+            finally { Interlocked.Decrement(ref Now); }
+        }
+        private sealed class Run : IFfmpegRun
+        {
+            public readonly TaskCompletionSource<(int, string)> Exit = new();
+            public Task<(int Code, string Error)> Exited => Exit.Task;
+            public void Kill() => Exit.TrySetResult((0, ""));
+        }
+        public override IFfmpegRun Start(IReadOnlyList<string> args)
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(args[^1])!, "0.ts"), "segment");
+            return new Run();
+        }
+    }
+
+    private readonly FakeFfmpeg _ffmpeg = new();
+    private readonly string _tv = Directory.CreateTempSubdirectory("rnh-media-").FullName;
+    private string _episodes = EpisodeJson, _files = "[]";
+    private readonly TestApp _app;
+    private readonly HttpClient _http;
+    private bool _radarrDown;
+    private string _history = """{"records": []}""";
+
+    public MediaTests()
+    {
+        _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)));
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) =>
+        {
+            if (_radarrDown && path.StartsWith("movie", StringComparison.Ordinal)) throw new HttpRequestException(HttpRequestError.ConnectionError);
+            return Task.FromResult(path.Split('?')[0] switch
+            {
+                "movie" => Json(MovieJson),
+                "series" => Json(SeriesJson),
+                "episode" => Json(_episodes),
+                "episodefile" => Json(_files),
+                "episode/3" => Json(JsonNode.Parse(EpisodeJson)![2]!.ToJsonString()),
+                "history" => Json(_history),
+                "qualityprofile" => Json("[]"),
+                _ => Json("{}"),
+            });
+        };
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+    public async Task DisposeAsync()
+    {
+        await _app.DisposeAsync();
+        Directory.Delete(_tv, recursive: true);
+    }
+
+    private async Task<Guid> Create(string app, string name)
+    {
+        using var res = await _http.PostAsync($"/api/apps/{app}/instances", JsonContent.Create(new { name, api_url = $"http://{name}:1", api_key = Key }));
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
+    }
+
+    private async Task Change(Func<HuntarrDb, Task> change)
+    {
+        using var scope = _app.Services.CreateScope();
+        await change(scope.ServiceProvider.GetRequiredService<HuntarrDb>());
+    }
+
+    private Task Watched(Guid instance, int series, int item, bool watched = true, double position = 0) => Change(async db =>
+    {
+        db.WatchProgress.Add(new() { UserId = (await db.Users.SingleAsync()).Id, InstanceId = instance, SeriesId = series, ItemId = item, Watched = watched,
+            Position = position, Duration = 100, UpdatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+    });
+
+    private async Task<JsonNode> Titles(string query = "") => JsonNode.Parse(await _http.GetStringAsync($"/api/media/titles{query}"))!;
+    private static JsonNode One(JsonNode titles, string title) => titles["titles"]!.AsArray().Single(t => (string?)t!["title"] == title)!;
+
+    [Fact]
+    public async Task Lists_the_titles_that_have_a_file_from_both_apps()
+    {
+        var radarr = await Create("radarr", "movies");
+        await Create("sonarr", "shows");
+        var all = await Titles();
+        Assert.Equal(["Dune", "Firefly", "Unrated"], all["titles"]!.AsArray().Select(t => (string)t!["title"]!).Order());
+
+        var dune = One(all, "Dune");
+        Assert.Equal("movie", (string?)dune["kind"]);
+        Assert.Null(dune["instance_name"]); // the only Radarr
+        Assert.Equal(8, (double)dune["rating"]!);
+        Assert.Equal(2024, dune["added"]!.GetValue<DateTimeOffset>().Year); // the file's date, not the movie's
+        Assert.Equal($"/api/instances/{radarr}/cover/1/poster.jpg", (string?)dune["poster"]);
+        Assert.Equal(6.5, (double)One(all, "Unrated")["rating"]!); // no votes on IMDb: TMDB's
+        Assert.Equal(2, (int)One(all, "Firefly")["unwatched"]!);
+        Assert.Empty(all["unreachable"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Shows_what_is_watched()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(radarr, 0, 3);
+        await Watched(sonarr, 1, 1); // its file is gone
+        await Watched(sonarr, 1, 2);
+        var all = await Titles();
+        Assert.Equal((false, 40), ((bool)One(all, "Dune")["watched"]!, (double)One(all, "Dune")["position"]!));
+        Assert.True((bool)One(all, "Unrated")["watched"]!);
+        Assert.Equal((false, 1), ((bool)One(all, "Firefly")["watched"]!, (int)One(all, "Firefly")["unwatched"]!));
+
+        await Watched(sonarr, 1, 3);
+        Assert.True((bool)One(await Titles(), "Firefly")["watched"]!);
+    }
+
+    [Fact]
+    public async Task Names_the_instance_when_an_app_has_several_and_skips_a_disabled_one()
+    {
+        await Create("radarr", "hd");
+        var uhd = await Create("radarr", "uhd");
+        await Create("sonarr", "shows");
+        var all = await Titles();
+        Assert.Equal(["hd", "uhd"], all["titles"]!.AsArray().Where(t => (string?)t!["title"] == "Dune").Select(t => (string)t!["instance_name"]!).Order());
+        Assert.Null(One(all, "Firefly")["instance_name"]);
+
+        await Change(db => db.Instances.Where(i => i.Id == uhd).ExecuteUpdateAsync(u => u.SetProperty(i => i.Enabled, false)));
+        Assert.Null(One(await Titles(), "Dune")["instance_name"]);
+    }
+
+    [Fact]
+    public async Task An_unreachable_instance_does_not_hide_the_others()
+    {
+        _radarrDown = true;
+        await Create("radarr", "movies");
+        await Create("sonarr", "shows");
+        var all = await Titles();
+        Assert.Equal("Firefly", (string?)Assert.Single(all["titles"]!.AsArray())!["title"]);
+        var down = Assert.Single(all["unreachable"]!.AsArray())!;
+        Assert.Equal("movies", (string?)down["name"]);
+        Assert.Null(down["age"]); // nothing kept
+
+        _radarrDown = false;
+        await Titles();
+        _radarrDown = true;
+        all = await Titles("?refresh=true");
+        Assert.NotNull(One(all, "Dune")); // CACHE-06: the last known list
+        Assert.NotNull(Assert.Single(all["unreachable"]!.AsArray())!["age"]);
+    }
+
+    private async Task<JsonNode> Home(string query = "") => JsonNode.Parse(await _http.GetStringAsync($"/api/media/home{query}"))!;
+    private static string Row(JsonNode home, string row) => string.Join(", ", home[row]!.AsArray().Select(c => $"{c!["title"]} {c["code"]}".Trim()));
+
+    [Fact]
+    public async Task Home_goes_on_with_what_was_watched_last_first()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        Assert.Equal("", Row(await Home(), "continue"));
+        Assert.Equal("Dune, Unrated", Row(await Home(), "movies")); // Unrated has no date; Not here has no file
+
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(radarr, 0, 3, watched: false, position: 5); // only opened
+        await Watched(sonarr, 1, 2);
+        await Change(db => db.WatchProgress.Where(p => p.SeriesId == 1).ExecuteUpdateAsync(u => u.SetProperty(p => p.UpdatedAt, new DateTime(2024, 1, 1))));
+        await Change(db => db.WatchProgress.Where(p => p.ItemId == 1).ExecuteUpdateAsync(u => u.SetProperty(p => p.UpdatedAt, new DateTime(2023, 1, 1))));
+        var home = await Home();
+        Assert.Equal("Firefly S01E03, Dune", Row(home, "continue"));
+        var episode = home["continue"]![0]!;
+        Assert.Equal(("episode", 3, 1, 1), ((string)episode["kind"]!, (int)episode["id"]!, (int)episode["series_id"]!, (int)episode["season"]!));
+        Assert.Equal(40, (double)home["continue"]![1]!["position"]!);
+
+        await Watched(sonarr, 1, 3); // nothing left
+        Assert.Equal("Dune", Row(await Home(), "continue"));
+    }
+
+    [Fact]
+    public async Task Home_shows_each_show_with_new_episodes_once()
+    {
+        static string Import(int series, int number, string date, string type = "downloadFolderImported", bool file = true) => $$"""
+            {"eventType": "{{type}}", "date": "{{date}}", "seriesId": {{series}}, "episodeId": {{number}},
+             "episode": {"seasonNumber": 1, "episodeNumber": {{number}}, "title": "Part {{number}}", "hasFile": {{(file ? "true" : "false")}} } }
+            """;
+        void History(params string[] records) => _history = $$"""{"records": [{{string.Join(",", records)}}] }""";
+        await Create("sonarr", "shows");
+        await Create("radarr", "movies");
+        Assert.Equal("", Row(await Home(), "episodes"));
+
+        History(Import(1, 3, "2024-05-02T10:00:00Z"), Import(1, 3, "2024-05-02T09:00:00Z") /* then upgraded */, Import(1, 2, "2024-05-01T00:00:00Z") /* a day before */,
+            Import(2, 1, "2024-05-03T00:00:00Z") /* no files */, Import(1, 1, "2024-05-02T09:00:00Z", file: false), Import(1, 2, "2024-05-02T09:00:00Z", "grabbed"));
+        var card = Assert.Single((await Home("?refresh=true"))["episodes"]!.AsArray())!;
+        Assert.Equal(("Firefly", "S01E03", "Part 3", 1), ((string)card["title"]!, (string)card["code"]!, (string)card["episode_title"]!, (int)card["new"]!));
+
+        History(Import(1, 3, "2024-05-02T10:00:00Z"), Import(1, 2, "2024-05-02T09:00:00Z"));
+        card = Assert.Single((await Home("?refresh=true"))["episodes"]!.AsArray())!;
+        Assert.Equal((null, 2), ((string?)card["code"], (int)card["new"]!));
+
+        _history = "[]"; // a Sonarr that answers something else: only this row goes without
+        await Change(db => db.ArrCache.ExecuteDeleteAsync());
+        var home = await Home();
+        Assert.Equal(("", "Dune, Unrated", 0), (Row(home, "episodes"), Row(home, "movies"), home["unreachable"]!.AsArray().Count));
+    }
+
+    private async Task Send(HttpMethod method, string path, HttpStatusCode status = HttpStatusCode.NoContent, object? body = null)
+    {
+        using var res = await _http.SendAsync(new(method, path) { Content = body is null ? null : JsonContent.Create(body) });
+        Assert.Equal(status, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Removed_from_continue_watching_until_played_again()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(sonarr, 1, 2);
+        Assert.Equal("Firefly S01E03, Dune", Row(await Home(), "continue"));
+        await Change(async db => // someone else's place in the same movie stays
+        {
+            db.WatchProgress.Add(new() { UserId = 99, InstanceId = radarr, ItemId = 1, Position = 40, Duration = 100 });
+            await db.SaveChangesAsync();
+        });
+
+        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/continue/1");
+        Assert.Equal("Dune", Row(await Home(), "continue"));
+        await Send(HttpMethod.Delete, $"/api/media/{radarr}/continue/1");
+        Assert.Equal("", Row(await Home(), "continue"));
+        await Change(async db => Assert.False((await db.WatchProgress.SingleAsync(p => p.UserId == 99)).Hidden));
+        Assert.Equal(40, (double)One(await Titles(), "Dune")["position"]!); // the place isn't forgotten
+
+        using (var res = await Mark(sonarr, new { series_id = 1, episode_id = 2, watched = true })) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        await Change(async db => await db.WatchProgress.Where(p => p.SeriesId == 1).ExecuteDeleteAsync());
+        await Watched(sonarr, 1, 1);
+        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/continue/1");
+        using (var res = await Mark(sonarr, new { series_id = 1, episode_id = 2, watched = true })) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal("", Row(await Home(), "continue")); // marking isn't playing
+
+        await Send(HttpMethod.Put, $"/api/instances/{sonarr}/watch/3/progress", body: new { position = 50, duration = 100 });
+        await Send(HttpMethod.Put, $"/api/instances/{radarr}/watch/1/progress", body: new { position = 50, duration = 100 });
+        Assert.Equal("Dune, Firefly S01E03", Row(await Home(), "continue"));
+        await Send(HttpMethod.Delete, $"/api/media/{Guid.NewGuid()}/continue/1", HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task My_list_holds_movies_and_shows_newest_first()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        Assert.Null(One(await Titles(), "Dune")["listed"]);
+        async Task<bool> On(Guid id, int item) => (bool)JsonNode.Parse(await _http.GetStringAsync($"/api/media/{id}/list/{item}"))!["listed"]!;
+        Assert.False(await On(radarr, 1));
+        foreach (var path in new[] { $"{radarr}/list/1", $"{radarr}/list/1", $"{radarr}/list/2" /* no file */, $"{sonarr}/list/1", $"{sonarr}/list/2" /* no files */ })
+            await Send(HttpMethod.Put, $"/api/media/{path}");
+        await Change(async db => // someone else's
+        {
+            Assert.Equal(4, await db.MediaList.CountAsync());
+            db.MediaList.Add(new() { UserId = 99, InstanceId = radarr, ItemId = 3 });
+            await db.SaveChangesAsync();
+        });
+        var home = await Home();
+        Assert.Equal("Firefly, Dune", Row(home, "list"));
+        Assert.Equal(["show", "movie"], home["list"]!.AsArray().Select(c => (string)c!["kind"]!));
+        var titles = (await Titles())["titles"]!.AsArray();
+        Assert.Equal(["Dune", "Firefly"], titles.Where(t => t!["listed"] is not null).Select(t => (string)t!["title"]!).Order());
+        Assert.True(await On(radarr, 1));
+
+        await Send(HttpMethod.Delete, $"/api/media/{radarr}/list/1");
+        await Send(HttpMethod.Delete, $"/api/media/{radarr}/list/1");
+        Assert.Equal((false, "Firefly"), (await On(radarr, 1), Row(await Home(), "list")));
+        await Send(HttpMethod.Put, $"/api/media/{Guid.NewGuid()}/list/1", HttpStatusCode.NotFound);
+        await Send(HttpMethod.Put, $"/api/media/{await Create("lidarr", "music")}/list/1", HttpStatusCode.NotFound);
+    }
+
+    /// <summary>Episode n of show 1 is file n, with this text; the page's address for its picture.</summary>
+    private void Files(params string[] texts)
+    {
+        _episodes = JsonSerializer.Serialize(texts.Select((_, n) => new { id = n + 1, seriesId = 1, seasonNumber = 1, episodeNumber = n + 1, hasFile = true, episodeFileId = n + 1 }));
+        _files = JsonSerializer.Serialize(texts.Select((text, n) =>
+        {
+            var path = Path.Combine(_tv, $"{n + 1}.mkv");
+            File.WriteAllText(path, text);
+            return new { id = n + 1, seriesId = 1, path };
+        }));
+    }
+    private Task<HttpResponseMessage> Picture(Guid sonarr, int episode, CancellationToken ct = default) =>
+        _http.GetAsync($"/api/instances/{sonarr}/series/1/episodes/{episode}/picture?file={episode}", ct);
+    private async Task<string> Shown(Guid sonarr, int episode)
+    {
+        using var res = await Picture(sonarr, episode);
+        Assert.Equal(res.IsSuccessStatusCode ? "max-age=86400, private" : "no-store", res.Headers.CacheControl!.ToString());
+        return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync() : res.StatusCode.ToString();
+    }
+
+    [Fact]
+    public async Task An_episodes_picture_is_made_once_and_goes_with_the_covers()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        Files("one", "broken", "short", "gone");
+        File.Delete(Path.Combine(_tv, "4.mkv"));
+        Assert.Equal(["picture of one", "picture of one"], [await Shown(sonarr, 1), await Shown(sonarr, 1)]);
+        Assert.Equal(1, _ffmpeg.Made);
+        Assert.Equal(["episode_1.jpg"], Directory.GetFiles(Path.Combine(_app.ConfigDir, "covers", sonarr.ToString("N"))).Select(Path.GetFileName));
+
+        foreach (var episode in new[] { 2, 3, 3, 4, 9 }) Assert.Equal("NotFound", await Shown(sonarr, episode));
+        Assert.Equal(2, _ffmpeg.Made); // the short one isn't tried again
+        File.WriteAllText(Path.Combine(_tv, "4.mkv"), "back");
+        Assert.Equal("picture of back", await Shown(sonarr, 4)); // a file that wasn't there is
+
+        _files = _files.Replace("\"id\":1,", "\"id\":77,"); // replaced
+        _episodes = _episodes.Replace("\"episodeFileId\":1}", "\"episodeFileId\":77}");
+        File.WriteAllText(Path.Combine(_tv, "1.mkv"), "better");
+        using (var res = await _http.DeleteAsync("/api/library-cache")) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal("picture of better", await Shown(sonarr, 1));
+
+        await Watched(sonarr, 1, 1);
+        Assert.Equal($"/api/instances/{sonarr}/series/1/episodes/2/picture?file=2", (string?)(await Home())["continue"]![0]!["picture"]);
+        using var stranger = await _app.Api(signIn: false).GetAsync($"/api/instances/{sonarr}/series/1/episodes/1/picture");
+        Assert.Equal(HttpStatusCode.Unauthorized, stranger.StatusCode);
+    }
+
+    [Fact]
+    public async Task Two_pictures_are_made_at_once_and_none_for_a_page_that_was_left()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        Files("slow", "slow", "slow", "slow");
+        async Task Until(Func<bool> done) { for (var n = 0; !done(); n++) { Assert.True(n < 500, "It took too long."); await Task.Delay(10); } }
+        using var left = new CancellationTokenSource();
+        var waits = new[] { 1, 1, 2, 3 }.Select(e => Picture(sonarr, e)).ToList();
+        await Until(() => _ffmpeg.Now == 2);
+        var gone = Picture(sonarr, 4, left.Token);
+        await Task.Delay(100);
+        left.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gone);
+        _ffmpeg.Go.Release(10);
+        foreach (var res in await Task.WhenAll(waits)) using (res) Assert.Equal("picture of slow", await res.Content.ReadAsStringAsync());
+        Assert.Equal((3, 2), (_ffmpeg.Made, _ffmpeg.Most)); // the first was asked for twice
+    }
+
+    [Fact]
+    public async Task No_picture_is_made_while_a_film_is_converted_to_play()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        Files("one");
+        var sessions = _app.Services.GetRequiredService<WatchSessions>();
+        var film = sessions.Add(Path.Combine(_tv, "1.mkv"), new(100, [new(0, "video", "h264")]), direct: false)!.Value;
+        await sessions.Segment(film, 0, default);
+        Assert.True(sessions.Converting);
+        Assert.Equal("NotFound", await Shown(sonarr, 1));
+        Assert.Equal(0, _ffmpeg.Made);
+        sessions.End(film);
+        Assert.Equal("picture of one", await Shown(sonarr, 1));
+    }
+
+    [Fact]
+    public void A_picture_is_a_fifth_of_the_way_in_and_in_normal_colours()
+    {
+        var args = string.Join(' ', WatchPlan.Picture("/tv/-x.mkv", new(1234, [new(0, "video", "mjpeg", Picture: true), new(2, "video", "hevc", Transfer: "smpte2084")]), "/c/x.tmp"));
+        Assert.Contains("-ss 246.8 -i file:/tv/-x.mkv -map 0:2 -frames:v 1 ", args);
+        Assert.Contains("min(480,iw)", args);
+        Assert.Contains("tonemap", args);
+    }
+
+    private Task<HttpResponseMessage> Mark(Guid instance, object body) => _http.PutAsync($"/api/media/{instance}/watched", JsonContent.Create(body));
+
+    [Fact]
+    public async Task Marks_a_movie_watched_and_not_watched()
+    {
+        var radarr = await Create("radarr", "movies");
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        async Task<JsonArray> Rows() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{radarr}/watch"))!.AsArray();
+
+        foreach (var movie in new[] { 1, 3, 3 }) // one begun, one without a row, and again
+            Assert.Equal(HttpStatusCode.NoContent, (await Mark(radarr, new { movie_id = movie, watched = true })).StatusCode);
+        var rows = await Rows();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal((true, 0), ((bool)r!["watched"]!, (double)r["position"]!)));
+        Assert.True((bool)One(await Titles(), "Dune")["watched"]!);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Mark(radarr, new { movie_id = 1, watched = false })).StatusCode);
+        Assert.Equal(3, (int)Assert.Single(await Rows())!["item_id"]!);
+    }
+
+    [Fact]
+    public async Task Marks_an_episode_a_season_and_a_show()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(sonarr, 1, 2, watched: false, position: 40);
+        async Task<string> Rows() => string.Join(' ', JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{sonarr}/watch"))!.AsArray()
+            .Select(r => $"{r!["series_id"]}/{r["item_id"]}:{r["position"]}{((bool)r["watched"]! ? "w" : "")}").Order());
+        async Task Set(object body) => Assert.Equal(HttpStatusCode.NoContent, (await Mark(sonarr, body)).StatusCode);
+
+        await Set(new { series_id = 1, watched = true });
+        Assert.Equal("1/2:0w 1/3:0w", await Rows()); // 1 has no file
+        await Set(new { series_id = 1, episode_id = 3, watched = false });
+        Assert.Equal("1/2:0w", await Rows());
+        Assert.Equal(3, (int)JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{sonarr}/watch/continue?series_id=1"))!["item_id"]!);
+        await Set(new { series_id = 1, season = 2, watched = true }); // an empty season
+        await Set(new { series_id = 1, season = 1, watched = true });
+        Assert.Equal("1/2:0w 1/3:0w", await Rows());
+        await Watched(sonarr, 1, 1); // watched, and its file deleted since
+        await Set(new { series_id = 1, watched = false });
+        Assert.Equal("", await Rows());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(sonarr, new { series_id = 1, episode_id = 77, watched = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Marking_needs_one_title_of_the_instances_kind()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { movie_id = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { movie_id = 1, series_id = 1, watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(radarr, new { series_id = 1, watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(sonarr, new { movie_id = 1, watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(Guid.NewGuid(), new { movie_id = 1, watched = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Needs_a_sign_in()
+    {
+        await Titles(); // the account exists
+        foreach (var path in new[] { "titles", "home", $"{Guid.NewGuid()}/list/1" })
+        {
+            using var res = await _app.Api(signIn: false).GetAsync($"/api/media/{path}");
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
+    }
+}

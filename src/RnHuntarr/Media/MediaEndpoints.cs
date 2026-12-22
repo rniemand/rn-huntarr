@@ -1,0 +1,274 @@
+using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Transcode;
+using RnHuntarr.Watch;
+
+namespace RnHuntarr.Media;
+
+/// <summary>MEDIA-04/09: a movie or show with something to play; Unwatched: a show's episodes, Position and Duration: a movie's place;
+/// Listed: when it was put on My List (MEDIA-14).</summary>
+public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
+    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null);
+/// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
+public sealed record MediaUnreachable(string Name, string Error, long? Age);
+public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
+
+/// <summary>MEDIA-13: a movie, or of a show an episode, a season or, without either, all of it.</summary>
+public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched);
+
+/// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
+public static class MediaEndpoints
+{
+    public static void MapMediaEndpoints(this IEndpointRouteBuilder app)
+    {
+        // shortcut: every title in one answer, filtered in the browser, as the library pages do; page it if huge libraries make it slow.
+        app.MapGet("/api/media/titles", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var progress = await Progress(db, ctx, ct);
+            var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
+            {
+                if (i.App == ArrApp.Sonarr)
+                {
+                    var shows = await Series(cache, i, client, refresh, ct);
+                    return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct)));
+                }
+                var movies = await Films(cache, i, client, refresh, ct);
+                return ([movies], Movies(i, name, movies.Value, progress[i.Id]));
+            });
+            var listed = (await Listed(db, ctx, ct)).SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => MediaPlan.Utc(l.CreatedAt));
+            return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var at) ? t with { Listed = at } : t)], Unreachable(ctx.Response, read));
+        });
+
+        app.MapGet("/api/media/home", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var progress = await Progress(db, ctx, ct);
+            var listed = await Listed(db, ctx, ct);
+            var read = await Every<MediaRows>(db, arr, ct, async (i, name, client) =>
+            {
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = await Films(cache, i, client, refresh, ct);
+                    return ([movies], MediaPlan.Movies(i, name, movies.Value, progress[i.Id], listed[i.Id]));
+                }
+                var shows = await Series(cache, i, client, refresh, ct);
+                List<ICacheResult> parts = [shows];
+                List<SonarrImport> imports = [];
+                try
+                {
+                    // eventType 3: downloadFolderImported. Without a date, so that a quiet month still has its row.
+                    var found = await cache.Get(i, "imports", refresh == true, t => client.Get<SonarrImportsIn>(
+                        $"history?page=1&pageSize={MediaPlan.Imports}&sortKey=date&sortDirection=descending&eventType=3&includeEpisode=true", t), ct);
+                    parts.Add(found);
+                    imports = found.Value.Records ?? [];
+                }
+                catch (Exception) when (!ct.IsCancellationRequested) { } // only that row goes without
+                var going = new ConcurrentBag<MediaCard>();
+                await Parallel.ForEachAsync(MediaPlan.Begun(shows.Value, progress[i.Id]), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (show, token) =>
+                {
+                    try
+                    {
+                        var episodes = await LibraryEndpoints.Episodes(cache, i, client, show.Id, false, token);
+                        if (MediaPlan.GoOn(i, name, show, episodes.Value.Episodes, progress[i.Id]) is { } card) going.Add(card);
+                    }
+                    catch (Exception) when (!token.IsCancellationRequested) { } // this show isn't there until Sonarr answers
+                });
+                return (parts, new MediaRows([.. going], MediaPlan.Listed(i, name, shows.Value, listed[i.Id]), [], MediaPlan.Episodes(i, name, shows.Value, imports)));
+            });
+            static List<MediaCard> Newest(IEnumerable<MediaCard> cards) => [.. cards.OrderByDescending(c => c.At).Take(MediaPlan.Most)];
+            var rows = read.Select(r => r.Value).OfType<MediaRows>().ToList();
+            return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
+                Newest(rows.SelectMany(r => r.Episodes)), Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-15: the page adds ?file=, so the browser asks again once the file is replaced. The path comes from Sonarr, never the request.
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes/{episodeId:int}/picture", (Guid id, int seriesId, int episodeId, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, EpisodePictures pictures, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                response.Headers.CacheControl = "no-store"; // there may be one next time
+                var show = (await LibraryEndpoints.Episodes(cache, instance, client, seriesId, false, ct)).Value;
+                if (show.Episodes.Find(e => e.Id == episodeId && e.HasFile) is not { } episode || show.Files.Find(f => f.Id == episode.EpisodeFileId) is not { } file)
+                    return Results.NotFound();
+                var path = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).LocalPath(ArrApp.Sonarr, file.Path);
+                if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path)) || !File.Exists(path = Path.GetFullPath(path))) return Results.NotFound();
+                if (await pictures.Get(id, file.Id, path, ct) is not { } picture) return Results.NotFound();
+                var jpeg = await File.ReadAllBytesAsync(picture, ct);
+                response.Headers.CacheControl = "private, max-age=86400";
+                return Results.Bytes(jpeg, "image/jpeg");
+            }));
+
+        // MEDIA-14: a movie or a show, as the instance's app says.
+        app.MapGet("/api/media/{id:guid}/list/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            return new { Listed = await db.MediaList.AnyAsync(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId, ct) };
+        });
+        app.MapPut("/api/media/{id:guid}/list/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (await App(db, id, ct) is null) return Results.NotFound();
+            if (await db.MediaList.AnyAsync(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId, ct)) return Results.NoContent();
+            db.MediaList.Add(new() { UserId = user, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) when (db.MediaList.Any(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId)) { } // pressed twice
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/media/{id:guid}/list/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            await db.MediaList.Where(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+
+        // MEDIA-06: out of Continue watching, without forgetting the place; playing it brings it back.
+        app.MapDelete("/api/media/{id:guid}/continue/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (await App(db, id, ct) is not { } kind) return Results.NotFound();
+            await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && (kind == ArrApp.Radarr ? p.ItemId == itemId : p.SeriesId == itemId))
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Hidden, true), ct);
+            return Results.NoContent();
+        });
+
+        // MEDIA-13: marked by hand, for this user. Not watched also forgets the place: without a row there's nothing to go on with.
+        app.MapPut("/api/media/{id:guid}/watched", (Guid id, WatchedBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
+                TimeProvider clock, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
+            {
+                if (body.Watched is not { } watched || body.MovieId is > 0 == body.SeriesId is > 0)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["watched"] = ["watched and either movie_id or series_id are required."] });
+                if (instance.App != (body.MovieId is > 0 ? ArrApp.Radarr : ArrApp.Sonarr)) return Results.NotFound();
+                var (series, ids) = (body.SeriesId ?? 0, new List<int>());
+                if (body.MovieId is { } movie) ids.Add(movie);
+                else
+                {
+                    var show = await WatchEndpoints.Show(cache, instance, client, series, null, ct);
+                    if (body.EpisodeId is not { } episode)
+                        ids.AddRange(show.Where(e => (e.HasFile || !watched) && (body.Season is null || e.SeasonNumber == body.Season)).Select(e => e.Id));
+                    else if (show.Find(e => e.Id == episode) is { } one) ids = WatchEndpoints.Items(show, one).Ids; // as the player: all in its file
+                    else return Results.NotFound();
+                }
+                var user = LikeEndpoints.UserId(ctx);
+                var rows = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && ids.Contains(p.ItemId));
+                if (!watched) await rows.ExecuteDeleteAsync(ct);
+                else
+                {
+                    var now = clock.GetUtcNow().UtcDateTime; // one moment for all: the show goes on after the last of them
+                    // MEDIA-06: marking isn't playing, so a show that was removed from Continue watching stays away
+                    var show = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.SeriesId == series);
+                    var hidden = series > 0 && await show.AnyAsync(ct) && !await show.AnyAsync(p => !p.Hidden, ct);
+                    async Task Save()
+                    {
+                        var found = await rows.ToDictionaryAsync(p => p.ItemId, ct);
+                        foreach (var item in ids)
+                        {
+                            if (!found.TryGetValue(item, out var row)) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item, Hidden = hidden });
+                            (row.SeriesId, row.Watched, row.Position, row.UpdatedAt) = (series, true, 0, now);
+                        }
+                        await db.SaveChangesAsync(ct);
+                    }
+                    try { await Save(); }
+                    catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the player saved its place in between
+                }
+                return Results.NoContent();
+            }));
+    }
+
+    private sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
+
+    /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr at once. The name is null when it's the app's only one.</summary>
+    private static async Task<Read<T>[]> Every<T>(HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
+        Func<Instance, string?, ArrClient, Task<(IReadOnlyList<ICacheResult> Parts, T Value)>> read)
+    {
+        var instances = (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).ToListAsync(ct))
+            .Where(i => i.ApiUrl.Length > 0 && i.HasApiKey).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        return await Task.WhenAll(instances.Select(async i =>
+        {
+            try
+            {
+                var (parts, value) = await read(i, instances.Count(x => x.App == i.App) > 1 ? i.Name : null, arr.Create(i, settings));
+                return new Read<T>(i, parts, value, parts.FirstOrDefault(p => p.Error is not null)?.Error);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return new Read<T>(i, [], default, ArrErrors.Describe(e, i.App));
+            }
+        }));
+    }
+
+    /// <summary>Those that don't answer; the others still say in the headers whether to ask again (CACHE-02).</summary>
+    private static List<MediaUnreachable> Unreachable<T>(HttpResponse response, Read<T>[] read)
+    {
+        ArrCache.Describe(response, [.. read.Where(r => r.Error is null).SelectMany(r => r.Parts)]);
+        return [.. read.Where(r => r.Error is not null).Select(r => new MediaUnreachable(r.Instance.Name, r.Error!, r.Parts.Count == 0 ? null : (long)r.Parts.Max(p => p.Age.TotalSeconds)))];
+    }
+
+    private static async Task<ILookup<Guid, WatchProgress>> Progress(HuntarrDb db, HttpContext ctx, CancellationToken ct)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        return (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct)).ToLookup(p => p.InstanceId);
+    }
+
+    private static async Task<ILookup<Guid, MediaListItem>> Listed(HuntarrDb db, HttpContext ctx, CancellationToken ct)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        return (await db.MediaList.AsNoTracking().Where(l => l.UserId == user).ToListAsync(ct)).ToLookup(l => l.InstanceId);
+    }
+
+    /// <summary>Radarr or Sonarr; null when it's neither, or gone.</summary>
+    private static Task<ArrApp?> App(HuntarrDb db, Guid id, CancellationToken ct) => db.Instances
+        .Where(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).Select(i => (ArrApp?)i.App).SingleOrDefaultAsync(ct);
+
+    private static Task<CacheResult<List<SonarrSeries>>> Series(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+        cache.Get(i, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+    private static Task<CacheResult<List<RadarrMovieIn>>> Films(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+        cache.Get(i, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+
+    public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
+    {
+        var places = progress.ToDictionary(p => p.ItemId);
+        return [.. movies.Where(m => m.HasFile).Select(m =>
+        {
+            var p = places.GetValueOrDefault(m.Id);
+            return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings),
+                m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0);
+        })];
+    }
+
+    public static List<MediaTitle> Shows(Instance i, string? name, List<SonarrSeries> shows, IReadOnlyDictionary<int, int> unwatched)
+    {
+        return [.. shows.Where(s => s.Statistics?.EpisodeFileCount > 0).Select(s =>
+        {
+            var left = unwatched.TryGetValue(s.Id, out var n) ? n : s.Statistics!.EpisodeFileCount;
+            return new MediaTitle("show", i.Id, name, s.Id, s.Title, s.Year, s.Added, Score(s.Ratings), s.Genres ?? [], SearchIndex.Cover(i.Id, s.Images, "poster"),
+                left == 0, left, 0, 0);
+        })];
+    }
+
+    /// <summary>The episodes still to watch of the shows with a watched one. Counted from the episodes that have a file: subtracting would
+    /// be wrong once a watched episode is deleted.</summary>
+    private static async Task<IReadOnlyDictionary<int, int>> Left(ArrCache cache, Instance i, ArrClient client, List<SonarrSeries> shows,
+        IEnumerable<WatchProgress> progress, CancellationToken ct)
+    {
+        var watched = progress.Where(p => p.Watched).Select(p => p.ItemId).ToHashSet();
+        var started = progress.Where(p => p.Watched).Select(p => p.SeriesId).ToHashSet();
+        var left = new ConcurrentDictionary<int, int>();
+        await Parallel.ForEachAsync(shows.Where(s => started.Contains(s.Id) && s.Statistics?.EpisodeFileCount > 0),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (s, token) =>
+            {
+                try
+                {
+                    var episodes = await LibraryEndpoints.Episodes(cache, i, client, s.Id, false, token);
+                    left[s.Id] = episodes.Value.Episodes.Count(e => e.HasFile && !watched.Contains(e.Id));
+                }
+                catch (Exception) when (!token.IsCancellationRequested) { } // the poster then shows all of its episodes as not watched
+            });
+        return left;
+    }
+
+    internal static double? Score(RadarrRatings? r) => Score(r?.Imdb) ?? Score(r?.Tmdb);
+    private static double? Score(ArrRating? r) => r is { Value: > 0 } ? Math.Round(r.Value, 1) : null; // 0: nobody voted
+}

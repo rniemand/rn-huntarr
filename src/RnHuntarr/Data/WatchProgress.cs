@@ -12,4 +12,5 @@ public sealed class WatchProgress
     public double Duration { get; set; }
     public bool Watched { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public bool Hidden { get; set; } // MEDIA-06: removed from Continue watching, until it's played again
 }

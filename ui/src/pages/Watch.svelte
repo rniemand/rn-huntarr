@@ -28,6 +28,7 @@
   let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
   let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
   const burned = $derived(shown.subtitles.find((t) => t.key === subtitle)?.picture ? subtitle! : null); // WATCH-16
+  let fromStart = false; // MEDIA-11: opened with ?start=0: from the start, whatever place was saved
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
   function save() {
@@ -94,7 +95,7 @@
         subtitle = preferred(started.subtitles)?.key ?? null;
         if (burned) return void open(); // the same again, with it in the picture
       }
-      if (saved === null) saved = place = resumed = started.position;
+      if (saved === null) saved = place = resumed = fromStart ? 0 : started.position;
       if (started.mode === 'converted' && lib.default.isSupported()) {
         const Lib = lib.default;
         hls = new Lib({
@@ -162,6 +163,8 @@
       subtitle = undefined;
       clearTimeout(offer);
       [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
+      fromStart = new URLSearchParams(location.search).get('start') === '0';
+      if (fromStart) history.replaceState(history.state, '', location.pathname); // once: a reload carries on
       void open();
     });
   });

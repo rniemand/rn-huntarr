@@ -817,6 +817,37 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("liked_tracks", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.MediaListItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("media_list", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.NotificationTarget", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1487,6 +1518,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<double>("Duration")
                         .HasColumnType("REAL")
                         .HasColumnName("duration");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("hidden");
 
                     b.Property<Guid>("InstanceId")
                         .HasColumnType("TEXT")

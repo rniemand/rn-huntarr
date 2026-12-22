@@ -1,0 +1,190 @@
+<script lang="ts">
+  import { message, put } from '../../lib/api';
+  import { Cached, worst } from '../../lib/cache.svelte';
+  import * as icons from '../../lib/icons';
+  import { bySeason, cover, type ArrImage } from '../../lib/library';
+  import { firstUp, lasts, small } from '../../lib/media';
+  import { route } from '../../lib/router.svelte';
+  import { clock } from '../../lib/scrub.svelte';
+  import { titles } from '../../lib/titles.svelte';
+  import { toast } from '../../lib/toast.svelte';
+  import { loadContinue, loadProgress, resumeAt, type Next, type Progress } from '../../lib/watch';
+  import CacheNotice from '../../components/CacheNotice.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import EpisodePicture from '../../components/media/EpisodePicture.svelte';
+  import ListButton from '../../components/media/ListButton.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import MediaHero from '../../components/media/MediaHero.svelte';
+  import Modal from '../../components/Modal.svelte';
+  import Overview from '../../components/Overview.svelte';
+  import WatchMark from '../../components/WatchMark.svelte';
+
+  // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
+  interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
+    genres: string[] | null; ratings: { value: number } | null }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; episode_file_id: number }
+  let { id, seriesId, season }: { id: string; seriesId: string; season?: string } = $props(); // the page is built again for each show
+
+  let show = $state<Show | null>(null);
+  let episodes = $state<Episode[]>([]);
+  let progress = $state<Record<number, Progress | undefined>>({});
+  let next = $state<Next | null>(null);
+  let ready = $state(false); // which season opens depends on all of them
+  let error = $state('');
+  const showRead = new Cached<Show>(() => `/api/instances/${id}/series/${seriesId}`, (s) => (show = s));
+  const episodeRead = new Cached<Episode[]>(() => `/api/instances/${id}/series/${seriesId}/episodes`, (e) => (episodes = e));
+  const readWatched = async () => {
+    [progress, next] = await Promise.all([loadProgress(id, seriesId), loadContinue(id, seriesId)]);
+  };
+  const failed = (e: unknown) => toast(message(e), false);
+  $effect(() => {
+    Promise.all([showRead.load(), episodeRead.load(), readWatched().catch(failed)])
+      .then(() => (ready = true)).catch((e) => (show && episodes.length ? ((ready = true), failed(e)) : (error = message(e))));
+  });
+
+  const code = (e: Episode) => `S${String(e.season_number).padStart(2, '0')}E${String(e.episode_number).padStart(2, '0')}`;
+  const named = (n: number) => (n === 0 ? 'Specials' : `Season ${n}`);
+  const here = $derived(episodes.filter((e) => e.has_file));
+  const isWatched = (e: Episode) => !!progress[e.id]?.watched;
+  // WATCH-08; with nothing begun or nothing left after it, the first not watched, else the first
+  const up = $derived(here.find((e) => e.id === next?.item_id) ?? firstUp(here, isWatched));
+  const at = $derived(up ? resumeAt(progress[up.id]) : 0);
+  const seasons = $derived(bySeason([...new Set(here.map((e) => e.season_number))].map((n) => ({ season_number: n }))).map((s) => s.season_number));
+  // the season that opened stays while its episodes are marked
+  let opened = $state<number>();
+  $effect(() => {
+    if (ready && opened === undefined) opened = up?.season_number;
+  });
+  const open = $derived(season !== undefined && seasons.includes(Number(season)) ? Number(season) : (opened ?? seasons[0]));
+  const listed = $derived(here.filter((e) => e.season_number === open));
+  const missing = $derived(episodes.filter((e) => e.season_number === open && !e.has_file).length);
+  const done = (list: Episode[]) => list.length > 0 && list.every(isWatched);
+
+  /** In the address, in place of this one, so Back leaves the show; not through navigate(), which would scroll to the top. */
+  function pick(n: number) {
+    const path = `/media/show/${id}/${seriesId}/${n}`;
+    history.replaceState(history.state, '', path);
+    route.path = path;
+  }
+
+  const facts = $derived(show ? [show.year || null, lasts(show.runtime), show.certification, show.ratings?.value && `★ ${Math.round(show.ratings.value * 10) / 10}`,
+    show.genres?.slice(0, 3).join(', '), here.length && `${here.length} ${here.length === 1 ? 'episode' : 'episodes'}`].filter(Boolean).map(String) : []);
+
+  // MEDIA-13
+  let marking = $state<string | null>(null); // what is being marked: an episode's id, 'season' or 'show'
+  let asking = $state(false);
+  async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number } = {}) {
+    marking = what;
+    try {
+      await put(`/api/media/${id}/watched`, { series_id: Number(seriesId), watched, ...of });
+      await readWatched();
+      if (titles.data) await titles.read.load(); // so the grid behind this page has it
+    } catch (e) {
+      failed(e);
+    } finally {
+      marking = null;
+      asking = false;
+    }
+  }
+</script>
+
+<MediaHeader>
+  <CacheNotice meta={worst(showRead.meta, episodeRead.meta)} app="Sonarr" />
+  {#if error}
+    <LoadError text={error} />
+  {:else if !show || !ready}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else}
+    {@const art = cover(id, show.images, 'fanart')}
+    <MediaHero title={show.title} {art} poster={cover(id, show.images, 'poster')} {facts}>
+      {#if done(here)}<WatchMark progress={{ item_id: 0, position: 0, duration: 0, watched: true }} />{/if}
+      {#if show.overview}<Overview text={show.overview} />{/if}
+      {#if !here.length}<p>No episode is downloaded, so there is nothing to play.</p>{/if}
+      <div class="actions">
+        {#if up}
+          <IconButton labelled sameTab tone="primary" icon={icons.play} href={`/watch/sonarr/${id}/${up.id}`} text={`${at ? 'Resume' : 'Play'} ${code(up)}`}
+            label={`${at ? `Resume from ${clock(at)}` : 'Play'}: ${code(up)}${up.title ? ` · ${up.title}` : ''}`} />
+          <ListButton {id} itemId={seriesId} title={show.title} />
+          <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = true)}
+            label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
+        {/if}
+        <IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />
+      </div>
+    </MediaHero>
+
+    {#if open !== undefined}
+      <div class="season">
+        {#if seasons.length > 1}
+          <select aria-label="Season" value={open} onchange={(e) => pick(Number(e.currentTarget.value))}>
+            {#each seasons as n (n)}<option value={n}>{named(n)}</option>{/each}
+          </select>
+        {:else}
+          <h2>{named(open)}</h2>
+        {/if}
+        <button type="button" disabled={marking !== null} onclick={() => mark('season', !done(listed), { season: open })}>
+          {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
+      </div>
+      <ol>
+        {#each listed as e (e.id)}
+          {@const p = progress[e.id]}
+          {@const from = resumeAt(p)}
+          {@const name = `${e.episode_number} · ${e.title || 'Untitled'}`}
+          <li>
+            <a class="still" href={`/watch/sonarr/${id}/${e.id}`} aria-label={`${from ? `Resume from ${clock(from)}` : 'Play'}: ${name}`}>
+              <EpisodePicture src={`/api/instances/${id}/series/${seriesId}/episodes/${e.id}/picture?file=${e.episode_file_id}`} art={art && small(art)} />
+              <span class="play" aria-hidden="true"><span style:mask-image={`url("${icons.play}")`}></span></span>
+              {#if p && p.position > 0}<span class="line"><WatchMark progress={{ ...p, watched: false }} /></span>{/if}
+            </a>
+            <div class="what">
+              <h3>{name}</h3>
+              <p class="muted small">{[lasts(e.runtime || show.runtime), p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
+            </div>
+            <span class="mark"><IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
+              label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => mark(String(e.id), !p?.watched, { episode_id: e.id })} /></span>
+            {#if e.overview}<p class="story small">{e.overview}</p>{/if}
+          </li>
+        {/each}
+      </ol>
+      {#if missing}
+        <p class="muted small">{missing} {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>.</p>
+      {/if}
+    {/if}
+  {/if}
+</MediaHeader>
+
+<Modal bind:open={asking} title={done(here) ? 'Mark show as not watched' : 'Mark show as watched'}>
+  <p>{#if done(here)}Mark all {here.length} episodes of <strong>{show?.title}</strong> as not watched? Where you were in each is forgotten.
+    {:else}Mark all {here.length} downloaded episodes of <strong>{show?.title}</strong> as watched? Where you were in each is forgotten.{/if}</p>
+  <div class="buttons">
+    <button type="button" onclick={() => (asking = false)}>Cancel</button>
+    <button type="button" class="primary" disabled={marking !== null} onclick={() => mark('show', !done(here))}>{done(here) ? 'Mark as not watched' : 'Mark as watched'}</button>
+  </div>
+</Modal>
+
+<style>
+  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+  .season { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
+  .season h2 { margin: 0; }
+  ol { list-style: none; margin: 0 0 1rem; padding: 0; }
+  li { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; grid-template-rows: auto 1fr; gap: 0.35rem 1.25rem; padding: 1rem 0; border-bottom: 1px solid var(--border); }
+  .still { grid-row: 1 / 3; position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; background: var(--panel-2); }
+  .play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff;
+    transition: background var(--ease); }
+  .play span { width: 1.5rem; height: 1.5rem; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+  .still:focus-visible .play { background: var(--accent); }
+  @media not ((hover: none) and (pointer: coarse)) { .still:hover .play { background: var(--accent); } }
+  .line { position: absolute; inset: auto 0 0; }
+  .line :global(progress) { max-width: none; height: 5px; margin: 0; border-radius: 0; }
+  h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .what p { margin: 0; }
+  .story { grid-column: 2 / 4; margin: 0; max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+  @media (max-width: 600px) {
+    li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }
+    .still { grid-row: 1; align-self: start; }
+    .mark :global(.icon-btn) { width: 44px; height: 44px; }
+    .story { grid-column: 1 / 4; }
+  }
+  @media (max-width: 480px) { .actions > :global(.icon-btn) { flex: 1 1 100%; } }
+</style>

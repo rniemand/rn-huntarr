@@ -1,0 +1,86 @@
+<script lang="ts">
+  import { message, put } from '../../lib/api';
+  import { Cached } from '../../lib/cache.svelte';
+  import * as icons from '../../lib/icons';
+  import { cover, type ArrImage } from '../../lib/library';
+  import { lasts } from '../../lib/media';
+  import { clock } from '../../lib/scrub.svelte';
+  import { titles } from '../../lib/titles.svelte';
+  import { toast } from '../../lib/toast.svelte';
+  import { loadProgress, resumeAt, type Progress } from '../../lib/watch';
+  import CacheNotice from '../../components/CacheNotice.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import ListButton from '../../components/media/ListButton.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import MediaHero from '../../components/media/MediaHero.svelte';
+  import Overview from '../../components/Overview.svelte';
+  import WatchMark from '../../components/WatchMark.svelte';
+
+  // MEDIA-11: a movie to watch. Its files are managed in the Radarr library.
+  interface Movie { id: number; title: string; year: number; has_file: boolean; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null;
+    certification: string | null; genres: string[] | null; rating: number | null }
+  let { id, movieId }: { id: string; movieId: string } = $props(); // the page is built again for each
+
+  let movie = $state<Movie | null>(null);
+  let error = $state('');
+  const data = new Cached<Movie>(() => `/api/instances/${id}/movies/${movieId}`, (m) => (movie = m));
+  $effect(() => {
+    data.load().catch((e) => (movie ? toast(message(e), false) : (error = message(e))));
+  });
+  let progress = $state<Progress | undefined>();
+  let known = $state(false); // until then Play might be Resume
+  const readProgress = () => loadProgress(id).then((all) => (progress = all[Number(movieId)])).catch((e) => toast(message(e), false)).finally(() => (known = true));
+  $effect(() => void readProgress());
+
+  const at = $derived(resumeAt(progress));
+  const play = $derived(`/watch/radarr/${id}/${movieId}`);
+  const facts = $derived(movie ? [movie.year || null, lasts(movie.runtime), movie.certification, movie.rating && `★ ${movie.rating}`, movie.genres?.slice(0, 3).join(', '),
+    movie.has_file ? movie.quality : null].filter(Boolean).map(String) : []);
+
+  let marking = $state(false);
+  async function mark() {
+    const watched = !progress?.watched;
+    marking = true;
+    try {
+      await put(`/api/media/${id}/watched`, { movie_id: Number(movieId), watched });
+      await readProgress();
+      if (titles.data) await titles.read.load(); // so the grid behind this page has it
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      marking = false;
+    }
+  }
+</script>
+
+<MediaHeader>
+  <CacheNotice meta={data.meta} app="Radarr" />
+  {#if error}
+    <LoadError text={error} />
+  {:else if !movie}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else}
+    <MediaHero title={movie.title} art={cover(id, movie.images, 'fanart')} poster={cover(id, movie.images, 'poster')} {facts}>
+      <WatchMark {progress} />
+      {#if movie.overview}<Overview text={movie.overview} />{/if}
+      {#if !movie.has_file}<p>This movie isn't downloaded, so it can't be played.</p>{/if}
+      <div class="actions">
+        {#if movie.has_file && known}
+          {@const resume = at ? `Resume from ${clock(at)}` : 'Play'}
+          <IconButton labelled sameTab tone="primary" icon={icons.play} href={play} label={`${resume}: ${movie.title}`} text={resume} />
+          {#if at}<IconButton labelled sameTab icon={icons.restart} href={`${play}?start=0`} label={`Play from the start: ${movie.title}`} text="Play from the start" />{/if}
+          <ListButton {id} itemId={movieId} title={movie.title} />
+          <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}
+            label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
+        {/if}
+        <IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />
+      </div>
+    </MediaHero>
+  {/if}
+</MediaHeader>
+
+<style>
+  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+  @media (max-width: 480px) { .actions > :global(.icon-btn) { flex: 1 1 100%; } }
+</style>
