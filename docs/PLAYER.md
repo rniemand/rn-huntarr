@@ -196,6 +196,19 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
 - A server restart while watching shows "Can't reach RnHuntarr" with Try again (from the same place) when it is asked for something meanwhile.
 - `POST …/watch/{item_id}` doesn't return `position`, `watched`, `subtitles` or `next`, nor take `burn`, until the slices that use them.
 
+### W2, as built
+
+- `WatchControls.svelte` draws the controls and `lib/scrub.svelte.ts` does the seeking; `Watch.svelte` keeps the stream and its errors.
+- **Keys and buttons for subtitles (C) and the next episode (N)** come with W5 and W4: a menu that opens must also keep the controls up.
+- **Skipping with a held or repeated key** seeks at once where the video is loaded. Elsewhere it seeks once, 0.35 s after the last press, so
+  ffmpeg isn't restarted for each.
+- **"The server can't keep up"** shows over the picture after 15 s of waiting, and goes when it plays again. It doesn't stop the stream, so a
+  brief slowdown needs no click. The stream fails, with Try again, when segments keep missing the server's 30 s limit.
+- The whole page goes full screen, not the video, so the controls and tooltips come along. A click on the picture plays or pauses with a
+  mouse, and shows or hides the controls with a finger; a double click goes full screen.
+- The volume is the music player's, remembered in the browser. Phones have no slider.
+- **Not checked:** full screen (the test browser refuses it), a real phone, iPhone's system player, Firefox and Safari. W7 has the phones.
+
 Add decisions and deviations here as the slices are built.
 
 ## 8. Slices
@@ -205,7 +218,7 @@ Each leaves the branch working. Status: `todo`, `doing`, `done`.
 | Slice | Delivers | IDs | Status |
 |-------|----------|-----|--------|
 | W1 | Streams: probe, direct or converted, segments on demand, limits and clean-up; Play buttons and a bare player page with the browser's own controls. Proves the joins. | WATCH-01, 02, 10–13, 19 | done |
-| W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | todo |
+| W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | done |
 | W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | todo |
 | W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | todo |
 | W5 | Subtitles | WATCH-15–18 | todo |

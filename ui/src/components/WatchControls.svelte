@@ -1,0 +1,198 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import * as icons from '../lib/icons';
+  import IconButton from './IconButton.svelte';
+  import { clock, Scrub } from '../lib/scrub.svelte';
+
+  // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
+  let { video, length, title, detail, converted, failed, onclose }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+    converted: boolean; failed: boolean; onclose: () => void } = $props();
+
+  let time = $state(0);
+  let duration = $state(0);
+  let paused = $state(true);
+  let ended = $state(false);
+  let ready = $state(false); // something is loaded, so it can seek
+  let busy = $state(true); // waiting for picture
+  let loaded = $state<[number, number][]>([]);
+  const total = $derived(duration || length);
+  const scrub = new Scrub(() => video, () => total);
+  const at = $derived(scrub.target ?? time);
+  const part = (t: number) => `${total ? Math.min(100, (t / total) * 100) : 0}%`;
+
+  function read() {
+    time = video.currentTime;
+    duration = Number.isFinite(video.duration) ? video.duration : 0;
+    [paused, ended, ready] = [video.paused, video.ended, video.readyState > 0];
+    busy = video.seeking || video.readyState < 3;
+    loaded = Array.from({ length: video.buffered.length }, (_, i) => [video.buffered.start(i), video.buffered.end(i)]);
+  }
+  $effect(() => {
+    const events = ['timeupdate', 'durationchange', 'play', 'pause', 'ended', 'seeking', 'seeked', 'waiting', 'playing', 'canplay', 'progress', 'emptied', 'loadedmetadata'];
+    for (const e of events) video.addEventListener(e, read);
+    untrack(read);
+    return () => { for (const e of events) video.removeEventListener(e, read); };
+  });
+
+  // WATCH-05: nothing new for this long: the server can't keep up. It goes on trying; giving up is the stream's to say.
+  let slow = $state(false);
+  $effect(() => {
+    slow = false;
+    if (!busy || !converted || failed) return;
+    const t = setTimeout(() => (slow = true), 15_000);
+    return () => clearTimeout(t);
+  });
+
+  const toggle = () => { if (!video.paused) video.pause(); else if (ready) video.play().catch(() => {}); };
+
+  const volumeKey = 'rn-huntarr.volume'; // PLAY-14's: one volume for music and video, remembered in this browser
+  const stored = Number(localStorage.getItem(volumeKey) ?? 1);
+  let volume = $state(Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 1);
+  let muted = $state(false);
+  $effect(() => {
+    video.volume = volume;
+    video.muted = muted;
+    localStorage.setItem(volumeKey, String(volume));
+  });
+
+  // The page goes full screen, not the video, so our controls and their tooltips come along. iPhones only let the video (WATCH-03).
+  type IPhoneVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+  let full = $state(document.fullscreenElement !== null);
+  const canFill = $derived(document.fullscreenEnabled || 'webkitEnterFullscreen' in video);
+  function fill() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else if (document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(() => {});
+    else if (ready) (video as IPhoneVideo).webkitEnterFullscreen?.();
+  }
+  $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
+
+  let controls = $state<HTMLElement>();
+  let away = $state(false); // nobody did anything for a while
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const shown = $derived(!away || paused || failed || scrub.target !== null);
+  function wake() {
+    away = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => (controls?.querySelector(':focus-visible') ? wake() : (away = true)), 3000);
+  }
+  $effect(() => {
+    untrack(wake);
+    return () => clearTimeout(timer);
+  });
+  // A mouse plays and pauses by clicking the picture; a finger shows and hides the controls.
+  function tapped(e: MouseEvent) {
+    if ((e as PointerEvent).pointerType !== 'touch') toggle();
+    else if (shown && !paused) away = true;
+    else wake();
+  }
+
+  function onkey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
+    wake();
+    if (failed) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
+    if (k.startsWith('Arrow') && e.target.closest('.volume')) return; // and arrows move the volume
+    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), f: fill, m: () => (muted = !muted) } as Record<string, () => void>)[k];
+    if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
+    e.preventDefault();
+    run();
+  }
+
+  // A slider moved by pointer keeps the focus, and can count as the keyboard's, which would keep the controls up.
+  const letGo = (e: PointerEvent & { currentTarget: HTMLElement }) => e.currentTarget.blur();
+
+  let hover = $state<number | null>(null); // the time under the mouse
+  function over(e: PointerEvent & { currentTarget: HTMLElement }) {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    hover = e.pointerType === 'mouse' && width ? Math.max(0, Math.min(1, (e.clientX - left) / width)) * total : null;
+  }
+  const bubble = $derived(scrub.target ?? hover);
+</script>
+
+<svelte:window onkeydown={onkey} onpointermove={(e) => { if (e.pointerType === 'mouse') wake(); }} />
+<svelte:document onfullscreenchange={() => (full = document.fullscreenElement !== null)} />
+
+<!-- The keyboard has Space and K for this; the button below says it to a screen reader. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="picture" class:away={!shown} onclick={tapped} ondblclick={fill}></div>
+{#if busy && !failed && !(paused && ready && !video.seeking)}
+  <div class="wait" role="status">
+    <span class="spinner" aria-label="Loading"></span>
+    {#if slow}<p>The server can't convert this video fast enough to play it. Encoding it first makes a copy that plays without converting.</p>{/if}
+  </div>
+{/if}
+
+<div class="over" class:away={!shown} bind:this={controls} onfocusin={wake} onclickcapture={wake}>
+  <header>
+    <IconButton icon={icons.clear} label="Close the player" onclick={onclose} />
+    <h1>{title || 'Player'}{#if detail}<span class="muted">{' '}{detail}</span>{/if}</h1>
+  </header>
+  {#if !failed}
+    <div class="bottom">
+      <div class="track" role="presentation" onpointermove={over} onpointerleave={() => (hover = null)}>
+        <div class="rail" aria-hidden="true">
+          {#each loaded as [from, to] (from)}<span class="loaded" style:left={part(from)} style:right={`calc(100% - ${part(to)})`}></span>{/each}
+          <span class="played" style:width={part(at)}></span>
+        </div>
+        {#if bubble !== null && total}<span class="bubble" style:left={part(bubble)} aria-hidden="true">{clock(bubble)}</span>{/if}
+        <input type="range" min="0" max={total} step="any" value={at} disabled={!ready} aria-label="Seek" aria-valuetext={`${clock(at)} of ${clock(total)}`}
+          oninput={(e) => scrub.drag(Number(e.currentTarget.value))} onchange={scrub.commit} onpointerup={(e) => { scrub.commit(); letGo(e); }} />
+      </div>
+      <div class="buttons">
+        <IconButton icon={paused ? icons.play : icons.pause} label={ended ? 'Play again' : paused ? 'Play' : 'Pause'} disabled={!ready} onclick={toggle} />
+        <IconButton icon={icons.back10} label="Back 10 seconds" disabled={!ready} onclick={() => scrub.skip(-10)} />
+        <IconButton icon={icons.forward10} label="Forward 10 seconds" disabled={!ready} onclick={() => scrub.skip(10)} />
+        <div class="volume">
+          <IconButton icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
+          <input type="range" min="0" max="1" step="0.05" bind:value={volume} oninput={() => (muted = false)} onpointerup={letGo} aria-label="Volume" style:--p={`${(muted ? 0 : volume) * 100}%`} />
+        </div>
+        <span class="time">{clock(at)} / {clock(total)}</span>
+        {#if canFill}<span class="end"><IconButton icon={full ? icons.fullScreenExit : icons.fullScreen} label={full ? 'Leave full screen' : 'Full screen'} onclick={fill} /></span>{/if}
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .picture { position: absolute; inset: 0; }
+  .picture.away { cursor: none; }
+  .wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1rem; text-align: center; pointer-events: none; }
+  .wait .spinner { width: 3rem; height: 3rem; border-width: 4px; }
+  .wait p { margin: 0; max-width: 30rem; padding: 0.6rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.75); }
+  .over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; transition: opacity 0.2s;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
+  .over.away { opacity: 0; }
+  .over:not(.away) :is(header, .bottom) { pointer-events: auto; }
+  header { display: flex; align-items: center; gap: 0.75rem; background: linear-gradient(rgb(0 0 0 / 0.75), transparent);
+    padding: calc(0.6rem + env(safe-area-inset-top)) calc(0.9rem + env(safe-area-inset-right)) 2rem calc(0.9rem + env(safe-area-inset-left)); }
+  h1 { margin: 0; min-width: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  h1 .muted { font-weight: 400; }
+  .bottom { background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+    padding: 2rem calc(0.9rem + env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) calc(0.9rem + env(safe-area-inset-left)); }
+  .buttons { display: flex; align-items: center; gap: 0.35rem; }
+  .over :global(.icon-btn) { width: 2.75rem; height: 2.75rem; border-color: transparent; background: transparent; }
+  .over :global(.icon-btn .icon) { width: 1.4rem; height: 1.4rem; }
+  .volume { display: flex; align-items: center; }
+  .volume input { width: 6rem; }
+  .time { padding: 0 0.5rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .end { margin-left: auto; }
+  .track { position: relative; height: 1.75rem; }
+  .rail { position: absolute; inset: 50% 0 auto; height: 5px; transform: translateY(-50%); border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 0.25); }
+  .rail span { position: absolute; inset-block: 0; }
+  .loaded { background: rgb(255 255 255 / 0.35); }
+  .played { left: 0; background: var(--accent); }
+  .bubble { position: absolute; bottom: 100%; transform: translateX(-50%); padding: 0.1rem 0.45rem; border-radius: 5px; background: rgb(0 0 0 / 0.85); font-size: 0.85rem;
+    font-variant-numeric: tabular-nums; pointer-events: none; }
+  input[type='range'] { display: block; height: 100%; min-height: 0; margin: 0; padding: 0; border: none; background: none; appearance: none; cursor: pointer; }
+  .track input { position: absolute; inset: 0; width: 100%; touch-action: none; }
+  .volume input { height: 2.75rem; }
+  .volume input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--p), rgb(255 255 255 / 0.3) var(--p)); }
+  .volume input::-moz-range-track { height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.3); }
+  .volume input::-moz-range-progress { height: 4px; border-radius: 2px; background: #fff; }
+  input[type='range']::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
+  .volume input::-webkit-slider-thumb { margin-top: -5px; }
+  input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
+  input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
+  @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */
+</style>

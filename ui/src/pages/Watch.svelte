@@ -4,6 +4,7 @@
   import { message } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { player } from '../lib/player.svelte';
+  import WatchControls from '../components/WatchControls.svelte';
   import { startStream, endStream, whyNot, type Stream } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
@@ -11,6 +12,7 @@
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
+  let shown = $state({ title: '', detail: null as string | null, duration: 0 }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -34,6 +36,7 @@
       const [started, lib] = await Promise.all([startStream(id, item, convert), import('hls.js/light')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
+      shown = started;
       if (started.mode === 'converted' && lib.default.isSupported()) {
         const Lib = lib.default;
         hls = new Lib({
@@ -101,27 +104,24 @@
 </script>
 
 <main class="watch">
-  <header>
-    <button type="button" onclick={close}>Close</button>
-    <h1>{stream?.title ?? 'Player'}{#if stream?.detail}<span class="muted">{' '}{stream.detail}</span>{/if}</h1>
-  </header>
-  {#if error}
-    <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={retry}>Try again</button></div>
-  {/if}
   <!-- svelte-ignore a11y_media_has_caption : subtitles come in W5 (WATCH-15) -->
-  <video bind:this={video} controls playsinline hidden={!!error}
+  <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; if (!e.currentTarget.paused) renewals = 0; } }}
     onseeking={(e) => { if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
     onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}></video>
+  {#if video}
+    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error} onclose={close} />
+  {/if}
+  {#if error}
+    <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={retry}>Try again</button></div>
+  {/if}
 </main>
 
 <style>
-  .watch { position: fixed; inset: 0; display: flex; flex-direction: column; background: #000; color: #fff;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  header { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; }
-  h1 { margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  h1 .muted { color: #aab2bc; font-weight: 400; }
-  video { flex: 1; min-height: 0; width: 100%; }
+  /* Always dark, whatever the theme: it's a cinema. */
+  .watch { position: fixed; inset: 0; overflow: hidden; color-scheme: dark; background: #000; color: var(--text);
+    --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; }
   video[hidden] { display: none; }
-  .problem { margin: auto; padding: 1rem; max-width: 40rem; text-align: center; overflow-wrap: anywhere; }
+  .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
 </style>
