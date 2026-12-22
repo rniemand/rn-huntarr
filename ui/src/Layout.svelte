@@ -6,7 +6,7 @@
   import { mySongs } from './lib/playlists.svelte';
   import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, playlist, encoder, library, media } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, user, playlist, encoder, library, media } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -82,12 +82,13 @@
     ...(playable ? [['/media', 'My Media', media]] : []), // MEDIA-01
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
   ]);
-  const configLinks = [ // UI-58
+  const configLinks = $derived([ // UI-58
     ['/settings', 'Settings', settings],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
     ['/history', 'History', history],
-  ];
+    ...(session.mode === 'login' ? [['/user', 'Account', user]] : []), // UI-21: only with a sign-in
+  ]);
 
   // PLAY-34: from the whole library of the primary Lidarr
   const lidarrId = $derived(libraries['/apps/lidarr']?.split('/')[2]);
