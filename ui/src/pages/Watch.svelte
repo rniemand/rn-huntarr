@@ -26,6 +26,8 @@
   let offer: ReturnType<typeof setTimeout> | undefined;
   let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: there is none
   let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
+  let late = $state(0); // WATCH-20: the subtitle shows this many seconds later than its file says, or earlier below 0
+  let moved = 0; // how far the lines of the one that's loaded are moved already
   let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
   const burned = $derived(shown.subtitles.find((t) => t.key === subtitle)?.picture ? subtitle! : null); // WATCH-16
   let fromStart = false; // MEDIA-11: opened with ?start=0: from the start, whatever place was saved
@@ -55,6 +57,7 @@
 
   function choose(track: Subtitle | null) {
     const was = burned;
+    late = 0; // the next one has its own timing
     rememberSubtitle(track);
     subtitle = track?.key ?? null;
     if (burned !== was) void open(); // WATCH-16: from the same place
@@ -66,6 +69,15 @@
   function showing(el: Element) {
     const { track } = el as HTMLTrackElement;
     track.mode = 'showing';
+  }
+  function retime() {
+    const cues = video?.querySelector('track')?.track.cues;
+    if (!cues) return; // not loaded yet: onload does it
+    for (const cue of [...cues]) { // a copy: moving one can put it elsewhere in the list
+      cue.startTime += late - moved;
+      cue.endTime += late - moved;
+    }
+    moved = late;
   }
   async function unread(url: string) {
     const { error: why } = await whyNot(url);
@@ -161,6 +173,7 @@
       playing = item;
       convert = false;
       subtitle = undefined;
+      late = 0;
       clearTimeout(offer);
       [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
@@ -191,7 +204,7 @@
     onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
       {#if text}
-        <track kind="subtitles" src={text} default label="Subtitles" onload={() => (subtitleState = '')} onerror={() => void unread(text)}
+        <track kind="subtitles" src={text} default label="Subtitles" onload={() => { subtitleState = ''; moved = 0; retime(); }} onerror={() => void unread(text)}
           {@attach showing} />
       {/if}
     {/key}
@@ -202,7 +215,8 @@
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error}
       next={shown.next && named(shown.next)} onnext={goNext} onclose={close}
-      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} />
+      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
+      {late} onlate={(seconds) => { late = seconds; retime(); }} />
   {/if}
   {#if left !== null && !error}
     <div class="problem next">

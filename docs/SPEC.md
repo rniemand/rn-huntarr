@@ -941,7 +941,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 
 - **WATCH-01** A downloaded episode (season page) and movie (movie page) has a **Play** button. It opens the player at `/watch/sonarr/{instance}/{episode_id}` or `/watch/radarr/{instance}/{movie_id}`, filling the window. Closing it goes back to where you were. The address works after a reload. Opening it pauses the music player.
 - **WATCH-02** The server picks how to play, from what the browser says it can decode. **Direct:** the first of the original and its encoded copies which is an MP4, M4V or WebM with a video and audio codec this browser plays. It is sent as it is, with ranges. **Converted:** otherwise the original, as in WATCH-10. If direct play fails in the browser, the player retries once, converted, from the same place.
-- **WATCH-03** Controls: play/pause, back and forward 10 s, seek bar, time and length, volume and mute, subtitles, next episode (series), full screen, close. They hide after 3 s without input while playing, and never while paused, focused by keyboard or with a menu open. Keys: Space or K, ← →, F, M, C (subtitles), N (next). Everything works by touch and keyboard, with labels. On iPhone, full screen is the system player.
+- **WATCH-03** Controls: play/pause, back and forward 10 s, seek bar, time and length, volume and mute, subtitles, next episode (series), full screen, close. They hide after 3 s without input while playing, and never while paused, focused by keyboard or with a menu open. Keys: Space or K, ← →, ↑ ↓ (volume), 0–9 (that many tenths in), F, M, C (subtitles), N (next). Space plays and pauses also after a button was clicked. On a touch screen a double tap at the sides skips 10 s, each further tap once more, and in the middle it goes full screen. The system's media controls show the episode or movie, and seek, skip 10 s and go to the next episode. Everything works by touch and keyboard, with labels. On iPhone, full screen is the system player.
 - **WATCH-04** **Scrubbing** reaches the whole length from the start, converted or not. The bar shows what is loaded and, on hover or drag, the time. A drag seeks once, on release. Seeking to an unconverted place shows a spinner until it plays.
 - **WATCH-05** Failures are said in the player, with what to do: file not found (VENC-16's text), ffmpeg missing, the file can't be read, too many streams, the server can't keep up (nothing new for 15 s while ffmpeg runs). **Try again** starts from the same place.
 
@@ -966,6 +966,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-16** Picture subtitles (PGS, VobSub) in the file are listed too, and drawn into the video. Picking one restarts the stream, converted, at the same place.
 - **WATCH-17** The chosen language, or Off, is remembered and used for the next thing played. With none remembered, or no such track, subtitles are off.
 - **WATCH-18** A subtitle inside the file can take a while to read on a slow disk. Playback doesn't wait: the menu says it is loading, and a failure is said there.
+- **WATCH-20** (at the user's request) The subtitles menu shifts a text subtitle earlier or later, 0.25 s at a time. The shift lasts until another subtitle or video is picked, or the player closes. Picture subtitles have none: they are part of the video.
 
 ### Safety
 

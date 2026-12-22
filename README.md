@@ -399,7 +399,9 @@ encoding doesn't have to be on.
   itself. It only does part of the work, so it helps less with 4K HDR.
 - **Disk:** a converted video keeps about 3 minutes in the container's `/tmp`, some 200 MB each, deleted as you go.
 - **Behind a reverse proxy,** allow answers to take 40 seconds: jumping to a new place can wait for the conversion.
-- **Keys:** Space or K play and pause, ← → 10 seconds, F full screen, M mute, C subtitles, N next episode.
+- **Keys:** Space or K play and pause, ← → 10 seconds, ↑ ↓ volume, 0–9 jump to that tenth of the video, F full screen, M mute, C subtitles,
+  N next episode. On a phone, double-tap the left or right side to skip 10 seconds.
+- **Subtitles out of step:** shift them earlier or later at the bottom of the subtitles menu.
 
 **My Media** makes a small picture of each episode the first time you see it, by reading a little of its file, which can wake a
 sleeping disk. The pictures are kept in the config folder, some 30 KB each.

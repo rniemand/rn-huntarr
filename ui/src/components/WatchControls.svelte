@@ -6,9 +6,10 @@
   import type { Subtitle } from '../lib/watch';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, onclose, subtitles, subtitle, subtitleState, onsubtitle }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, onclose, subtitles, subtitle, subtitleState, onsubtitle, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; onclose: () => void;
-    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void } = $props();
+    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
+    late: number; onlate: (seconds: number) => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -58,6 +59,11 @@
     localStorage.setItem(volumeKey, String(volume));
   });
 
+  function louder(by: number) {
+    volume = Math.min(1, Math.max(0, Math.round((volume + by) * 100) / 100));
+    if (by > 0) muted = false;
+  }
+
   // The page goes full screen, not the video, so our controls and their tooltips come along. iPhones only let the video (WATCH-03).
   type IPhoneVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
   let full = $state(document.fullscreenElement !== null);
@@ -83,12 +89,48 @@
     untrack(wake);
     return () => clearTimeout(timer);
   });
-  // A mouse plays and pauses by clicking the picture; a finger shows and hides the controls.
-  function tapped(e: MouseEvent) {
+  // A mouse plays and pauses by clicking the picture; a finger shows and hides the controls, and tapping again at once skips at the
+  // sides (each further tap once more) and goes full screen in the middle.
+  let touch = false; // from pointerdown: not every browser says it with the click
+  let lastTap = -Infinity;
+  function tapped(e: MouseEvent & { currentTarget: HTMLElement }) {
     if (menu) menu = false;
-    else if ((e as PointerEvent).pointerType !== 'touch') toggle();
-    else if (shown && !paused) away = true;
-    else wake();
+    else if (!touch) toggle();
+    else {
+      const again = e.timeStamp - lastTap < 350;
+      lastTap = e.timeStamp;
+      const x = e.clientX / e.currentTarget.clientWidth;
+      if (again) {
+        wake();
+        if (x < 0.35 || x > 0.65) scrub.skip(x < 0.5 ? -10 : 10);
+        else { lastTap = -Infinity; fill(); }
+      } else if (shown && !paused) away = true;
+      else wake();
+    }
+  }
+
+  // The system's media controls (lock screen, Windows' media flyout, media keys). They play and pause the video by themselves.
+  $effect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    session.metadata = title ? new MediaMetadata(detail ? { title: detail, artist: title } : { title }) : null;
+    session.setPositionState?.(); // the browser reads it from the video, not from the last song
+    const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+      ['nexttrack', next ? onnext : null],
+      ['seekbackward', (d) => scrub.skip(-(d.seekOffset || 10))],
+      ['seekforward', (d) => scrub.skip(d.seekOffset || 10)],
+      ['seekto', (d) => { if (d.seekTime !== undefined) seek(d.seekTime); }],
+    ];
+    for (const [action, handler] of handlers) session.setActionHandler(action, handler);
+    return () => {
+      session.metadata = null;
+      for (const [action] of handlers) session.setActionHandler(action, null);
+    };
+  });
+  function seek(to: number) {
+    if (!ready) return;
+    scrub.drag(to);
+    scrub.commit();
   }
 
   function onkey(e: KeyboardEvent) {
@@ -98,14 +140,17 @@
     if (e.key === 'Escape') menu = false;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
-    if (k.startsWith('Arrow') && e.target.closest('.volume')) return; // and arrows move the volume
-    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), f: fill, m: () => (muted = !muted), n: () => next && onnext(), c: () => (menu = !menu && subtitles.length > 0) } as Record<string, () => void>)[k];
+    if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
+    if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
+    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), c: () => (menu = !menu && subtitles.length > 0) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
   }
 
   // A slider moved by pointer keeps the focus, and can count as the keyboard's, which would keep the controls up.
+  // So does a button clicked: Space would press it again instead of playing and pausing. The keyboard's own click has no detail.
+  const clicked = (e: MouseEvent) => { if (e.detail && e.target instanceof Element) e.target.closest('button')?.blur(); };
   const letGo = (e: PointerEvent & { currentTarget: HTMLElement }) => e.currentTarget.blur();
 
   let hover = $state<number | null>(null); // the time under the mouse
@@ -121,7 +166,7 @@
 
 <!-- The keyboard has Space and K for this; the button below says it to a screen reader. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="picture" class:away={!shown} onclick={tapped} ondblclick={fill}></div>
+<div class="picture" class:away={!shown} onpointerdown={(e) => (touch = e.pointerType === 'touch')} onclick={tapped} ondblclick={() => { if (!touch) fill(); }}></div>
 {#if busy && !failed && !(paused && ready && !video.seeking)}
   <div class="wait" role="status">
     <span class="spinner" aria-label="Loading"></span>
@@ -129,7 +174,8 @@
   </div>
 {/if}
 
-<div class="over" class:away={!shown} bind:this={controls} onfocusin={wake} onclickcapture={wake}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="over" class:away={!shown} bind:this={controls} onfocusin={wake} onclickcapture={wake} onclick={clicked}>
   <header>
     <IconButton icon={icons.clear} label="Close the player" onclick={onclose} />
     <h1>{title || 'Player'}{#if detail}<span class="muted">{' '}{detail}</span>{/if}</h1>
@@ -164,6 +210,13 @@
                   {t?.label ?? 'Off'}{#if on && subtitleState}<span class="muted" role="status">{subtitleState}</span>{:else if t?.picture}<span class="muted">Pictures: the video is converted to show them</span>{/if}
                 </button>
               {/each}
+              {#if subtitles.some((t) => t.key === subtitle && !t.picture)}<!-- WATCH-20 -->
+                <div class="timing" role="group" aria-label="Subtitle timing">
+                  <button type="button" aria-label="Show subtitles earlier" onclick={() => onlate(late - 0.25)}>−</button>
+                  <span role="status">{late ? `${Math.abs(late)} s ${late > 0 ? 'later' : 'earlier'}` : 'Timing: as in the file'}</span>
+                  <button type="button" aria-label="Show subtitles later" onclick={() => onlate(late + 0.25)}>+</button>
+                </div>
+              {/if}
             </div>
           {/if}
         </div>
@@ -175,7 +228,8 @@
 </div>
 
 <style>
-  .picture { position: absolute; inset: 0; }
+  .picture { position: absolute; inset: 0; touch-action: manipulation; }
+  :global(body:has(.watch .over.away) > .tooltip) { display: none; } /* a button's tip goes with the controls */
   .picture.away { cursor: none; }
   .wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1rem; text-align: center; pointer-events: none; }
   .wait .spinner { width: 3rem; height: 3rem; border-width: 4px; }
@@ -204,6 +258,9 @@
   .menu button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
   .menu button[aria-pressed='true']::before { content: '✓'; margin-left: -1.35rem; margin-right: 0.5rem; }
   .menu button .muted { display: block; font-size: 0.8rem; font-weight: 400; }
+  .timing { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
+  .timing span { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+  .timing button { width: 2.75rem; min-height: 2.75rem; padding: 0; text-align: center; font-size: 1.2rem; }
   .track { position: relative; height: 1.75rem; }
   .rail { position: absolute; inset: 50% 0 auto; height: 5px; transform: translateY(-50%); border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 0.25); }
   .rail span { position: absolute; inset-block: 0; }
