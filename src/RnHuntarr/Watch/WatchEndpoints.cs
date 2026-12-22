@@ -200,7 +200,8 @@ public static class WatchEndpoints
     internal static (int Series, List<int> Ids) Items(List<SonarrEpisode> show, SonarrEpisode e) =>
         (e.SeriesId, [.. show.Where(x => e.HasFile && x.EpisodeFileId == e.EpisodeFileId).Select(x => x.Id).Append(e.Id).Distinct()]);
 
-    private static NextOut Named(SonarrEpisode e) => new(e.Id, $"S{e.SeasonNumber:00}E{e.EpisodeNumber:00}", e.Title);
+    private static NextOut Named(SonarrEpisode e) => new(e.Id, Code(e.SeasonNumber, e.EpisodeNumber), e.Title);
+    internal static string Code(int season, int episode) => $"S{season:00}E{episode:00}";
 
     private static IResult Ended() => Error(StatusCodes.Status404NotFound, "This stream has ended.");
     private static IResult Error(int status, string error) => Results.Json(new { error }, statusCode: status);

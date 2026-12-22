@@ -1,0 +1,69 @@
+<script lang="ts">
+  import { message } from '../../lib/api';
+  import * as icons from '../../lib/icons';
+  import { about, first, playing, upNext, type MediaCard } from '../../lib/media';
+  import { home } from '../../lib/titles.svelte';
+  import { toast } from '../../lib/toast.svelte';
+  import { resumeAt, saved } from '../../lib/watch';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import MediaHero from '../../components/media/MediaHero.svelte';
+  import MediaRow from '../../components/media/MediaRow.svelte';
+  import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
+  import WideCard from '../../components/media/WideCard.svelte';
+  import Overview from '../../components/Overview.svelte';
+  import PosterTile from '../../components/PosterTile.svelte';
+
+  // MEDIA-05..08: what to go on with, and what's new.
+  const data = $derived(home.data);
+  let error = $state('');
+  $effect(() => {
+    // a place just saved first, so the page the player closes to has it
+    saved().then(() => home.read.load()).catch((e) => (home.data ? toast(message(e), false) : (error = message(e))));
+  });
+
+  const hero = $derived(data && first(data));
+  const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}`;
+  const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${c.new} new episodes`,
+    c.kind === 'movie' && c.year, data?.continue.includes(c) && upNext(c), c.instance_name].filter(Boolean).map(String);
+  const added = (c: MediaCard) => [c.kind === 'movie' ? c.year || null : (c.code ?? `${c.new} new episodes`), c.instance_name].filter(Boolean).join(' · ');
+</script>
+
+{#snippet poster(c: MediaCard)}
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} check={c.watched ? 'Watched' : ''}
+    progress={c.position > 0 ? { item_id: c.id, position: c.position, duration: c.duration, watched: false } : undefined} />
+{/snippet}
+
+<MediaHeader>
+  <h1 class="unseen">My Media</h1>
+  <MediaUnreachable list={data?.unreachable} />
+  {#if error}
+    <LoadError text={error} />
+  {:else if !data}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else if !hero}
+    {#if !data.unreachable.length}<p class="muted">Nothing to play yet. Movies and shows appear here once Radarr or Sonarr has downloaded them.</p>{/if}
+  {:else}
+    <MediaHero title={hero.title} heading="h2" art={hero.fanart} poster={hero.poster} facts={facts(hero)}>
+      {#if hero.overview}<Overview text={hero.overview} />{/if}
+      <div class="actions">
+        {#if hero.kind !== 'show'}
+          {@const text = resumeAt(hero) ? 'Resume' : 'Play'}
+          <IconButton labelled sameTab tone="primary" icon={icons.play} href={playing(hero)} label={`${text} ${hero.title}`} {text} />
+        {/if}
+        <!-- a new show: its page knows which episode to start with -->
+        <IconButton labelled sameTab tone={hero.kind === 'show' ? 'primary' : ''} icon={icons.details} href={about(hero)} label={`Details of ${hero.title}`} text="Details" />
+      </div>
+    </MediaHero>
+    <MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} />{/snippet}</MediaRow>
+    <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
+    <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
+  {/if}
+</MediaHeader>
+
+<style>
+  .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+  @media (max-width: 480px) { .actions > :global(.icon-btn) { flex: 1 1 100%; } }
+</style>

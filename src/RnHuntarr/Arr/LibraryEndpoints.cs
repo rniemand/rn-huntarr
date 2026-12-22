@@ -55,6 +55,10 @@ public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality
     string? Path = null, string? SceneName = null, string? ReleaseGroup = null, RadarrMediaInfo? MediaInfo = null); // same quality shape as Radarr's
 /// <summary>CACHE-01: a show's episodes and episode files, cached together as <c>episodes/{seriesId}</c>.</summary>
 public sealed record SonarrEpisodesIn(List<SonarrEpisode> Episodes, List<SonarrEpisodeFile> Files);
+/// <summary>MEDIA-07: Sonarr's newest imports (its history, with <c>includeEpisode</c>), cached as <c>imports</c>.</summary>
+public sealed record SonarrImportsIn(List<SonarrImport> Records);
+public sealed record SonarrImport(string? EventType, DateTimeOffset Date, int SeriesId, int EpisodeId, SonarrImportEpisode? Episode = null);
+public sealed record SonarrImportEpisode(int SeasonNumber, int EpisodeNumber, string? Title, bool HasFile);
 /// <summary>LIB-56: the Encoded tab's tree: a show, its seasons and their episodes with an encoded copy (its file name and size).</summary>
 public sealed record EncodedShow(int Id, string Title, List<EncodedSeason> Seasons);
 public sealed record EncodedSeason(int SeasonNumber, List<EncodedEpisode> Episodes);
@@ -1020,11 +1024,11 @@ public static partial class LibraryEndpoints
 
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
-        // The 500 px copy the *arr keeps first, then the original.
-        app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, HuntarrDb db, ArrClientFactory arr, CoverCache covers,
+        // The 500 px copy the *arr keeps first, then the original. MEDIA-06: size=360, fanart's own small copy.
+        app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, int? size, HuntarrDb db, ArrClientFactory arr, CoverCache covers,
                 CancellationToken ct) =>
         {
-            if (CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
+            if (size is not (null or 360) || CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
             return With(null, id, db, arr, ct, async (client, instance) =>
             {
                 // Sonarr/Radarr: mediacover/{id}/{file}; Lidarr: mediacover/artist|album/{id}/{file}.
@@ -1039,9 +1043,9 @@ public static partial class LibraryEndpoints
                 var (number, name) = (m.Groups[2].Value, m.Groups[3].Value);
                 var dot = name.LastIndexOf('.');
                 // LIB-45: from the disk cache when it has it.
-                var file = await covers.Get(id, path, async () =>
+                var file = await covers.Get(id, size is null ? path : $"{size}/{path}", async () =>
                 {
-                    try { return await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-500{name[dot..]}", ct); }
+                    try { return await client.GetFile($"mediacover/{folder}{number}/{name[..dot]}-{size ?? 500}{name[dot..]}", ct); }
                     catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
                     {
                         return await client.GetFile($"mediacover/{folder}{number}/{name}", ct);
@@ -1315,11 +1319,12 @@ public static partial class LibraryEndpoints
             // Sonarr didn't say which show: every show's.
             await cache.InvalidatePrefix(id, "series");
             await cache.InvalidatePrefix(id, "episodes/");
+            await cache.Invalidate(id, "imports");
             await cache.InvalidatePrefix(id, "calendar/");
             return;
         }
         List<string> keys = ["series", $"series/{seriesId}"];
-        if (episodes || gone) keys.Add($"episodes/{seriesId}");
+        if (episodes || gone) keys.AddRange([$"episodes/{seriesId}", "imports"]);
         if (gone) keys.Add("discover");
         await cache.Invalidate(id, [.. keys]);
         if (episodes || gone) await cache.InvalidatePrefix(id, "calendar/");

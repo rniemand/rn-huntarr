@@ -24,35 +24,58 @@ public static class MediaEndpoints
         // shortcut: every title in one answer, filtered in the browser, as the library pages do; page it if huge libraries make it slow.
         app.MapGet("/api/media/titles", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
-            var instances = (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).ToListAsync(ct))
-                .Where(i => i.ApiUrl.Length > 0 && i.HasApiKey).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-            var user = LikeEndpoints.UserId(ctx);
-            var progress = (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct)).ToLookup(p => p.InstanceId);
-
-            var read = await Task.WhenAll(instances.Select(async i =>
+            var progress = await Progress(db, ctx, ct);
+            var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
             {
-                var name = instances.Count(x => x.App == i.App) > 1 ? i.Name : null;
+                if (i.App == ArrApp.Sonarr)
+                {
+                    var shows = await Series(cache, i, client, refresh, ct);
+                    return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct)));
+                }
+                var movies = await Films(cache, i, client, refresh, ct);
+                return ([movies], Movies(i, name, movies.Value, progress[i.Id]));
+            });
+            return new MediaTitles([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
+        });
+
+        app.MapGet("/api/media/home", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var progress = await Progress(db, ctx, ct);
+            var read = await Every<MediaRows>(db, arr, ct, async (i, name, client) =>
+            {
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = await Films(cache, i, client, refresh, ct);
+                    return ([movies], MediaPlan.Movies(i, name, movies.Value, progress[i.Id]));
+                }
+                var shows = await Series(cache, i, client, refresh, ct);
+                List<ICacheResult> parts = [shows];
+                List<SonarrImport> imports = [];
                 try
                 {
-                    var client = arr.Create(i, settings);
-                    if (i.App == ArrApp.Sonarr)
-                    {
-                        var shows = await cache.Get(i, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
-                        return (Instance: i, Cached: (ICacheResult?)shows, shows.Error, Titles: Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct)));
-                    }
-                    var movies = await cache.Get(i, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
-                    return (i, movies, movies.Error, Movies(i, name, movies.Value, progress[i.Id]));
+                    // eventType 3: downloadFolderImported. Without a date, so that a quiet month still has its row.
+                    var found = await cache.Get(i, "imports", refresh == true, t => client.Get<SonarrImportsIn>(
+                        $"history?page=1&pageSize={MediaPlan.Imports}&sortKey=date&sortDirection=descending&eventType=3&includeEpisode=true", t), ct);
+                    parts.Add(found);
+                    imports = found.Value.Records ?? [];
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested)
+                catch (Exception) when (!ct.IsCancellationRequested) { } // only that row goes without
+                var going = new ConcurrentBag<MediaCard>();
+                await Parallel.ForEachAsync(MediaPlan.Begun(shows.Value, progress[i.Id]), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (show, token) =>
                 {
-                    return (i, null, ArrErrors.Describe(e, i.App), []);
-                }
-            }));
-            // one that can't be reached is in the answer; the others still say whether to ask again (CACHE-02)
-            ArrCache.Describe(ctx.Response, [.. read.Where(r => r.Error is null).Select(r => r.Cached!)]);
-            return new MediaTitles([.. read.SelectMany(r => r.Titles)],
-                [.. read.Where(r => r.Error is not null).Select(r => new MediaUnreachable(r.Instance.Name, r.Error!, (long?)r.Cached?.Age.TotalSeconds))]);
+                    try
+                    {
+                        var episodes = await LibraryEndpoints.Episodes(cache, i, client, show.Id, false, token);
+                        if (MediaPlan.GoOn(i, name, show, episodes.Value.Episodes, progress[i.Id]) is { } card) going.Add(card);
+                    }
+                    catch (Exception) when (!token.IsCancellationRequested) { } // this show isn't there until Sonarr answers
+                });
+                return (parts, new MediaRows([.. going], [], MediaPlan.Episodes(i, name, shows.Value, imports)));
+            });
+            static List<MediaCard> Newest(IEnumerable<MediaCard> cards) => [.. cards.OrderByDescending(c => c.At).Take(MediaPlan.Most)];
+            var rows = read.Select(r => r.Value).OfType<MediaRows>().ToList();
+            return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.Movies)), Newest(rows.SelectMany(r => r.Episodes)),
+                Unreachable(ctx.Response, read));
         });
 
         // MEDIA-13: marked by hand, for this user. Not watched also forgets the place: without a row there's nothing to go on with.
@@ -95,6 +118,47 @@ public static class MediaEndpoints
                 return Results.NoContent();
             }));
     }
+
+    private sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
+
+    /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr at once. The name is null when it's the app's only one.</summary>
+    private static async Task<Read<T>[]> Every<T>(HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
+        Func<Instance, string?, ArrClient, Task<(IReadOnlyList<ICacheResult> Parts, T Value)>> read)
+    {
+        var instances = (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).ToListAsync(ct))
+            .Where(i => i.ApiUrl.Length > 0 && i.HasApiKey).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        return await Task.WhenAll(instances.Select(async i =>
+        {
+            try
+            {
+                var (parts, value) = await read(i, instances.Count(x => x.App == i.App) > 1 ? i.Name : null, arr.Create(i, settings));
+                return new Read<T>(i, parts, value, parts.FirstOrDefault(p => p.Error is not null)?.Error);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return new Read<T>(i, [], default, ArrErrors.Describe(e, i.App));
+            }
+        }));
+    }
+
+    /// <summary>Those that don't answer; the others still say in the headers whether to ask again (CACHE-02).</summary>
+    private static List<MediaUnreachable> Unreachable<T>(HttpResponse response, Read<T>[] read)
+    {
+        ArrCache.Describe(response, [.. read.Where(r => r.Error is null).SelectMany(r => r.Parts)]);
+        return [.. read.Where(r => r.Error is not null).Select(r => new MediaUnreachable(r.Instance.Name, r.Error!, r.Parts.Count == 0 ? null : (long)r.Parts.Max(p => p.Age.TotalSeconds)))];
+    }
+
+    private static async Task<ILookup<Guid, WatchProgress>> Progress(HuntarrDb db, HttpContext ctx, CancellationToken ct)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        return (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct)).ToLookup(p => p.InstanceId);
+    }
+
+    private static Task<CacheResult<List<SonarrSeries>>> Series(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+        cache.Get(i, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+    private static Task<CacheResult<List<RadarrMovieIn>>> Films(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+        cache.Get(i, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
     {

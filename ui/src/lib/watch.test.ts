@@ -14,6 +14,6 @@ test('the remembered language picks the full text track first, then pictures, an
 });
 
 test('resumes a little before the saved place, but not one hardly begun or past the end', () => {
-  const at = (position: number, duration = 6000) => resumeAt({ item_id: 1, position, duration, watched: false });
+  const at = (position: number, duration = 6000) => resumeAt({ position, duration });
   expect([at(100), at(30), at(7000), resumeAt(undefined)]).toEqual([95, 0, 0, 0]);
 });

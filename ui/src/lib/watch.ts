@@ -58,7 +58,7 @@ export async function whyNot(url: string): Promise<{ status: number; error: stri
 export interface Progress { item_id: number; position: number; duration: number; watched: boolean }
 
 /** WATCH-07: where the player will carry on, as the server decides it (WatchPlan.StartAt); 0: from the start. */
-export const resumeAt = (p: Progress | undefined) => (p && p.position > 30 && p.position < p.duration ? p.position - 5 : 0);
+export const resumeAt = (p: Pick<Progress, 'position' | 'duration'> | undefined) => (p && p.position > 30 && p.position < p.duration ? p.position - 5 : 0);
 
 let saving: Promise<void> = Promise.resolve();
 
@@ -66,6 +66,9 @@ let saving: Promise<void> = Promise.resolve();
 export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
   saving = api<void>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => {});
 };
+
+/** Once the place saved last is there. */
+export const saved = () => saving;
 
 /** WATCH-08: by item id. Waits for a place just saved, so the page the player closes to shows it. */
 export const loadProgress = async (instance: string, series?: string) => {

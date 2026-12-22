@@ -33,6 +33,7 @@ public sealed class MediaTests : IAsyncLifetime
     private readonly TestApp _app = new();
     private readonly HttpClient _http;
     private bool _radarrDown;
+    private string _history = """{"records": []}""";
 
     public MediaTests()
     {
@@ -45,6 +46,7 @@ public sealed class MediaTests : IAsyncLifetime
                 "movie" => Json(MovieJson),
                 "series" => Json(SeriesJson),
                 "episode" => Json(EpisodeJson),
+                "history" => Json(_history),
                 "episodefile" or "qualityprofile" => Json("[]"),
                 _ => Json("{}"),
             });
@@ -70,7 +72,7 @@ public sealed class MediaTests : IAsyncLifetime
     private Task Watched(Guid instance, int series, int item, bool watched = true, double position = 0) => Change(async db =>
     {
         db.WatchProgress.Add(new() { UserId = (await db.Users.SingleAsync()).Id, InstanceId = instance, SeriesId = series, ItemId = item, Watched = watched,
-            Position = position, Duration = 100 });
+            Position = position, Duration = 100, UpdatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
     });
 
@@ -148,6 +150,59 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.NotNull(Assert.Single(all["unreachable"]!.AsArray())!["age"]);
     }
 
+    private async Task<JsonNode> Home(string query = "") => JsonNode.Parse(await _http.GetStringAsync($"/api/media/home{query}"))!;
+    private static string Row(JsonNode home, string row) => string.Join(", ", home[row]!.AsArray().Select(c => $"{c!["title"]} {c["code"]}".Trim()));
+
+    [Fact]
+    public async Task Home_goes_on_with_what_was_watched_last_first()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        Assert.Equal("", Row(await Home(), "continue"));
+        Assert.Equal("Dune, Unrated", Row(await Home(), "movies")); // Unrated has no date; Not here has no file
+
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(radarr, 0, 3, watched: false, position: 5); // only opened
+        await Watched(sonarr, 1, 2);
+        await Change(db => db.WatchProgress.Where(p => p.SeriesId == 1).ExecuteUpdateAsync(u => u.SetProperty(p => p.UpdatedAt, new DateTime(2024, 1, 1))));
+        await Change(db => db.WatchProgress.Where(p => p.ItemId == 1).ExecuteUpdateAsync(u => u.SetProperty(p => p.UpdatedAt, new DateTime(2023, 1, 1))));
+        var home = await Home();
+        Assert.Equal("Firefly S01E03, Dune", Row(home, "continue"));
+        var episode = home["continue"]![0]!;
+        Assert.Equal(("episode", 3, 1, 1), ((string)episode["kind"]!, (int)episode["id"]!, (int)episode["series_id"]!, (int)episode["season"]!));
+        Assert.Equal(40, (double)home["continue"]![1]!["position"]!);
+
+        await Watched(sonarr, 1, 3); // nothing left
+        Assert.Equal("Dune", Row(await Home(), "continue"));
+    }
+
+    [Fact]
+    public async Task Home_shows_each_show_with_new_episodes_once()
+    {
+        static string Import(int series, int number, string date, string type = "downloadFolderImported", bool file = true) => $$"""
+            {"eventType": "{{type}}", "date": "{{date}}", "seriesId": {{series}}, "episodeId": {{number}},
+             "episode": {"seasonNumber": 1, "episodeNumber": {{number}}, "title": "Part {{number}}", "hasFile": {{(file ? "true" : "false")}} } }
+            """;
+        void History(params string[] records) => _history = $$"""{"records": [{{string.Join(",", records)}}] }""";
+        await Create("sonarr", "shows");
+        await Create("radarr", "movies");
+        Assert.Equal("", Row(await Home(), "episodes"));
+
+        History(Import(1, 3, "2024-05-02T10:00:00Z"), Import(1, 3, "2024-05-02T09:00:00Z") /* then upgraded */, Import(1, 2, "2024-05-01T00:00:00Z") /* a day before */,
+            Import(2, 1, "2024-05-03T00:00:00Z") /* no files */, Import(1, 1, "2024-05-02T09:00:00Z", file: false), Import(1, 2, "2024-05-02T09:00:00Z", "grabbed"));
+        var card = Assert.Single((await Home("?refresh=true"))["episodes"]!.AsArray())!;
+        Assert.Equal(("Firefly", "S01E03", "Part 3", 1), ((string)card["title"]!, (string)card["code"]!, (string)card["episode_title"]!, (int)card["new"]!));
+
+        History(Import(1, 3, "2024-05-02T10:00:00Z"), Import(1, 2, "2024-05-02T09:00:00Z"));
+        card = Assert.Single((await Home("?refresh=true"))["episodes"]!.AsArray())!;
+        Assert.Equal((null, 2), ((string?)card["code"], (int)card["new"]!));
+
+        _history = "[]"; // a Sonarr that answers something else: only this row goes without
+        await Change(db => db.ArrCache.ExecuteDeleteAsync());
+        var home = await Home();
+        Assert.Equal(("", "Dune, Unrated", 0), (Row(home, "episodes"), Row(home, "movies"), home["unreachable"]!.AsArray().Count));
+    }
+
     private Task<HttpResponseMessage> Mark(Guid instance, object body) => _http.PutAsync($"/api/media/{instance}/watched", JsonContent.Create(body));
 
     [Fact]
@@ -209,7 +264,10 @@ public sealed class MediaTests : IAsyncLifetime
     public async Task Needs_a_sign_in()
     {
         await Titles(); // the account exists
-        using var res = await _app.Api(signIn: false).GetAsync("/api/media/titles");
-        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        foreach (var path in new[] { "titles", "home" })
+        {
+            using var res = await _app.Api(signIn: false).GetAsync($"/api/media/{path}");
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
     }
 }

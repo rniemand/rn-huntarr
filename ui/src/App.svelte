@@ -29,6 +29,7 @@
     MySongs: () => import('./pages/MySongs.svelte'),
     MediaMovie: () => import('./pages/media/MediaMovie.svelte'),
     MediaShow: () => import('./pages/media/MediaShow.svelte'),
+    MediaHome: () => import('./pages/media/MediaHome.svelte'),
     MediaGrid: () => import('./pages/media/MediaGrid.svelte'),
     Encoder: () => import('./pages/Encoder.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
@@ -173,7 +174,9 @@
       {@render page(lazy.User)}
     {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || /^\/queues(\/\d+)?$/.test(route.path)}
       {@render page(lazy.MySongs, { path: route.path })}
-    {:else if route.path === '/media' || route.path === '/media/movies'}
+    {:else if route.path === '/media'}
+      {@render page(lazy.MediaHome)}
+    {:else if route.path === '/media/movies'}
       {@render page(lazy.MediaGrid, { kind: 'movie' })}
     {:else if route.path === '/media/shows'}
       {@render page(lazy.MediaGrid, { kind: 'show' })}

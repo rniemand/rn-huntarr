@@ -8,7 +8,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
-  import { ago } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { keep, sorted, sorts } from '../../lib/media';
   import { titles } from '../../lib/titles.svelte';
@@ -17,6 +16,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaTiles from '../../components/media/MediaTiles.svelte';
+  import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
 
   // MEDIA-09: every movie or show that can be played, as posters.
@@ -67,9 +67,7 @@
       <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={titles.read.reloading} onclick={() => titles.read.load(true).catch(failed)} />
     </div>
   </div>
-  {#each data?.unreachable ?? [] as u (u.name)}
-    <p class="warning small" role="status">{u.name} is unreachable, so {u.age === null ? "its titles aren't here" : `its titles are from ${ago(u.age)} ago`}. {u.error}</p>
-  {/each}
+  <MediaUnreachable list={data?.unreachable} />
 
   {#if error}
     <LoadError text={error} />

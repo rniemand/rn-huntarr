@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
 
   // MEDIA-03/11: artwork across the page with a title on it. Always dark, whatever the theme: the text lies on a picture.
-  let { art, poster, title, facts, children }: { art: string | null; poster: string | null; title: string; facts: string[]; children: Snippet } = $props();
+  let { art, poster, title, heading = 'h1', facts, children }: { art: string | null; poster: string | null; title: string; heading?: 'h1' | 'h2'; facts: string[]; children: Snippet } = $props();
   let noArt = $state(false);
   let noPoster = $state(false);
 </script>
@@ -12,7 +12,7 @@
   <div class="on">
     {#if poster && !noPoster}<img class="poster" src={poster} alt="" onerror={() => (noPoster = true)} />{/if}
     <div class="about">
-      <h1>{title}</h1>
+      <svelte:element this={heading} class="name">{title}</svelte:element>
       {#if facts.length}<p class="facts">{#each facts as f, i (i)}<span>{f}</span>{/each}</p>{/if}
       {@render children()}
     </div>
@@ -29,7 +29,7 @@
   .on { display: flex; align-items: flex-end; gap: 1.75rem; min-width: 0; width: 100%; }
   .poster { flex: none; width: 12rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); box-shadow: 0 8px 30px rgb(0 0 0 / 0.5); }
   .about { min-width: 0; max-width: 60rem; }
-  h1 { margin: 0 0 0.4rem; font-size: clamp(1.7rem, 4vw, 2.8rem); line-height: 1.1; overflow-wrap: anywhere; }
+  .name { margin: 0 0 0.4rem; font-size: clamp(1.7rem, 4vw, 2.8rem); line-height: 1.1; overflow-wrap: anywhere; }
   .facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0; margin: 0; color: var(--muted); }
   .facts span:not(:last-child)::after { content: '·'; margin: 0 0.5rem; }
   @media (max-width: 768px) {

@@ -258,6 +258,15 @@ Add decisions and deviations here as the steps are built.
 - A season marked by hand moves the show on to after that season, also when a later one was being watched (MEDIA-13 as written).
 - Until M6 every episode's picture is the show's fanart.
 
+**M4**
+- `GET /api/media/home` answers `{continue, movies, episodes, unreachable}`; the list joins in M5. The rows are made in `MediaPlan`.
+- New episodes come from Sonarr's 300 newest imports (`history?eventType=3`), not from a period, so a quiet month still has its row. A
+  library that takes in many whole seasons at once can show fewer than 20 shows. "New" are the ones that arrived within a day of the newest.
+- A show with one new episode says which; its card opens the show at that season, as the first episode to watch may be another.
+- When the hero is a newly added show, it offers only Details, for the same reason: that page knows where to start.
+- A movie or show only opened for a moment (under 30 s, WATCH-07) isn't in Continue watching.
+- Wide cards ask for the *arr's 360 px fanart with `?size=360`; the original is the fallback.
+
 ## 8. Steps
 
 One at a time, in order. Each ends with something you can open and try, all tests passing and a commit on `feature/my-media`.
@@ -267,7 +276,7 @@ One at a time, in order. Each ends with something you can open and try, all test
 | M1 | **Look around:** the side panel entry, header, and Movies and Shows as poster grids with sort, filters, A–Z and search. Titles open the existing library pages until M2 and M3. | MEDIA-01–04, 09, 10, 18 | done |
 | M2 | **Movie page:** artwork head, Play, Resume, Play from the start, Watched | MEDIA-11, 13 (movies) | done |
 | M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | done |
-| M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | todo |
+| M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | done |
 | M5 | **My List,** and removing from Continue watching (the database change) | MEDIA-14, 06 | todo |
 | M6 | **Episode pictures** | MEDIA-15 | todo |
 | M7 | **Finish:** phone, keyboard and light-theme pass, large library, README with a screenshot, §3 into SPEC.md §30 | MEDIA-16, 17, all | todo |

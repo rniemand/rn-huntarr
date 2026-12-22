@@ -120,6 +120,8 @@ public sealed class LibraryTests : IAsyncLifetime
             : path == "mediacover/album/20/cover.jpg" ? Image("full")
             : path == "mediacover/2/poster-500.jpg" ? Json("{}")
             : path == "mediacover/5/poster-500.jpg" ? Image("sonarr")
+            : path == "mediacover/5/fanart-360.jpg" ? Image("fanart small")
+            : path == "mediacover/5/fanart.jpg" ? Image("fanart")
             : path.StartsWith("/MediaCover/") ? Status(HttpStatusCode.Found) // the web path redirects to the login page
             : Status(HttpStatusCode.NotFound));
     }
@@ -283,6 +285,13 @@ public sealed class LibraryTests : IAsyncLifetime
         using var poster = await _http.GetAsync($"/api/instances/{sonarr}/cover/5/poster.jpg");
         Assert.Equal("sonarr", await poster.Content.ReadAsStringAsync());
         Assert.Contains(_app.Arr.Requests, r => r.Url == "http://sonarr:8989/api/v3/mediacover/5/poster-500.jpg");
+
+        foreach (var _ in new[] { 1, 2 }) // MEDIA-06: from the *arr, then from the disk: the two sizes stay apart
+        {
+            Assert.Equal("fanart", await _http.GetStringAsync($"/api/instances/{sonarr}/cover/5/fanart.jpg"));
+            Assert.Equal("fanart small", await _http.GetStringAsync($"/api/instances/{sonarr}/cover/5/fanart.jpg?size=360"));
+        }
+        using (var other = await _http.GetAsync($"/api/instances/{sonarr}/cover/5/fanart.jpg?size=361")) Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
 
         // LIB-45: kept on disk, so asking again costs no *arr call, until the library cache is cleared
         var asked = _app.Arr.Requests.Count;

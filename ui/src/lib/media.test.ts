@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { firstUp, keep, lasts, search, sorted, type MediaTitle } from './media';
+import { first, firstUp, keep, lasts, search, sorted, upNext, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, ...more });
@@ -32,4 +32,20 @@ test('a show starts at its first episode not watched, and not with its specials'
   const list = [[0, 1], [1, 1], [1, 2]].map(([season_number, n]) => ({ season_number, n }));
   const up = (episodes: typeof list, ...seen: number[]) => firstUp(episodes, (e) => seen.includes(e.n))?.n;
   expect([up(list), up(list, 1), up(list, 1, 2), up(list.slice(0, 1)), up([])]).toEqual([1, 2, 1, 1, undefined]);
+});
+
+const card = (title: string, more: Partial<MediaCard> = {}): MediaCard => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, series_id: 0, title, year: 2000,
+  at: '2024-01-01T00:00:00Z', poster: null, fanart: null, overview: null, watched: false, position: 0, duration: 0, code: null, episode_title: null, season: 0, new: 0, ...more });
+
+test('Home opens with what was watched last, else with what is newest', () => {
+  const old = card('Old'), fresh = card('Fresh', { kind: 'show', at: '2024-06-01T00:00:00Z' });
+  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], unreachable: [], ...more });
+  expect(first(rows({ continue: [old], episodes: [fresh] }))?.title).toBe('Old');
+  expect(first(rows({ movies: [old], episodes: [fresh] }))?.title).toBe('Fresh');
+  expect(first(rows({ movies: [old] }))?.title).toBe('Old');
+  expect(first(rows({}))).toBeUndefined();
+});
+
+test('says how much of a card is left', () => {
+  expect([{ position: 3000, duration: 7200 }, { position: 5990, duration: 6000 }, { position: 10, duration: 6000 }, {}].map((c) => upNext(card('', c)))).toEqual(['1 h 10 min left', '1 min left', 'Next', 'Next']);
 });

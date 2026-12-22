@@ -9,10 +9,10 @@
 
   // MEDIA-02/10: My Media's links and search box. While something is searched, the results stand in for the page.
   let { children }: { children: Snippet } = $props();
-  // Home and My List join with their pages (M4, M5); until then /media is Movies.
-  const links = [['/media/movies', 'Movies'], ['/media/shows', 'Shows']];
+  // My List joins with its page (M5).
+  const links = [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']];
   const title = $derived(route.path.match(/^\/media\/(movie|show)\//)?.[1]); // a title's page is under its grid's link
-  const here = $derived(title ? `/media/${title}s` : route.path === '/media' ? '/media/movies' : route.path);
+  const here = $derived(title ? `/media/${title}s` : route.path);
 
   // in the address, so Back from a title and a reload keep it, and the side panel's link opens the page without it
   let text = $state(new URLSearchParams(location.search).get('q') ?? '');

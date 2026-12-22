@@ -195,14 +195,14 @@ public sealed class ArrCacheTests : IAsyncLifetime
         Type[] cached = [typeof(List<RadarrMovieIn>), typeof(List<SonarrSeries>), typeof(SonarrEpisodesIn),
             typeof(List<LidarrArtist>), typeof(List<LidarrAlbum>), typeof(List<LidarrTrackFile>), typeof(LidarrTracksIn),
             typeof(List<SonarrCalendarIn>), typeof(List<RadarrCalendarMovie>), typeof(List<LidarrCalendarIn>), typeof(Discover), typeof(ArtistDiscover),
-            typeof(SeriesDiscover)];
+            typeof(SeriesDiscover), typeof(SonarrImportsIn)];
         var signature = string.Join("\n", cached.Select(t => Signature(t, [])));
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signature)))[..16];
         Assert.True(Shapes.GetValueOrDefault(ArrCache.Shape) == hash,
             $"A cached record changed shape. Bump ArrCache.Shape and record {ArrCache.Shape + 1} => \"{hash}\" here.\n{signature}");
     }
 
-    private static readonly Dictionary<int, string> Shapes = new() { [14] = "B1CA21F17B56BB72" };
+    private static readonly Dictionary<int, string> Shapes = new() { [14] = "5B295162576A4481" };
 
     private static string Signature(Type t, HashSet<Type> seen)
     {
