@@ -349,13 +349,12 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         await Post($"/api/encoding/jobs/{Id(q, "S01E02.mkv")}/hold", HttpStatusCode.NoContent);
         Assert.Equal(1, (await Queue())["held"]!.GetValue<int>());
         await Post("/api/encoding/resume", HttpStatusCode.NoContent);
-        // S02E01 ("slow") encodes until stopped; its progress shows a moment after it starts
-        q = await Until(q => q["running"]!.GetValue<int>() == 1 && q["progress"] is not null);
+        // S02E01 ("slow") encodes until stopped; its progress is 0 for a moment after it starts
+        q = await Until(q => q["running"]!.GetValue<int>() == 1 && q["active"]![0]!["progress"]?.GetValue<double>() == 0.5);
         Assert.Equal("Show - S02E01.mkv", Files(q, "active")[0]);
         Assert.Equal(0.5, q["progress"]!.GetValue<double>());
         var load = JsonNode.Parse(await _http.GetStringAsync("/api/system/load"))!; // ENC-27
         Assert.Equal(0.5, Assert.Single(load["encodes"]!.AsArray())!.GetValue<double>());
-        Assert.Equal(0.5, q["active"]![0]!["progress"]!.GetValue<double>());
 
         // VENC-10: albums encode beside it, not after it.
         using (var res = await _http.PostAsync("/api/apps/lidarr/instances", JsonContent.Create(new { api_url = "http://lidarr:8686", api_key = Key })))

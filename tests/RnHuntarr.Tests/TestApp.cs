@@ -83,7 +83,8 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
                 (ctx.HostingEnvironment.WebRootPath, ctx.HostingEnvironment.WebRootFileProvider) = (webRoot, new PhysicalFileProvider(webRoot));
             s.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(Clients));
             if (clock is not null) s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
-            if (jitterMs is not null) s.Replace(ServiceDescriptor.Singleton<Random>(new TestRandom(jitterMs)));
+            // on real time, a new instance's loop starts as late as it may: its calls would land among the test's own requests
+            if ((jitterMs ?? (clock is null ? () => 30_000 : null)) is { } jitter) s.Replace(ServiceDescriptor.Singleton<Random>(new TestRandom(jitter)));
             configureServices?.Invoke(s);
         });
     }
