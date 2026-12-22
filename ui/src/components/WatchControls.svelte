@@ -45,7 +45,8 @@
     return () => clearTimeout(t);
   });
 
-  const toggle = () => { if (!video.paused) video.pause(); else if (ready) video.play().catch(() => {}); };
+  // Not only once it's ready: an iPhone saving power loads nothing before Play is tapped.
+  const toggle = () => { if (!video.paused) video.pause(); else video.play().catch(() => {}); };
 
   const volumeKey = 'rn-huntarr.volume'; // PLAY-14's: one volume for music and video, remembered in this browser
   const stored = Number(localStorage.getItem(volumeKey) ?? 1);
@@ -145,7 +146,7 @@
           oninput={(e) => scrub.drag(Number(e.currentTarget.value))} onchange={scrub.commit} onpointerup={(e) => { scrub.commit(); letGo(e); }} />
       </div>
       <div class="buttons">
-        <IconButton icon={paused ? icons.play : icons.pause} label={ended ? 'Play again' : paused ? 'Play' : 'Pause'} disabled={!ready} onclick={toggle} />
+        <IconButton icon={paused ? icons.play : icons.pause} label={ended ? 'Play again' : paused ? 'Play' : 'Pause'} onclick={toggle} />
         <IconButton icon={icons.back10} label="Back 10 seconds" disabled={!ready} onclick={() => scrub.skip(-10)} />
         <IconButton icon={icons.forward10} label="Forward 10 seconds" disabled={!ready} onclick={() => scrub.skip(10)} />
         {#if next}<IconButton icon={icons.skipForward} label={`Next episode: ${next}`} onclick={onnext} />{/if}

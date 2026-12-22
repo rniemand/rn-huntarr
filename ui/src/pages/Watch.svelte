@@ -227,7 +227,7 @@
   /* above the controls while they show (Firefox has no such part: there they cover it) */
   .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
   .watch:has(:global(.menu)) .resumed { display: none; }
-  .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(7rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
+  .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(8rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
   .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
