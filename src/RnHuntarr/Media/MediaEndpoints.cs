@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Transcode;
 using RnHuntarr.Watch;
 
 namespace RnHuntarr.Media;
@@ -80,6 +81,23 @@ public static class MediaEndpoints
             return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
                 Newest(rows.SelectMany(r => r.Episodes)), Unreachable(ctx.Response, read));
         });
+
+        // MEDIA-15: the page adds ?file=, so the browser asks again once the file is replaced. The path comes from Sonarr, never the request.
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes/{episodeId:int}/picture", (Guid id, int seriesId, int episodeId, HttpResponse response, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, EpisodePictures pictures, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                response.Headers.CacheControl = "no-store"; // there may be one next time
+                var show = (await LibraryEndpoints.Episodes(cache, instance, client, seriesId, false, ct)).Value;
+                if (show.Episodes.Find(e => e.Id == episodeId && e.HasFile) is not { } episode || show.Files.Find(f => f.Id == episode.EpisodeFileId) is not { } file)
+                    return Results.NotFound();
+                var path = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).LocalPath(ArrApp.Sonarr, file.Path);
+                if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path)) || !File.Exists(path = Path.GetFullPath(path))) return Results.NotFound();
+                if (await pictures.Get(id, file.Id, path, ct) is not { } picture) return Results.NotFound();
+                var jpeg = await File.ReadAllBytesAsync(picture, ct);
+                response.Headers.CacheControl = "private, max-age=86400";
+                return Results.Bytes(jpeg, "image/jpeg");
+            }));
 
         // MEDIA-14: a movie or a show, as the instance's app says.
         app.MapGet("/api/media/{id:guid}/list/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>

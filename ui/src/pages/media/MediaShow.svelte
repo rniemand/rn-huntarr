@@ -3,7 +3,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { firstUp, lasts } from '../../lib/media';
+  import { firstUp, lasts, small } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
@@ -12,6 +12,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
@@ -22,7 +23,7 @@
   // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
   interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
     genres: string[] | null; ratings: { value: number } | null }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; episode_file_id: number }
   let { id, seriesId, season }: { id: string; seriesId: string; season?: string } = $props(); // the page is built again for each show
 
   let show = $state<Show | null>(null);
@@ -131,7 +132,7 @@
           {@const name = `${e.episode_number} · ${e.title || 'Untitled'}`}
           <li>
             <a class="still" href={`/watch/sonarr/${id}/${e.id}`} aria-label={`${from ? `Resume from ${clock(from)}` : 'Play'}: ${name}`}>
-              {#if art}<img src={art} alt="" loading="lazy" onerror={(x) => ((x.currentTarget as HTMLImageElement).style.display = 'none')} />{/if}
+              <EpisodePicture src={`/api/instances/${id}/series/${seriesId}/episodes/${e.id}/picture?file=${e.episode_file_id}`} art={art && small(art)} />
               <span class="play" aria-hidden="true"><span style:mask-image={`url("${icons.play}")`}></span></span>
               {#if p && p.position > 0}<span class="line"><WatchMark progress={{ ...p, watched: false }} /></span>{/if}
             </a>
@@ -168,7 +169,6 @@
   ol { list-style: none; margin: 0 0 1rem; padding: 0; }
   li { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; grid-template-rows: auto 1fr; gap: 0.35rem 1.25rem; padding: 1rem 0; border-bottom: 1px solid var(--border); }
   .still { grid-row: 1 / 3; position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; background: var(--panel-2); }
-  .still img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff;
     transition: background var(--ease); }
   .play span { width: 1.5rem; height: 1.5rem; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }

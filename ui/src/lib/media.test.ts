@@ -35,7 +35,7 @@ test('a show starts at its first episode not watched, and not with its specials'
 });
 
 const card = (title: string, more: Partial<MediaCard> = {}): MediaCard => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, series_id: 0, title, year: 2000,
-  at: '2024-01-01T00:00:00Z', poster: null, fanart: null, overview: null, watched: false, position: 0, duration: 0, code: null, episode_title: null, season: 0, new: 0, ...more });
+  at: '2024-01-01T00:00:00Z', poster: null, fanart: null, overview: null, watched: false, position: 0, duration: 0, code: null, episode_title: null, season: 0, new: 0, picture: null, ...more });
 
 test('Home opens with what was watched last, else with what is newest', () => {
   const old = card('Old'), fresh = card('Fresh', { kind: 'show', at: '2024-06-01T00:00:00Z' });

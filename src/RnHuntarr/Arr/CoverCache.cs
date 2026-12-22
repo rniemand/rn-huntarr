@@ -33,6 +33,9 @@ public sealed class CoverCache(AppPaths paths, TimeProvider clock)
         return (fetched.Bytes, fetched.ContentType);
     }
 
+    /// <summary>MEDIA-15: where the picture of an episode's file is kept; the id makes a replaced file get a new one.</summary>
+    public string Episode(Guid instanceId, int fileId) => Path.Combine(Folder(instanceId), $"episode_{fileId}.jpg");
+
     /// <summary>CACHE-08/09: an instance's covers, or every one when null.</summary>
     public void Drop(Guid? instanceId)
     {

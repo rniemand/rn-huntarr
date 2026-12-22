@@ -117,7 +117,7 @@ Playing itself is the existing player (`WATCH`, `docs/PLAYER.md`).
 | `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched}` | MEDIA-13. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
 | `DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove: a movie's or a show's id. |
-| `GET /api/instances/{id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |
+| `GET /api/instances/{id}/series/{series_id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |
 
 A **card**: `{kind: movie|show|episode, instance_id, instance_name, id, series_id, title, year, code, episode_title, added, rating, genres,
 poster, fanart, runtime, progress: {position, duration, watched}, unwatched, new}`; what doesn't apply is null. The title pages use the
@@ -220,7 +220,7 @@ play sign over cards that play. Loading shows grey shapes in place of cards, so 
 - **Several *arrs behind one page:** the first visit fills the cache and can be slow; later ones open at once (MEDIA-17).
 - **Fanart is full size** (often 1–3 MB, only from the disk cache after the first time). Wide cards must not load it at that size: the *arrs
   also keep a 360 px copy. The cover address needs a size to ask for it, which is part of the cache's file name.
-- **Making pictures reads video files,** which can wake sleeping disks. It happens only for the season on screen.
+- **Making pictures reads video files,** which can wake sleeping disks. It happens only for the season on screen and the cards in Continue watching.
 - **Not checked while writing:** that Sonarr and Radarr give every field above in the versions in use, and that a `fanart-360.jpg` exists
   for every title. M1 checks against the recorded answers, and the original is the fallback.
 
@@ -256,7 +256,6 @@ Add decisions and deviations here as the steps are built.
 - With nothing begun, or nothing left after the last one watched, the big button plays the first episode not watched, else the first.
 - Not watched for a whole show asks as well: it forgets every place.
 - A season marked by hand moves the show on to after that season, also when a later one was being watched (MEDIA-13 as written).
-- Until M6 every episode's picture is the show's fanart.
 
 **M4**
 - `GET /api/media/home` answers `{continue, movies, episodes, unreachable}`; the list joins in M5. The rows are made in `MediaPlan`.
@@ -276,6 +275,17 @@ Add decisions and deviations here as the steps are built.
   back; playing does.
 - A title deleted from Sonarr or Radarr and added again gets a new number there, so it isn't on the list any more. Its row stays, unseen.
 
+**M6**
+- The picture's address has the show in it, so a kept picture is served from the cached episodes without asking Sonarr. The page adds
+  `?file=`, so the browser asks again once the file is replaced. "There is none" is never kept by the browser.
+- The show's fanart (its 360 px copy) lies under each picture, so nothing jumps while one is made. Continue watching has them too.
+- While something is converted for playback, a request waits 2 s for it to end (leaving the player asks for pictures at that moment) and then
+  gets nothing; the next visit asks again. One being made when playback starts is finished: it takes about a second.
+- A file that can't be read, has no frame there (some claim to be far longer than they are) or takes over 30 s is left alone for an hour, or
+  until a restart. A file that isn't found is looked for each time.
+- Leaving the page stops what was waiting or being made for it.
+- A replaced file's old picture stays until the instance's covers are cleared.
+
 ## 8. Steps
 
 One at a time, in order. Each ends with something you can open and try, all tests passing and a commit on `feature/my-media`.
@@ -287,7 +297,7 @@ One at a time, in order. Each ends with something you can open and try, all test
 | M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | done |
 | M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | done |
 | M5 | **My List,** and removing from Continue watching (the database change) | MEDIA-14, 06 | done |
-| M6 | **Episode pictures** | MEDIA-15 | todo |
+| M6 | **Episode pictures** | MEDIA-15 | done |
 | M7 | **Finish:** phone, keyboard and light-theme pass, large library, README with a screenshot, §3 into SPEC.md §30 | MEDIA-16, 17, all | todo |
 
 Then ask whether to merge into `main`.

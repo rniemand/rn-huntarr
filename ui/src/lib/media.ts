@@ -14,6 +14,7 @@ export interface MediaCard {
   kind: 'movie' | 'episode' | 'show'; instance_id: string; instance_name: string | null; id: number; series_id: number; title: string; year: number; at: string;
   poster: string | null; fanart: string | null; overview: string | null; watched: boolean; position: number; duration: number;
   code: string | null; episode_title: string | null; season: number; new: number;
+  picture: string | null; // MEDIA-15: an episode's own
 }
 export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; unreachable: Unreachable[] }
 

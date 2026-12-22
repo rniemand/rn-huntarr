@@ -5,9 +5,9 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Media;
 
 /// <summary>MEDIA-05..07: something on Home. Kind: movie, episode (Id is its id) or show (with new episodes). At: when it was watched or added.
-/// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new.</summary>
+/// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new; Picture: an episode's own (MEDIA-15).</summary>
 public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
-    string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0);
+    string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
 public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes);
 public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaUnreachable> Unreachable);
 
@@ -57,7 +57,8 @@ public static class MediaPlan
         var place = rows.Find(p => p.ItemId == e.Id);
         return new("episode", i.Id, name, e.Id, show.Id, show.Title, show.Year, Utc(rows.Max(p => p.UpdatedAt)), SearchIndex.Cover(i.Id, show.Images, "poster"),
             SearchIndex.Cover(i.Id, show.Images, "fanart"), string.IsNullOrWhiteSpace(e.Overview) ? show.Overview : e.Overview, place?.Watched ?? false,
-            place?.Position ?? 0, place?.Duration ?? 0, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber), e.Title, e.SeasonNumber);
+            place?.Position ?? 0, place?.Duration ?? 0, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber), e.Title, e.SeasonNumber,
+            Picture: $"/api/instances/{i.Id}/series/{show.Id}/episodes/{e.Id}/picture?file={e.EpisodeFileId}");
     }
 
     /// <summary>MEDIA-07: the shows with the newest episodes, each once.</summary>

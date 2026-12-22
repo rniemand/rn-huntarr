@@ -123,11 +123,21 @@ public static class WatchPlan
     private static int OutputWidth(MediaStream v) =>
         v.Width == 0 ? 1920 : (int)(v.Width * Math.Min(1, Math.Min(1920.0 / v.Width, 1080.0 / Math.Max(1, v.Height)))) / 2 * 2;
 
-    private static string Filters(MediaStream video)
+    /// <summary>MEDIA-15: one frame, a fifth of the way in, 480 px wide.</summary>
+    public static List<string> Picture(string path, MediaProbe probe, string output)
+    {
+        var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
+        // a JPEG has no pixel shape, so a DVD's are made square; sar is 0 when it isn't known, and a width of 0 keeps the file's
+        return ["-v", "error", "-nostdin", "-y", "-ss", (Math.Max(0, probe.Duration) / 5).ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
+            "-map", $"0:{video.Index}", "-frames:v", "1", "-vf", $"scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1,{Filters(video, 480, 480)}",
+            "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", output];
+    }
+
+    private static string Filters(MediaStream video, int width = 1920, int height = 1080)
     {
         var filters = new List<string>();
         if (video.FieldOrder is "tt" or "bb" or "tb" or "bt") filters.Add("yadif");
-        filters.Add("scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
+        filters.Add($"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
         if (video.Transfer is "smpte2084" or "arib-std-b67") // HDR; files often leave the other colour tags out, which zscale needs
             filters.Add($"setparams=color_primaries=bt2020:color_trc={video.Transfer}:colorspace=bt2020nc,zscale=t=linear:npl=100,format=gbrpf32le,"
                 + "zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p");

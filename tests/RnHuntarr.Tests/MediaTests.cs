@@ -1,9 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RnHuntarr.Data;
+using RnHuntarr.Transcode;
+using RnHuntarr.Watch;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -30,13 +35,51 @@ public sealed class MediaTests : IAsyncLifetime
          {"id": 2, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 2},
          {"id": 3, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 3, "hasFile": true, "episodeFileId": 3}]
         """;
-    private readonly TestApp _app = new();
+    /// <summary>MEDIA-15: "broken" can't be read, "short" has no frame there; "slow" waits for Go.</summary>
+    private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
+    {
+        public int Made, Now, Most;
+        public readonly SemaphoreSlim Go = new(0);
+        public override Task<MediaProbe> Probe(string path, CancellationToken ct) => File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no")
+            : Task.FromResult(new MediaProbe(1000, [new(0, "video", "mjpeg", Picture: true), new(1, "video", "h264")]));
+        public override async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+        {
+            if (!args.Contains("mjpeg")) throw new EncodeException("no GPU"); // the player looking for one
+            Interlocked.Increment(ref Made);
+            var now = Interlocked.Increment(ref Now);
+            lock (Go) Most = Math.Max(Most, now);
+            try
+            {
+                var text = File.ReadAllText(args[args.ToList().IndexOf("-i") + 1]["file:".Length..]);
+                if (text == "slow") await Go.WaitAsync(ct);
+                if (text != "short") File.WriteAllText(args[^1], $"picture of {text}");
+            }
+            finally { Interlocked.Decrement(ref Now); }
+        }
+        private sealed class Run : IFfmpegRun
+        {
+            public readonly TaskCompletionSource<(int, string)> Exit = new();
+            public Task<(int Code, string Error)> Exited => Exit.Task;
+            public void Kill() => Exit.TrySetResult((0, ""));
+        }
+        public override IFfmpegRun Start(IReadOnlyList<string> args)
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(args[^1])!, "0.ts"), "segment");
+            return new Run();
+        }
+    }
+
+    private readonly FakeFfmpeg _ffmpeg = new();
+    private readonly string _tv = Directory.CreateTempSubdirectory("rnh-media-").FullName;
+    private string _episodes = EpisodeJson, _files = "[]";
+    private readonly TestApp _app;
     private readonly HttpClient _http;
     private bool _radarrDown;
     private string _history = """{"records": []}""";
 
     public MediaTests()
     {
+        _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)));
         _http = _app.Api();
         _app.Arr.Respond = (path, _) =>
         {
@@ -45,17 +88,22 @@ public sealed class MediaTests : IAsyncLifetime
             {
                 "movie" => Json(MovieJson),
                 "series" => Json(SeriesJson),
-                "episode" => Json(EpisodeJson),
+                "episode" => Json(_episodes),
+                "episodefile" => Json(_files),
                 "episode/3" => Json(JsonNode.Parse(EpisodeJson)![2]!.ToJsonString()),
                 "history" => Json(_history),
-                "episodefile" or "qualityprofile" => Json("[]"),
+                "qualityprofile" => Json("[]"),
                 _ => Json("{}"),
             });
         };
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _app.DisposeAsync();
+    public async Task DisposeAsync()
+    {
+        await _app.DisposeAsync();
+        Directory.Delete(_tv, recursive: true);
+    }
 
     private async Task<Guid> Create(string app, string name)
     {
@@ -272,6 +320,95 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal((false, "Firefly"), (await On(radarr, 1), Row(await Home(), "list")));
         await Send(HttpMethod.Put, $"/api/media/{Guid.NewGuid()}/list/1", HttpStatusCode.NotFound);
         await Send(HttpMethod.Put, $"/api/media/{await Create("lidarr", "music")}/list/1", HttpStatusCode.NotFound);
+    }
+
+    /// <summary>Episode n of show 1 is file n, with this text; the page's address for its picture.</summary>
+    private void Files(params string[] texts)
+    {
+        _episodes = JsonSerializer.Serialize(texts.Select((_, n) => new { id = n + 1, seriesId = 1, seasonNumber = 1, episodeNumber = n + 1, hasFile = true, episodeFileId = n + 1 }));
+        _files = JsonSerializer.Serialize(texts.Select((text, n) =>
+        {
+            var path = Path.Combine(_tv, $"{n + 1}.mkv");
+            File.WriteAllText(path, text);
+            return new { id = n + 1, seriesId = 1, path };
+        }));
+    }
+    private Task<HttpResponseMessage> Picture(Guid sonarr, int episode, CancellationToken ct = default) =>
+        _http.GetAsync($"/api/instances/{sonarr}/series/1/episodes/{episode}/picture?file={episode}", ct);
+    private async Task<string> Shown(Guid sonarr, int episode)
+    {
+        using var res = await Picture(sonarr, episode);
+        Assert.Equal(res.IsSuccessStatusCode ? "max-age=86400, private" : "no-store", res.Headers.CacheControl!.ToString());
+        return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync() : res.StatusCode.ToString();
+    }
+
+    [Fact]
+    public async Task An_episodes_picture_is_made_once_and_goes_with_the_covers()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        Files("one", "broken", "short", "gone");
+        File.Delete(Path.Combine(_tv, "4.mkv"));
+        Assert.Equal(["picture of one", "picture of one"], [await Shown(sonarr, 1), await Shown(sonarr, 1)]);
+        Assert.Equal(1, _ffmpeg.Made);
+        Assert.Equal(["episode_1.jpg"], Directory.GetFiles(Path.Combine(_app.ConfigDir, "covers", sonarr.ToString("N"))).Select(Path.GetFileName));
+
+        foreach (var episode in new[] { 2, 3, 3, 4, 9 }) Assert.Equal("NotFound", await Shown(sonarr, episode));
+        Assert.Equal(2, _ffmpeg.Made); // the short one isn't tried again
+        File.WriteAllText(Path.Combine(_tv, "4.mkv"), "back");
+        Assert.Equal("picture of back", await Shown(sonarr, 4)); // a file that wasn't there is
+
+        _files = _files.Replace("\"id\":1,", "\"id\":77,"); // replaced
+        _episodes = _episodes.Replace("\"episodeFileId\":1}", "\"episodeFileId\":77}");
+        File.WriteAllText(Path.Combine(_tv, "1.mkv"), "better");
+        using (var res = await _http.DeleteAsync("/api/library-cache")) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal("picture of better", await Shown(sonarr, 1));
+
+        await Watched(sonarr, 1, 1);
+        Assert.Equal($"/api/instances/{sonarr}/series/1/episodes/2/picture?file=2", (string?)(await Home())["continue"]![0]!["picture"]);
+        using var stranger = await _app.Api(signIn: false).GetAsync($"/api/instances/{sonarr}/series/1/episodes/1/picture");
+        Assert.Equal(HttpStatusCode.Unauthorized, stranger.StatusCode);
+    }
+
+    [Fact]
+    public async Task Two_pictures_are_made_at_once_and_none_for_a_page_that_was_left()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        Files("slow", "slow", "slow", "slow");
+        async Task Until(Func<bool> done) { for (var n = 0; !done(); n++) { Assert.True(n < 500, "It took too long."); await Task.Delay(10); } }
+        using var left = new CancellationTokenSource();
+        var waits = new[] { 1, 1, 2, 3 }.Select(e => Picture(sonarr, e)).ToList();
+        await Until(() => _ffmpeg.Now == 2);
+        var gone = Picture(sonarr, 4, left.Token);
+        await Task.Delay(100);
+        left.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gone);
+        _ffmpeg.Go.Release(10);
+        foreach (var res in await Task.WhenAll(waits)) using (res) Assert.Equal("picture of slow", await res.Content.ReadAsStringAsync());
+        Assert.Equal((3, 2), (_ffmpeg.Made, _ffmpeg.Most)); // the first was asked for twice
+    }
+
+    [Fact]
+    public async Task No_picture_is_made_while_a_film_is_converted_to_play()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        Files("one");
+        var sessions = _app.Services.GetRequiredService<WatchSessions>();
+        var film = sessions.Add(Path.Combine(_tv, "1.mkv"), new(100, [new(0, "video", "h264")]), direct: false)!.Value;
+        await sessions.Segment(film, 0, default);
+        Assert.True(sessions.Converting);
+        Assert.Equal("NotFound", await Shown(sonarr, 1));
+        Assert.Equal(0, _ffmpeg.Made);
+        sessions.End(film);
+        Assert.Equal("picture of one", await Shown(sonarr, 1));
+    }
+
+    [Fact]
+    public void A_picture_is_a_fifth_of_the_way_in_and_in_normal_colours()
+    {
+        var args = string.Join(' ', WatchPlan.Picture("/tv/-x.mkv", new(1234, [new(0, "video", "mjpeg", Picture: true), new(2, "video", "hevc", Transfer: "smpte2084")]), "/c/x.tmp"));
+        Assert.Contains("-ss 246.8 -i file:/tv/-x.mkv -map 0:2 -frames:v 1 ", args);
+        Assert.Contains("min(480,iw)", args);
+        Assert.Contains("tonemap", args);
     }
 
     private Task<HttpResponseMessage> Mark(Guid instance, object body) => _http.PutAsync($"/api/media/{instance}/watched", JsonContent.Create(body));
