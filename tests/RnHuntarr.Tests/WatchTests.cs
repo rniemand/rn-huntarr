@@ -187,7 +187,7 @@ public sealed class WatchTests : IAsyncLifetime
         var hevc = fine with { Codec = "hevc", PixelFormat = "yuv420p10le" };
         Assert.True(WatchPlan.KeepsPicture("/a.mkv", Of(hevc), [], true));
         Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(hevc), ["h264", "hevc"], false)); // only from a file
-        foreach (var other in new[] { hevc with { PixelFormat = "yuv444p10le" }, hevc with { Transfer = "smpte2084" }, hevc with { DolbyVision = true }, hevc with { Width = 7680, Height = 4320 } })
+        foreach (var other in new[] { hevc with { PixelFormat = "yuv444p10le" }, hevc with { Transfer = "smpte2084" }, hevc with { DolbyVision = 0 }, hevc with { Width = 7680, Height = 4320 } })
             Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(other), ["hevc"], true));
         Assert.Contains("-bsf:v hevc_mp4toannexb,", string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hevc), 0, "/tmp/x", [0])));
 
@@ -196,9 +196,19 @@ public sealed class WatchTests : IAsyncLifetime
         var hdr = hevc with { Width = 3840, Height = 2160, Transfer = "smpte2084" };
         Assert.True(WatchPlan.KeepsPicture("/a.mkv", Of(hdr), [], true, hdr: true));
         Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(hdr), [], true, hdr: false)); // a screen without it
-        Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(hdr with { DolbyVision = true }), [], true, hdr: true));
         Assert.Contains("colour_primaries=9:transfer_characteristics=16:", string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hdr), 0, "/tmp/x", [0])));
         Assert.DoesNotContain("hevc_metadata", string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hevc), 0, "/tmp/x", [0])));
+
+        // WATCH-28: played as the HDR10, HLG or ordinary picture it also is
+        bool Dolby(int id, bool screen, string? transfer = null) => WatchPlan.KeepsPicture("/a.mkv", Of(hdr with { DolbyVision = id, Transfer = transfer }), [], true, screen);
+        Assert.All([1, 2, 4, 6], id => Assert.True(Dolby(id, true)));
+        Assert.All([1, 4, 6], id => Assert.False(Dolby(id, false))); // HDR also when the file doesn't say so
+        Assert.True(Dolby(2, false));
+        Assert.All([0, 3], id => Assert.False(Dolby(id, true, "smpte2084"))); // only right as Dolby Vision
+        string Bare(int? id) => string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hdr with { DolbyVision = id, Transfer = null }), 0, "/tmp/x", [0]));
+        Assert.Contains("hevc_mp4toannexb,filter_units=remove_types=62-63,hevc_metadata=colour_primaries=9:transfer_characteristics=16:", Bare(6));
+        Assert.Contains("transfer_characteristics=18:", Bare(4));
+        Assert.DoesNotContain("filter_units", Bare(null));
 
         Assert.Equal([0, 5, 9, 20], WatchPlan.Cuts([0, 5, 6, 9, 20, 29.5], Of(fine))!); // not 1 s after another, nor just before the end
         Assert.Equal([0, 5], WatchPlan.Cuts([0.5, 5.5], Of(fine, 20) with { Start = 0.5 })!);
@@ -333,7 +343,10 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Equal(new MediaStream(0, "video", "hevc", "yuv420p10le", "smpte2084", "progressive", true), probe.Video);
         Assert.Equal(1, probe.Audio!.Index);
         Assert.Equal(new MediaStream(2, "subtitle", "subrip", Language: "eng", Title: "x", Forced: true, Sdh: true), probe.Streams[2]);
-        Assert.True(Ffmpeg.ParseProbe("""{"streams": [{"index": 0, "codec_type": "video", "side_data_list": [{"side_data_type": "DOVI configuration record"}]}]}""").Video!.DolbyVision);
+        static int? Dolby(string side) => Ffmpeg.ParseProbe($$"""{"streams": [{"index": 0, "codec_type": "video", "side_data_list": [{{side}}]}]}""").Video!.DolbyVision;
+        Assert.Equal(6, Dolby("""{"side_data_type": "Mastering display metadata"}, {"side_data_type": "DOVI configuration record", "dv_bl_signal_compatibility_id": 6}"""));
+        Assert.Equal(0, Dolby("""{"side_data_type": "DOVI configuration record"}"""));
+        Assert.Null(Dolby("""{"side_data_type": "Mastering display metadata"}"""));
         Assert.Equal(0, Ffmpeg.ParseProbe("{}").Duration);
     }
 

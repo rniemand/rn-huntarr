@@ -5,10 +5,11 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Watch;
 
-/// <summary>One stream of a video file, as ffprobe reports it.</summary>
+/// <summary>One stream of a video file, as ffprobe reports it. DolbyVision (WATCH-28): what its picture is without Dolby Vision:
+/// 1 or 6: HDR10, 2: SDR, 4: HLG, 0: nothing a browser shows right; null: it isn't Dolby Vision.</summary>
 public sealed record MediaStream(int Index, string Type, string Codec, string? PixelFormat = null, string? Transfer = null, string? FieldOrder = null,
     bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false,
-    string? PixelShape = null, bool DolbyVision = false);
+    string? PixelShape = null, int? DolbyVision = null);
 
 /// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
 public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
@@ -80,14 +81,21 @@ public static class WatchPlan
 
     /// <summary>WATCH-22: whether the picture can go to the browser as it is, in segments: only the sound is converted. Interlaced video and
     /// pixels that aren't square are left to ffmpeg, as browsers get those wrong. WATCH-23: HEVC too, where <paramref name="hevc"/>: the
-    /// browser takes it in segments, which fewer do than play it from a file. WATCH-26: up to 4K, and HDR where <paramref name="hdr"/>: the screen shows it.</summary>
+    /// browser takes it in segments, which fewer do than play it from a file. WATCH-26: up to 4K, and HDR where <paramref name="hdr"/>: the screen shows it.
+    /// WATCH-28: Dolby Vision, where the picture is also right without it.</summary>
     public static bool KeepsPicture(string path, MediaProbe probe, IReadOnlyCollection<string> video, bool hevc, bool hdr = false) =>
         Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase)
         && (probe.Video is { Codec: "h264", PixelFormat: "yuv420p" } && video.Contains("h264") || probe.Video is { Codec: "hevc", PixelFormat: "yuv420p" or "yuv420p10le" } && hevc)
-        && probe.Video is { DolbyVision: false, FieldOrder: null or "progressive" or "unknown", PixelShape: null or "1:1" or "0:1", Width: <= 4096, Height: <= 2304 }
-        && (hdr || !Hdr(probe.Video));
+        && probe.Video is { DolbyVision: null or 1 or 2 or 4 or 6, FieldOrder: null or "progressive" or "unknown", PixelShape: null or "1:1" or "0:1", Width: <= 4096, Height: <= 2304 }
+        && (hdr || Hdr(probe.Video) is null);
 
-    private static bool Hdr(MediaStream video) => video.Transfer is "smpte2084" or "arib-std-b67";
+    /// <summary>HDR's transfer as HEVC numbers it: 16: HDR10, 18: HLG; null: not HDR.</summary>
+    private static int? Hdr(MediaStream video) => video switch
+    {
+        { Transfer: "smpte2084" } or { DolbyVision: 1 or 6 } => 16,
+        { Transfer: "arib-std-b67" } or { DolbyVision: 4 } => 18,
+        _ => null,
+    };
 
     /// <summary>WATCH-22: where the segments start: at key frames, at least <see cref="SegmentSeconds"/> apart. Null: they are too far apart to seek well.</summary>
     public static double[]? Cuts(IReadOnlyList<double> keyFrames, MediaProbe probe)
@@ -104,12 +112,14 @@ public static class WatchPlan
     {
         static string Text(double seconds) => seconds.ToString("0.###", CultureInfo.InvariantCulture);
         // WATCH-26: some files give HDR's colours only in the container, which segments don't have: written into the picture's own settings
-        var colours = Hdr(probe.Video!) ? $"hevc_metadata=colour_primaries=9:transfer_characteristics={(probe.Video!.Transfer == "smpte2084" ? 16 : 18)}:matrix_coefficients=9," : "";
+        var colours = Hdr(probe.Video!) is { } transfer ? $"hevc_metadata=colour_primaries=9:transfer_characteristics={transfer}:matrix_coefficients=9," : "";
+        // WATCH-28: without Dolby Vision's own data (62) and second picture (63), what is left is ordinary HEVC
+        var plain = probe.Video!.DolbyVision is null ? "" : "filter_units=remove_types=62-63,";
         // from just before the key frame, and nothing from before that: seeking alone may land on the one before
         var start = Math.Max(0, cuts[first] - 0.002);
         List<string> args = ["-v", "error", "-nostdin", "-y", "-ss", Text(start), "-i", $"file:{path}", "-copypriorss", "0", "-output_ts_offset", Text(start + 1),
             // copytb: the file's own clock; ffmpeg would round to whole frames, and miss a cut. The decoder's settings go with every key frame, so the browser can start at each
-            "-map", $"0:{probe.Video!.Index}", "-c:v", "copy", "-copytb", "1", "-bsf:v", $"{probe.Video.Codec}_mp4toannexb,{colours}dump_extra=freq=keyframe"];
+            "-map", $"0:{probe.Video!.Index}", "-c:v", "copy", "-copytb", "1", "-bsf:v", $"{probe.Video.Codec}_mp4toannexb,{plain}{colours}dump_extra=freq=keyframe"];
         if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
         args.AddRange(["-f", "segment", "-segment_format", "mpegts", "-segment_time_delta", "0.05"]);
         // counted from this run's start; without any, ffmpeg would cut every 2 s
@@ -207,8 +217,8 @@ public static class WatchPlan
         var filters = new List<string>();
         if (video.FieldOrder is "tt" or "bb" or "tb" or "bt") filters.Add("yadif");
         filters.Add($"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
-        if (Hdr(video)) // files often leave the other colour tags out, which zscale needs
-            filters.Add($"setparams=color_primaries=bt2020:color_trc={video.Transfer}:colorspace=bt2020nc,zscale=t=linear:npl=100,format=gbrpf32le,"
+        if (Hdr(video) is { } transfer) // files often leave the other colour tags out, which zscale needs
+            filters.Add($"setparams=color_primaries=bt2020:color_trc={(transfer == 16 ? "smpte2084" : "arib-std-b67")}:colorspace=bt2020nc,zscale=t=linear:npl=100,format=gbrpf32le,"
                 + "zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p");
         return string.Join(',', filters);
     }

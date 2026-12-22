@@ -238,7 +238,14 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
   browser holds about 16 s of the second one, all it has room for; hls.js sees to that by itself. The server's temporary folder held 590 MB of it.
 - **HDR is asked of the screen** (`dynamic-range: high`) when a stream starts. Moving the window to another screen changes nothing until then.
 - **Files played directly** (MP4, WebM) go to the browser as they are, HDR or not, as before.
-- **Not checked:** an HDR screen (the check pretended to have one), real films, and Firefox and Safari.
+- **An HDR screen** shows real HDR films right, says the user. **Not checked:** Firefox and Safari.
+
+### Dolby Vision (WATCH-28), as built
+
+- **ffprobe's `dv_bl_signal_compatibility_id`** says what the picture is without Dolby Vision: 1 or 6 HDR10, 2 ordinary, 4 HLG, else nothing usable.
+- **ffmpeg 6.1** drops its data with `filter_units` (NAL types 62 and 63, the second one being profile 7's second picture). A file that
+  gives no colours is taken for HDR on that number alone, when it is converted too.
+- **Checked** with made clips that carry the marks and stand-in data, as there was no real Dolby Vision film at hand.
 
 Add decisions and deviations here.
 

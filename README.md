@@ -392,7 +392,8 @@ encoding doesn't have to be on.
 - **What needs converting:** MP4, M4V and WebM files the browser can decode are sent as they are, and an encoded copy is
   used when the original can't be. An MKV with ordinary H.264 video up to 4K keeps its picture: only its
   sound is converted, which takes little CPU. So does one with HEVC, in a browser that plays HEVC; HDR needs a
-  screen that shows it too, and Dolby Vision is always converted. Everything else is converted to H.264, up to 1080p in stereo.
+  screen that shows it too, and Dolby Vision plays as the HDR10 picture most such files also
+  have, or is converted. Everything else is converted to H.264, up to 1080p in stereo.
   The original of a 4K film can need 80 Mbit/s: on a slow connection pick 1080p, 720p or 480p in the player's
   Quality menu, which has the server convert any video while you watch.
 - **CPU:** converting is heavy work, and 4K HDR the heaviest: a small NAS may not keep up. Encode the title first, with an
