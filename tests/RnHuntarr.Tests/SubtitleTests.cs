@@ -156,17 +156,18 @@ public sealed class SubtitleTests : IAsyncLifetime
                 """),
             "login" => Json("""{"token": "jwt"}"""),
             "download" => Json("""{"link": "https://www.opensubtitles.com/download/x.srt"}"""),
-            "/download/x.srt" => new(HttpStatusCode.OK) { Content = new StringContent(Srt) },
+            "/download/x.srt" => new(HttpStatusCode.Found) { Headers = { Location = new Uri("https://dl.opensubtitles.org/y.srt") } },
+            "/y.srt" => new(HttpStatusCode.OK) { Content = new StringContent(Srt) },
             _ => null,
         };
         (status, body) = await Fetch(radarr, 40);
         Assert.Equal((HttpStatusCode.OK, "exact", "Bare.en.srt"), (status, body["match"]!.GetValue<string>(), body["name"]!.GetValue<string>()));
         var sent = _app.Arr.Requests;
-        Assert.Matches(@"subtitles\?ai_translated=exclude&foreign_parts_only=exclude&languages=en&machine_translated=exclude&moviehash=[0-9a-f]{16}&tmdb_id=604$", sent.Single(r => r.Url.Contains("/subtitles?")).Url);
+        Assert.Matches(@"subtitles\?ai_translated=exclude&foreign_parts_only=exclude&languages=en&moviehash=[0-9a-f]{16}&tmdb_id=604$", sent.Single(r => r.Url.Contains("/subtitles?")).Url);
         var download = sent.Single(r => r.Url.EndsWith("/v1/download"));
         Assert.Equal(("key", "Bearer jwt"), (download.Headers["Api-Key"], download.Headers["Authorization"]));
         Assert.Contains("\"file_id\":2", download.Body);
-        Assert.DoesNotContain("Api-Key", sent.Single(r => r.Url.EndsWith("x.srt")).Headers.Keys); // the key stays with the API
+        Assert.All(sent.Where(r => r.Url.EndsWith(".srt")), r => Assert.DoesNotContain("Api-Key", r.Headers.Keys)); // the key stays with the API
     }
 
     [Fact] // SUBS-02

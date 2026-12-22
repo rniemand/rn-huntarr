@@ -97,10 +97,10 @@ public sealed partial class SubtitleSources(IHttpClientFactory factory, TimeProv
         var parent = app == ArrApp.Sonarr ? "parent_" : "";
         var imdb = (w.ImdbId ?? "").TrimStart('t').TrimStart('0');
         if (w.TmdbId <= 0 && imdb.Length == 0) return null;
-        // alphabetical and lower case: the API redirects anything else
+        // alphabetical, lower case and without defaults (machine translations are left out already): the API redirects anything else
         var query = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            ["ai_translated"] = "exclude", ["foreign_parts_only"] = "exclude", ["machine_translated"] = "exclude",
+            ["ai_translated"] = "exclude", ["foreign_parts_only"] = "exclude",
             ["languages"] = w.Language switch { "pt" => "pt-br,pt-pt", "zh" => "zh-cn,zh-tw", _ => w.Language },
             [parent + (w.TmdbId > 0 ? "tmdb_id" : "imdb_id")] = w.TmdbId > 0 ? w.TmdbId.ToString(CultureInfo.InvariantCulture) : imdb,
         };
@@ -211,8 +211,21 @@ public sealed partial class SubtitleSources(IHttpClientFactory factory, TimeProv
         _ => response.IsSuccessStatusCode ? response : throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode),
     };
 
-    /// <summary>Sends a request; the key and token go to OpenSubtitles' API only.</summary>
+    /// <summary>Sends a request, following a GET's redirects (the shared client doesn't, SEC-09) to https addresses only.</summary>
     private async Task<HttpResponseMessage> Send(HttpMethod method, string url, GeneralSettings general, CancellationToken ct, object? body = null, string? token = null)
+    {
+        for (var hops = 0; ; hops++)
+        {
+            var response = await SendOnce(method, url, general, ct, body, token);
+            if (hops == 3 || method != HttpMethod.Get || (int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || response.Headers.Location is not { } location
+                || new Uri(new Uri(url), location) is not { Scheme: "https" } next) return response;
+            response.Dispose();
+            url = next.AbsoluteUri;
+        }
+    }
+
+    /// <summary>The key and token go to OpenSubtitles' API only.</summary>
+    private async Task<HttpResponseMessage> SendOnce(HttpMethod method, string url, GeneralSettings general, CancellationToken ct, object? body, string? token)
     {
         var http = factory.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified);
         http.MaxResponseContentBufferSize = MaxBytes;
