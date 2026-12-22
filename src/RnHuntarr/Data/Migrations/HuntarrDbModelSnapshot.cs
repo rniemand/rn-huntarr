@@ -374,6 +374,24 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("notify_offline_minutes");
 
+                    b.Property<string>("OpenSubtitlesApiKey")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("open_subtitles_api_key");
+
+                    b.Property<string>("OpenSubtitlesPassword")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("open_subtitles_password");
+
+                    b.Property<string>("OpenSubtitlesUsername")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("open_subtitles_username");
+
                     b.Property<int>("ProfilarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("profilarr_status_refresh");

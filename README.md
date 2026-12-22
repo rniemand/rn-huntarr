@@ -41,7 +41,8 @@ dashboard. It runs as a single small Docker container.
          #                              # (drop :ro to re-encode tracks, see Encoding below)
          # - /path/to/backup:/backup    # optional: originals kept before encoding, when backups are on
          # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (other paths: see Video encoding),
-         # - /path/to/movies:/movies:ro #   to download episodes and movies and encode them (see Video encoding)
+         # - /path/to/movies:/movies:ro #   to download episodes and movies and encode them (see Video encoding);
+         #                              # drop :ro to fetch missing subtitles
          # - /path/to/encoded:/video    # optional: where encoded episodes and movies go (tv/ and movies/ inside)
        environment:
          - TZ=Europe/London   # your time zone: logs, hourly caps and schedules use it
@@ -166,6 +167,12 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   Sonarr's Encoded tab lists every encoded episode as a tree of shows and seasons, also with download and delete.
   Pages open at once from RnHuntarr's own cache of what each app last said, then check for changes; your own actions
   and new imports show up straight away, and if an app is down you still see its last data, with a notice.
+- **Missing subtitles:** the Missing Subs tab of a Sonarr or Radarr library lists the files with no subtitles in your
+  language, embedded or beside the video, and fetches them one by one or all at once. TV subtitles come from
+  [Gestdown](https://www.gestdown.info) (free, no key); movies, and TV it doesn't have, from
+  [OpenSubtitles.com](https://www.opensubtitles.com) with a free account (Settings → Subtitles), which limits downloads
+  per day. They're saved as `Name.en.srt` beside the video, where Plex and VLC find them, so mount `/tv` and `/movies`
+  read-write.
 - **Scheduling:** pause, resume or change the API limit at set times, for everything, one app or one instance.
 - **History and logs:** a searchable record of every item searched, and live, filterable logs.
 - **System load:** a small meter in the sidebar shows the server's CPU and memory use (and the encoder's while it

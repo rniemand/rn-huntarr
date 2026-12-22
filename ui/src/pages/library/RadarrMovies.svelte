@@ -4,7 +4,7 @@
   // Kept while the app is open, so coming back from an item keeps the search and filters (and the movie page's Prev/Next follows them).
   export interface Filter { text: string; rating: string; size: string; favorites: boolean }
   export const filters: Record<string, Filter> = {};
-  type Tab = 'browser' | 'monitored' | 'encoded';
+  type Tab = 'browser' | 'monitored' | 'encoded' | 'subtitles';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
   // LIB-31: file-size bands, in GB (the tiles show GiB as GB too).
   const sizes: [string, string, number, number][] = [
@@ -43,6 +43,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import Tabs from '../../components/Tabs.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
+  import MissingSubs from '../../components/MissingSubs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
@@ -125,7 +126,7 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded']];
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs']];
   const encoded = $derived((movies ?? []).filter((m) => m.encoded));
   const copies = $derived(encoded.flatMap((m) => m.files.map((f) => ({ m, f }))));
   // LIB-60: delete an encoded copy from the Encoded tab (VENC-06).
@@ -162,6 +163,7 @@
     { id: 'status', label: 'Status', text: (m) => stateOf(m)[0], tone: (m) => stateOf(m)[1] },
   ];
   let items = $state<HTMLElement>();
+  let subs = $state<MissingSubs>(); // SUBS-01
 </script>
 
 <div class="page-head">
@@ -172,7 +174,7 @@
       <IconButton icon={libraryPrefs.radarrTable ? icons.posters : icons.table} label={libraryPrefs.radarrTable ? 'Show as posters' : 'Show as a table'}
         onclick={() => (libraryPrefs.radarrTable = !libraryPrefs.radarrTable)} />
     {/if}
-    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading} onclick={reload} />
+    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading || subs?.reloading()} onclick={() => (tab === 'subtitles' ? subs?.load(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
   </div>
 </div>
@@ -277,6 +279,8 @@
       <p class="muted">No movie has an encoded copy yet.</p>
     {/if}
   </div>
+{:else if tab === 'subtitles'}
+  <div role="tabpanel" id="lib-panel-subtitles" aria-labelledby="lib-tab-subtitles"><MissingSubs bind:this={subs} {id} app="radarr" /></div>
 {:else}
   <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>

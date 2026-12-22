@@ -17,6 +17,9 @@ export interface General {
   history_retention_days: number;
   daily_download_limit_gb: number;
   has_tmdb_api_key: boolean;
+  has_open_subtitles_api_key: boolean; // SUBS-02
+  open_subtitles_username: string;
+  has_open_subtitles_password: boolean;
   encoding_enabled: boolean;
   encoding_format: string;
   encoding_quality: string;
@@ -128,12 +131,13 @@ export const videoTracks: Field<Key>[] = [
 export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads]; // checked before a save
 
 // UI-07: one form split into tabs
-export type Tab = 'general' | 'state' | 'discover' | 'encoding' | 'notifications' | 'security' | 'advanced';
-export const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['encoding', 'Encoding'],
+export type Tab = 'general' | 'state' | 'discover' | 'subtitles' | 'encoding' | 'notifications' | 'security' | 'advanced';
+export const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['subtitles', 'Subtitles'], ['encoding', 'Encoding'],
   ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
 export const tabOf: Record<string, Tab> = Object.fromEntries([
   ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
   ['tmdb_api_key', 'discover'],
+  ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
   ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
     'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
     'video_keep_smaller', 'video_parallel', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
@@ -159,6 +163,9 @@ const index: { key: string; label: string; help: string }[] = [
   ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
   ...videoTracks, ...stateful, ...security, { key: 'trusted_proxies', label: 'Trusted proxy IPs/CIDRs', help: 'Reverse proxies, X-Forwarded-For' },
   ...notify, ...advanced, { key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' },
+  { key: 'open_subtitles_api_key', label: 'OpenSubtitles API key', help: 'Fetch missing subtitles from OpenSubtitles.com' },
+  { key: 'open_subtitles_username', label: 'OpenSubtitles username', help: 'Account for fetching missing subtitles' },
+  { key: 'open_subtitles_password', label: 'OpenSubtitles password', help: 'Account for fetching missing subtitles' },
 ];
 /** UI-41: the settings with every word of the query in their name or help, at most 8. */
 export function findSettings(query: string) {

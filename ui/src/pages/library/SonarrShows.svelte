@@ -9,7 +9,7 @@
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
     missing: ['Most missing', gaps],
   };
-  type Tab = 'browser' | 'monitored' | 'encoded';
+  type Tab = 'browser' | 'monitored' | 'encoded' | 'subtitles';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
 
@@ -29,6 +29,7 @@
   import Scrubber from '../../components/Scrubber.svelte';
   import Tabs from '../../components/Tabs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
+  import MissingSubs from '../../components/MissingSubs.svelte';
   import SonarrEncoded, { type EncodedShow } from '../../components/SonarrEncoded.svelte';
   import { bytes } from '../../lib/sabnzbd';
 
@@ -74,6 +75,7 @@
   // a gallery already shown stays when a reload fails (UI-48)
   const failed = (e: unknown) => (series ? toast(message(e), false) : (error = message(e)));
   const reload = () => data.load(true).catch(failed);
+  let subs = $state<MissingSubs>(); // SUBS-01
   let gallery = $state<HTMLDivElement>();
   const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status)), sorts[sort]?.[1], (s) => s.title));
 
@@ -82,7 +84,7 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded']];
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs']];
   // LIB-56: the encoded episodes, read when their tab opens.
   let encoded = $state<EncodedShow[] | null>(null);
   let encodedError = $state('');
@@ -131,7 +133,7 @@
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
     {/if}
-    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading || tree.reloading} onclick={() => (tab === 'encoded' ? loadTree(true) : reload())} />
+    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading || tree.reloading || subs?.reloading()} onclick={() => (tab === 'encoded' ? loadTree(true) : tab === 'subtitles' ? subs?.load(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
   </div>
 </div>
@@ -159,6 +161,8 @@
       <SonarrEncoded {id} shows={encoded} reload={loadTree} />
     {/if}
   </div>
+{:else if tab === 'subtitles'}
+  <div role="tabpanel" id="lib-panel-subtitles" aria-labelledby="lib-tab-subtitles"><MissingSubs bind:this={subs} {id} app="sonarr" /></div>
 {:else}
   <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>

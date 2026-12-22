@@ -30,10 +30,14 @@ public static class SettingsEndpoints
         app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed) =>
         {
             var current = db.GeneralSettings.Single();
-            // SDISC-01: tmdb_api_key is write-only like api_key: absent or null keeps it, "" clears it.
-            if (Merge(current, body, json, out var merged, m => m.TmdbApiKey =
-                    body["tmdb_api_key"] is JsonValue v && v.TryGetValue<string>(out var key) ? key.Trim() : current.TmdbApiKey)
-                is { Count: > 0 } errors) return Results.ValidationProblem(errors);
+            // SDISC-01, SUBS-02: these are write-only like api_key: absent or null keeps one, "" clears it.
+            string Secret(string name, string saved) => body[name] is JsonValue v && v.TryGetValue<string>(out var given) ? given : saved;
+            if (Merge(current, body, json, out var merged, m =>
+                {
+                    m.TmdbApiKey = Secret("tmdb_api_key", current.TmdbApiKey).Trim();
+                    m.OpenSubtitlesApiKey = Secret("open_subtitles_api_key", current.OpenSubtitlesApiKey).Trim();
+                    m.OpenSubtitlesPassword = Secret("open_subtitles_password", current.OpenSubtitlesPassword);
+                }) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
             db.Entry(current).CurrentValues.SetValues(merged);
             db.SaveChanges();
             level.ApplyDebugMode(current.DebugMode); // CFG-10

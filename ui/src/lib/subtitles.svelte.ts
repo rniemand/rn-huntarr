@@ -1,0 +1,40 @@
+import { ApiError, message, post } from './api';
+
+// SUBS-01/02: fetching missing subtitles, one file at a time. Kept here, not in the tab, so it goes on while other pages are open.
+export interface MissingFile {
+  file_id: number; media_id: number; title: string; year: number; season: number; episodes: number[]; episode_title: string | null;
+  name: string; size: number; audio: string[]; embedded: string[] | null; local: string[];
+}
+export interface MissingReport { checked: number; unseen: number; unseen_help: string | null; open_subtitles: boolean; files: MissingFile[] }
+export interface Outcome { file: MissingFile; saved?: string; source?: string; match?: 'title' | 'release' | 'exact'; error?: string }
+
+export const job = $state({ instance: '', language: '', running: false, cancelled: false, total: 0, stopped: '', outcomes: [] as Outcome[] });
+
+/** "Show S01E02-E03", or "Film (2020)". */
+export function label(f: MissingFile) {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return f.episodes.length ? `${f.title} S${two(f.season)}${f.episodes.map((e) => `E${two(e)}`).join('-')}` : f.year ? `${f.title} (${f.year})` : f.title;
+}
+
+export async function fetchSubtitles(instance: string, language: string, files: MissingFile[]) {
+  if (job.running) return;
+  Object.assign(job, { instance, language, running: true, cancelled: false, total: files.length, stopped: '', outcomes: [] });
+  try {
+    for (const file of files) {
+      if (job.cancelled) break;
+      try {
+        const r = await post<{ name: string; source: string; match: Outcome['match'] }>(`/api/instances/${instance}/videofiles/${file.file_id}/subtitles?language=${language}`);
+        job.outcomes.push({ file, saved: r.name, source: r.source, match: r.match });
+      } catch (e) {
+        job.outcomes.push({ file, error: message(e) });
+        // the next one would fail the same way: no account, the day's downloads used up, RnHuntarr gone
+        if (e instanceof ApiError && (e.data.stop === true || e.status === 0 || e.status === 401)) {
+          job.stopped = message(e);
+          break;
+        }
+      }
+    }
+  } finally {
+    job.running = false;
+  }
+}

@@ -12,7 +12,7 @@ services:
       # - /path/to/backup:/backup    # optional: where originals go before encoding, when backups are on
       # - /path/to/tv:/tv:ro         # optional: Sonarr's and Radarr's folders (video encoding); if Sonarr uses
       #                              # another path, set it under Settings → Encoding → Sonarr
-      # - /path/to/movies:/movies:ro
+      # - /path/to/movies:/movies:ro #   (drop :ro on both to fetch missing subtitles)
       # - /path/to/encoded:/video    # optional: where encoded episodes and movies go
     environment:
       - TZ=Europe/Amsterdam

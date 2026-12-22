@@ -41,6 +41,7 @@ builder.Services.AddSingleton<SettingsChanged>();
 Auth.Register(builder.Services, configDir);
 ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton<LrcLib>(); // LYR-01
+builder.Services.AddSingleton<RnHuntarr.Subtitles.SubtitleSources>(); // SUBS-02
 builder.Services.AddSingleton(Random.Shared);
 builder.Services.AddResponseCompression(o => // UI-54: used for /assets only (Auth.UseAuth)
 {
@@ -138,6 +139,7 @@ app.MapProfilarrEndpoints();
 app.MapProwlarrEndpoints();
 app.MapEncodingEndpoints();
 app.MapVideoEndpoints();
+RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
 app.MapPages();
 
 app.Run();

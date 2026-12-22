@@ -45,7 +45,7 @@ public sealed record LidarrCalendarAlbum(int Id, int ArtistId, string? ArtistNam
         new(a.Id, a.ArtistId, a.Artist?.ArtistName, a.Title, a.AlbumType, a.ReleaseDate, a.Monitored, a.Statistics);
 }
 public sealed record SonarrEpisodeFile(int Id, long Size, RadarrQuality? Quality, int SeriesId = 0, int SeasonNumber = 0,
-    string? Path = null); // same quality shape as Radarr's
+    string? Path = null, string? SceneName = null, string? ReleaseGroup = null, RadarrMediaInfo? MediaInfo = null); // same quality shape as Radarr's
 /// <summary>CACHE-01: a show's episodes and episode files, cached together as <c>episodes/{seriesId}</c>.</summary>
 public sealed record SonarrEpisodesIn(List<SonarrEpisode> Episodes, List<SonarrEpisodeFile> Files);
 /// <summary>LIB-56: the Encoded tab's tree: a show, its seasons and their episodes with an encoded copy (its file name and size).</summary>
@@ -56,8 +56,9 @@ public sealed record EncodedEpisode(int Id, int EpisodeNumber, string? Title, in
 public sealed record RadarrQualityName(string? Name);
 public sealed record RadarrQuality(RadarrQualityName? Quality);
 public sealed record RadarrMovieFile(int Id, RadarrQuality? Quality, int MovieId = 0, string? Path = null,
-    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null);
-public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null);
+    long Size = 0, string? RelativePath = null, RadarrMediaInfo? MediaInfo = null, string? SceneName = null, string? ReleaseGroup = null);
+public sealed record RadarrMediaInfo(string? Resolution = null, string? VideoCodec = null, string? AudioCodec = null,
+    string? AudioLanguages = null, string? Subtitles = null); // SUBS-01: "eng/fre"; Sonarr's has the same shape
 /// <summary>LIB-35: a row of the movie page's files table: Radarr's file, or an encoded copy (kind <c>encoded</c>). VENC-18: Version names a copy
 /// made with Encode as (null for the plain one); Preset is what it was encoded with, when known.</summary>
 public sealed record MovieFileRow(string Kind, string Name, long Size, string? Quality = null, string? Resolution = null, string? VideoCodec = null,

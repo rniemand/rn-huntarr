@@ -128,7 +128,13 @@
   const local = $derived(draft ? checkFields(allFields, draft) : {});
   // SDISC-01: write-only; empty keeps the saved key
   let tmdbKey = $state('');
-  const keys = $derived(tmdbKey.trim() ? { tmdb_api_key: tmdbKey.trim() } : {});
+  let subtitlesKey = $state(''); // SUBS-02, the same
+  let subtitlesPassword = $state('');
+  const keys = $derived({
+    ...(tmdbKey.trim() && { tmdb_api_key: tmdbKey.trim() }),
+    ...(subtitlesKey.trim() && { open_subtitles_api_key: subtitlesKey.trim() }),
+    ...(subtitlesPassword && { open_subtitles_password: subtitlesPassword }),
+  });
   const dirty = $derived(!!current && !!saved && (!same(current, saved) || Object.keys(keys).length > 0));
   $effect(() => setDirty('settings', dirty));
   onDestroy(() => setDirty('settings', false));
@@ -137,7 +143,7 @@
     saved = general;
     draft = structuredClone(general);
     proxies = general.trusted_proxies.join('\n');
-    tmdbKey = '';
+    tmdbKey = subtitlesKey = subtitlesPassword = '';
   }
 
   function loadLimit() {
@@ -319,6 +325,34 @@
       </label>
       {#if fieldErrors.tmdb_api_key}<p class="error small">{fieldErrors.tmdb_api_key[0]}</p>{/if}
       <p class="muted small">Lidarr's Discover tab needs no key: its suggestions come from ListenBrainz.</p>
+    </fieldset>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-subtitles" aria-labelledby="tab-subtitles" hidden={tab !== 'subtitles'}>
+    <fieldset class="card">
+      <legend>Subtitles</legend>
+      <p class="muted small">The Missing Subs tab of the Sonarr and Radarr libraries fetches subtitles. TV subtitles come from
+        <a href="https://www.gestdown.info" target="_blank" rel="noopener noreferrer">Gestdown</a>, which needs no account. Movies, and TV that Gestdown doesn't have, come from
+        <a href="https://www.opensubtitles.com" target="_blank" rel="noopener noreferrer">OpenSubtitles.com</a>, with a free account.</p>
+      <label class="field" for="settings-open_subtitles_api_key">
+        <span>OpenSubtitles API key <Help text="Sign in at opensubtitles.com, open API consumers in your profile menu, and create a consumer: its key goes here." /></span>
+        <input id="settings-open_subtitles_api_key" type="password" autocomplete="off" bind:value={subtitlesKey}
+          placeholder={draft.has_open_subtitles_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
+      </label>
+      {#if fieldErrors.open_subtitles_api_key}<p class="error small">{fieldErrors.open_subtitles_api_key[0]}</p>{/if}
+      <label class="field" for="settings-open_subtitles_username">
+        <span>Username <Help text="Your OpenSubtitles.com username, not your email address. Downloads then count towards your account, which allows more of them a day." /></span>
+        <input id="settings-open_subtitles_username" autocomplete="off" bind:value={draft.open_subtitles_username} />
+      </label>
+      {#if fieldErrors.open_subtitles_username}<p class="error small">{fieldErrors.open_subtitles_username[0]}</p>{/if}
+      <label class="field" for="settings-open_subtitles_password">
+        <span>Password</span>
+        <input id="settings-open_subtitles_password" type="password" autocomplete="new-password" bind:value={subtitlesPassword}
+          placeholder={draft.has_open_subtitles_password ? 'Saved (leave empty to keep)' : ''} />
+      </label>
+      {#if fieldErrors.open_subtitles_password}<p class="error small">{fieldErrors.open_subtitles_password[0]}</p>{/if}
+      <p class="muted small">Subtitles are saved beside the video as <code>Name.en.srt</code>, which Plex and VLC pick up. RnHuntarr needs your
+        <code>/tv</code> and <code>/movies</code> folders mounted read-write for that.</p>
     </fieldset>
     </div>
 
