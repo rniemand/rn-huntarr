@@ -12,6 +12,8 @@ public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceNa
 public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
 
+public sealed record WatchedBody(int? MovieId, bool? Watched);
+
 /// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
 public static class MediaEndpoints
 {
@@ -50,6 +52,29 @@ public static class MediaEndpoints
             return new MediaTitles([.. read.SelectMany(r => r.Titles)],
                 [.. read.Where(r => r.Error is not null).Select(r => new MediaUnreachable(r.Instance.Name, r.Error!, (long?)r.Cached?.Age.TotalSeconds))]);
         });
+
+        // MEDIA-13: marked by hand, for this user. Not watched also forgets the place: without a row there's nothing to go on with.
+        app.MapPut("/api/media/{id:guid}/watched", async (Guid id, WatchedBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body is not { MovieId: > 0 and var item, Watched: { } watched })
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["watched"] = ["movie_id and watched are required."] });
+            if (!await db.Instances.AnyAsync(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Radarr, ct)) return Results.NotFound();
+            var rows = db.WatchProgress.Where(p => p.UserId == LikeEndpoints.UserId(ctx) && p.InstanceId == id && p.ItemId == item);
+            if (!watched) await rows.ExecuteDeleteAsync(ct);
+            else
+            {
+                async Task Save()
+                {
+                    var row = await rows.SingleOrDefaultAsync(ct);
+                    if (row is null) db.WatchProgress.Add(row = new() { UserId = LikeEndpoints.UserId(ctx), InstanceId = id, ItemId = item });
+                    (row.Watched, row.Position, row.UpdatedAt) = (true, 0, clock.GetUtcNow().UtcDateTime);
+                    await db.SaveChangesAsync(ct);
+                }
+                try { await Save(); }
+                catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the player saved its place in between
+            }
+            return Results.NoContent();
+        });
     }
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
@@ -58,7 +83,7 @@ public static class MediaEndpoints
         return [.. movies.Where(m => m.HasFile).Select(m =>
         {
             var p = places.GetValueOrDefault(m.Id);
-            return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings?.Imdb) ?? Score(m.Ratings?.Tmdb),
+            return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings),
                 m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0);
         })];
     }
@@ -94,5 +119,6 @@ public static class MediaEndpoints
         return left;
     }
 
+    internal static double? Score(RadarrRatings? r) => Score(r?.Imdb) ?? Score(r?.Tmdb);
     private static double? Score(ArrRating? r) => r is { Value: > 0 } ? Math.Round(r.Value, 1) : null; // 0: nobody voted
 }

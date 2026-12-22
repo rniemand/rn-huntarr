@@ -7,6 +7,8 @@ export { default as settings } from 'bootstrap-icons/icons/gear.svg?url';
 export { default as user } from 'bootstrap-icons/icons/person-circle.svg?url';
 export { default as tv } from 'bootstrap-icons/icons/tv.svg?url';
 export { default as library } from 'bootstrap-icons/icons/collection-play.svg?url';
+export { default as restart } from 'bootstrap-icons/icons/skip-start-fill.svg?url'; // MEDIA-11
+export { default as markWatched } from 'bootstrap-icons/icons/check-circle.svg?url'; // MEDIA-13
 export { default as media } from 'bootstrap-icons/icons/play-btn.svg?url'; // MEDIA-01
 export { default as subtitles } from 'bootstrap-icons/icons/badge-cc.svg?url'; // SUBS-01
 export { default as film } from 'bootstrap-icons/icons/film.svg?url';

@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { search, type MediaTitles } from '../../lib/media';
+  import { search } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
+  import { message } from '../../lib/api';
+  import { titles } from '../../lib/titles.svelte';
+  import { toast } from '../../lib/toast.svelte';
   import MediaTiles from './MediaTiles.svelte';
 
   // MEDIA-02/10: My Media's links and search box. While something is searched, the results stand in for the page.
-  let { data, children }: { data: MediaTitles | null; children: Snippet } = $props();
+  let { children }: { children: Snippet } = $props();
   // Home and My List join with their pages (M4, M5); until then /media is Movies.
   const links = [['/media/movies', 'Movies'], ['/media/shows', 'Shows']];
-  const here = $derived(route.path === '/media' ? '/media/movies' : route.path);
+  const here = $derived(route.path === '/media' || route.path.startsWith('/media/movie/') ? '/media/movies' : route.path);
 
   // in the address, so Back from a title and a reload keep it, and the side panel's link opens the page without it
   let text = $state(new URLSearchParams(location.search).get('q') ?? '');
@@ -19,20 +22,23 @@
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
   const searching = $derived(!!text.trim());
-  const found = $derived(search(data?.titles ?? [], text));
+  $effect(() => {
+    if (searching && !titles.data) titles.read.load().catch((e) => toast(message(e), false));
+  });
+  const found = $derived(search(titles.data?.titles ?? [], text));
 </script>
 
 <div class="media-head">
   <nav aria-label="My Media">
     {#each links as [href, label] (href)}
-      <a {href} aria-current={here === href ? 'page' : undefined} onclick={() => (text = '')}>{label}</a>
+      <a {href} aria-current={here === href ? (route.path.startsWith('/media/movie/') ? 'true' : 'page') : undefined} onclick={() => (text = '')}>{label}</a>
     {/each}
   </nav>
   <input type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" bind:value={text}
     onkeydown={(e) => { if (e.key === 'Escape') text = ''; }} />
 </div>
 
-{#if searching && data}
+{#if searching && titles.data}
   <h1>Search</h1>
   <p class="muted small" role="status">{found.length ? `${found.length} ${found.length === 1 ? 'title' : 'titles'}` : `No movie or show has “${text.trim()}” in its title.`}</p>
   <MediaTiles titles={found} kinds />
@@ -47,7 +53,7 @@
     text-decoration: none; transition: color var(--ease), background var(--ease); }
   nav a:focus-visible { outline-offset: -2px; }
   @media not ((hover: none) and (pointer: coarse)) { nav a:hover { color: var(--text); background: var(--hover); } }
-  nav a[aria-current='page'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); }
+  nav a[aria-current] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); }
   input { flex: 0 1 20rem; min-width: 0; }
   @media (max-width: 768px) {
     nav a { min-height: 44px; }

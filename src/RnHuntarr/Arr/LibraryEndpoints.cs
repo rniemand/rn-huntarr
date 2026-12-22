@@ -81,12 +81,14 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     string? Certification = null, // LIB-31: the age rating (PG-13, R…), for filtering
     bool Favorite = false, // LIB-34
     List<MovieFileRow>? Files = null, // LIB-35: on the movie page; in the list only the encoded copies (VENC-18)
-    List<MovieEncode>? Queue = null) // VENC-18: on the movie page only
+    List<MovieEncode>? Queue = null, // VENC-18: on the movie page only
+    List<string>? Genres = null, double? Rating = null) // MEDIA-11
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
         MovieFileId: m.MovieFile?.Id ?? 0,
-        Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim());
+        Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim(),
+        Genres: m.Genres, Rating: Media.MediaEndpoints.Score(m.Ratings));
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>

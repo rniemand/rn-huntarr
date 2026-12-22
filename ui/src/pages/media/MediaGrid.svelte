@@ -1,17 +1,17 @@
 <script module lang="ts">
-  import type { Filter, MediaTitles } from '../../lib/media';
+  import type { Filter } from '../../lib/media';
 
-  // Kept while the app is open: the filters, and the titles, so going between the pages and Back doesn't start from nothing.
+  // Kept while the app is open.
   const filters: Record<string, Filter> = {};
-  let last: MediaTitles | null = null;
 </script>
 
 <script lang="ts">
   import { untrack } from 'svelte';
   import { message } from '../../lib/api';
-  import { ago, Cached } from '../../lib/cache.svelte';
+  import { ago } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { keep, sorted, sorts } from '../../lib/media';
+  import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -23,12 +23,11 @@
   let { kind }: { kind: 'movie' | 'show' } = $props(); // the page is built again for each
   const noun = $derived(kind === 'movie' ? 'movies' : 'shows');
 
-  let data = $state.raw<MediaTitles | null>(last);
+  const data = $derived(titles.data);
   let error = $state('');
-  const load = new Cached<MediaTitles>(() => '/api/media/titles', (d) => (data = last = d));
   const failed = (e: unknown) => (data ? toast(message(e), false) : (error = message(e)));
   $effect(() => {
-    load.load().catch(failed);
+    titles.read.load().catch(failed);
   });
 
   const saved = untrack(() => filters[kind]);
@@ -48,7 +47,7 @@
   let items = $state<HTMLElement>();
 </script>
 
-<MediaHeader {data}>
+<MediaHeader>
   <div class="page-head">
     <!-- beside the heading, which is also the browser tab's title -->
     <div class="title"><h1>{kind === 'movie' ? 'Movies' : 'Shows'}</h1>{#if data}<span class="muted">{shown.length}</span>{/if}</div>
@@ -65,7 +64,7 @@
         </select>
         <label class="check small"><input type="checkbox" bind:checked={unwatched} /> Unwatched</label>
       {/if}
-      <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={load.reloading} onclick={() => load.load(true).catch(failed)} />
+      <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={titles.read.reloading} onclick={() => titles.read.load(true).catch(failed)} />
     </div>
   </div>
   {#each data?.unreachable ?? [] as u (u.name)}

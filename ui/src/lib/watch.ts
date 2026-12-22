@@ -57,6 +57,9 @@ export async function whyNot(url: string): Promise<{ status: number; error: stri
 /** WATCH-06/08: how far an episode or movie is; position 0 when watched to the end. */
 export interface Progress { item_id: number; position: number; duration: number; watched: boolean }
 
+/** WATCH-07: where the player will carry on, as the server decides it (WatchPlan.StartAt); 0: from the start. */
+export const resumeAt = (p: Progress | undefined) => (p && p.position > 30 && p.position < p.duration ? p.position - 5 : 0);
+
 let saving: Promise<void> = Promise.resolve();
 
 /** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. */

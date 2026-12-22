@@ -15,6 +15,9 @@ export function sorted(titles: MediaTitle[], sort: string): MediaTitle[] {
   return [...titles].sort((a, b) => (value ? value(b) - value(a) : 0) || byTitle(a.title, b.title));
 }
 
+/** "47 min", "2 h 10 min"; null when the length isn't known. */
+export const lasts = (minutes: number) => (minutes > 0 ? [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' ') : null);
+
 export interface Filter { genre: string; unwatched: boolean }
 export const keep = (t: MediaTitle, f: Filter) => (!f.genre || t.genres.includes(f.genre)) && (!f.unwatched || !t.watched);
 

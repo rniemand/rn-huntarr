@@ -240,6 +240,14 @@ Add decisions and deviations here as the steps are built.
 - Still not checked: the new fields against a real Sonarr and Radarr. The recorded answers don't have them; a missing one only leaves its
   sort or filter without that title's value.
 
+**M2**
+- `PUT /api/media/{instance}/watched` takes `movie_id` for now; the show's fields come with M3. Not watched removes the row, so the title
+  is as if never opened.
+- The page reads the library's own movie call, which now also gives genres and score.
+- "Resume from" shows where the player really carries on: 5 s before the saved place, and not within the first 30 s (WATCH-07).
+- The poster is left out on a phone for a movie as well as a show, so that the buttons fit on the first screen.
+- The artwork block ends in a straight edge in the light theme; in the dark one it fades into the page.
+
 ## 8. Steps
 
 One at a time, in order. Each ends with something you can open and try, all tests passing and a commit on `feature/my-media`.
@@ -247,7 +255,7 @@ One at a time, in order. Each ends with something you can open and try, all test
 | Step | Delivers | Requirements | Status |
 |------|----------|--------------|--------|
 | M1 | **Look around:** the side panel entry, header, and Movies and Shows as poster grids with sort, filters, A–Z and search. Titles open the existing library pages until M2 and M3. | MEDIA-01–04, 09, 10, 18 | done |
-| M2 | **Movie page:** artwork head, Play, Resume, Play from the start, Watched | MEDIA-11, 13 (movies) | todo |
+| M2 | **Movie page:** artwork head, Play, Resume, Play from the start, Watched | MEDIA-11, 13 (movies) | done |
 | M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | todo |
 | M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | todo |
 | M5 | **My List,** and removing from Continue watching (the database change) | MEDIA-14, 06 | todo |

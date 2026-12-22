@@ -27,6 +27,7 @@
     Profilarr: () => import('./pages/Profilarr.svelte'),
     Prowlarr: () => import('./pages/Prowlarr.svelte'),
     MySongs: () => import('./pages/MySongs.svelte'),
+    MediaMovie: () => import('./pages/media/MediaMovie.svelte'),
     MediaGrid: () => import('./pages/media/MediaGrid.svelte'),
     Encoder: () => import('./pages/Encoder.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
@@ -105,6 +106,7 @@
   };
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
+  const mediaMatch = $derived(route.path.match(/^\/media\/movie\/([0-9a-f-]{36})\/(\d+)$/)); // MEDIA-11
   const watchMatch = $derived(route.path.match(/^\/watch\/(sonarr|radarr)\/([0-9a-f-]{36})\/(\d+)$/)); // WATCH-01
   const libraryMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})(?:\/(\d+))?(?:\/(\d+))?$/)); // LIB-02, LIB-04, LIB-06
 </script>
@@ -173,6 +175,8 @@
       {@render page(lazy.MediaGrid, { kind: 'movie' })}
     {:else if route.path === '/media/shows'}
       {@render page(lazy.MediaGrid, { kind: 'show' })}
+    {:else if mediaMatch}
+      {#key route.path}{@render page(lazy.MediaMovie, { id: mediaMatch[1], movieId: mediaMatch[2] })}{/key}
     {:else if route.path === '/encoder'}
       {@render page(lazy.Encoder)}
     {:else if route.path === '/performance'}

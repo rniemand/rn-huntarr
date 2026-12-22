@@ -148,6 +148,37 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.NotNull(Assert.Single(all["unreachable"]!.AsArray())!["age"]);
     }
 
+    private Task<HttpResponseMessage> Mark(Guid instance, object body) => _http.PutAsync($"/api/media/{instance}/watched", JsonContent.Create(body));
+
+    [Fact]
+    public async Task Marks_a_movie_watched_and_not_watched()
+    {
+        var radarr = await Create("radarr", "movies");
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        async Task<JsonArray> Rows() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{radarr}/watch"))!.AsArray();
+
+        foreach (var movie in new[] { 1, 3, 3 }) // one begun, one without a row, and again
+            Assert.Equal(HttpStatusCode.NoContent, (await Mark(radarr, new { movie_id = movie, watched = true })).StatusCode);
+        var rows = await Rows();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal((true, 0), ((bool)r!["watched"]!, (double)r["position"]!)));
+        Assert.True((bool)One(await Titles(), "Dune")["watched"]!);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Mark(radarr, new { movie_id = 1, watched = false })).StatusCode);
+        Assert.Equal(3, (int)Assert.Single(await Rows())!["item_id"]!);
+    }
+
+    [Fact]
+    public async Task Marking_needs_a_movie_and_a_radarr()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { movie_id = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(sonarr, new { movie_id = 1, watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(Guid.NewGuid(), new { movie_id = 1, watched = true })).StatusCode);
+    }
+
     [Fact]
     public async Task Needs_a_sign_in()
     {
