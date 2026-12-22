@@ -45,8 +45,9 @@ public sealed class WatchSessions : IDisposable
         public readonly double[]? Cuts = cuts;
         public int Count => Cuts?.Length ?? WatchPlan.Segments(Probe.Duration);
         // repackaging is quick to start again, and a film's own picture can be big
-        public int MaxAhead => Cuts is null ? WatchPlan.MaxAhead : 12;
-        public int MinAhead => Cuts is null ? WatchPlan.MinAhead : 5;
+        public int MaxAhead => Cuts is null ? WatchPlan.MaxAhead : Big ? 6 : 12;
+        public int MinAhead => Cuts is null ? WatchPlan.MinAhead : Big ? 3 : 5;
+        private bool Big => Probe.Video is { Width: > 1920 }; // WATCH-26: 40 MB and more a segment
         public int KeepBehind => Cuts is null ? WatchPlan.KeepBehind : 4;
         public readonly Func<List<WatchSubtitle>>? Look = look;
         public volatile IReadOnlyList<WatchSubtitle> Subtitles = subtitles; // replaced whole, under Gate

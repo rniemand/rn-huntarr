@@ -180,16 +180,25 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.True(WatchPlan.KeepsPicture("/a.MKV", Of(fine), ["h264"], false));
         Assert.False(WatchPlan.KeepsPicture("/a.ts", Of(fine), ["h264"], true));
         Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(fine), ["vp9"], true));
-        foreach (var other in new[] { fine with { Codec = "hevc" }, fine with { PixelFormat = "yuv420p10le" }, fine with { FieldOrder = "tt" }, fine with { PixelShape = "16:15" }, fine with { Width = 3840 } })
+        foreach (var other in new[] { fine with { Codec = "hevc" }, fine with { PixelFormat = "yuv420p10le" }, fine with { FieldOrder = "tt" }, fine with { PixelShape = "16:15" }, fine with { Width = 7680 } })
             Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(other), ["h264", "hevc"], false));
 
         // WATCH-23
         var hevc = fine with { Codec = "hevc", PixelFormat = "yuv420p10le" };
         Assert.True(WatchPlan.KeepsPicture("/a.mkv", Of(hevc), [], true));
         Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(hevc), ["h264", "hevc"], false)); // only from a file
-        foreach (var other in new[] { hevc with { PixelFormat = "yuv444p10le" }, hevc with { Transfer = "smpte2084" }, hevc with { DolbyVision = true }, hevc with { Width = 3840, Height = 2160 } })
+        foreach (var other in new[] { hevc with { PixelFormat = "yuv444p10le" }, hevc with { Transfer = "smpte2084" }, hevc with { DolbyVision = true }, hevc with { Width = 7680, Height = 4320 } })
             Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(other), ["hevc"], true));
         Assert.Contains("-bsf:v hevc_mp4toannexb,", string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hevc), 0, "/tmp/x", [0])));
+
+        // WATCH-26
+        Assert.True(WatchPlan.KeepsPicture("/a.mkv", Of(fine with { Width = 3840, Height = 2160 }), ["h264"], false));
+        var hdr = hevc with { Width = 3840, Height = 2160, Transfer = "smpte2084" };
+        Assert.True(WatchPlan.KeepsPicture("/a.mkv", Of(hdr), [], true, hdr: true));
+        Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(hdr), [], true, hdr: false)); // a screen without it
+        Assert.False(WatchPlan.KeepsPicture("/a.mkv", Of(hdr with { DolbyVision = true }), [], true, hdr: true));
+        Assert.Contains("colour_primaries=9:transfer_characteristics=16:", string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hdr), 0, "/tmp/x", [0])));
+        Assert.DoesNotContain("hevc_metadata", string.Join(' ', WatchPlan.KeepArguments("/a.mkv", Of(hevc), 0, "/tmp/x", [0])));
 
         Assert.Equal([0, 5, 9, 20], WatchPlan.Cuts([0, 5, 6, 9, 20, 29.5], Of(fine))!); // not 1 s after another, nor just before the end
         Assert.Equal([0, 5], WatchPlan.Cuts([0.5, 5.5], Of(fine, 20) with { Start = 0.5 })!);

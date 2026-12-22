@@ -36,8 +36,11 @@ const hevcSegments = () => {
   return !!source?.isTypeSupported(VIDEO.hevc);
 };
 
+// WATCH-26: this screen shows HDR; another browser window may be on one that doesn't
+const hdr = () => matchMedia('(dynamic-range: high)').matches || matchMedia('(video-dynamic-range: high)').matches;
+
 export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null) =>
-  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), convert, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
+  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), hdr: hdr(), convert, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
 
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
 export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }

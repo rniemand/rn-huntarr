@@ -8,10 +8,10 @@
   import type { AudioTrack, Subtitle } from '../lib/watch';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, smaller, onsmaller, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
-    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; late: number; onlate: (seconds: number) => void } = $props();
+    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; smaller: boolean | null; onsmaller: (on: boolean) => void; late: number; onlate: (seconds: number) => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -114,8 +114,8 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  let menu = $state<'' | 'subtitles' | 'audio' | 'speed'>(''); // WATCH-15, WATCH-21, WATCH-24
-  const open = (which: 'subtitles' | 'audio' | 'speed', any: boolean) => (menu = menu === which || !any ? '' : which);
+  let menu = $state<'' | 'subtitles' | 'audio' | 'quality' | 'speed'>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
+  const open = (which: 'subtitles' | 'audio' | 'quality' | 'speed', any: boolean) => (menu = menu === which || !any ? '' : which);
   let controls = $state<HTMLElement>();
   let away = $state(false); // nobody did anything for a while
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -287,6 +287,20 @@
             </div>
           {/if}
         </div>
+        {#if smaller !== null}<!-- WATCH-27 -->
+          <div class="pick">
+            <IconButton icon={icons.quality} label="Quality" onclick={() => open('quality', true)} />
+            {#if menu === 'quality'}
+              <div class="menu" role="group" aria-label="Quality">
+                {#each [false, true] as less (less)}
+                  <button type="button" aria-pressed={less === smaller} onclick={() => { if (less !== smaller) onsmaller(less); menu = ''; }} {@attach (b) => { if (untrack(() => less === smaller)) b.focus(); }}>
+                    {less ? 'Up to 1080p' : 'Original'}<span class="muted">{less ? 'Converted by the server, for a slow connection' : 'The file’s own picture'}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
         <div class="pick">
           <IconButton icon={icons.speed} label={speed === 1 ? 'Speed' : `Speed: ${speed}×`} onclick={() => open('speed', true)} />
           {#if menu === 'speed'}
@@ -360,7 +374,7 @@
   .volume input::-webkit-slider-thumb { margin-top: -5px; }
   input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
-  @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to twelve, in two rows */
+  @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to thirteen, in two rows */
     .time { order: -1; flex: 1 0 100%; }
     .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } } /* a line of its own: there is no room beside the buttons */
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */

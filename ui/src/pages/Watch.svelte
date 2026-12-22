@@ -14,10 +14,11 @@
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0 }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0 }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
+  let smaller = $state(false); // WATCH-27: converted because it was asked for, until the player closes
   let place = 0; // seconds; where a new stream carries on
   let saved: number | null = null; // WATCH-06: the place the server has; null before the first stream
   let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
@@ -97,6 +98,12 @@
     void open();
   }
 
+  /** WATCH-27: the picture as it is, or converted to at most 1080p, from the same place. */
+  function lighter(on: boolean) {
+    smaller = on;
+    void open();
+  }
+
   /** WATCH-18: the text of the chosen subtitle: it can take a while, and playing doesn't wait for it. */
   const text = $derived(stream && subtitle && !burned && stream.subtitles.some((t) => t.key === subtitle) ? `/api/watch/${stream.session}/subtitles/${subtitle}` : null);
   $effect(() => { subtitleState = text ? 'Loading…' : ''; });
@@ -133,7 +140,7 @@
     drop();
     error = '';
     try {
-      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio), import('hls.js')]);
+      const [started, lib] = await Promise.all([startStream(id, playing, convert || smaller, burned, audio), import('hls.js')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
@@ -260,6 +267,7 @@
       next={shown.next && named(shown.next)} onnext={goNext} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
+      smaller={smaller || (shown.mode && shown.mode !== 'converted') ? smaller : null} onsmaller={lighter}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
   {/if}
   {#if left !== null && !error}

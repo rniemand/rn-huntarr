@@ -36,6 +36,7 @@ export { default as pickSongs } from 'bootstrap-icons/icons/funnel.svg?url'; // 
 export { default as like } from 'bootstrap-icons/icons/heart.svg?url';
 export { default as liked } from 'bootstrap-icons/icons/heart-fill.svg?url';
 export { default as dislike } from 'bootstrap-icons/icons/hand-thumbs-down.svg?url';
+export { default as quality } from 'bootstrap-icons/icons/badge-hd.svg?url';
 export { default as popOut } from 'bootstrap-icons/icons/pip.svg?url';
 export { default as playlist } from 'bootstrap-icons/icons/bookmark-heart.svg?url';
 export { default as savedQueues } from 'bootstrap-icons/icons/collection.svg?url';

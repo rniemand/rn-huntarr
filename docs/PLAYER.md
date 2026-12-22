@@ -18,7 +18,7 @@ Watch a downloaded Sonarr episode or Radarr movie in the browser, on a computer 
 | Left out | Why, or what to do instead |
 |----------|----------------------------|
 | Repackaging H.264 MKVs without re-encoding the picture | The best first follow-up: far less CPU. It needs each file's keyframe times, which means reading the whole file or parsing the MKV index. It came later (WATCH-22). |
-| Choosing the audio track or the quality | v1 plays the default audio track in stereo, at up to 1080p. The audio track came later (WATCH-21). |
+| Choosing the audio track or the quality | v1 plays the default audio track in stereo, at up to 1080p. The audio track came later (WATCH-21), and so did 4K, HDR and a quality menu (WATCH-26, 27). |
 | "Continue watching" on Home, a watchlist, marking things watched by hand | v1 carries on from the show and movie pages. |
 | Preview pictures while scrubbing, skip intro, casting | Not asked for. |
 | Styled subtitles (ASS colours, positions, karaoke) | Shown as plain text. |
@@ -231,6 +231,14 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
   - Android: full screen, and staying in it when the next episode starts. The same on a computer, with a double click too: Chrome without
     a window refuses full screen for every page.
   - Firefox and Safari; a real film from a network share; an Intel GPU.
+
+### 4K and HDR (WATCH-26, 27), as built
+
+- **Checked in Chrome** with made clips: 4K H.264 at 30 Mbit/s and 4K HDR HEVC at 76 Mbit/s, with seeking both ways: no dropped frames. The
+  browser holds about 16 s of the second one, all it has room for; hls.js sees to that by itself. The server's temporary folder held 590 MB of it.
+- **HDR is asked of the screen** (`dynamic-range: high`) when a stream starts. Moving the window to another screen changes nothing until then.
+- **Files played directly** (MP4, WebM) go to the browser as they are, HDR or not, as before.
+- **Not checked:** an HDR screen (the check pretended to have one), real films, and Firefox and Safari.
 
 Add decisions and deviations here.
 
