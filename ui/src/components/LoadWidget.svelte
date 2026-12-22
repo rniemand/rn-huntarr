@@ -11,6 +11,9 @@
 
   const s = $derived(load.samples.at(-1));
   const mem = $derived(s?.memory_total ? (100 * s.memory_used!) / s.memory_total : null);
+  // ENC-27: the average of the files encoding now
+  const known = $derived(load.encodes.filter((p) => p !== null));
+  const encoded = $derived(known.length ? (100 * known.reduce((a, b) => a + b, 0)) / known.length : null);
   const rows = $derived(s ? [
     ...(s.cpu != null ? [['CPU', pct(s.cpu), s.cpu]] : []),
     ...(mem != null ? [['RAM', `${bytes(s.memory_used!)} / ${bytes(s.memory_total!)}`, mem]] : []),
@@ -26,6 +29,10 @@
   {:else}
     <span class="row muted">Measuring…</span>
   {/each}
+  {#if load.encodes.length}
+    <span class="row"><span>Encoding</span><span class="value">{load.encodes.length > 1 ? `${load.encodes.length} files · ` : ''}{pct(encoded)}</span></span>
+    <span class="bar"><span style:width="{encoded ?? 0}%" style:background="var(--good)"></span></span>
+  {/if}
 </a>
 
 <style>
@@ -33,6 +40,6 @@
   .load.active { border-color: var(--accent); }
   .row { display: flex; justify-content: space-between; gap: 0.5rem; text-transform: uppercase; color: var(--text); }
   .value { font-variant-numeric: tabular-nums; color: var(--muted); text-transform: none; }
-  .bar { height: 2px; background: var(--border); border-radius: 1px; overflow: hidden; margin-bottom: 0.1rem; }
+  .bar { height: 3px; border: none; background: var(--border); border-radius: 1px; overflow: hidden; margin-bottom: 0.1rem; }
   .bar span { display: block; height: 100%; transition: width 0.4s ease; }
 </style>

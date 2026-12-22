@@ -30,6 +30,6 @@ public static class SystemEndpoints
                 database.Engine); // DB-12
         });
 
-        app.MapGet("/api/system/load", (SystemLoad load) => load.Read()); // SYS-01
+        app.MapGet("/api/system/load", (SystemLoad load, Transcode.Encoder encoder) => load.Read() with { Encodes = encoder.Running }); // SYS-01, ENC-27
     }
 }

@@ -300,6 +300,8 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         q = await Until(q => q["running"]!.GetValue<int>() == 1 && q["progress"] is not null);
         Assert.Equal("Show - S02E01.mkv", Files(q, "active")[0]);
         Assert.Equal(0.5, q["progress"]!.GetValue<double>());
+        var load = JsonNode.Parse(await _http.GetStringAsync("/api/system/load"))!; // ENC-27
+        Assert.Equal(0.5, Assert.Single(load["encodes"]!.AsArray())!.GetValue<double>());
         Assert.Equal(0.5, q["active"]![0]!["progress"]!.GetValue<double>());
 
         // VENC-10: albums encode beside it, not after it.

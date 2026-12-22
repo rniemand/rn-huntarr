@@ -8,10 +8,12 @@ export interface LoadSample {
   encoder_cpu: number; encoder_memory: number; encoder_processes: number;
 }
 
-export const load = $state<{ cores: number; samples: LoadSample[] }>({ cores: 0, samples: [] });
+/** `encodes` (ENC-27): how far each file encoding now is, 0–1; null while that isn't known. */
+interface Load { cores: number; samples: LoadSample[]; encodes: (number | null)[] }
+export const load = $state<Load>({ cores: 0, samples: [], encodes: [] });
 
 export async function loadLoad() {
-  Object.assign(load, await get<{ cores: number; samples: LoadSample[] }>('/api/system/load'));
+  Object.assign(load, await get<Load>('/api/system/load'));
 }
 
 export const pct = (n: number | null | undefined) => (n == null ? '—' : `${Math.round(n)}%`);

@@ -177,6 +177,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         public bool Finish() { lock (Gate) { var hold = _hold; (_current, _jobId, _hold, _progress, _first) = (null, 0, false, null, null); return hold; } }
         public void Cancel() { lock (Gate) _current?.Cancel(); }
         public bool HoldIf(long jobId) { lock (Gate) { if (_jobId != jobId || _current is null) return false; _hold = true; _current.Cancel(); return true; } }
+        public bool Busy { get { lock (Gate) return _current is not null; } }
         public double? Progress
         {
             get { lock (Gate) return _progress; }
@@ -202,6 +203,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
 
     /// <summary>ENC-10: how far a file encoding now is, 0–1 (the audio one first); null when nothing is encoding or its length is unknown.</summary>
     public double? Progress => Lanes.Select(l => l.Progress).FirstOrDefault(p => p is not null);
+
+    /// <summary>ENC-27: how far each file encoding now is, 0–1; null for one whose length is unknown.</summary>
+    public List<double?> Running => [.. Lanes.Where(l => l.Busy).Select(l => l.Progress)];
 
     /// <summary>ENC-10 / VENC-10: how far this file is, when it's encoding now.</summary>
     public double? ProgressOf(long jobId) => Lanes.Select(l => l.ProgressOf(jobId)).FirstOrDefault(p => p is not null);

@@ -12,7 +12,8 @@ public sealed record LoadSample(
     double AppCpu, long AppMemory,
     double EncoderCpu, long EncoderMemory, int EncoderProcesses);
 
-public sealed record LoadInfo(int Cores, IReadOnlyList<LoadSample> Samples);
+/// <param name="Encodes">ENC-27: how far each file encoding now is, 0–1; null while that isn't known.</param>
+public sealed record LoadInfo(int Cores, IReadOnlyList<LoadSample> Samples, IReadOnlyList<double?>? Encodes = null);
 
 /// <summary>SYS-01: samples once a second, but only while someone asked in the last 15 s (OPS-04: idle stays idle).</summary>
 public sealed class SystemLoad(TimeProvider clock) : BackgroundService
