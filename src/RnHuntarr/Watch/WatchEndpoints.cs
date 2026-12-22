@@ -19,9 +19,9 @@ public static class WatchEndpoints
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
     }
-    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27).</summary>
+    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Intros: to skip (WATCH-29).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<Intro> Intros);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -105,7 +105,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video)));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Intros(original)));
                 }
                 catch (Win32Exception)
                 {

@@ -92,7 +92,7 @@ public class Ffmpeg(IConfiguration config)
     public virtual async Task<Watch.MediaProbe> Probe(string path, CancellationToken ct)
     {
         var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-show_entries",
-            "format=duration,start_time:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height,sample_aspect_ratio:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_bl_signal_compatibility_id", "-of", "json", $"file:{path}"], ct);
+            "format=duration,start_time:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height,sample_aspect_ratio:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_bl_signal_compatibility_id:chapter=start_time,end_time:chapter_tags=title", "-of", "json", $"file:{path}"], ct);
         return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
@@ -103,13 +103,18 @@ public class Ffmpeg(IConfiguration config)
         static bool Flag(System.Text.Json.JsonElement e, string name) => e.TryGetProperty("disposition", out var d) && Text(d, name) == "1";
         static string? Tag(System.Text.Json.JsonElement e, string name) => e.TryGetProperty("tags", out var t) ? Text(t, name) : null;
         static int Size(System.Text.Json.JsonElement e, string name) => int.TryParse(Text(e, name), out var n) ? n : 0;
-        double Seconds(string name) => root.TryGetProperty("format", out var f) && double.TryParse(Text(f, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : 0;
+        static double Number(System.Text.Json.JsonElement e, string name) => double.TryParse(Text(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : 0;
+        double Seconds(string name) => root.TryGetProperty("format", out var f) ? Number(f, name) : 0;
         return new(Seconds("duration"), root.TryGetProperty("streams", out var streams) ? [.. streams.EnumerateArray().Select(e => new Watch.MediaStream(
             e.GetProperty("index").GetInt32(), Text(e, "codec_type") ?? "", Text(e, "codec_name") ?? "", Text(e, "pix_fmt"), Text(e, "color_transfer"), Text(e, "field_order"),
             Flag(e, "default"), Flag(e, "attached_pic"), Size(e, "width"), Size(e, "height"), Tag(e, "language"), Tag(e, "title"),
             Flag(e, "forced"), Flag(e, "hearing_impaired"), Text(e, "sample_aspect_ratio"),
             e.TryGetProperty("side_data_list", out var side) ? side.EnumerateArray().Where(d => Text(d, "side_data_type")?.StartsWith("DOVI", StringComparison.Ordinal) == true)
-                .Select(d => (int?)Size(d, "dv_bl_signal_compatibility_id")).FirstOrDefault() : null))] : []) { Start = Seconds("start_time") };
+                .Select(d => (int?)Size(d, "dv_bl_signal_compatibility_id")).FirstOrDefault() : null))] : [])
+        {
+            Start = Seconds("start_time"),
+            Chapters = root.TryGetProperty("chapters", out var chapters) ? [.. chapters.EnumerateArray().Select(c => new Watch.MediaChapter(Number(c, "start_time"), Number(c, "end_time"), Tag(c, "title")))] : [],
+        };
     }
 
     /// <summary>WATCH-15: a text subtitle as WebVTT. Reads the whole file when it's a video.</summary>

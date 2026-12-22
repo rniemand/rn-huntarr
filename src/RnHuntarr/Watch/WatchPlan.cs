@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
@@ -11,6 +12,12 @@ public sealed record MediaStream(int Index, string Type, string Codec, string? P
     bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false,
     string? PixelShape = null, int? DolbyVision = null);
 
+/// <summary>A chapter, in seconds by the file's own clock.</summary>
+public sealed record MediaChapter(double Start, double End, string? Title);
+
+/// <summary>WATCH-29: from and to where an intro plays, in seconds.</summary>
+public sealed record Intro(double From, double To);
+
 /// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
 public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
 {
@@ -18,6 +25,7 @@ public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
     public MediaStream? Video => Streams.FirstOrDefault(s => s.Type == "video" && !s.Picture);
     /// <summary>The time the file's own clock starts at; ffmpeg counts from there.</summary>
     public double Start { get; init; }
+    public List<MediaChapter> Chapters { get; init; } = [];
     /// <summary>WATCH-21: the sound track chosen; null: the default one.</summary>
     public int? Track { get; init; }
     public MediaStream? Audio => Streams.FirstOrDefault(s => s.Type == "audio" && s.Index == Track) ?? DefaultAudio;
@@ -26,7 +34,7 @@ public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
 }
 
 /// <summary>WATCH-02/10/11: how a file is played: as it is, or converted by ffmpeg to HLS segments. No state, no files.</summary>
-public static class WatchPlan
+public static partial class WatchPlan
 {
     public const int SegmentSeconds = 4;
     /// <summary>WATCH-11: ffmpeg stops this many segments ahead of the last one asked for (2 min), and goes on when this few are left (30 s).</summary>
@@ -40,6 +48,12 @@ public static class WatchPlan
 
     /// <summary>WATCH-07: where to carry on from a saved place: a little before it, or the start when it's hardly begun (or past the end of a new file).</summary>
     public static double StartAt(double saved, double duration) => saved > 30 && saved < duration ? saved - 5 : 0;
+
+    /// <summary>WATCH-29: the chapters named as an intro; a file of several episodes has more than one. A longer one is likely a scene of the film.</summary>
+    public static List<Intro> Intros(MediaProbe probe) => [.. probe.Chapters
+        .Where(c => c.End - c.Start is >= 5 and <= 180 && IntroTitle().IsMatch(c.Title?.Trim() ?? "")).Select(c => new Intro(Math.Max(0, c.Start - probe.Start), c.End - probe.Start))];
+    [GeneratedRegex(@"^(intro( start)?|op(ening)?( ?\d+)?|(opening|main|title) (credits|titles?|theme|song|sequence)|theme( song)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex IntroTitle();
 
     /// <summary>WATCH-09: the next episode with a file, after the last one in this one's file. Specials follow only specials.</summary>
     public static SonarrEpisode? Next(IEnumerable<SonarrEpisode> show, SonarrEpisode episode)

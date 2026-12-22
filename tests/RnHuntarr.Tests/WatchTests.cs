@@ -277,6 +277,17 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.DoesNotContain("-canvas_size", text);
     }
 
+    [Fact] // WATCH-29
+    public void Finds_the_intro_among_the_chapters()
+    {
+        List<Intro> Of(string? title, double from = 60, double to = 150, double start = 0) => WatchPlan.Intros(new(1400, []) { Start = start, Chapters = [new(0, from, "Part A"), new(from, to, title), new(to, 1400, "Part B")] });
+        Assert.All(["Intro", " INTRO ", "OP", "Opening", "Opening 2", "Opening Credits", "Main Title", "Title Sequence", "Theme Song", "Intro Start"], t => Assert.Equal([new(60, 150)], Of(t)));
+        Assert.All([null, "", "Introducing Bob", "Opening Night", "Intro End", "Operation", "Chapter 02", "Ending"], t => Assert.Empty(Of(t)));
+        Assert.Empty(Of("Opening", to: 300)); // a scene
+        Assert.Empty(Of("Intro", to: 62));
+        Assert.Equal([new(59, 149)], Of("Intro", start: 1)); // the player counts from the start
+    }
+
     [Fact] // WATCH-27
     public void Converts_to_the_size_chosen()
     {
@@ -337,9 +348,11 @@ public sealed class WatchTests : IAsyncLifetime
             {"streams": [{"index": 0, "codec_name": "hevc", "codec_type": "video", "pix_fmt": "yuv420p10le", "field_order": "progressive", "color_transfer": "smpte2084",
               "disposition": {"default": 1, "attached_pic": 0}}, {"index": 1, "codec_name": "ac3", "codec_type": "audio", "disposition": {"default": 0, "attached_pic": 0}},
               {"index": 2, "codec_name": "subrip", "codec_type": "subtitle", "disposition": {"forced": 1, "hearing_impaired": 1}, "tags": {"language": "eng", "title": "x"}}],
+             "chapters": [{"start_time": "1.500000", "end_time": "31.000000", "tags": {"title": "Intro"}}, {"start_time": "31.000000", "end_time": "61.500000"}],
              "format": {"duration": "61.5"}}
             """);
         Assert.Equal(61.5, probe.Duration);
+        Assert.Equal([new(1.5, 31, "Intro"), new(31, 61.5, null)], probe.Chapters);
         Assert.Equal(new MediaStream(0, "video", "hevc", "yuv420p10le", "smpte2084", "progressive", true), probe.Video);
         Assert.Equal(1, probe.Audio!.Index);
         Assert.Equal(new MediaStream(2, "subtitle", "subrip", Language: "eng", Title: "x", Forced: true, Sdh: true), probe.Streams[2]);
