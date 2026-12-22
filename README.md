@@ -71,7 +71,7 @@ To [re-encode tracks](#encoding), mount it read-write instead.
 
 | Sign-in mode | Use it when |
 |---|---|
-| **Login** (recommended) | Everyone signs in. |
+| **Login** (recommended) | Everyone signs in. Needed for [more than one account](#accounts-for-other-people). |
 | **Local bypass** | No sign-in from your home network; anyone else signs in. |
 | **No login** | RnHuntarr sits behind a reverse proxy that does its own sign-in (Authelia, Authentik, …). |
 
@@ -173,6 +173,7 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 
 - A Plex-style place to pick something and play it: what you were watching, what's new, and all your downloaded movies and
   shows as posters, with search, sorting and filters.
+- **Music:** every artist with something downloaded, with their albums and songs to play or download.
 - A page for each movie and show, with seasons and a picture from each episode's own file.
 - Keep a **My List** for later, and mark a movie, episode, season or whole show as watched.
 
@@ -205,7 +206,9 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   hold all but errors until they end. "Downloaded" and "imported" messages are left to the apps' own
   Settings → Connect.
 - **Profilarr:** shows which quality profiles are synced to which app, and when.
-- **Secure by default:** one local account with optional two-factor sign-in. API keys are stored but never sent back
+- **Accounts for others:** give family or friends a sign-in of their own that can play and download your music, shows and
+  movies, and nothing else. See [Accounts for other people](#accounts-for-other-people).
+- **Secure by default:** everyone signs in, with optional two-factor. API keys are stored but never sent back
   to the browser.
 
 | History | On a phone |
@@ -419,6 +422,24 @@ sleeping disk. The pictures are kept in the config folder, some 30 KB each.
 
 Blu-ray and DVD subtitles inside a file are pictures: choosing one converts the video to draw them in.
 
+### Accounts for other people
+
+With the **Login** sign-in mode, an admin adds people under **Configuration → Users**. Give each a name, a role and a first
+password, which they must change when they first sign in.
+
+| Role | Can |
+|---|---|
+| **User** | Play and download everything in My Media, fetch a missing subtitle while watching, and keep their own likes, playlists, ratings, watch progress and My List. No settings, no apps, no deleting. |
+| **Admin** | Everything, like you. |
+
+- **Everyone sees the whole library.** There is no limit by age rating or library.
+- **A lost password or phone:** an admin resets the password or turns off two-factor on the Users page. For the first account,
+  start the container once with `RESET_AUTH=true`, then take it out again: setup runs again, and all else is kept, other accounts too.
+- **Removing someone** also deletes their likes, playlists and progress.
+- **From outside your home,** put RnHuntarr behind a reverse proxy with HTTPS, and enter the proxy under **Trusted proxy IPs**.
+  Without that, all visitors share one limit of five sign-in attempts a minute.
+- **Shared by everyone:** three conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
+
 ### Refresh intervals
 
 Each app page has a **Refresh** tab that sets how often the UI reloads that app's data while it's on screen.
@@ -441,7 +462,8 @@ applies to everything, one app or one instance. Times use the container's `TZ`.
 docker compose pull && docker compose up -d
 ```
 
-Database changes are applied automatically on start. To back up, copy `./config` while the container is stopped
+Database changes are applied automatically on start, and older versions can't read a newer database: back up first if you may
+want to go back. To back up, copy `./config` while the container is stopped
 (with MariaDB, back up its database too, e.g. with `mariadb-dump`).
 
 ## Running from source

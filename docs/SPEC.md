@@ -50,7 +50,7 @@ It does **not** download anything itself, talk to indexers directly, or manage r
 
 - **Whisparr v2 and Whisparr v3 ("Eros")** — deferred (D-2). Their reference behaviour is kept in §6.3 marked *Deferred* so they can be added later.
 - **Importing an existing newtarr/Huntarr config** — not needed (D-7); fresh config only.
-- Huntarr 7.x+ features: Requestarr, Prowlarr management, Plex OAuth, multi-user/roles, torrent clients and other NZB clients (SABnzbd is in, §21), built-in libraries.
+- Huntarr 7.x+ features: Requestarr, Prowlarr management, Plex OAuth, torrent clients and other NZB clients (SABnzbd is in, §21), built-in libraries.
 - Telemetry, update checks, phone-home, sponsor/community promo panels, the "Cleanuperr" advert page.
 - Windows service install/management (`--install-service` etc.) and PyInstaller bundling — **MAY** be added later.
 - Container timezone switching (disabled upstream: `/api/settings/apply-timezone` returns "disabled").
@@ -409,11 +409,11 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
   - **Local bypass** — no login for clients in 127.0.0.0/8, ::1, 10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10; others must log in. A request that carries `X-Forwarded-For`/`Forwarded` but comes from a proxy **not** in `trusted_proxies` MUST NOT be treated as local (otherwise an untrusted reverse proxy on the LAN makes every internet visitor "local").
   - **No login** — auth disabled; intended behind an SSO reverse proxy. Selecting it MUST show a warning.
   - **Default is Login** (D-9: standalone on LAN).
-- **AUTH-02** First run (no user) → **Setup** wizard: create account (username ≥3 chars, password ≥8 chars, confirm) → choose auth mode (default Login) → optional 2FA → done. The wizard MUST also run when No-login is later switched back to Login with no user.
+- **AUTH-02** First run (no user) → **Setup** wizard: create account (username ≥3 chars, password ≥8 chars, confirm) → choose auth mode (default Login) → optional 2FA → done. The wizard MUST also run when No-login is later switched back to Login with no user. The account made here is the first account, an admin (USERS-01, 02); more are added on the Users page (USERS-12).
 - **AUTH-03** Login: username + password (+ 6-digit TOTP if enabled); response distinguishes "2FA required"; session cookie `HttpOnly`, `SameSite=Lax`, sliding 7-day expiry, 30-day absolute lifetime (SEC-03); logout clears it. Unauthenticated page requests → redirect to `/login`; API → 401 JSON.
-- **AUTH-04** User page: change username (requires password), change password (requires current), enable 2FA (QR code + secret with copy button, verify code to activate), disable 2FA (requires password **and** current code).
-- **AUTH-05** In bypass modes the UI hides the user menu (`GET /api/auth/mode` → `{mode, authenticated}`).
-- **AUTH-06** Recovery: starting the container with env `RESET_AUTH=true` deletes the user (incl. 2FA), sets `auth_mode=login` and reopens the setup wizard; all other settings are kept. Logged as a warning; the env var must be removed afterwards.
+- **AUTH-04** User page: change username (requires password), change password (requires current), enable 2FA (QR code + secret with copy button, verify code to activate), disable 2FA (requires password **and** current code). Each is about the signed-in account only.
+- **AUTH-05** In bypass modes the UI hides the user menu (`GET /api/auth/mode` → `{mode, authenticated, setup_required, username, role, must_change_password, other_accounts}`). They are only for an installation with one account (USERS-06).
+- **AUTH-06** Recovery: starting the container with env `RESET_AUTH=true` deletes the first account (incl. 2FA; its likes, progress and the like stay for the one made next, and other accounts stay: USERS-05), sets `auth_mode=login` and reopens the setup wizard; all other settings are kept. Logged as a warning; the env var must be removed afterwards.
 
 ### 14.1 Security requirements (from upstream audit — must be fixed, not ported)
 
@@ -503,6 +503,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/instances/{id}/upgrades/{item_id}/ignore` | Unmonitor one candidate (UPG-02) | — |
 | `POST /api/instances/{id}/primary` | Make the instance its app's primary (HOME-01) | — |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode` | §14 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
+| `/api/users…`, `/api/media/…` for music; who may call what | `docs/USERS.md` §4 | — |
 | `GET /api/user`, `PUT /api/user/username`, `PUT /api/user/password`, `POST /api/user/2fa/setup`, `POST /api/user/2fa/verify`, `POST /api/user/2fa/disable` | §14 | `/api/user/*` |
 
 ## 17. Web UI — `UI`
@@ -528,7 +529,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-21** (at the user's request) The username at the bottom (login mode, beside Sign out) links to the account page (`/user`) and is highlighted while it is open. So does Account in the Configuration group (UI-58), in login mode only.
 - **UI-22** (at the user's request) Short app-wide messages show as toasts, stacked at the bottom right (on phones above the mini player): a success for 4 seconds, an error (red edge, announced as an alert) for 8, with × to dismiss; at most four at once. Adding songs to a playlist (QUEUE-06), like and rating failures in the player and the song tables, and the player's shortcuts use them instead of a page's note line.
 - **UI-23** (at the user's request) Removals that are easy to regret can be undone from their toast (an Undo button; the toast stays 8 seconds): unliking a song, removing a song from the queue, and removing songs from a playlist.
-- **UI-24** (at the user's request; for more users later) The UI's remembered choices (the `rn-huntarr.*` localStorage keys: page sizes, sorts, tabs, filters, the player's queue and position…) are saved per user in RnHuntarr (`user_prefs`; `GET /api/prefs`, `PUT /api/prefs` with key → value, null removing; keys start `rn-huntarr.`, at most 150 characters, a value at most 2 MB, 50 per save, 300 per user), so they follow the user to any browser. They're loaded before the app starts (and after a sign-in, reloading the page if they differ); changes are sent in batches at most every 15 seconds and when the page closes. A change the server doesn't have yet (it was out of reach, or the change was too big to send while closing) is remembered in the browser: it is tried again, and the next visit sends it instead of taking the server's older value. A value the server refuses doesn't hold up the others. A browser holding another user's prefs drops them; a user with none saved yet takes the browser's. The volume, the sidebar's collapsed apps, the mini player's lyrics and Prowlarr's cached results stay with the device.
+- **UI-24** (at the user's request; for more users later) The UI's remembered choices (the `rn-huntarr.*` localStorage keys: page sizes, sorts, tabs, filters, the player's queue and position…) are saved per user in RnHuntarr (`user_prefs`; `GET /api/prefs`, `PUT /api/prefs` with key → value, null removing; keys start `rn-huntarr.`, at most 150 characters, a value at most 2 MB, 50 per save, 300 per user), so they follow the user to any browser. They're loaded before the app starts (and after a sign-in, reloading the page if they differ); changes are sent in batches at most every 15 seconds and when the page closes. A change the server doesn't have yet (it was out of reach, or the change was too big to send while closing) is remembered in the browser: it is tried again, and the next visit sends it instead of taking the server's older value. A value the server refuses doesn't hold up the others. A browser holding another user's prefs drops them, and Prowlarr's cached results (USERS-24); a user with none saved yet takes the browser's. The volume, the sidebar's collapsed apps, the mini player's lyrics and Prowlarr's cached results stay with the device.
 - **UI-25** (at the user's request) Pages and panels still loading show pulsing placeholder rows instead of a "Loading…" line. Empty lists say what to do next with a link or button: an empty playlist's add songs, no playlists' Make one, no liked songs' Lidarr link, no top rated songs' Liked songs link.
 - **UI-26** (at the user's request) Tab strips put the open tab in the address (`?{strip}={tab}`, the strip named by its prefix, or `tab`), replacing the entry rather than adding one, so a reload or a shared link opens the same tab.
 - **UI-27** (at the user's request, replacing the earlier UI-27 and UI-28) Filters, searches and sorts are not in the address: they came back on every reload or Back and seemed stuck. Those kept in the browser (UI-43, LIB-07, SABnzbd history and others) still are; the rest start empty. Open tabs (UI-26) and Home's app (HOME-08) stay in the address; global search's look-up words (UI-52) are taken out once read.
@@ -561,7 +562,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-55** (at the user's request) Nothing is polled while the browser tab is hidden, except for the download notifications (UI-39); what is overdue is read as soon as the tab is back.
 - **UI-56** (at the user's request) The Sonarr show and season pages and the Radarr movie page open with one card: the poster, title and state, the numbers as tiles (episodes, size, quality), the overview, and under a line every action as a button with its icon and name: Search first and in the accent colour, Monitored filled while on, Open in Sonarr / Radarr, and Delete in red at the far end. On a phone the buttons are two to a row. A season tile's Encode and a movie file's Download, Encode and Delete are named buttons too. In the episode table the icons are grouped: monitor and search, then the file's own; an encoded copy's Download and Delete sit beside its Encoded badge.
 - **UI-57** (at the user's request) On the Sonarr show and Radarr movie pages a description longer than four lines is cut there, with **Show more** / **Show less** under it; a shorter one has no button.
-- **UI-58** (at the user's request) Below Apps and above My Songs, the sidebar has a **Configuration** group with Settings, Logs, Scheduling, History and Account (UI-21). It folds and is remembered as Apps is (UI-16), on its own: folded, the page you're on still shows, and the phone menu always lists them all.
+- **UI-58** (at the user's request) Below Apps and above My Songs, the sidebar has a **Configuration** group with Settings, Logs, Scheduling, History, Users (admins, login mode only, USERS-12) and Account (UI-21). It folds and is remembered as Apps is (UI-16), on its own: folded, the page you're on still shows, and the phone menu always lists them all.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
@@ -695,10 +696,10 @@ SABnzbd only, for now; more (history, speed limit, priorities) may follow.
 - **PLAY-15** (at the user's request) On desktop, where the browser has Document Picture-in-Picture (Chrome, Edge), the player has **Pop out**: a small window that floats above other windows, with the cover, title, artist, like, previous, play/pause, next, dislike, the seek bar, and mute with a volume slider (the player bar's own volume). It shares the player's state, and the music keeps playing in the RnHuntarr tab. The button closes it again; it also closes when the player does. Elsewhere the button is hidden. The mini player's page styles (no scrolling, full height) apply only to the pop-out window's page, never the main window's.
 - **PLAY-03** (at the user's request) The Lidarr artist page has Play all and Queue all (shown when the artist has downloaded tracks): they fetch `GET /api/instances/{id}/artists/{artist_id}/tracks` (Lidarr's `track?artistId=`, only tracks with a file, by album, disc and number, each with `album_id` and `track_file_id`), order them by the page's album list (oldest release first) and replace the queue and play, or add them to its end. The fetch happens on click; Play all shows a spinner meanwhile.
 - **PLAY-04** (at the user's request) The Lidarr library page has Shuffle with a song count (1–200, default 25, remembered in this browser; shown when any artist has downloaded tracks). It adds that many random downloaded tracks from random artists to the end of the queue (an empty queue starts playing) via `GET /api/instances/{id}/shuffle?count=N`: artists with track files are drawn in a shuffled cycle (each once before any twice), then distinct random tracks from each (Lidarr's `track?artistId=` and `album?artistId=`, a few artists at a time), and the result is shuffled. A small library can give fewer than asked.
-- **LIKE-01** (at the user's request; for later features) A heart likes / unlikes a Lidarr track: in the player bar (the current track) and on each downloaded track of an album page. Likes are saved in RnHuntarr (`liked_tracks`: instance, Lidarr track id, which survives a file upgrade, artist and album ids, and a snapshot of the title, artist and album names, with the time liked), so every browser shares them. `GET /api/likes` lists them newest first (hiding deleted instances'), `PUT /api/instances/{id}/likes/{track_id}` (body `title`, `artist`, `album`, `artist_id`, `album_id`; Lidarr instances only, idempotent) likes, `DELETE` unlikes. Queue items carry the track, artist and album ids; ones saved before this have no heart.
+- **LIKE-01** (at the user's request; for later features) A heart likes / unlikes a Lidarr track: in the player bar (the current track) and on each downloaded track of an album page. Likes are saved in RnHuntarr (`liked_tracks`: instance, Lidarr track id, which survives a file upgrade, artist and album ids, and a snapshot of the title, artist and album names, with the time liked), so every browser shares them. They belong to an account (USERS-16). `GET /api/likes` lists them newest first (hiding deleted instances'), `PUT /api/instances/{id}/likes/{track_id}` (body `title`, `artist`, `album`, `artist_id`, `album_id`; Lidarr instances only, idempotent) likes, `DELETE` unlikes. Queue items carry the track, artist and album ids; ones saved before this have no heart.
 - **LIKE-02** (at the user's request) A Liked songs playlist page (`/liked`), opened from the sidebar, the player bar and the Lidarr library page: every liked song, newest first, with artist and album links and the date liked, a play / pause button and a heart (unlike) per song, and Play, Shuffle (random order) and Queue for the whole list. Play on a song plays the list from that song on. `GET /api/likes/tracks` gives each like with its current track file and album cover from Lidarr (`track?trackIds=` and `album?albumIds=`, in batches of 100, per instance); a song with no file, or whose Lidarr didn't answer, is listed as Can't play (track file id 0), and that instance's error is listed above.
-- **QUEUE-01** (at the user's request) Saved queues: named play queues kept in RnHuntarr (`saved_queues`: name, the songs in order as JSON, each a Lidarr instance, track, artist and album id with a snapshot of the names, and when created / updated), so every browser has them. The Saved queues page (`/queues`, from the sidebar, the Lidarr library page and the player's queue window) saves the current queue under a new name (songs from a queue saved in the browser before likes have no track id and are left out, with a note), and lists the saved ones (name, songs, updated) with Play (replaces the queue), Queue (adds to it), Edit, Replace with the current queue (confirmed) and Delete (confirmed). The edit page (`/queues/{id}`) renames the queue, reorders and removes songs, adds the current queue's songs, and plays from a song, all saved with Save changes (Discard reloads; leaving with unsaved changes asks first); it also has Play, Shuffle, Queue and Delete queue. Songs are resolved like Liked songs (LIKE-02): Can't play when there's no file or Lidarr didn't answer. API: `GET /api/saved-queues`, `POST` (`name`, `tracks`), `GET /api/saved-queues/{id}` (resolved `tracks`, `errors`), `PUT` (the whole name and songs), `DELETE`. Names are 1–100 characters and unique (ignoring case); a queue holds at most 2000 songs, each a track of a Lidarr instance.
-- **LIKE-03** (at the user's request) A thumbs down in the player bar dislikes the current song: it leaves the queue and the next song plays (as when a song finishes, PLAY-06). Dislikes are saved like likes (`disliked_tracks`, the same fields, with the time disliked); a track is liked or disliked, never both (disliking unlikes, liking undoes a dislike). Shuffle and continuous play (PLAY-04, PLAY-11) never pick a disliked song, and a saved queue's Shuffle leaves them out. `GET /api/dislikes` lists them newest first (hiding deleted instances'), `PUT /api/instances/{id}/dislikes/{track_id}` (body as a like; Lidarr instances only, idempotent) dislikes, `DELETE` removes the dislike.
+- **QUEUE-01** (at the user's request) Saved queues: named play queues kept in RnHuntarr (`saved_queues`: name, the songs in order as JSON, each a Lidarr instance, track, artist and album id with a snapshot of the names, and when created / updated), so every browser has them. The Saved queues page (`/queues`, from the sidebar, the Lidarr library page and the player's queue window) saves the current queue under a new name (songs from a queue saved in the browser before likes have no track id and are left out, with a note), and lists the saved ones (name, songs, updated) with Play (replaces the queue), Queue (adds to it), Edit, Replace with the current queue (confirmed) and Delete (confirmed). The edit page (`/queues/{id}`) renames the queue, reorders and removes songs, adds the current queue's songs, and plays from a song, all saved with Save changes (Discard reloads; leaving with unsaved changes asks first); it also has Play, Shuffle, Queue and Delete queue. Songs are resolved like Liked songs (LIKE-02): Can't play when there's no file or Lidarr didn't answer. API: `GET /api/saved-queues`, `POST` (`name`, `tracks`), `GET /api/saved-queues/{id}` (resolved `tracks`, `errors`), `PUT` (the whole name and songs), `DELETE`. Playlists belong to an account (USERS-16). Names are 1–100 characters and unique within it (ignoring case); a queue holds at most 2000 songs, each a track of a Lidarr instance.
+- **LIKE-03** (at the user's request) A thumbs down in the player bar dislikes the current song: it leaves the queue and the next song plays (as when a song finishes, PLAY-06). Dislikes are saved like likes, per account (`disliked_tracks`, the same fields, with the time disliked); a track is liked or disliked, never both (disliking unlikes, liking undoes a dislike). Shuffle and continuous play (PLAY-04, PLAY-11) never pick a disliked song, and a saved queue's Shuffle leaves them out. `GET /api/dislikes` lists them newest first (hiding deleted instances'), `PUT /api/instances/{id}/dislikes/{track_id}` (body as a like; Lidarr instances only, idempotent) dislikes, `DELETE` removes the dislike.
 - **LYR-01** (at the user's request) Lyrics per Lidarr track, stored in RnHuntarr (`track_lyrics`: instance, track id, text, removed, updated): LRC when synced, else plain, empty when there are none. `POST /api/instances/{id}/lyrics/{track_id}/lookup` `{title, artist, album, duration, force}` returns `{text, lines: [{time, text}]}` (`time` in seconds, null when unsynced): the stored lyrics, else LRCLIB's (lrclib.net: free, open, no key), which are stored. LRCLIB is asked for the exact track, then, when that has no synced lyrics, for any recording of the same length (±2.5 s); synced beats plain. "None found" is stored too and asked again after 7 days; an LRCLIB error is a 502 and nothing is stored. One request at a time, and none until a 429/503's `Retry-After` has passed. Song titles, artists, albums and lengths are sent to LRCLIB, with RnHuntarr's name, version and GitHub link as the `User-Agent` (LRCLIB requires it).
 - **LYR-02** (at the user's request) The player looks up lyrics when a song loads. With lyrics, all three views show an expander: the pop-out player (whose window grows to fit and shrinks back), the desktop player bar (a pane under it) and the phone card (in place of the cover). Synced lyrics highlight the current line and keep it centred (scrolling by hand pauses that for 4 s); clicking a line seeks to it. Unsynced lyrics are plain text to scroll. Opened, it stays open for the next song that has lyrics; meanwhile the pop-out keeps the song at the top, with the space under it empty. The pop-out remembers in this browser whether its lyrics were open, and opens that way, at the matching height.
 - **LYR-03** (at the user's request) Each track on the Lidarr album page has a lyrics button: a modal to view, add, edit (`PUT /api/instances/{id}/lyrics/{track_id}` `{text}`, 1 to 50,000 characters) or delete (`DELETE`, after confirming) its lyrics. Deleted lyrics stay deleted, so wrong ones don't come back, until *Look up* asks LRCLIB again (`force`). A change reaches the player at once.
@@ -991,8 +992,8 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 
 ### Getting around
 
-- **MEDIA-01** The side panel has **My Media** just below My Songs, on computer and phone, once a Sonarr or Radarr instance exists. It is highlighted on every My Media page.
-- **MEDIA-02** A header on each My Media page has **Home, Movies, Shows, My List** and a search box. The side panel and music player stay. Every page has its own address, which works after a reload; Back returns to the same scroll position.
+- **MEDIA-01** The side panel has **My Media** just below My Songs (for a user above it, USERS-20), on computer and phone, once a Sonarr, Radarr or Lidarr instance is enabled (USERS-25). It is highlighted on every My Media page.
+- **MEDIA-02** A header on each My Media page has **Home, Movies, Shows, Music** (USERS-25)**, My List** and a search box. The side panel and music player stay. Every page has its own address, which works after a reload; Back returns to the same scroll position.
 - **MEDIA-03** It follows the app's light or dark theme. Text over artwork always has a dark shade behind it, so it reads in both.
 - **MEDIA-04** It covers every enabled Sonarr and Radarr instance together, and shows only titles with at least one downloaded file. With more than one instance of an app, its titles carry the instance's name. One that can't be reached doesn't hide the others: its cached titles show, with the usual notice (CACHE-06).
 
@@ -1034,5 +1035,79 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 
 ## 31. User accounts — `USERS` (at the user's request)
 
-Not built yet. Admin and user roles, so others can play your media with an account of their own: requirements USERS-01 to 30 are in
-`docs/USERS.md` until the last slice moves them here.
+Admin and user roles, so others can play your media with an account of their own. Decisions, API, design and notes: `docs/USERS.md`.
+
+### Accounts and roles
+
+- **USERS-01** An account has a role, `admin` or `user`. On upgrade the existing account becomes `admin`; setup (AUTH-02) also makes an admin.
+- **USERS-02** The **first account** (id 1) is always an admin. Nobody can remove it or change its role, and nobody else can reset its password
+  or two-factor: its way back in is `RESET_AUTH`.
+- **USERS-03** User names are unique, whatever their capitals, with the rules of today (3 to 64 characters). An id is never used again.
+- **USERS-04** The role comes from the database on every request, not from the cookie. A changed role, a reset password or a removed account ends
+  that account's sessions at its next request. A download that is already running may finish.
+- **USERS-05** `RESET_AUTH=true` (AUTH-06) removes only the first account and sets Login mode. Setup runs again until a first account exists, and
+  makes it with id 1, so its likes and progress are kept. Other accounts and their sessions stay.
+- **USERS-06** Local bypass and No login work only while there is one account:
+  - adding an account in one of these modes is refused, saying to switch to Login first;
+  - choosing one of these modes while other accounts exist is refused, saying why. Settings and the setup page don't offer them then.
+
+### What a user may do
+
+- **USERS-07** Every endpoint is **admin-only unless it is listed as open to users**, so a new endpoint is closed until someone decides otherwise.
+  Being refused is `403 {error}`, never a redirect to sign in. A test compares all endpoints with the list in `docs/USERS.md` §4.
+- **USERS-08** A user can: browse, search, play and download music, shows and movies; keep likes, dislikes, ratings, playlists, skipped artists
+  and albums, My List and watched marks; fetch a missing subtitle from the player; change their own user name, password and two-factor.
+- **USERS-09** A user can't see or do anything else: no settings, logs, history, instances, queues, encoding, health, system load, API
+  description, monitoring, searching indexers, deleting media or other accounts.
+- **USERS-10** Lyrics are shared by everyone. A user sees them, and playing a song looks up missing ones as today. Editing, removing and
+  replacing them is for admins.
+- **USERS-11** What a user's browser receives holds no addresses of Sonarr, Radarr or Lidarr, and no folders on the server, also not in error
+  messages. Admins keep the full messages. When three videos are being converted already, everyone is asked to try again in a few minutes,
+  not to "close one".
+
+### Managing accounts
+
+- **USERS-12** Admins have a **Users** page (`/users`) under Configuration, in Login mode only. It lists each account's name, role, whether
+  two-factor is on, whether the first password is still to be changed, and when it was added.
+- **USERS-13** **Add user** asks for a name, a role (User unless changed) and a first password (8 characters or more). The password field is
+  filled with a random one, which can be shown, copied or replaced. It can't be read again afterwards.
+- **USERS-14** For other accounts, except the first: change the role, reset the password (as in USERS-13; it must be changed at the next
+  sign-in), turn off two-factor (for a lost phone), and remove. Your own row has none of these. Each asks for confirmation.
+- **USERS-15** Removing an account deletes everything kept for it. The confirmation says so.
+- **USERS-16** Likes, dislikes and playlists belong to an account. The existing ones go to the first account. Shuffle, continuous play and
+  radio leave out only your own dislikes. Someone else's playlist answers 404.
+- **USERS-17** Adding, removing, role changes, password resets and turning off two-factor are written to the log with both names, never with a
+  password.
+
+### First sign-in
+
+- **USERS-18** With a first or reset password, signing in leads to **Choose a new password**, and nothing else works until that is done: every
+  other endpoint (`docs/USERS.md` §4) answers `403 {error, must_change_password: true}`, except the sign-in state, signing out and changing the password.
+  The page asks for the current password and the new one twice.
+- **USERS-19** The new password must differ from the current one, now and at any later change. Afterwards the user goes on without signing in
+  again.
+
+### Pages
+
+- **USERS-20** A user's side panel has **My Media**, **My Songs** (with continuous play), **Account** and, below, the theme, their name and Sign
+  out. Search, the music player and the video player are as they are for admins, without what a user can't do.
+- **USERS-21** For a user, `/` opens My Media, or its Music page when there is no Sonarr or Radarr. Library addresses go to the matching My Media
+  page (`docs/USERS.md` §4). Any other admin page goes to `/`.
+- **USERS-22** Search (LIB-26) gives a user only what can be played, and opens it in My Media, with no link to the apps.
+- **USERS-23** Nothing on a user's pages asks for something they are refused: browsing everything as a user gives no 403.
+- **USERS-24** Signing in and out loads the page afresh, so nothing of the previous account stays on the screen or in memory. When someone else
+  signs in, everything the browser kept for the previous account is cleared, except what belongs to the device (volume and the like). Other
+  open tabs reload.
+
+### Music in My Media
+
+- **USERS-25** My Media has **Music** beside Movies and Shows, once an enabled Lidarr exists; My Media itself then shows too (MEDIA-01). It is for
+  admins as well. Without a Sonarr or Radarr, Music is the only link there.
+- **USERS-26** The **Music** page shows every artist with something downloaded, from all enabled Lidarrs, as a grid by name with the A–Z bar and
+  its own search box. The box in the header still finds movies and shows only.
+- **USERS-27** An **artist** page has the picture, Play all, Shuffle, Skip in shuffle, and the albums with something downloaded, newest first.
+- **USERS-28** An **album** page has the cover, Play, Queue, Add to playlist, Download and Skip in shuffle, and its downloaded songs with
+  like, rating, play count and the song menu. Songs play in the music player as on the Lidarr page.
+- **USERS-29** A movie's page and each episode have **Download**, for the original file. "In Radarr", "In Sonarr" and the link to the missing
+  episodes are for admins only.
+- **USERS-30** The new pages work from 360 px wide, by touch and by keyboard (MEDIA-16), and Music opens from the cache (CACHE-02).

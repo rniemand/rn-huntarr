@@ -1,6 +1,7 @@
 # User accounts: specification (`USERS`), v1
 
-Status: **being built** (§8). Branch `feature/users`. The prompt to start or pick up the work is in §9.
+Status: **built** (§8), but not yet tried with a real Sonarr, Radarr and Lidarr or on a real phone. Branch `feature/users`. The requirements are in
+`docs/SPEC.md`, §31. The prompt that built it is in §9.
 
 ## 1. Goal
 
@@ -56,80 +57,7 @@ Let other people watch and listen to your media with an account of their own, wi
 
 ## 3. Requirements
 
-### Accounts and roles
-
-- **USERS-01** An account has a role, `admin` or `user`. On upgrade the existing account becomes `admin`; setup (AUTH-02) also makes an admin.
-- **USERS-02** The **first account** (id 1) is always an admin. Nobody can remove it or change its role, and nobody else can reset its password
-  or two-factor: its way back in is `RESET_AUTH`.
-- **USERS-03** User names are unique, whatever their capitals, with the rules of today (3 to 64 characters). An id is never used again.
-- **USERS-04** The role comes from the database on every request, not from the cookie. A changed role, a reset password or a removed account ends
-  that account's sessions at its next request. A download that is already running may finish.
-- **USERS-05** `RESET_AUTH=true` (AUTH-06) removes only the first account and sets Login mode. Setup runs again until a first account exists, and
-  makes it with id 1, so its likes and progress are kept. Other accounts and their sessions stay.
-- **USERS-06** Local bypass and No login work only while there is one account:
-  - adding an account in one of these modes is refused, saying to switch to Login first;
-  - choosing one of these modes while other accounts exist is refused, saying why. Settings and the setup page don't offer them then.
-
-### What a user may do
-
-- **USERS-07** Every endpoint is **admin-only unless it is listed as open to users**, so a new endpoint is closed until someone decides otherwise.
-  Being refused is `403 {error}`, never a redirect to sign in. A test compares all endpoints with the list in §4.
-- **USERS-08** A user can: browse, search, play and download music, shows and movies; keep likes, dislikes, ratings, playlists, skipped artists
-  and albums, My List and watched marks; fetch a missing subtitle from the player; change their own user name, password and two-factor.
-- **USERS-09** A user can't see or do anything else: no settings, logs, history, instances, queues, encoding, health, system load, API
-  description, monitoring, searching indexers, deleting media or other accounts.
-- **USERS-10** Lyrics are shared by everyone. A user sees them, and playing a song looks up missing ones as today. Editing, removing and
-  replacing them is for admins.
-- **USERS-11** What a user's browser receives holds no addresses of Sonarr, Radarr or Lidarr, and no folders on the server, also not in error
-  messages. Admins keep the full messages. When three videos are being converted already, everyone is asked to try again in a few minutes,
-  not to "close one".
-
-### Managing accounts
-
-- **USERS-12** Admins have a **Users** page (`/users`) under Configuration, in Login mode only. It lists each account's name, role, whether
-  two-factor is on, whether the first password is still to be changed, and when it was added.
-- **USERS-13** **Add user** asks for a name, a role (User unless changed) and a first password (8 characters or more). The password field is
-  filled with a random one, which can be shown, copied or replaced. It can't be read again afterwards.
-- **USERS-14** For other accounts, except the first: change the role, reset the password (as in USERS-13; it must be changed at the next
-  sign-in), turn off two-factor (for a lost phone), and remove. Your own row has none of these. Each asks for confirmation.
-- **USERS-15** Removing an account deletes everything kept for it. The confirmation says so.
-- **USERS-16** Likes, dislikes and playlists belong to an account. The existing ones go to the first account. Shuffle, continuous play and
-  radio leave out only your own dislikes. Someone else's playlist answers 404.
-- **USERS-17** Adding, removing, role changes, password resets and turning off two-factor are written to the log with both names, never with a
-  password.
-
-### First sign-in
-
-- **USERS-18** With a first or reset password, signing in leads to **Choose a new password**, and nothing else works until that is done: every
-  other endpoint (§4) answers `403 {error, must_change_password: true}`, except the sign-in state, signing out and changing the password.
-  The page asks for the current password and the new one twice.
-- **USERS-19** The new password must differ from the current one, now and at any later change. Afterwards the user goes on without signing in
-  again.
-
-### Pages
-
-- **USERS-20** A user's side panel has **My Media**, **My Songs** (with continuous play), **Account** and, below, the theme, their name and Sign
-  out. Search, the music player and the video player are as they are for admins, without what a user can't do.
-- **USERS-21** For a user, `/` opens My Media, or its Music page when there is no Sonarr or Radarr. Library addresses go to the matching My Media
-  page (§4). Any other admin page goes to `/`.
-- **USERS-22** Search (LIB-26) gives a user only what can be played, and opens it in My Media, with no link to the apps.
-- **USERS-23** Nothing on a user's pages asks for something they are refused: browsing everything as a user gives no 403.
-- **USERS-24** Signing in and out loads the page afresh, so nothing of the previous account stays on the screen or in memory. When someone else
-  signs in, everything the browser kept for the previous account is cleared, except what belongs to the device (volume and the like). Other
-  open tabs reload.
-
-### Music in My Media
-
-- **USERS-25** My Media has **Music** beside Movies and Shows, once an enabled Lidarr exists; My Media itself then shows too (MEDIA-01). It is for
-  admins as well. Without a Sonarr or Radarr, Music is the only link there.
-- **USERS-26** The **Music** page shows every artist with something downloaded, from all enabled Lidarrs, as a grid by name with the A–Z bar and
-  its own search box. The box in the header still finds movies and shows only.
-- **USERS-27** An **artist** page has the picture, Play all, Shuffle, Skip in shuffle, and the albums with something downloaded, newest first.
-- **USERS-28** An **album** page has the cover, Play, Queue, Add to playlist, Download and Skip in shuffle, and its downloaded songs with
-  like, rating, play count and the song menu. Songs play in the music player as on the Lidarr page.
-- **USERS-29** A movie's page and each episode have **Download**, for the original file. "In Radarr", "In Sonarr" and the link to the missing
-  episodes are for admins only.
-- **USERS-30** The new pages work from 360 px wide, by touch and by keyboard (MEDIA-16), and Music opens from the cache (CACHE-02).
+USERS-01 to USERS-30 are in `docs/SPEC.md`, §31.
 
 ## 4. API
 
@@ -277,6 +205,10 @@ Notes made while building go here.
   page to return to. After Sign out, every tab starts at Home at the next sign-in.
 - **U6:** changes to preferences are sent before signing out. A page whose browser has since changed accounts sends none, so they can't land with the
   next account.
+- **U7:** tried with databases made by the released 0.2.173, on SQLite and MariaDB: the first account is admin, its open session and two-factor go
+  on, and likes, dislikes, ratings, playlists, list, progress and preferences are all there. The copy to MariaDB takes every account along.
+  `RESET_AUTH` with two accounts gives a new first account its old data and leaves the other alone.
+- **U7:** the first sign-in of a new person takes two of the five tries a minute for each address: the sign-in and the change of password.
 
 ## 8. Slices
 
@@ -290,7 +222,7 @@ Each ends with working, tested code on the branch. Merge only after U7: before t
 | **U4** Answers for users | `media/sources`, fields and messages by role, search, lyrics | 10, 11, 22 | done |
 | **U5** Music and downloads | Music pages and their endpoints, Download on movies and episodes | 25–30 | done |
 | **U6** The user's app | Side panel, redirects, no refused requests, changing accounts | 20, 21, 23, 24 | done |
-| **U7** Whole check | The browser check of §6 on SQLite and MariaDB; README; requirements moved to SPEC.md §31, and AUTH-02, 04, 05, 06, MEDIA-01, 02, LIKE and QUEUE updated there | all | todo |
+| **U7** Whole check | The browser check of §6 on SQLite and MariaDB; README; requirements moved to SPEC.md §31, and AUTH-02, 04, 05, 06, MEDIA-01, 02, LIKE and QUEUE updated there | all | done |
 
 ## 9. Kick-off and pick-up prompt
 
@@ -300,8 +232,9 @@ Paste this into a new Claude Code session at the repo root, to start or to go on
 You are adding user accounts with an admin and a user role to rn-huntarr (.NET 10 backend in src/RnHuntarr, Svelte 5 UI in ui/).
 
 Read first:
-- docs/USERS.md: the spec: decisions (§1), what exists (§2), requirements USERS-01..30 (§3), API and what users may reach (§4), design (§5),
+- docs/USERS.md: the spec: decisions (§1), what exists (§2), API and what users may reach (§4), design (§5),
   testing (§6), risks (§7), slices (§8).
+- docs/SPEC.md §31: requirements USERS-01..30.
 - docs/PLAN.md "Conventions" and docs/SPEC.md §14 (AUTH, SEC): house rules and existing requirements still apply.
 
 Work out where we are:
