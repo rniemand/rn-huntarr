@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import type Hls from 'hls.js/light';
+  import type Hls from 'hls.js';
   import { message } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { player } from '../lib/player.svelte';
@@ -107,7 +107,7 @@
     drop();
     error = '';
     try {
-      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio), import('hls.js/light')]);
+      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio), import('hls.js')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
@@ -126,9 +126,10 @@
         });
         const current = hls;
         current.on(Lib.Events.ERROR, (_, data) => {
-          if (!data.fatal || current !== hls) return;
+          const refused = data.details === Lib.ErrorDetails.BUFFER_ADD_CODEC_ERROR; // not fatal to hls.js, which would wait 10 s and more
+          if ((!data.fatal && !refused) || current !== hls) return;
           if (data.type === Lib.ErrorTypes.NETWORK_ERROR) void failed(data.frag?.url ?? started.url, () => current.trigger(Lib.Events.BUFFER_EOS, { type: null }));
-          else if (started.mode === 'repackaged') { convert = true; void open(); } // WATCH-22
+          else if (started.mode === 'repackaged') reopen(); // WATCH-22
           else fail(data.error?.message ?? data.details);
         });
         current.loadSource(started.url);
@@ -148,6 +149,12 @@
     error = text;
   }
 
+  /** From the same place, converted. */
+  function reopen() {
+    convert = true;
+    void open();
+  }
+
   /** The browser couldn't go on with `url`: a stream that ended starts again, a file it can't play is converted, the rest is said. */
   async function failed(url: string, ended: () => void) {
     const mine = attempt;
@@ -155,7 +162,7 @@
     const { status, error: why } = await whyNot(url);
     if (closed || mine !== attempt) return;
     if (status === 410) ended(); // the file says it is longer than it is
-    else if ((status === 200 && mode === 'direct') || (status === 500 && mode === 'repackaged')) { convert = true; void open(); }
+    else if ((status === 200 && mode === 'direct') || (status === 500 && mode === 'repackaged')) reopen();
     else if ((status === 404 || status === 200) && renewals++ < 2) void open(); // WATCH-13; or it was only late
     else fail(status === 200 ? "This browser couldn't play the video." : why);
   }
@@ -211,7 +218,7 @@
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
     onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); if (app === 'sonarr') left = shown.next ? 10 : 0; }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
-    onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}>
+    onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
       {#if text}
         <track kind="subtitles" src={text} default label="Subtitles" onload={() => { subtitleState = ''; moved = 0; retime(); }} onerror={() => void unread(text)}

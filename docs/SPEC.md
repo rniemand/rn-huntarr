@@ -961,6 +961,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-14** A working GPU encoder is used when there is one (NVIDIA, then Intel), found by a real test encode the first time it's needed. If it fails during playback, that stream goes on with the CPU. No setting.
 
 - **WATCH-22** (at the user's request) **Repackaged:** an MKV whose picture the browser can play (H.264, 8-bit, up to 1080p, progressive, square pixels) keeps it as it is; only the sound is converted, to stereo AAC. Segments start at the file's own key frames, at least 4 s apart, read from the MKV's index without reading the film. It is converted as in WATCH-10 when the file has no usable index, key frames are more than 20 s apart, or a picture subtitle is chosen. If ffmpeg cuts more than 0.5 s from where the index says, or the browser can't decode the picture, the player goes on converted from the same place. ffmpeg stops 12 segments ahead and starts again at 5; 4 are kept behind. It counts towards the 3 streams of WATCH-13.
+- **WATCH-23** (at the user's request) WATCH-22 also holds for **HEVC**, 8 or 10-bit, up to 1080p, when the browser says it takes HEVC in segments (Media Source Extensions). HDR, Dolby Vision and 4K are converted as before. A browser that refuses the picture after all, or fails while decoding it, goes on converted from the same place within a few seconds.
 
 ### Subtitles
 

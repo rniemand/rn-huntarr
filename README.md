@@ -391,7 +391,7 @@ encoding doesn't have to be on.
 
 - **What needs converting:** MP4, M4V and WebM files the browser can decode are sent as they are, and an encoded copy is
   used when the original can't be. An MKV with ordinary H.264 video up to 1080p keeps its picture: only its
-  sound is converted, which takes little CPU. Everything else is converted to H.264, up to 1080p in stereo.
+  sound is converted, which takes little CPU. So does one with HEVC, in a browser that plays HEVC, unless it is HDR. Everything else is converted to H.264, up to 1080p in stereo.
 - **CPU:** converting is heavy work, and 4K HDR the heaviest: a small NAS may not keep up. Encode the title first, with an
   MP4 preset, and the copy plays without converting. At most 3 videos are converted at once.
 - **With a Docker CPU limit** (`cpus:`), a video converted while the Encoder runs can stutter: they share the limit, even

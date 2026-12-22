@@ -113,7 +113,7 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
 ### UI
 
 - `ui/src/pages/Watch.svelte`, outside `Layout`, as Login is, and `ui/src/lib/watch.svelte.ts` (starting a stream, progress, codec check).
-- **New dependency: `hls.js`** (1.7.5, Apache-2.0, no dependencies), light build, 120 KB gzipped, loaded with the player page only. Without it
+- **New dependency: `hls.js`** (1.7.5, Apache-2.0, no dependencies), light build, 120 KB gzipped (since WATCH-23 the full build, some 180 KB: only that one reads HEVC), loaded with the player page only. Without it
   Firefox can't play HLS. Set `enableWorker: false`, since the CSP forbids blob workers. Where `Hls.isSupported()` is false (iPhones before
   iOS 17.1), give the playlist to `<video>` directly.
 - Text subtitles are `<track>` elements, so the iPhone's own player shows them too.

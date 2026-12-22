@@ -8,7 +8,7 @@ namespace RnHuntarr.Watch;
 /// <summary>One stream of a video file, as ffprobe reports it.</summary>
 public sealed record MediaStream(int Index, string Type, string Codec, string? PixelFormat = null, string? Transfer = null, string? FieldOrder = null,
     bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false,
-    string? PixelShape = null);
+    string? PixelShape = null, bool DolbyVision = false);
 
 /// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
 public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
@@ -71,10 +71,12 @@ public static class WatchPlan
         && (probe.Audio is not { } a || (audio.Contains(a.Codec) && a == probe.DefaultAudio));
 
     /// <summary>WATCH-22: whether the picture can go to the browser as it is, in segments: only the sound is converted. Interlaced video and
-    /// pixels that aren't square are left to ffmpeg, as browsers get those wrong.</summary>
-    public static bool KeepsPicture(string path, MediaProbe probe, IReadOnlyCollection<string> video) =>
-        Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase) && video.Contains("h264")
-        && probe.Video is { Codec: "h264", PixelFormat: "yuv420p", FieldOrder: null or "progressive" or "unknown", PixelShape: null or "1:1" or "0:1", Width: <= 1920, Height: <= 1088,
+    /// pixels that aren't square are left to ffmpeg, as browsers get those wrong, and HDR for its colours. WATCH-23: HEVC too, where
+    /// <paramref name="hevc"/>: the browser takes it in segments, which fewer do than play it from a file.</summary>
+    public static bool KeepsPicture(string path, MediaProbe probe, IReadOnlyCollection<string> video, bool hevc) =>
+        Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase)
+        && (probe.Video is { Codec: "h264", PixelFormat: "yuv420p" } && video.Contains("h264") || probe.Video is { Codec: "hevc", PixelFormat: "yuv420p" or "yuv420p10le" } && hevc)
+        && probe.Video is { DolbyVision: false, FieldOrder: null or "progressive" or "unknown", PixelShape: null or "1:1" or "0:1", Width: <= 1920, Height: <= 1088,
             Transfer: not ("smpte2084" or "arib-std-b67") };
 
     /// <summary>WATCH-22: where the segments start: at key frames, at least <see cref="SegmentSeconds"/> apart. Null: they are too far apart to seek well.</summary>
@@ -95,7 +97,7 @@ public static class WatchPlan
         var start = Math.Max(0, cuts[first] - 0.002);
         List<string> args = ["-v", "error", "-nostdin", "-y", "-ss", Text(start), "-i", $"file:{path}", "-copypriorss", "0", "-output_ts_offset", Text(start + 1),
             // copytb: the file's own clock; ffmpeg would round to whole frames, and miss a cut. The decoder's settings go with every key frame, so the browser can start at each
-            "-map", $"0:{probe.Video!.Index}", "-c:v", "copy", "-copytb", "1", "-bsf:v", "h264_mp4toannexb,dump_extra=freq=keyframe"];
+            "-map", $"0:{probe.Video!.Index}", "-c:v", "copy", "-copytb", "1", "-bsf:v", $"{probe.Video.Codec}_mp4toannexb,dump_extra=freq=keyframe"];
         if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
         args.AddRange(["-f", "segment", "-segment_format", "mpegts", "-segment_time_delta", "0.05"]);
         // counted from this run's start; without any, ffmpeg would cut every 2 s

@@ -92,7 +92,7 @@ public class Ffmpeg(IConfiguration config)
     public virtual async Task<Watch.MediaProbe> Probe(string path, CancellationToken ct)
     {
         var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-show_entries",
-            "format=duration,start_time:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height,sample_aspect_ratio:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title", "-of", "json", $"file:{path}"], ct);
+            "format=duration,start_time:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height,sample_aspect_ratio:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type", "-of", "json", $"file:{path}"], ct);
         return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
@@ -107,7 +107,8 @@ public class Ffmpeg(IConfiguration config)
         return new(Seconds("duration"), root.TryGetProperty("streams", out var streams) ? [.. streams.EnumerateArray().Select(e => new Watch.MediaStream(
             e.GetProperty("index").GetInt32(), Text(e, "codec_type") ?? "", Text(e, "codec_name") ?? "", Text(e, "pix_fmt"), Text(e, "color_transfer"), Text(e, "field_order"),
             Flag(e, "default"), Flag(e, "attached_pic"), Size(e, "width"), Size(e, "height"), Tag(e, "language"), Tag(e, "title"),
-            Flag(e, "forced"), Flag(e, "hearing_impaired"), Text(e, "sample_aspect_ratio")))] : []) { Start = Seconds("start_time") };
+            Flag(e, "forced"), Flag(e, "hearing_impaired"), Text(e, "sample_aspect_ratio"),
+            e.TryGetProperty("side_data_list", out var side) && side.EnumerateArray().Any(d => Text(d, "side_data_type")?.StartsWith("DOVI", StringComparison.Ordinal) == true)))] : []) { Start = Seconds("start_time") };
     }
 
     /// <summary>WATCH-15: a text subtitle as WebVTT. Reads the whole file when it's a video.</summary>

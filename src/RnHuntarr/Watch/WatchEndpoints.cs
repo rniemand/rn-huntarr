@@ -12,8 +12,9 @@ namespace RnHuntarr.Watch;
 public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
-    /// AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
-    public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null);
+    /// HevcSegments: it also takes HEVC in segments (WATCH-23); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
+    public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
+        bool HevcSegments = false);
     public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture);
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
         List<WatchAudio> AudioTracks, int? AudioTrack);
@@ -86,7 +87,7 @@ public static class WatchEndpoints
                     if (!direct && (probe.Video is null || probe.Duration <= 0))
                         return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
                     // WATCH-22: the picture as it is, when the file says where its key frames are
-                    var cuts = !direct && !body.Convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? []) && MatroskaIndex.KeyFrames(path) is { } keys
+                    var cuts = !direct && !body.Convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments) && MatroskaIndex.KeyFrames(path) is { } keys
                         ? WatchPlan.Cuts(keys, original) : null;
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);

@@ -29,8 +29,14 @@ const playable = (types: Record<string, string>) => {
   return Object.keys(types).filter((codec) => video.canPlayType(types[codec]) !== '');
 };
 
+// WATCH-23: HEVC through hls.js; a browser can play it from a file and still not take it this way
+const hevcSegments = () => {
+  const source = (window as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource ?? window.MediaSource; // the first: iPhones
+  return !!source?.isTypeSupported(VIDEO.hevc);
+};
+
 export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null) =>
-  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), convert, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
+  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), convert, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
 
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
 export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }
