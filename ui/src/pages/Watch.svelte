@@ -7,14 +7,14 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, readSubtitles, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ mode: null as Stream['mode'] | null, title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], intros: [] as Stream['intros'] }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -22,7 +22,8 @@
   let place = 0; // seconds; where a new stream carries on
   let saved: number | null = null; // WATCH-06: the place the server has; null before the first stream
   let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
-  let skipTo = $state(0); // WATCH-29: where the intro playing now ends; 0: none is
+  let at = $state(0); // `place`, for what shows with it
+  const skip = $derived(skippable(shown.skips, at, shown.duration, !!shown.next)); // WATCH-29/30
   let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
   let closed = false;
   let playing = ''; // the item this is about: `item` is already the next one while this one is put away
@@ -50,8 +51,13 @@
     video.play().catch(() => {});
   }
 
-  // WATCH-29: not in its last second, when there's nothing left to skip
-  const seeIntro = (at: number) => { skipTo = shown.intros.find((i) => at >= i.from && at < i.to - 1)?.to ?? 0; };
+  function skipPart() {
+    if (!video || !skip) return;
+    if (skip.to !== null) return void (video.currentTime = skip.to);
+    place = shown.duration; // WATCH-30: only credits were left, so it is watched
+    save();
+    goNext();
+  }
 
   // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
   const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
@@ -227,7 +233,7 @@
       convert = false;
       subtitle = undefined;
       audio = null;
-      late = skipTo = 0;
+      late = at = 0;
       clearTimeout(offer);
       [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
@@ -251,8 +257,8 @@
 <main class="watch">
   <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
   <video bind:this={video} playsinline hidden={!!error}
-    ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; seeIntro(place); if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
-    onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) seeIntro(place = e.currentTarget.currentTime); }}
+    ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
+    onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
     onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); if (app === 'sonarr') left = shown.next ? 10 : 0; }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
@@ -267,7 +273,7 @@
     {#if resumed && !error}
       <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
     {/if}
-    {#if skipTo && !error}<button type="button" class="skip-intro" onclick={() => { if (video) video.currentTime = skipTo; }}>Skip intro</button>{/if}
+    {#if skip && left === null && !error}<button type="button" class="skip-part" onclick={skipPart}>{skip.label}</button>{/if}
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
@@ -307,7 +313,7 @@
   .offers { position: absolute; z-index: 1; inset: auto calc(1rem + env(safe-area-inset-right)) calc(8rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; pointer-events: none; }
   .offers > * { pointer-events: auto; }
-  .skip-intro { margin-left: auto; background: rgb(0 0 0 / 0.8); }
+  .skip-part { margin-left: auto; background: rgb(0 0 0 / 0.8); }
   .resumed { display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   @media (max-width: 480px) { .offers { bottom: calc(10.75rem + env(safe-area-inset-bottom)); } }

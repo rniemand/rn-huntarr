@@ -3,7 +3,19 @@ import { api, get, post } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
-  previous: Next | null; file_id: number; heights: number[]; intros: { from: number; to: number }[] } // position: where to carry on (WATCH-07)
+  previous: Next | null; file_id: number; heights: number[]; skips: Skip[] } // position: where to carry on (WATCH-07)
+
+/** WATCH-29/30: a part to skip, in seconds. */
+export interface Skip { kind: 'intro' | 'recap' | 'credits'; from: number; to: number }
+
+/** The one playing at `at`, and what its button says. Credits that end the video are left for the next episode, or without one not at all.
+ *  Not in a part's last second, when there's nothing left to skip. */
+export function skippable(skips: Skip[], at: number, duration: number, hasNext: boolean): { to: number | null; label: string } | null {
+  const part = skips.find((s) => at >= s.from && at < s.to - 1);
+  if (!part) return null;
+  if (part.kind !== 'credits' || part.to < duration - 5) return { to: part.to, label: `Skip ${part.kind}` };
+  return hasNext ? { to: null, label: 'Next episode' } : null;
+}
 
 /** WATCH-21: a sound track of the file; audio_track is the key of the one playing. */
 export interface AudioTrack { key: number; language: string | null; label: string }

@@ -280,12 +280,20 @@ public sealed class WatchTests : IAsyncLifetime
     [Fact] // WATCH-29
     public void Finds_the_intro_among_the_chapters()
     {
-        List<Intro> Of(string? title, double from = 60, double to = 150, double start = 0) => WatchPlan.Intros(new(1400, []) { Start = start, Chapters = [new(0, from, "Part A"), new(from, to, title), new(to, 1400, "Part B")] });
-        Assert.All(["Intro", " INTRO ", "OP", "Opening", "Opening 2", "Opening Credits", "Main Title", "Title Sequence", "Theme Song", "Intro Start"], t => Assert.Equal([new(60, 150)], Of(t)));
+        List<SkipPart> Of(string? title, double from = 60, double to = 150, double start = 0) => WatchPlan.Skips(new(1400, []) { Start = start, Chapters = [new(0, from, "Part A"), new(from, to, title), new(to, 1400, "Part B")] });
+        Assert.All(["Intro", " INTRO ", "OP", "Opening", "Opening 2", "Opening Credits", "Main Title", "Title Sequence", "Theme Song", "Intro Start"], t => Assert.Equal([new("intro", 60, 150)], Of(t)));
         Assert.All([null, "", "Introducing Bob", "Opening Night", "Intro End", "Operation", "Chapter 02", "Ending"], t => Assert.Empty(Of(t)));
         Assert.Empty(Of("Opening", to: 300)); // a scene
         Assert.Empty(Of("Intro", to: 62));
-        Assert.Equal([new(59, 149)], Of("Intro", start: 1)); // the player counts from the start
+        Assert.Equal([new("intro", 59, 149)], Of("Intro", start: 1)); // the player counts from the start
+
+        // WATCH-30
+        Assert.All(["Recap", "Previously", "Previously on Lost"], t => Assert.Equal([new("recap", 60, 150)], Of(t)));
+        Assert.All(["Credits", "End Credits", "Closing credits", "End Titles", "Ending", "ED", "Outro 2"], t => Assert.Equal([new("credits", 1200, 1290)], Of(t, 1200, 1290)));
+        Assert.All(["Credits", "Ending"], t => Assert.Empty(Of(t))); // near the start
+        Assert.Single(Of("End Credits", 400, 1000));
+        Assert.Empty(Of("Ending", 400, 1000)); // a scene
+        Assert.All(["Previously Unseen", "The Ending", "Edward", "Credits Roll Out"], t => Assert.Empty(Of(t, 1200, 1290)));
     }
 
     [Fact] // WATCH-27

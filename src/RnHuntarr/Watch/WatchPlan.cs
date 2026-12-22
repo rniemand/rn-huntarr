@@ -15,8 +15,8 @@ public sealed record MediaStream(int Index, string Type, string Codec, string? P
 /// <summary>A chapter, in seconds by the file's own clock.</summary>
 public sealed record MediaChapter(double Start, double End, string? Title);
 
-/// <summary>WATCH-29: from and to where an intro plays, in seconds.</summary>
-public sealed record Intro(double From, double To);
+/// <summary>WATCH-29/30: a part to skip, in seconds; Kind: intro, recap or credits.</summary>
+public sealed record SkipPart(string Kind, double From, double To);
 
 /// <summary>What the player needs to know of a video file; Duration in seconds.</summary>
 public sealed record MediaProbe(double Duration, List<MediaStream> Streams)
@@ -49,11 +49,28 @@ public static partial class WatchPlan
     /// <summary>WATCH-07: where to carry on from a saved place: a little before it, or the start when it's hardly begun (or past the end of a new file).</summary>
     public static double StartAt(double saved, double duration) => saved > 30 && saved < duration ? saved - 5 : 0;
 
-    /// <summary>WATCH-29: the chapters named as an intro; a file of several episodes has more than one. A longer one is likely a scene of the film.</summary>
-    public static List<Intro> Intros(MediaProbe probe) => [.. probe.Chapters
-        .Where(c => c.End - c.Start is >= 5 and <= 180 && IntroTitle().IsMatch(c.Title?.Trim() ?? "")).Select(c => new Intro(Math.Max(0, c.Start - probe.Start), c.End - probe.Start))];
+    /// <summary>WATCH-29/30: the chapters named as an intro, a recap or credits; a file of several episodes has more than one of each.
+    /// One longer than such a part lasts is likely a scene of the film, and "Credits" near the start are the opening ones.</summary>
+    public static List<SkipPart> Skips(MediaProbe probe)
+    {
+        static string? Kind(MediaChapter c)
+        {
+            var (title, length) = (c.Title?.Trim() ?? "", c.End - c.Start);
+            return length < 5 ? null
+                : length <= 180 && IntroTitle().IsMatch(title) ? "intro"
+                : length <= 180 && RecapTitle().IsMatch(title) ? "recap"
+                : c.Start >= 300 && (length <= 180 && EndingTitle().IsMatch(title) || length <= 900 && CreditsTitle().IsMatch(title)) ? "credits" : null;
+        }
+        return [.. from c in probe.Chapters let kind = Kind(c) where kind is not null select new SkipPart(kind, Math.Max(0, c.Start - probe.Start), c.End - probe.Start)];
+    }
     [GeneratedRegex(@"^(intro( start)?|op(ening)?( ?\d+)?|(opening|main|title) (credits|titles?|theme|song|sequence)|theme( song)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex IntroTitle();
+    [GeneratedRegex(@"^(recap( start)?|previously( on\b.*)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RecapTitle();
+    [GeneratedRegex(@"^(outro|ending|ed)( ?\d+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EndingTitle();
+    [GeneratedRegex(@"^((end|ending|closing) )?(credits|titles)( start)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CreditsTitle();
 
     /// <summary>WATCH-09: the next episode with a file, after the last one in this one's file. Specials follow only specials.</summary>
     public static SonarrEpisode? Next(IEnumerable<SonarrEpisode> show, SonarrEpisode episode)

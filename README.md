@@ -165,7 +165,8 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
 - Play downloaded Sonarr episodes and Radarr movies in the browser, on a computer or phone. Files the browser can't play
   are converted while you watch, so you can jump to any point at once.
 - Carries on where you left off, on any device you sign in on. The next episode starts by itself, and the show page has a
-  **Continue** button. **Skip intro** shows when the file has a chapter marked as its intro.
+  **Continue** button. **Skip intro**, **Skip recap** and, at the end credits,
+  **Next episode** show when the file has chapters with such names.
 - Pick the audio track, and subtitles from inside the file or beside it; your languages are remembered. See [Watching](#watching-sonarr-radarr).
 
 **My Media**
