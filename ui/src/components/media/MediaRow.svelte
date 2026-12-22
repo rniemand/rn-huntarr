@@ -65,6 +65,7 @@
   li { flex: none; width: 10rem; scroll-snap-align: start; }
   .wide li { width: 18rem; }
   @media (max-width: 768px) {
+    h2 a { min-height: 44px; }
     ul { gap: 0.75rem; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 1rem; }
     li { width: 36vw; max-width: 10rem; }
     .wide li { width: 70vw; max-width: 18rem; }

@@ -168,6 +168,15 @@ at most 20 searches an hour. Watch it on **Home**, and raise the numbers once yo
   **Continue** button.
 - Subtitles from inside the file or beside it; your language is remembered. See [Watching](#watching-sonarr-radarr).
 
+**My Media**
+
+- A Plex-style place to pick something and play it: what you were watching, what's new, and all your downloaded movies and
+  shows as posters, with search, sorting and filters.
+- A page for each movie and show, with seasons and a picture from each episode's own file.
+- Keep a **My List** for later, and mark a movie, episode, season or whole show as watched.
+
+![My Media](docs/images/media.jpg)
+
 **Everything else**
 
 - **Library browser:** browse your shows, films and artists, and view each app's release calendar. A movie's page
@@ -391,6 +400,9 @@ encoding doesn't have to be on.
 - **Disk:** a converted video keeps about 3 minutes in the container's `/tmp`, some 200 MB each, deleted as you go.
 - **Behind a reverse proxy,** allow answers to take 40 seconds: jumping to a new place can wait for the conversion.
 - **Keys:** Space or K play and pause, ← → 10 seconds, F full screen, M mute, C subtitles, N next episode.
+
+**My Media** makes a small picture of each episode the first time you see it, by reading a little of its file, which can wake a
+sleeping disk. The pictures are kept in the config folder, some 30 KB each.
 
 Blu-ray and DVD subtitles inside a file are pictures: choosing one converts the video to draw them in.
 

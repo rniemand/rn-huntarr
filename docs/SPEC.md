@@ -970,3 +970,46 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 ### Safety
 
 - **WATCH-19** Everything needs a sign-in, as the rest of the API. No request holds a path, and ffmpeg arguments never include text from one: only a checked segment number, stream index or subtitle key. Only video files are opened (VENC-05), read-only. Inputs are passed as `file:` so a name can't be read as another protocol.
+
+## 30. My Media — `MEDIA` (at the user's request)
+
+A place to pick something and play it, in the style of Plex or Jellyfin, over the player of §29. API, design, decisions and what isn't in v1: `docs/MEDIA.md`.
+
+### Getting around
+
+- **MEDIA-01** The side panel has **My Media** just below My Songs, on computer and phone, once a Sonarr or Radarr instance exists. It is highlighted on every My Media page.
+- **MEDIA-02** A header on each My Media page has **Home, Movies, Shows, My List** and a search box. The side panel and music player stay. Every page has its own address, which works after a reload; Back returns to the same scroll position.
+- **MEDIA-03** It follows the app's light or dark theme. Text over artwork always has a dark shade behind it, so it reads in both.
+- **MEDIA-04** It covers every enabled Sonarr and Radarr instance together, and shows only titles with at least one downloaded file. With more than one instance of an app, its titles carry the instance's name. One that can't be reached doesn't hide the others: its cached titles show, with the usual notice (CACHE-06).
+
+### Home
+
+- **MEDIA-05** The top is a **hero**: large artwork, title, year or episode, a few lines of story, **Play** or **Resume** and **Details**. It is the newest entry of Continue watching, else the newest added title; a newly added show has only **Details**, as its page knows which episode comes first. It doesn't change by itself.
+- **MEDIA-06** **Continue watching** lists movies with a saved place and, for each show, the episode it goes on with (WATCH-08's rule), latest watched first, at most 20. Cards are wide, with a progress line and the time left; pressing one plays it. Each can be **removed**, and comes back when it is played again; its place is kept. What was only opened for a moment (WATCH-07) isn't listed.
+- **MEDIA-07** **Recently added movies** and **Recently added episodes** (by download date, newest first, at most 20; a show appears once, saying how many episodes are new) and **My List**. An empty row isn't shown. With nothing at all, the page says when titles will appear. New episodes come from Sonarr's 300 newest imports; "new" are those within a day of the show's newest.
+- **MEDIA-08** A row scrolls sideways by touch, trackpad, keyboard and, with a mouse, arrow buttons at its ends. Its heading links to the full page.
+
+### Movies and Shows
+
+- **MEDIA-09** A grid of posters with title and year; a **Watched** tick or progress line, and for shows the number of episodes not yet watched. Sort by title, recently added, year or rating; filter by genre and **Unwatched**. Sort is remembered, filters are kept while the app is open. The A–Z bar shows when sorted by title.
+- **MEDIA-10** **Search** finds movies and shows by title as you type, accents ignored, from any My Media page. Escape or clearing it goes back to the page.
+
+### A title's page
+
+- **MEDIA-11** A movie's page has its fanart across the top, poster, title, year, length, age rating, genres, score, quality and story. Actions: **Play**, or **Resume from 41:07** with **Play from the start**; **My List**; **Watched**; and a link to the movie in the Radarr library.
+- **MEDIA-12** A show's page has the same head, with **Play S02E04** (WATCH-08; the first episode if nothing was watched). Below it a **season picker**, opening on that episode's season, specials last, and the season's downloaded episodes: picture, number, title, story, length, progress or tick. Pressing the picture or Play plays it. Episodes that aren't downloaded are only counted, with a link to the season in the Sonarr library.
+
+### Watched and My List
+
+- **MEDIA-13** An episode, a season, a show or a movie can be marked **watched** or **unwatched**, per user. It works with WATCH-06's marks: the season and movie pages show it as well. Unwatched also forgets the saved place. Marking by hand doesn't bring a show back that was removed from Continue watching. After marking, a show goes on after the last episode marked. Marking a whole show asks first.
+- **MEDIA-14** **My List** holds movies and shows, per user, newest first, on its own page and as a row on Home. A title that leaves Sonarr or Radarr, or loses its files, isn't shown, and comes back with them.
+
+### Episode pictures
+
+- **MEDIA-15** An episode's picture is a frame of its file, about a fifth of the way in, made by ffmpeg when first shown and kept. At most 2 are made at once, and none is started while something is being converted for playback. A file that gives none is left alone for an hour. Until it's there, or if it can't be made, the show's fanart is used. The pictures go with the instance's covers (CACHE-08/09), and a replaced file gets a new one.
+
+### Quality
+
+- **MEDIA-16** Works from 360 px wide, by touch and by keyboard alone, with visible focus and names for screen readers. Nothing depends on hovering. Animations respect "reduce motion".
+- **MEDIA-17** Home opens from the cache without waiting for Sonarr or Radarr. 3,000 posters scroll smoothly; pictures load only near the screen.
+- **MEDIA-18** Everything needs a sign-in. Only ids come from requests, never paths or text for ffmpeg (as WATCH-19).

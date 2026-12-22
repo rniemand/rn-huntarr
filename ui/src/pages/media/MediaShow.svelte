@@ -183,6 +183,7 @@
   @media (max-width: 600px) {
     li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }
     .still { grid-row: 1; align-self: start; }
+    .mark :global(.icon-btn) { width: 44px; height: 44px; }
     .story { grid-column: 1 / 4; }
   }
   @media (max-width: 480px) { .actions > :global(.icon-btn) { flex: 1 1 100%; } }
