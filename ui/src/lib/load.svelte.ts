@@ -6,6 +6,7 @@ export interface LoadSample {
   cpu: number | null; memory_used: number | null; memory_total: number | null; // null when the server has no /proc (not Linux)
   app_cpu: number; app_memory: number;
   encoder_cpu: number; encoder_memory: number; encoder_processes: number;
+  cpu_cores: number[] | null; // SYS-03: each core's own use
 }
 
 /** `encodes` (ENC-27): how far each file encoding now is, 0–1; null while that isn't known. */

@@ -41,5 +41,5 @@
   .row { display: flex; justify-content: space-between; gap: 0.5rem; text-transform: uppercase; color: var(--text); }
   .value { font-variant-numeric: tabular-nums; color: var(--muted); text-transform: none; }
   .bar { height: 3px; border: none; background: var(--border); border-radius: 1px; overflow: hidden; margin-bottom: 0.1rem; }
-  .bar span { display: block; height: 100%; transition: width 0.4s ease; }
+  .bar span { display: block; min-width: 0; height: 100%; transition: width 0.4s ease; }
 </style>

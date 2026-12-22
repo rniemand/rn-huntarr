@@ -4,10 +4,10 @@ namespace RnHuntarr.Tests;
 public sealed class SystemLoadTests
 {
     [Fact]
-    public void ParseStat_counts_idle_and_iowait_as_idle_and_counts_cores()
+    public void ParseStat_counts_idle_and_iowait_as_idle_for_the_machine_and_each_core()
     {
-        const string stat = "cpu  100 10 50 800 40 0 0 0 0 0\ncpu0 50 5 25 400 20 0 0 0 0 0\ncpu1 50 5 25 400 20 0 0 0 0 0\nintr 1 2\n";
-        Assert.Equal((160L, 1000L, 2), SystemLoad.ParseStat(stat));
+        const string stat = "cpu  100 10 50 800 40 0 0 0 0 0\ncpu0 50 5 25 400 20 0 0 0 0 0\ncpu1 30 5 25 420 20 0 0 0 0 0\nintr 1 2\n";
+        Assert.Equal([(160L, 1000L), (80L, 500L), (60L, 500L)], SystemLoad.ParseStat(stat));
     }
 
     [Fact]

@@ -23,6 +23,11 @@
   const shown = $derived(resources.filter((r) => !latest || r.key === 'app' || r.key === 'encoder' || r.value(latest) != null));
   let selected = $state('cpu');
   const current = $derived(shown.find((r) => r.key === selected) ?? shown[0]);
+  // SYS-03: CPU as one combined chart, or one for each core; remembered.
+  const coresKey = 'rn-huntarr.performance.all-cpus';
+  let allCpus = $state(localStorage.getItem(coresKey) === 'true');
+  $effect(() => localStorage.setItem(coresKey, String(allCpus)));
+  const cores = $derived((current.key === 'cpu' && latest?.cpu_cores) || []);
   const series = (r: Resource) => load.samples.map(r.value);
 </script>
 
@@ -41,9 +46,21 @@
     </div>
     <div class="main" role="tabpanel" aria-label={current.label}>
       <div class="title"><h2>{current.label}</h2><span class="muted">{current.key === 'memory' ? 'Memory usage' : '% Utilization'}</span></div>
-      <div class="axis muted small"><span>100%</span></div>
-      <div class="chart" style:border-color={current.color}><LoadChart values={series(current)} color={current.color} grid /></div>
-      <div class="axis muted small"><span>60 seconds</span><span>0</span></div>
+      {#if cores.length}<label class="check small"><input type="checkbox" bind:checked={allCpus} /> Show all CPUs</label>{/if}
+      {#if allCpus && cores.length}
+        <div class="cores">
+          {#each cores as use, i (i)}
+            <div>
+              <div class="axis small"><span class="muted">CPU {i}</span><span>{pct(use)}</span></div>
+              <div class="chart" style:border-color={current.color}><LoadChart values={load.samples.map((s) => s.cpu_cores?.[i] ?? null)} color={current.color} /></div>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="axis muted small"><span>100%</span></div>
+        <div class="chart" style:border-color={current.color}><LoadChart values={series(current)} color={current.color} grid /></div>
+        <div class="axis muted small"><span>60 seconds</span><span>0</span></div>
+      {/if}
       <dl>
         {#each current.stats(latest) as [k, v] (k)}<div><dt class="muted small">{k}</dt><dd>{v}</dd></div>{/each}
       </dl>
@@ -62,10 +79,12 @@
   h2 { margin: 0 0 0.5rem; font-size: 1.4rem; font-weight: 400; }
   .axis { display: flex; justify-content: space-between; margin: 0.15rem 0; }
   .chart { height: 18rem; border: 1px solid; }
+  .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.5rem 0.75rem; margin-top: 0.5rem; font-variant-numeric: tabular-nums; }
+  .cores .chart { height: 4.5rem; }
   dl { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 1rem 0 0; }
   dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
   @media (max-width: 768px) {
     .perf { grid-template-columns: 1fr; }
-    .chart { height: 12rem; }
+    .main > .chart { height: 12rem; }
   }
 </style>

@@ -6,11 +6,12 @@ namespace RnHuntarr;
 /// One second of resource use (SYS-01). Percentages are of all the host's cores; the system figures are null where
 /// /proc isn't there (not Linux). Encoder = ffmpeg, ffprobe and HandBrakeCLI processes RnHuntarr can see.
 /// </summary>
+/// <param name="CpuCores">SYS-03: each core's own use, in /proc/stat's order; null as <paramref name="Cpu"/> is.</param>
 public sealed record LoadSample(
     DateTimeOffset Time,
     double? Cpu, long? MemoryUsed, long? MemoryTotal,
     double AppCpu, long AppMemory,
-    double EncoderCpu, long EncoderMemory, int EncoderProcesses);
+    double EncoderCpu, long EncoderMemory, int EncoderProcesses, IReadOnlyList<double>? CpuCores = null);
 
 /// <param name="Encodes">ENC-27: how far each file encoding now is, 0–1; null while that isn't known.</param>
 public sealed record LoadInfo(int Cores, IReadOnlyList<LoadSample> Samples, IReadOnlyList<double?>? Encodes = null);
@@ -24,7 +25,7 @@ public sealed class SystemLoad(TimeProvider clock) : BackgroundService
     private readonly Lock _gate = new();
     private readonly Queue<LoadSample> _samples = new();
     private DateTimeOffset _lastRead = DateTimeOffset.MinValue;
-    private (long Busy, long Total)? _lastCpu;
+    private List<(long Busy, long Total)>? _lastCpu;
     private TimeSpan _lastApp;
     private Dictionary<int, TimeSpan> _lastEncoders = [];
     private long _lastTicks;
@@ -63,13 +64,18 @@ public sealed class SystemLoad(TimeProvider clock) : BackgroundService
         _lastTicks = ticks;
 
         double? cpu = null;
+        List<double>? cpuCores = null;
         long? memUsed = null, memTotal = null;
         if (File.Exists("/proc/stat"))
         {
-            var (busy, total, cores) = ParseStat(File.ReadAllText("/proc/stat"));
-            if (_lastCpu is { } last && total > last.Total) cpu = Percent(busy - last.Busy, total - last.Total);
-            _lastCpu = (busy, total);
-            _cores = cores;
+            var now = ParseStat(File.ReadAllText("/proc/stat"));
+            if (_lastCpu is { } last && last.Count == now.Count && now[0].Total > last[0].Total) // another count: a core came or went
+            {
+                var used = now.Zip(last, (n, l) => n.Total > l.Total ? Percent(n.Busy - l.Busy, n.Total - l.Total) : 0).ToList();
+                (cpu, cpuCores) = (used[0], used[1..]);
+            }
+            _lastCpu = now;
+            _cores = Math.Max(now.Count - 1, 1);
             (memUsed, memTotal) = ParseMeminfo(File.ReadAllText("/proc/meminfo"));
         }
 
@@ -97,7 +103,7 @@ public sealed class SystemLoad(TimeProvider clock) : BackgroundService
 
         if (first) return; // CPU is a difference, so the first second only sets the baseline
         var sample = new LoadSample(clock.GetUtcNow(), cpu, memUsed, memTotal, appCpu, self.WorkingSet64,
-            Math.Min(encCpu, 100), encMem, encoders.Count);
+            Math.Min(encCpu, 100), encMem, encoders.Count, cpuCores);
         lock (_gate)
         {
             _samples.Enqueue(sample);
@@ -110,15 +116,15 @@ public sealed class SystemLoad(TimeProvider clock) : BackgroundService
 
     private static double Percent(long part, long whole) => Math.Round(Math.Clamp(100.0 * part / whole, 0, 100), 1);
 
-    /// <summary>The "cpu" line of /proc/stat: busy and total jiffies (idle + iowait count as idle), and the core count.</summary>
-    public static (long Busy, long Total, int Cores) ParseStat(string stat)
-    {
-        var lines = stat.Split('\n');
-        var f = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Take(8).Select(long.Parse).ToArray();
-        var total = f.Sum();
-        var cores = lines.Count(l => l.StartsWith("cpu") && char.IsDigit(l.ElementAtOrDefault(3)));
-        return (total - f[3] - f[4], total, Math.Max(cores, 1));
-    }
+    /// <summary>The "cpu" lines of /proc/stat, the whole machine's first and then each core's: busy and total jiffies (idle + iowait
+    /// count as idle).</summary>
+    public static List<(long Busy, long Total)> ParseStat(string stat) =>
+        [.. stat.Split('\n').Where(l => l.StartsWith("cpu")).Select(l =>
+        {
+            var f = l.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Take(8).Select(long.Parse).ToArray();
+            var total = f.Sum();
+            return (total - f[3] - f[4], total);
+        })];
 
     /// <summary>/proc/meminfo: used (MemTotal − MemAvailable) and total, in bytes.</summary>
     public static (long Used, long Total) ParseMeminfo(string meminfo)
