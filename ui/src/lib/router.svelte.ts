@@ -34,7 +34,7 @@ export function navigate(path: string, replace = false, force = false) {
     return;
   }
   entry = newEntry();
-  if (replace) history.replaceState({ entry }, '', path);
+  if (replace) history.replaceState({ entry, from: history.state?.from }, '', path);
   else history.pushState({ entry, from: route.path }, '', path); // from: the player's Close goes back there (WATCH-01)
   route.path = page;
   window.scrollTo(0, 0);

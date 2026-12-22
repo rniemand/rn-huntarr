@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type Hls from 'hls.js/light';
   import { message } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, saveProgress, whyNot, type Stream } from '../lib/watch';
+  import { startStream, endStream, saveProgress, whyNot, type Next, type Stream } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ title: '', detail: null as string | null, duration: 0 }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ title: '', detail: null as string | null, duration: 0, next: null as Next | null }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -22,12 +22,15 @@
   let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
   let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
   let closed = false;
+  let playing = ''; // the item this is about: `item` is already the next one while this one is put away
+  let offer: ReturnType<typeof setTimeout> | undefined;
+  let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: there is none
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
   function save() {
     if (!stream || place === saved) return;
     saved = place;
-    saveProgress(id, item, place, shown.duration);
+    saveProgress(id, playing, place, shown.duration);
   }
 
   function startOver() {
@@ -36,6 +39,15 @@
     video.currentTime = 0;
     video.play().catch(() => {});
   }
+
+  // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
+  const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
+  const goNext = () => { if (shown.next) navigate(`/watch/${app}/${id}/${shown.next.item_id}`, true); };
+  $effect(() => {
+    if (!left) return;
+    const t = setTimeout(() => (left! > 1 ? left!-- : goNext()), 1000);
+    return () => clearTimeout(t);
+  });
 
   function drop() {
     save();
@@ -50,7 +62,7 @@
     drop();
     error = '';
     try {
-      const [started, lib] = await Promise.all([startStream(id, item, convert), import('hls.js/light')]);
+      const [started, lib] = await Promise.all([startStream(id, playing, convert), import('hls.js/light')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
@@ -108,11 +120,27 @@
     else navigate(`/${app}/${id}`);
   }
 
+  // Each episode or movie starts afresh.
+  $effect(() => {
+    void item;
+    untrack(() => {
+      drop();
+      if (playing && video) { // the last one stops now, not when this one is there
+        video.removeAttribute('src');
+        video.load();
+      }
+      playing = item;
+      convert = false;
+      clearTimeout(offer);
+      [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
+      void open();
+    });
+  });
+
   onMount(() => {
     player.paused = true; // WATCH-01: the music stops
     const leave = () => { save(); if (stream) endStream(stream.session); };
     addEventListener('pagehide', leave);
-    void open();
     return () => {
       closed = true;
       removeEventListener('pagehide', leave);
@@ -125,15 +153,27 @@
   <!-- svelte-ignore a11y_media_has_caption : subtitles come in W5 (WATCH-15) -->
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
-    onseeking={(e) => { if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
-    onpause={save} onseeked={save} onended={() => { place = shown.duration; save(); }}
-    onplaying={() => { if (resumed) setTimeout(() => (resumed = 0), 8000); }}
+    onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); if (app === 'sonarr') left = shown.next ? 10 : 0; }}
+    onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}></video>
   {#if resumed && !error}
     <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
   {/if}
   {#if video}
-    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error} onclose={close} />
+    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error}
+      next={shown.next && named(shown.next)} onnext={goNext} onclose={close} />
+  {/if}
+  {#if left !== null && !error}
+    <div class="problem next">
+      {#if left && shown.next}
+        <p role="status">Next: <strong>{named(shown.next)}</strong></p>
+        <p class="muted">Starts in {left} s</p>
+        <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left = null)}>Cancel</button>
+      {:else}
+        <p role="status">There is no next episode to play.</p>
+      {/if}
+    </div>
   {/if}
   {#if error}
     <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={retry}>Try again</button></div>
@@ -149,4 +189,7 @@
   .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(7rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
+  .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
+  .next p { margin: 0 0 0.75rem; }
+  .next p:only-child { margin: 0; }
 </style>

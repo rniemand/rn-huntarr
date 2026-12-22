@@ -111,6 +111,7 @@ network shares.
 | `DELETE /api/watch/{session}` | Ends the stream. Sent with `fetch(…, { keepalive: true })`, since `sendBeacon` can't carry the CSRF header. |
 | `PUT /api/instances/{id}/watch/{item_id}/progress` `{position, duration}` | Saves the place, for every episode in the file. |
 | `GET /api/instances/{id}/watch?series_id=` | `[{item_id, series_id, position, duration, watched, updated_at}]` for the library pages. Without `series_id`, all of the instance's. |
+| `GET /api/instances/{id}/watch/continue?series_id=` | The episode a show goes on with: `{item_id, code, title}`. 204 when nothing was watched or nothing is left. |
 
 `item_id` is Sonarr's episode id or Radarr's movie id; the instance says which. An unknown or ended session is 404.
 
@@ -224,6 +225,17 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
   a restart. The new tests also ran on MariaDB. **Not checked:** two browsers on one account in practice, and a phone closing the browser
   outright (at most 10 s are lost).
 
+### W4, as built
+
+- **What is next** is worked out on the server when an episode starts (`WatchPlan.Next`), and for the show page by `GET …/watch/continue`. A file
+  that arrives while you watch isn't seen until the next start. Both use the cached list of episodes only while it is fresh and knows
+  the file being played; this also replaces W3's own call for the episodes sharing a file.
+- **The next episode plays in the same `<video>`**, so full screen, mute and the browser's permission to play stay. It takes the last one's
+  place in the browser's history: Close and Back go to the page the first one was opened from.
+- The countdown stops if you seek or play again. Movies have no next button and no message at the end.
+- On narrow screens the time has a line of its own, as the buttons no longer leave room for it.
+- **Not checked:** staying in full screen over the change (the test browser refuses full screen), and whether an iPhone's own player stays open. W7.
+
 Add decisions and deviations here as the slices are built.
 
 ## 8. Slices
@@ -235,7 +247,7 @@ Each leaves the branch working. Status: `todo`, `doing`, `done`.
 | W1 | Streams: probe, direct or converted, segments on demand, limits and clean-up; Play buttons and a bare player page with the browser's own controls. Proves the joins. | WATCH-01, 02, 10–13, 19 | done |
 | W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | done |
 | W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | done |
-| W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | todo |
+| W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | done |
 | W5 | Subtitles | WATCH-15–18 | todo |
 | W6 | GPU encoding | WATCH-14 | todo |
 | W7 | Phone check, README and compose notes, fold §3 into SPEC.md §29 | all | todo |

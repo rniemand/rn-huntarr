@@ -130,7 +130,8 @@
 {:else if route.path === '/login'}
   <Login />
 {:else if session.authenticated && watchMatch}
-  {#key route.path}{@render page(lazy.Watch, { app: watchMatch[1], id: watchMatch[2], item: watchMatch[3] })}{/key}
+  <!-- no key: the next episode plays in the same <video>, which keeps full screen and the leave to play that a tap gave (WATCH-09) -->
+  {@render page(lazy.Watch, { app: watchMatch[1], id: watchMatch[2], item: watchMatch[3] })}
 {:else if session.authenticated}
   <Layout>
     {#key pageKey.n}

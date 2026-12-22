@@ -2,7 +2,10 @@
 import { api, get, post } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'converted'; url: string; title: string; detail: string | null; duration: number;
-  position: number } // WATCH-07: where to carry on
+  position: number; next: Next | null } // position: where to carry on (WATCH-07)
+
+/** WATCH-09: an episode to play; code: S01E02. */
+export interface Next { item_id: number; code: string; title: string | null }
 
 // ffmpeg's codec names, each with a typical file of it (HEVC and AV1: 10-bit, as most are)
 const VIDEO: Record<string, string> = {
@@ -52,4 +55,10 @@ export const loadProgress = async (instance: string, series?: string) => {
   await saving;
   const all = await get<Progress[]>(`/api/instances/${instance}/watch${series ? `?series_id=${series}` : ''}`);
   return Object.fromEntries(all.map((p) => [p.item_id, p])) as Record<number, Progress | undefined>;
+};
+
+/** WATCH-08: the episode a show goes on with, if any of it was watched. */
+export const loadContinue = async (instance: string, series: string) => {
+  await saving;
+  return (await get<Next | undefined>(`/api/instances/${instance}/watch/continue?series_id=${series}`)) ?? null;
 };

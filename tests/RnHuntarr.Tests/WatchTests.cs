@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using RnHuntarr.Transcode;
 using RnHuntarr.Watch;
@@ -251,6 +252,20 @@ public sealed class WatchTests : IAsyncLifetime
     [InlineData(100, 0)] // a shorter file since
     public void Playing_carries_on_a_little_before_the_saved_place(double saved, double start) => Assert.Equal(start, WatchPlan.StartAt(saved, 100));
 
+    [Theory] // WATCH-09
+    [InlineData(1, 5)] // the file holds 1 and 2; 3 has no file; on to the next season
+    [InlineData(2, 5)]
+    [InlineData(3, 5)] // without a file itself
+    [InlineData(5, null)] // the last one
+    [InlineData(10, 11)] // specials
+    [InlineData(11, null)]
+    public void The_next_episode_is_the_first_with_a_file_after_this_ones(int from, int? next)
+    {
+        SonarrEpisode Episode(int id, int season, int number, int file) => new(id, season, number, null, null, file > 0, true, file);
+        List<SonarrEpisode> show = [Episode(5, 2, 1, 23), Episode(11, 0, 4, 32), Episode(10, 0, 1, 31), Episode(3, 1, 3, 0), Episode(2, 1, 2, 21), Episode(1, 1, 1, 21), Episode(6, 2, 2, 0)];
+        Assert.Equal(next, WatchPlan.Next(show, show.Single(e => e.Id == from))?.Id);
+    }
+
     [Fact] // WATCH-06/07
     public async Task The_place_is_saved_per_user_for_every_episode_in_the_file()
     {
@@ -259,8 +274,13 @@ public sealed class WatchTests : IAsyncLifetime
         await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)));
         app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
-            "episode/1" or "episode/2" => Json($$"""{"id": {{path[^1]}}, "seriesId": 7, "seasonNumber": 1, "episodeNumber": {{path[^1]}}, "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
-            "episode?episodeFileId=11" => Json("""[{"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1}, {"id": 2, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2}]"""),
+            "episode/1" or "episode/2" or "episode/3" => Json($$"""{"id": {{path[^1]}}, "seriesId": 7, "seasonNumber": 1, "episodeNumber": {{path[^1]}}, "hasFile": true, "monitored": true, "episodeFileId": {{(path[^1] == '3' ? 12 : 11)}}}"""),
+            "episode?seriesId=7" => Json("""
+                [{"id": 3, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "title": "Three", "hasFile": true, "monitored": true, "episodeFileId": 12},
+                 {"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 11},
+                 {"id": 2, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true, "episodeFileId": 11}]
+                """),
+            "episodefile?seriesId=7" => Json("[]"),
             "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{JsonSerializer.Serialize(file)}}}"""),
             "series/7" => Json("""{"id": 7, "title": "Show"}"""),
             _ => Status(HttpStatusCode.NotFound),
@@ -282,24 +302,34 @@ public sealed class WatchTests : IAsyncLifetime
             (await http.PutAsJsonAsync($"/api/instances/{instance}/watch/{item}/progress", new { position, duration })).StatusCode;
         async Task<string> Saved(string instance, string query = "") => string.Join(" ", JsonNode.Parse(await http.GetStringAsync($"/api/instances/{instance}/watch{query}"))!.AsArray()
             .OrderBy(p => (int)p!["item_id"]!).Select(p => $"{p!["item_id"]}:{p["position"]}{((bool)p["watched"]! ? "w" : "")}"));
+        async Task<string?> Continue(int series = 7) =>
+            await http.GetStringAsync($"/api/instances/{sonarr}/watch/continue?series_id={series}") is { Length: > 0 } text ? (string?)JsonNode.Parse(text)!["code"] : null;
         async Task<double> StartsAt(int item)
         {
             using var r = await http.PostAsJsonAsync($"/api/instances/{sonarr}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" } });
-            return (double)(await r.Content.ReadFromJsonAsync<JsonNode>())!["position"]!;
+            var body = (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+            Assert.Equal((3, "S01E03", "Three"), ((int)body["next"]!["item_id"]!, (string)body["next"]!["code"]!, (string)body["next"]!["title"]!)); // WATCH-09
+            return (double)body["position"]!;
         }
 
         Assert.Equal(0, await StartsAt(1));
         Assert.Equal("", await Saved(sonarr));
+        Assert.Null(await Continue()); // someone else watched it
         Assert.All(await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Save(sonarr, 1, 500))), s => Assert.Equal(HttpStatusCode.NoContent, s)); // at once
         Assert.Equal("1:500 2:500", await Saved(sonarr, "?series_id=7"));
         Assert.Equal("", await Saved(sonarr, "?series_id=8"));
         Assert.Equal(495, await StartsAt(2));
+        Assert.Equal("S01E01", await Continue()); // WATCH-08
 
         await Save(sonarr, 2, 900); // 90%
         Assert.Equal("1:0w 2:0w", await Saved(sonarr));
+        Assert.Equal("S01E03", await Continue());
         Assert.Equal(0, await StartsAt(1));
         await Save(sonarr, 1, 200); // watched again: it stays watched, and carries on
         Assert.Equal("1:200w 2:200w", await Saved(sonarr));
+        Assert.Equal("S01E01", await Continue());
+        Assert.Equal(HttpStatusCode.NoContent, await Save(sonarr, 3, 950));
+        Assert.Null(await Continue()); // nothing left
 
         await Save(radarr, 5, 40); // never played since RnHuntarr started
         Assert.Equal("5:40", await Saved(radarr));
@@ -330,7 +360,8 @@ public sealed class WatchTests : IAsyncLifetime
         {
             "episode/101" => Json("""{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "Two", "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
             "episode/102" => Json("""{"id": 102, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "hasFile": false, "monitored": true}"""),
-            "episode?episodeFileId=11" => Json("""[{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true}]"""),
+            "episode?seriesId=7" => Json("""[{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true, "episodeFileId": 11}]"""),
+            "episodefile?seriesId=7" => Json("[]"),
             "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{Path1("tv/a.mp4")}}}"""),
             "series/7" => Json("""{"id": 7, "title": "Show"}"""),
             "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),

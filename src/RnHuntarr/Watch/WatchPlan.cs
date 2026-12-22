@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using RnHuntarr.Arr;
 
 namespace RnHuntarr.Watch;
 
@@ -30,6 +31,15 @@ public static class WatchPlan
 
     /// <summary>WATCH-07: where to carry on from a saved place: a little before it, or the start when it's hardly begun (or past the end of a new file).</summary>
     public static double StartAt(double saved, double duration) => saved > 30 && saved < duration ? saved - 5 : 0;
+
+    /// <summary>WATCH-09: the next episode with a file, after the last one in this one's file. Specials follow only specials.</summary>
+    public static SonarrEpisode? Next(IEnumerable<SonarrEpisode> show, SonarrEpisode episode)
+    {
+        var kind = show.Where(e => e.SeasonNumber == 0 == (episode.SeasonNumber == 0)).ToList();
+        var last = kind.Where(e => episode.HasFile && e.EpisodeFileId == episode.EpisodeFileId).Append(episode).Max(Order);
+        return kind.Where(e => e.HasFile && Order(e).CompareTo(last) > 0).MinBy(Order);
+        static (int, int) Order(SonarrEpisode e) => (e.SeasonNumber, e.EpisodeNumber);
+    }
 
     private static readonly HashSet<string> DirectContainers = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".webm" };
 

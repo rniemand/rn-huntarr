@@ -5,8 +5,8 @@
   import { clock, Scrub } from '../lib/scrub.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, onclose }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
-    converted: boolean; failed: boolean; onclose: () => void } = $props();
+  let { video, length, title, detail, converted, failed, next, onnext, onclose }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+    converted: boolean; failed: boolean; next: string | null; onnext: () => void; onclose: () => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -93,7 +93,7 @@
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume')) return; // and arrows move the volume
-    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), f: fill, m: () => (muted = !muted) } as Record<string, () => void>)[k];
+    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), f: fill, m: () => (muted = !muted), n: () => next && onnext() } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -143,6 +143,7 @@
         <IconButton icon={paused ? icons.play : icons.pause} label={ended ? 'Play again' : paused ? 'Play' : 'Pause'} disabled={!ready} onclick={toggle} />
         <IconButton icon={icons.back10} label="Back 10 seconds" disabled={!ready} onclick={() => scrub.skip(-10)} />
         <IconButton icon={icons.forward10} label="Forward 10 seconds" disabled={!ready} onclick={() => scrub.skip(10)} />
+        {#if next}<IconButton icon={icons.skipForward} label={`Next episode: ${next}`} onclick={onnext} />{/if}
         <div class="volume">
           <IconButton icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
           <input type="range" min="0" max="1" step="0.05" bind:value={volume} oninput={() => (muted = false)} onpointerup={letGo} aria-label="Volume" style:--p={`${(muted ? 0 : volume) * 100}%`} />
@@ -194,5 +195,6 @@
   .volume input::-webkit-slider-thumb { margin-top: -5px; }
   input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
+  @media (max-width: 480px) { .buttons { flex-wrap: wrap; } .time { order: -1; flex: 1 0 100%; } } /* a line of its own: there is no room beside the buttons */
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */
 </style>
