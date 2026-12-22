@@ -17,7 +17,7 @@ public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, in
 public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatistics? Statistics, List<ArrImage>? Images);
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
-    string? Link = null, string? Path = null);
+    string? Link = null, string? Path = null, int QualityProfileId = 0); // LIB-61
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
@@ -189,7 +189,7 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 
 /// <summary>LIB-08: the body of a monitored toggle.</summary>
 public sealed record MonitoredBody(bool? Monitored);
-/// <summary>LIB-55</summary>
+/// <summary>LIB-55, LIB-61</summary>
 public sealed record QualityProfileBody(int? QualityProfileId);
 
 /// <summary>LIB-01..24: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
@@ -598,18 +598,14 @@ public static partial class LibraryEndpoints
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct,
                 changed: _ => ArtistChanged(cache, id, artistId)));
 
-        // LIB-55: the artist's quality profile, put back like the monitored toggles. Lidarr refuses a profile it doesn't have.
+        // LIB-55 / LIB-61: an artist's or show's quality profile, put back like the monitored toggles. The *arr refuses a profile it doesn't have.
         app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/quality-profile", (Guid id, int artistId, QualityProfileBody body, HuntarrDb db,
-                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => body.QualityProfileId is not > 0
-            ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }))
-            : With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
-            {
-                var artist = await client.Get<JsonObject>($"artist/{artistId}", ct);
-                artist["qualityProfileId"] = body.QualityProfileId;
-                try { await client.Put($"artist/{artistId}", artist, ct); }
-                finally { await ArtistChanged(cache, id, artistId); }
-                return Results.NoContent();
-            }));
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetQualityProfile(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct,
+                () => ArtistChanged(cache, id, artistId)));
+
+        app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/quality-profile", (Guid id, int seriesId, QualityProfileBody body, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetQualityProfile(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
+                () => SeriesChanged(cache, id, seriesId)));
 
         app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct,
@@ -1311,6 +1307,18 @@ public static partial class LibraryEndpoints
         await cache.Invalidate(id, gone ? ["movies", $"movie/{movieId}", "discover"] : ["movies", $"movie/{movieId}"]);
         await cache.InvalidatePrefix(id, "calendar/");
     }
+
+    private static Task<IResult> SetQualityProfile(ArrApp app, Guid id, string path, QualityProfileBody body, HuntarrDb db, ArrClientFactory arr,
+            CancellationToken ct, Func<Task> changed) => body.QualityProfileId is not > 0
+        ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }))
+        : With(app, id, db, arr, ct, async (client, _) =>
+        {
+            var item = await client.Get<JsonObject>(path, ct);
+            item["qualityProfileId"] = body.QualityProfileId;
+            try { await client.Put(path, item, ct); }
+            finally { await changed(); }
+            return Results.NoContent();
+        });
 
     // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner
     // lasts as long as the search does. Still running after that: answered as started. Leaving the page cancels the wait only.

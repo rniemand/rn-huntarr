@@ -138,15 +138,19 @@
   <CacheNotice {meta} app="Sonarr" />
   <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`], [series.title, `/sonarr/${id}/${series.id}`]]} {title} src={art} link={['Sonarr', series.link]}
     reload={{ run: () => loadAll(true).catch((e) => toast(message(e), false)), busy: show.reloading || eps.reloading }}>
-    <div class="facts">
-      <span class="muted">{episodes.filter((e) => e.has_file).length} / {episodes.length} episodes downloaded</span>
-      {#if current}<MonitorToggle bind:monitored={current.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${season}/monitored`} />{/if}
-      <IconButton icon={icons.search} text="Search season" label={`Search for the monitored episodes of ${title}`} busy={searchingSeason} onclick={searchSeason} />
-      {#if encoding.sonarr && episodes.some((e) => e.has_file && !e.encoded && !e.encoding)}
-        <IconButton icon={icons.encodeVideo} text="Encode season" label={`Encode every downloaded episode of ${title}`} busy={encodingBusy.season}
+    {@const have = episodes.filter((e) => e.has_file)}
+    <dl class="summary">
+      <div class={have.length >= episodes.length ? 'good' : 'warn'}><dt>Episodes</dt><dd>{have.length} / {episodes.length}</dd></div>
+      <div><dt>Size</dt><dd>{gb(have.reduce((n, e) => n + (e.size ?? 0), 0))}</dd></div>
+    </dl>
+    {#snippet actions()}
+      <IconButton labelled icon={icons.search} tone="primary" text="Search season" label={`Search season: the monitored episodes of ${title}`} busy={searchingSeason} onclick={searchSeason} />
+      {#if current}<MonitorToggle button bind:monitored={current.monitored} url={`/api/instances/${id}/series/${seriesId}/seasons/${season}/monitored`} />{/if}
+      {#if encoding.sonarr && episodes?.some((e) => e.has_file && !e.encoded && !e.encoding)}
+        <IconButton labelled icon={icons.encodeVideo} text="Encode season" label={`Encode season: every downloaded episode of ${title}`} busy={encodingBusy.season}
           onclick={() => encode('season', `/api/instances/${id}/series/${seriesId}/seasons/${season}/encode`, title)} />
       {/if}
-    </div>
+    {/snippet}
   </LibraryHead>
   {@const others = bySeason(series.seasons)}
   {#if others.length > 1}
@@ -170,25 +174,24 @@
             <td class="muted">{date(e.air_date_utc)}</td>
             <td><span class="badge {tone}">{label}</span></td>
             <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}
-              {#if e.encoded}<span class="badge good">Encoded</span>{:else if e.encoding}<span class="badge warn">{encodeLabel[e.encoding]}</span>{/if}</td>
+              {#if e.encoded}<span class="copy"><span class="badge good">Encoded</span>
+                <IconButton plain icon={icons.saveFile} text="Download encoded" label={`Download the encoded copy of ${code(e)}`} href={`${fileUrl(e)}/download?encoded=true`} />
+                <IconButton plain icon={icons.trash} text="Delete encoded" label={`Delete the encoded copy of ${code(e)}`} tone="danger"
+                  onclick={() => { deleteError = ''; removingEncoded = e; }} /></span>{:else if e.encoding}<span class="badge warn">{encodeLabel[e.encoding]}</span>{/if}</td>
             <td class="full">
               <div class="icon-row tight">
                 <MonitorToggle bind:monitored={e.monitored} url={`/api/instances/${id}/episodes/${e.id}/monitored`} item={code(e)} />
                 <IconButton plain icon={icons.search} text="Search" label={`Search for ${code(e)}`} busy={searching[e.id]} onclick={() => search(e)} />
                 <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${code(e)}: pick the release`} onclick={() => (picking = { url: `/api/instances/${id}/episodes/${e.id}/releases`, title: `${series?.title ?? ''} ${code(e)}`, what: code(e) })} />
-                <IconButton plain icon={icons.trash} text="Delete" label={`Delete the file for ${code(e)}`} tone="danger" disabled={!e.has_file}
-                  onclick={() => { deleteError = ''; deleting = e; }} />
                 {#if e.has_file}
+                  <span class="divide" aria-hidden="true"></span><!-- finding a file | the file itself -->
                   <IconButton plain icon={icons.saveFile} text="Download" label={`Download the file for ${code(e)}`} href={`${fileUrl(e)}/download`} />
                   {#if encoding.sonarr && !e.encoded && !e.encoding}
                     <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode ${code(e)}`} busy={encodingBusy[e.id]}
                       onclick={() => encode(String(e.id), `${fileUrl(e)}/encode`, code(e))} />
                   {/if}
-                  {#if e.encoded}
-                    <IconButton plain icon={icons.download} text="Encoded" label={`Download the encoded copy of ${code(e)}`} href={`${fileUrl(e)}/download?encoded=true`} />
-                    <IconButton plain icon={icons.trash} text="Delete encoded" label={`Delete the encoded copy of ${code(e)}`} tone="danger"
-                      onclick={() => { deleteError = ''; removingEncoded = e; }} />
-                  {/if}
+                  <IconButton plain icon={icons.trash} text="Delete" label={`Delete the file for ${code(e)}`} tone="danger"
+                    onclick={() => { deleteError = ''; deleting = e; }} />
                 {/if}
               </div>
             </td>
@@ -228,6 +231,8 @@
 </Modal>
 
 <style>
+  .copy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+  .divide { width: 1px; height: 1.1rem; margin: 0 0.35rem; background: var(--border); }
   .season-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
   .season-nav a { padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text); text-decoration: none; }
   @media not ((hover: none) and (pointer: coarse)) { .season-nav a:hover { border-color: var(--accent); color: var(--accent); } } /* MOB-12 */

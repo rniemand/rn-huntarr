@@ -15,6 +15,7 @@
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
+  import QualityProfile from '../../components/QualityProfile.svelte';
 
   // LIB-02: one show: its poster and details, then its seasons as a gallery.
   interface Stats { episode_file_count: number; episode_count: number; total_episode_count: number; size_on_disk?: number }
@@ -22,6 +23,7 @@
   interface Series {
     id: number; title: string; year: number; status: string | null; network: string | null; monitored: boolean;
     overview: string | null; seasons: Season[] | null; statistics: Stats | null; images: ArrImage[] | null; link: string | null;
+    quality_profile_id: number; // LIB-61
   }
 
   let { id, seriesId }: { id: string; seriesId: string } = $props();
@@ -34,6 +36,10 @@
   // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
   const data = new Cached<Series>(() => `/api/instances/${id}/series/${seriesId}`, (s) => (series = s));
   const seasons = $derived(bySeason(series?.seasons));
+
+  // LIB-61
+  let profileOpen = $state(false);
+  let profileName = $state('');
 
   const whatGoes = $derived.by(() => {
     const st = series?.statistics;
@@ -99,15 +105,29 @@
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>
       {#if series.status}<span class="badge {showStatus(series.status)[1]}">{showStatus(series.status)[0]}</span>{/if}
-      <MonitorToggle bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
-      {#if series.statistics}<span class="muted small">{series.statistics.episode_file_count} / {series.statistics.episode_count} episodes downloaded</span>{/if}
-      {#if encoding.sonarr && series.statistics?.episode_file_count}
-        <IconButton icon={icons.encodeVideo} text="Encode show" label={`Encode every downloaded episode of ${series.title}`} busy={encodingShow} onclick={encodeShow} />
-      {/if}
-      <IconButton icon={icons.trash} tone="danger" text="Delete" label="Delete this show and its files" onclick={() => { deleteError = ''; deleting = true; }} />
     </div>
+    <dl class="summary">
+      {#if series.statistics}
+        {@const st = series.statistics}
+        <div class={st.episode_file_count >= st.episode_count ? 'good' : 'warn'}><dt>Episodes</dt><dd>{st.episode_file_count} / {st.episode_count}</dd></div>
+        <div><dt>Size</dt><dd>{gb(st.size_on_disk ?? 0)}</dd></div>
+      {/if}
+      <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
+    </dl>
     {#if series.overview}<p class="overview">{series.overview}</p>{/if}
+    {#snippet actions()}
+      {#if series}
+        <MonitorToggle button bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
+        <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change quality profile of ${series.title}`} onclick={() => (profileOpen = true)} />
+        {#if encoding.sonarr && series.statistics?.episode_file_count}
+          <IconButton labelled icon={icons.encodeVideo} text="Encode show" label={`Encode show: every downloaded episode of ${series.title}`} busy={encodingShow} onclick={encodeShow} />
+        {/if}
+        <IconButton labelled icon={icons.trash} tone="danger" text="Delete show" label={`Delete show and files: ${series.title}`} onclick={() => { deleteError = ''; deleting = true; }} />
+      {/if}
+    {/snippet}
   </LibraryHead>
+  <QualityProfile {id} app="Sonarr" noun="show" name={series.title} url={`/api/instances/${id}/series/${series.id}`} reload={() => data.load(true)}
+    bind:open={profileOpen} bind:current={series.quality_profile_id} bind:label={profileName} />
   <div class="section-head"><h2>Seasons</h2><UnmonitoredToggle /></div>
   <div class="gallery small-tiles">
     {#each visible(seasons) as s (s.season_number)}
@@ -118,8 +138,8 @@
           subtitle={s.statistics ? `${s.statistics.episode_file_count} / ${s.statistics.total_episode_count} episodes` : ''}
           badge={s.monitored ? null : ['Unmonitored', 'warn']} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
         {#if encoding.sonarr && s.statistics?.episode_file_count}
-          <div class="icon-row tight">
-            <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode every downloaded episode of ${name}`}
+          <div class="encode">
+            <IconButton labelled icon={icons.encodeVideo} text="Encode" label={`Encode every downloaded episode of ${name}`}
               busy={encodingSeason === s.season_number} onclick={() => encodeSeason(s)} />
           </div>
         {/if}
@@ -141,5 +161,6 @@
 </Modal>
 
 <style>
-  .season { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+  .season { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+  .encode { display: grid; }
 </style>

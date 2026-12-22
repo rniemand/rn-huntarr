@@ -1,6 +1,6 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { get, post, put, message } from '../../lib/api';
+  import { get, post, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { cover, albumState, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
@@ -10,8 +10,7 @@
   import LibraryHead from '../../components/LibraryHead.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
-  import Modal from '../../components/Modal.svelte';
-  import type { InstanceStatus } from '../../lib/settings';
+  import QualityProfile from '../../components/QualityProfile.svelte';
   import * as icons from '../../lib/icons';
   import { entry, playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
@@ -137,47 +136,9 @@
     }
   }
 
-  // LIB-55: change the artist's quality profile. Opening reads the artist from Lidarr, as a search may have moved it (LPROF-01).
+  // LIB-55: change the artist's quality profile. LIB-57: its name, in the head.
   let profileOpen = $state(false);
-  // LIB-57: the profiles' names, for the artist's current one in the head.
-  let profileNames = $state<{ id: number; name: string }[]>([]);
-  $effect(() => {
-    get<typeof profileNames>(`/api/instances/${id}/quality-profiles`).then((p) => (profileNames = p)).catch(() => {}); // only the label depends on it
-  });
-  const profileName = $derived(profileNames.find((p) => p.id === artist?.quality_profile_id)?.name);
-  let profiles = $state<{ id: number; name: string }[] | null>(null);
-  let profile = $state(0);
-  let searchProfile = $state<number | null>(null);
-  let profileError = $state('');
-  let savingProfile = $state(false);
-  async function openProfile() {
-    [profileOpen, profiles, profileError] = [true, null, ''];
-    try {
-      const [list, instances] = await Promise.all([get<{ id: number; name: string }[]>(`/api/instances/${id}/quality-profiles`),
-        get<InstanceStatus[]>('/api/status'), one.load(true)]);
-      searchProfile = instances.find((i) => i.instance_id === id)?.quality_profile_id ?? null;
-      profile = artist?.quality_profile_id ?? 0;
-      profiles = profileNames = list;
-    } catch (e) {
-      profileError = message(e);
-    }
-  }
-  async function saveProfile(event: SubmitEvent) {
-    event.preventDefault();
-    if (!artist) return;
-    savingProfile = true;
-    profileError = '';
-    try {
-      await put(`/api/instances/${id}/artists/${artist.id}/quality-profile`, { quality_profile_id: profile });
-      artist.quality_profile_id = profile;
-      profileOpen = false;
-      toast(`${artist.artist_name} now uses the ${profiles?.find((p) => p.id === profile)?.name} profile.`);
-    } catch (e) {
-      profileError = message(e);
-    } finally {
-      savingProfile = false;
-    }
-  }
+  let profileName = $state('');
 
   // LIB-38: search for a monitored album from its tile.
   let searchingId = $state<number | null>(null);
@@ -232,7 +193,7 @@
         <IconButton plain icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
           label={skipping ? `Shuffle and continuous play skip ${artist.artist_name}. Stop skipping` : `Skip ${artist.artist_name} in Shuffle and continuous play`} />
       </span>
-      <IconButton plain icon={icons.sliders} text="Quality profile" label={`Change ${artist.artist_name}'s quality profile`} onclick={openProfile} />
+      <IconButton plain icon={icons.sliders} text="Quality profile" label={`Change ${artist.artist_name}'s quality profile`} onclick={() => (profileOpen = true)} />
     </div>
   </LibraryHead>
   <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
@@ -256,33 +217,13 @@
       </div>
     {/each}
   </div>
-  <Modal bind:open={profileOpen} title="Quality profile">
-    <form onsubmit={saveProfile}>
-      {#if profiles}
-        <label>Quality profile for {artist.artist_name}
-          <select bind:value={profile} disabled={savingProfile}>
-            {#each profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-          </select>
-        </label>
-        <p class="muted small">Lidarr uses it for this artist's next downloads. Files you already have are not changed.</p>
-        {#if searchProfile !== null && profile !== searchProfile}
-          <p class="warn small">This Lidarr has a quality profile for searches ({profiles.find((p) => p.id === searchProfile)?.name ?? `profile ${searchProfile}`}), so RnHuntarr's next search for this artist moves it back to that one.
-            Change that on the <a href="/apps/lidarr">Lidarr settings page</a>.</p>
-        {/if}
-      {:else if !profileError}<p class="muted small" role="status">Loading…</p>{/if}
-      {#if profileError}<p class="error small" role="alert">{profileError}</p>{/if}
-      <div class="actions">
-        <button type="button" onclick={() => (profileOpen = false)}>Cancel</button>
-        <button class="primary" disabled={!profiles || savingProfile || !profile || profile === artist.quality_profile_id}>Save</button>
-      </div>
-    </form>
-  </Modal>
+  <QualityProfile {id} app="Lidarr" noun="artist" name={artist.artist_name} url={`/api/instances/${id}/artists/${artist.id}`} reload={() => one.load(true)}
+    bind:open={profileOpen} bind:current={artist.quality_profile_id} bind:label={profileName} />
   {#if !visible(albums).length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}
 {/if}
 
 <style>
   .skipping :global(.icon-btn) { color: var(--accent); }
   .rated { color: #ffc83d; }
-  .warn { color: var(--warning); }
   .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 </style>

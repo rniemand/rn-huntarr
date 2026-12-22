@@ -335,13 +335,15 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(original, sent), sent.ToJsonString()); // only the flag changes
     }
 
-    [Fact] // LIB-55
-    public async Task Quality_profile_change_puts_the_artist_back_with_only_the_profile_changed()
+    [Theory] // LIB-55, LIB-61
+    [InlineData("lidarr", "artists/2", "artist/2")]
+    [InlineData("sonarr", "series/7", "series/7")]
+    public async Task Quality_profile_change_puts_the_item_back_with_only_the_profile_changed(string app, string item, string arrPath)
     {
-        var id = await Create("lidarr");
-        var expected = JsonNode.Parse(Artists)![0]!;
+        var id = await Create(app);
+        var expected = app == "lidarr" ? JsonNode.Parse(Artists)![0]! : JsonNode.Parse(Show)!;
         expected["qualityProfileId"] = 6;
-        var url = $"/api/instances/{id}/artists/2/quality-profile";
+        var url = $"/api/instances/{id}/{item}/quality-profile";
 
         using var missing = await _http.PutAsync(url, System.Net.Http.Json.JsonContent.Create(new { }));
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
@@ -349,7 +351,7 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
 
         var put = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
-        Assert.EndsWith("/artist/2", put.Url);
+        Assert.EndsWith($"/{arrPath}", put.Url);
         Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(put.Body!)), put.Body);
     }
 

@@ -76,6 +76,7 @@ public sealed class SonarrCacheTests : IAsyncLifetime
     public static TheoryData<string, string, string[]> Writes => new()
     {
         { "PUT", "series/1/monitored", ["series", "series/1"] },
+        { "PUT", "series/1/quality-profile", ["series", "series/1"] },
         { "PUT", "series/1/seasons/1/monitored", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "PUT", "episodes/1/monitored", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "PUT", "episodes/99/monitored", ["series", "series/1", "series/2", "episodes/1", "episodes/2", "calendar/x"] },

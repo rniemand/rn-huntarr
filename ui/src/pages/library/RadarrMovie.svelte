@@ -164,18 +164,26 @@
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
       {#if movie.encoded}<span class="badge good">Encoded</span>{:else if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
-      <MonitorToggle bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
-      <IconButton icon={movie.favorite ? icons.liked : icons.like} text={movie.favorite ? 'Favourite' : 'Add to favourites'}
-        label={movie.favorite ? `Remove ${movie.title} from favourites` : `Add ${movie.title} to favourites`} onclick={toggleFavorite} />
-      <IconButton icon={icons.trash} tone="danger" text="Delete" label={`Delete ${movie.title} from Radarr, with its files`}
-        onclick={() => { deleteError = ''; removing = true; }} />
     </div>
-    <div class="icon-row tight">
-      <IconButton plain icon={icons.search} text="Search" label={`Search for ${movie.title}`} busy={searching} onclick={search} />
-      <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${movie.title}: pick the release`}
-        onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
-    </div>
+    {#if movie.has_file}
+      <dl class="summary">
+        <div class="good"><dt>Quality</dt><dd>{movie.quality ?? 'Unknown'}</dd></div>
+        <div><dt>Size</dt><dd>{gb(movie.size_on_disk)}</dd></div>
+      </dl>
+    {/if}
     {#if movie.overview}<p class="overview">{movie.overview}</p>{/if}
+    {#snippet actions()}
+      {#if movie}
+        <IconButton labelled icon={icons.search} tone="primary" text="Search" label={`Search for ${movie.title}`} busy={searching} onclick={search} />
+        <IconButton labelled icon={icons.releases} text="Pick release" label={`Pick release: interactive search for ${movie.title}`}
+          onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
+        <MonitorToggle button bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
+        <IconButton labelled icon={movie.favorite ? icons.liked : icons.like} text={movie.favorite ? 'Unfavourite' : 'Favourite'}
+          label={movie.favorite ? `Unfavourite ${movie.title}` : `Favourite ${movie.title}`} onclick={toggleFavorite} />
+        <IconButton labelled icon={icons.trash} tone="danger" text="Delete movie" label={`Delete movie and files: ${movie.title}`}
+          onclick={() => { deleteError = ''; removing = true; }} />
+      {/if}
+    {/snippet}
   </LibraryHead>
 
   <!-- LIB-35: the movie's file and, once encoded, its encoded copy, each with its own actions -->
@@ -194,13 +202,13 @@
             <td class="muted">{[f.video_codec, f.audio_codec].filter(Boolean).join(' / ') || '—'}</td>
             <td class="muted nowrap">{gb(f.size)}</td>
             <td class="full">
-              <div class="icon-row tight">
-                <IconButton plain icon={icons.saveFile} text="Download" label={`Download the ${encoded ? 'encoded copy' : 'file'} of ${movie.title}`}
+              <div class="icon-row">
+                <IconButton labelled icon={icons.saveFile} text="Download" label={`Download the ${encoded ? 'encoded copy' : 'file'} of ${movie.title}`}
                   href={`${fileUrl}/download${encoded ? '?encoded=true' : ''}`} />
                 {#if !encoded && encoding.radarr && !movie.encoded && !movie.encoding}
-                  <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode ${movie.title}`} busy={encodingBusy} onclick={encode} />
+                  <IconButton labelled icon={icons.encodeVideo} text="Encode" label={`Encode ${movie.title}`} busy={encodingBusy} onclick={encode} />
                 {/if}
-                <IconButton plain icon={icons.trash} text="Delete" tone="danger" label={`Delete the ${encoded ? 'encoded copy' : 'file'} of ${movie.title}`}
+                <IconButton labelled icon={icons.trash} text="Delete" tone="danger" label={`Delete the ${encoded ? 'encoded copy' : 'file'} of ${movie.title}`}
                   onclick={() => { deleteError = ''; if (encoded) removingEncoded = true; else deleting = true; }} />
               </div>
             </td>
@@ -253,5 +261,6 @@
 
 <style>
   .name { overflow-wrap: anywhere; }
+  .icon-row { flex-wrap: wrap; }
   .nowrap { white-space: nowrap; }
 </style>
