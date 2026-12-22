@@ -202,7 +202,7 @@ public sealed class ArrCacheTests : IAsyncLifetime
             $"A cached record changed shape. Bump ArrCache.Shape and record {ArrCache.Shape + 1} => \"{hash}\" here.\n{signature}");
     }
 
-    private static readonly Dictionary<int, string> Shapes = new() { [13] = "46D4E597C4A6D996" };
+    private static readonly Dictionary<int, string> Shapes = new() { [14] = "B1CA21F17B56BB72" };
 
     private static string Signature(Type t, HashSet<Type> seen)
     {

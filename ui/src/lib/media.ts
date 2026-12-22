@@ -18,6 +18,12 @@ export function sorted(titles: MediaTitle[], sort: string): MediaTitle[] {
 /** "47 min", "2 h 10 min"; null when the length isn't known. */
 export const lasts = (minutes: number) => (minutes > 0 ? [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' ') : null);
 
+/** MEDIA-12: the first episode not watched, else the first; specials only when there is nothing else. The list is in order, specials first. */
+export function firstUp<T extends { season_number: number }>(episodes: T[], watched: (e: T) => boolean): T | undefined {
+  const list = episodes.some((e) => e.season_number > 0) ? episodes.filter((e) => e.season_number > 0) : episodes;
+  return list.find((e) => !watched(e)) ?? list[0];
+}
+
 export interface Filter { genre: string; unwatched: boolean }
 export const keep = (t: MediaTitle, f: Filter) => (!f.genre || t.genres.includes(f.genre)) && (!f.unwatched || !t.watched);
 

@@ -22,10 +22,12 @@ public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatis
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null, string? Path = null, int QualityProfileId = 0, // LIB-61
-    List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null); // MEDIA-09
+    List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null, // MEDIA-09
+    string? Certification = null, int Runtime = 0); // MEDIA-12
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
-    bool Encoded = false, EncodeStatus? Encoding = null); // VENC-05: has an encoded copy; queued, running or held to encode
+    bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
+    string? Overview = null, int Runtime = 0); // MEDIA-12
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, SonarrSeriesTitle? Series);

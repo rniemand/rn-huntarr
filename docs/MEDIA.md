@@ -248,6 +248,16 @@ Add decisions and deviations here as the steps are built.
 - The poster is left out on a phone for a movie as well as a show, so that the buttons fit on the first screen.
 - The artwork block ends in a straight edge in the light theme; in the dark one it fades into the page.
 
+**M3**
+- `PUT …/watched` takes `movie_id`, or `series_id` with `episode_id`, `season` or neither. Watched covers the episodes that have a file, not
+  ones still to come; an episode takes along the others in its file, as the player does.
+- WATCH-08's rule is `WatchPlan.Continue`. Rows saved at one moment count as their last episode, but an unfinished file with two episodes
+  still goes on with its first.
+- With nothing begun, or nothing left after the last one watched, the big button plays the first episode not watched, else the first.
+- Not watched for a whole show asks as well: it forgets every place.
+- A season marked by hand moves the show on to after that season, also when a later one was being watched (MEDIA-13 as written).
+- Until M6 every episode's picture is the show's fanart.
+
 ## 8. Steps
 
 One at a time, in order. Each ends with something you can open and try, all tests passing and a commit on `feature/my-media`.
@@ -256,7 +266,7 @@ One at a time, in order. Each ends with something you can open and try, all test
 |------|----------|--------------|--------|
 | M1 | **Look around:** the side panel entry, header, and Movies and Shows as poster grids with sort, filters, A–Z and search. Titles open the existing library pages until M2 and M3. | MEDIA-01–04, 09, 10, 18 | done |
 | M2 | **Movie page:** artwork head, Play, Resume, Play from the start, Watched | MEDIA-11, 13 (movies) | done |
-| M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | todo |
+| M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | done |
 | M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | todo |
 | M5 | **My List,** and removing from Continue watching (the database change) | MEDIA-14, 06 | todo |
 | M6 | **Episode pictures** | MEDIA-15 | todo |

@@ -374,6 +374,27 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Equal(next, WatchPlan.Next(show, show.Single(e => e.Id == from))?.Id);
     }
 
+    [Theory] // WATCH-08: "item:position, w when watched, @minute"
+    [InlineData("", null)]
+    [InlineData("1:500@1 2:500@1", 1)] // one file with two episodes: it starts with the first
+    [InlineData("1:0w@1 2:0w@1", 5)]
+    [InlineData("5:0w@1 6:0w@1 1:0w@1 2:0w@1", 7)] // marked together, in any order: after the last of them
+    [InlineData("5:0w@1 1:0w@2", 5)] // the first season again: on from there
+    [InlineData("99:20@3 5:20@1", 5)] // 99 left Sonarr
+    [InlineData("7:0w@1", null)]
+    [InlineData("10:0w@1 7:0w@1", null)] // a whole show with specials: the last isn't a special
+    public void A_show_goes_on_after_what_was_watched_last(string rows, int? next)
+    {
+        SonarrEpisode Episode(int id, int season, int number, int file) => new(id, season, number, null, null, file > 0, true, file);
+        List<SonarrEpisode> show = [Episode(10, 0, 1, 31), Episode(11, 0, 2, 32), Episode(1, 1, 1, 21), Episode(2, 1, 2, 21), Episode(5, 2, 1, 23), Episode(6, 2, 2, 24), Episode(7, 2, 3, 25)];
+        var watched = rows.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Split(':', '@')).Select(r => new WatchProgress
+        {
+            ItemId = int.Parse(r[0]), Position = int.Parse(r[1].TrimEnd('w')), Watched = r[1].EndsWith('w'), Duration = 1000,
+            UpdatedAt = DateTime.UnixEpoch.AddMinutes(int.Parse(r[2])),
+        });
+        Assert.Equal(next, WatchPlan.Continue(show, watched)?.Id);
+    }
+
     [Fact] // WATCH-06/07
     public async Task The_place_is_saved_per_user_for_every_episode_in_the_file()
     {

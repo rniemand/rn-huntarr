@@ -141,16 +141,9 @@ public static class WatchEndpoints
             {
                 var user = LikeEndpoints.UserId(ctx);
                 var rows = await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == id && p.SeriesId == seriesId)
-                    .OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.ItemId).ToListAsync(ct);
+                    .ToListAsync(ct);
                 if (rows.Count == 0) return Results.NoContent();
-                var show = await Show(cache, instance, client, seriesId, null, ct);
-                foreach (var row in rows)
-                {
-                    if (show.Find(e => e.Id == row.ItemId) is not { } last) continue; // it left Sonarr
-                    var unfinished = last.HasFile && (row.Position > 0 || !row.Watched);
-                    return (unfinished ? last : WatchPlan.Next(show, last)) is { } e ? Results.Ok(Named(e)) : Results.NoContent();
-                }
-                return Results.NoContent();
+                return WatchPlan.Continue(await Show(cache, instance, client, seriesId, null, ct), rows) is { } e ? Results.Ok(Named(e)) : Results.NoContent();
             }));
 
         app.MapGet("/api/watch/{session:guid}/file", (Guid session, WatchSessions sessions) =>
@@ -195,7 +188,7 @@ public static class WatchEndpoints
     }
 
     /// <summary>A show's episodes: the cached ones only while fresh and, when it is given, knowing this episode's file.</summary>
-    private static async Task<List<SonarrEpisode>> Show(ArrCache cache, Instance instance, ArrClient client, int seriesId, SonarrEpisode? episode, CancellationToken ct)
+    internal static async Task<List<SonarrEpisode>> Show(ArrCache cache, Instance instance, ArrClient client, int seriesId, SonarrEpisode? episode, CancellationToken ct)
     {
         var read = await LibraryEndpoints.Episodes(cache, instance, client, seriesId, false, ct);
         if (read.State == CacheState.Stale || (episode is not null && !read.Value.Episodes.Any(e => e.Id == episode.Id && e.EpisodeFileId == episode.EpisodeFileId)))
@@ -204,7 +197,7 @@ public static class WatchEndpoints
     }
 
     /// <summary>The show and the episodes that share this one's file.</summary>
-    private static (int Series, List<int> Ids) Items(List<SonarrEpisode> show, SonarrEpisode e) =>
+    internal static (int Series, List<int> Ids) Items(List<SonarrEpisode> show, SonarrEpisode e) =>
         (e.SeriesId, [.. show.Where(x => e.HasFile && x.EpisodeFileId == e.EpisodeFileId).Select(x => x.Id).Append(e.Id).Distinct()]);
 
     private static NextOut Named(SonarrEpisode e) => new(e.Id, $"S{e.SeasonNumber:00}E{e.EpisodeNumber:00}", e.Title);

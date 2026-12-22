@@ -2,9 +2,9 @@
   import type { MediaTitle } from '../../lib/media';
   import PosterTile from '../PosterTile.svelte';
 
-  // MEDIA-09: posters of movies and shows. A show opens the library's page until My Media has its own (M3).
+  // MEDIA-09: posters of movies and shows.
   let { titles, kinds = false, items = $bindable() }: { titles: MediaTitle[]; kinds?: boolean; items?: HTMLElement } = $props();
-  const href = (t: MediaTitle) => `/${t.kind === 'movie' ? 'media/movie' : 'sonarr'}/${t.instance_id}/${t.id}`;
+  const href = (t: MediaTitle) => `/media/${t.kind}/${t.instance_id}/${t.id}`;
   const line = (t: MediaTitle) => [kinds ? (t.kind === 'movie' ? 'Movie' : 'Show') : null, t.year || null, t.instance_name].filter(Boolean).join(' · ');
 </script>
 

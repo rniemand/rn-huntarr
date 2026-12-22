@@ -11,7 +11,8 @@
   let { children }: { children: Snippet } = $props();
   // Home and My List join with their pages (M4, M5); until then /media is Movies.
   const links = [['/media/movies', 'Movies'], ['/media/shows', 'Shows']];
-  const here = $derived(route.path === '/media' || route.path.startsWith('/media/movie/') ? '/media/movies' : route.path);
+  const title = $derived(route.path.match(/^\/media\/(movie|show)\//)?.[1]); // a title's page is under its grid's link
+  const here = $derived(title ? `/media/${title}s` : route.path === '/media' ? '/media/movies' : route.path);
 
   // in the address, so Back from a title and a reload keep it, and the side panel's link opens the page without it
   let text = $state(new URLSearchParams(location.search).get('q') ?? '');
@@ -31,7 +32,7 @@
 <div class="media-head">
   <nav aria-label="My Media">
     {#each links as [href, label] (href)}
-      <a {href} aria-current={here === href ? (route.path.startsWith('/media/movie/') ? 'true' : 'page') : undefined} onclick={() => (text = '')}>{label}</a>
+      <a {href} aria-current={here === href ? (title ? 'true' : 'page') : undefined} onclick={() => (text = '')}>{label}</a>
     {/each}
   </nav>
   <input type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" bind:value={text}

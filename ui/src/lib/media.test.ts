@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { keep, lasts, search, sorted, type MediaTitle } from './media';
+import { firstUp, keep, lasts, search, sorted, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, ...more });
@@ -26,4 +26,10 @@ test('filters by genre and unwatched together', () => {
 
 test('says how long something lasts', () => {
   expect([47, 60, 130, 0].map(lasts)).toEqual(['47 min', '1 h', '2 h 10 min', null]);
+});
+
+test('a show starts at its first episode not watched, and not with its specials', () => {
+  const list = [[0, 1], [1, 1], [1, 2]].map(([season_number, n]) => ({ season_number, n }));
+  const up = (episodes: typeof list, ...seen: number[]) => firstUp(episodes, (e) => seen.includes(e.n))?.n;
+  expect([up(list), up(list, 1), up(list, 1, 2), up(list.slice(0, 1)), up([])]).toEqual([1, 2, 1, 1, undefined]);
 });

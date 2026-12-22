@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Watch;
 
 namespace RnHuntarr.Media;
 
@@ -12,7 +13,8 @@ public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceNa
 public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
 
-public sealed record WatchedBody(int? MovieId, bool? Watched);
+/// <summary>MEDIA-13: a movie, or of a show an episode, a season or, without either, all of it.</summary>
+public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched);
 
 /// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
 public static class MediaEndpoints
@@ -54,27 +56,44 @@ public static class MediaEndpoints
         });
 
         // MEDIA-13: marked by hand, for this user. Not watched also forgets the place: without a row there's nothing to go on with.
-        app.MapPut("/api/media/{id:guid}/watched", async (Guid id, WatchedBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
-        {
-            if (body is not { MovieId: > 0 and var item, Watched: { } watched })
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["watched"] = ["movie_id and watched are required."] });
-            if (!await db.Instances.AnyAsync(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Radarr, ct)) return Results.NotFound();
-            var rows = db.WatchProgress.Where(p => p.UserId == LikeEndpoints.UserId(ctx) && p.InstanceId == id && p.ItemId == item);
-            if (!watched) await rows.ExecuteDeleteAsync(ct);
-            else
+        app.MapPut("/api/media/{id:guid}/watched", (Guid id, WatchedBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
+                TimeProvider clock, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                async Task Save()
+                if (body.Watched is not { } watched || body.MovieId is > 0 == body.SeriesId is > 0)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["watched"] = ["watched and either movie_id or series_id are required."] });
+                if (instance.App != (body.MovieId is > 0 ? ArrApp.Radarr : ArrApp.Sonarr)) return Results.NotFound();
+                var (series, ids) = (body.SeriesId ?? 0, new List<int>());
+                if (body.MovieId is { } movie) ids.Add(movie);
+                else
                 {
-                    var row = await rows.SingleOrDefaultAsync(ct);
-                    if (row is null) db.WatchProgress.Add(row = new() { UserId = LikeEndpoints.UserId(ctx), InstanceId = id, ItemId = item });
-                    (row.Watched, row.Position, row.UpdatedAt) = (true, 0, clock.GetUtcNow().UtcDateTime);
-                    await db.SaveChangesAsync(ct);
+                    var show = await WatchEndpoints.Show(cache, instance, client, series, null, ct);
+                    if (body.EpisodeId is not { } episode)
+                        ids.AddRange(show.Where(e => (e.HasFile || !watched) && (body.Season is null || e.SeasonNumber == body.Season)).Select(e => e.Id));
+                    else if (show.Find(e => e.Id == episode) is { } one) ids = WatchEndpoints.Items(show, one).Ids; // as the player: all in its file
+                    else return Results.NotFound();
                 }
-                try { await Save(); }
-                catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the player saved its place in between
-            }
-            return Results.NoContent();
-        });
+                var user = LikeEndpoints.UserId(ctx);
+                var rows = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && ids.Contains(p.ItemId));
+                if (!watched) await rows.ExecuteDeleteAsync(ct);
+                else
+                {
+                    var now = clock.GetUtcNow().UtcDateTime; // one moment for all: the show goes on after the last of them
+                    async Task Save()
+                    {
+                        var found = await rows.ToDictionaryAsync(p => p.ItemId, ct);
+                        foreach (var item in ids)
+                        {
+                            if (!found.TryGetValue(item, out var row)) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item });
+                            (row.SeriesId, row.Watched, row.Position, row.UpdatedAt) = (series, true, 0, now);
+                        }
+                        await db.SaveChangesAsync(ct);
+                    }
+                    try { await Save(); }
+                    catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the player saved its place in between
+                }
+                return Results.NoContent();
+            }));
     }
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)

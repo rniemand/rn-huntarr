@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using RnHuntarr.Arr;
+using RnHuntarr.Data;
 
 namespace RnHuntarr.Watch;
 
@@ -38,7 +39,20 @@ public static class WatchPlan
         var kind = show.Where(e => e.SeasonNumber == 0 == (episode.SeasonNumber == 0)).ToList();
         var last = kind.Where(e => episode.HasFile && e.EpisodeFileId == episode.EpisodeFileId).Append(episode).Max(Order);
         return kind.Where(e => e.HasFile && Order(e).CompareTo(last) > 0).MinBy(Order);
-        static (int, int) Order(SonarrEpisode e) => (e.SeasonNumber, e.EpisodeNumber);
+    }
+
+    private static (int, int) Order(SonarrEpisode e) => (e.SeasonNumber, e.EpisodeNumber);
+
+    /// <summary>WATCH-08: the episode a show goes on with: the one watched last if it's unfinished, else the next. Of several from the same
+    /// moment (a season marked as watched, a file with two episodes) the last counts. Null: nothing watched, or nothing left.</summary>
+    public static SonarrEpisode? Continue(IReadOnlyCollection<SonarrEpisode> show, IEnumerable<WatchProgress> watched)
+    {
+        // rows of episodes that left Sonarr fall out of the join
+        var last = watched.Join(show, p => p.ItemId, e => e.Id, (p, e) => (Row: p, Episode: e)).OrderBy(x => x.Row.UpdatedAt).ThenBy(x => Order(x.Episode)).LastOrDefault();
+        if (last.Episode is not { } episode) return null;
+        return episode.HasFile && (last.Row.Position > 0 || !last.Row.Watched)
+            ? show.Where(e => e.HasFile && e.EpisodeFileId == episode.EpisodeFileId).Append(episode).MinBy(Order) // the file starts with this one
+            : Next(show, episode);
     }
 
     private static readonly HashSet<string> DirectContainers = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".webm" };

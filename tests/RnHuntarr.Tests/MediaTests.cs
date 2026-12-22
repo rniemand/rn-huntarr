@@ -169,12 +169,38 @@ public sealed class MediaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Marking_needs_a_movie_and_a_radarr()
+    public async Task Marks_an_episode_a_season_and_a_show()
+    {
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(sonarr, 1, 2, watched: false, position: 40);
+        async Task<string> Rows() => string.Join(' ', JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{sonarr}/watch"))!.AsArray()
+            .Select(r => $"{r!["series_id"]}/{r["item_id"]}:{r["position"]}{((bool)r["watched"]! ? "w" : "")}").Order());
+        async Task Set(object body) => Assert.Equal(HttpStatusCode.NoContent, (await Mark(sonarr, body)).StatusCode);
+
+        await Set(new { series_id = 1, watched = true });
+        Assert.Equal("1/2:0w 1/3:0w", await Rows()); // 1 has no file
+        await Set(new { series_id = 1, episode_id = 3, watched = false });
+        Assert.Equal("1/2:0w", await Rows());
+        Assert.Equal(3, (int)JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{sonarr}/watch/continue?series_id=1"))!["item_id"]!);
+        await Set(new { series_id = 1, season = 2, watched = true }); // an empty season
+        await Set(new { series_id = 1, season = 1, watched = true });
+        Assert.Equal("1/2:0w 1/3:0w", await Rows());
+        await Watched(sonarr, 1, 1); // watched, and its file deleted since
+        await Set(new { series_id = 1, watched = false });
+        Assert.Equal("", await Rows());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(sonarr, new { series_id = 1, episode_id = 77, watched = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Marking_needs_one_title_of_the_instances_kind()
     {
         var radarr = await Create("radarr", "movies");
         var sonarr = await Create("sonarr", "shows");
         Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { watched = true })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { movie_id = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(radarr, new { movie_id = 1, series_id = 1, watched = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark(radarr, new { series_id = 1, watched = true })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Mark(sonarr, new { movie_id = 1, watched = true })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Mark(Guid.NewGuid(), new { movie_id = 1, watched = true })).StatusCode);
     }
