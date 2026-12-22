@@ -11,6 +11,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import ListButton from '../../components/media/ListButton.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
   import Overview from '../../components/Overview.svelte';
@@ -69,6 +70,7 @@
           {@const resume = at ? `Resume from ${clock(at)}` : 'Play'}
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={play} label={`${resume}: ${movie.title}`} text={resume} />
           {#if at}<IconButton labelled sameTab icon={icons.restart} href={`${play}?start=0`} label={`Play from the start: ${movie.title}`} text="Play from the start" />{/if}
+          <ListButton {id} itemId={movieId} title={movie.title} />
           <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}
             label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
         {/if}

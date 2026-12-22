@@ -117,8 +117,8 @@ public static class WatchEndpoints
                         var row = rows.Find(p => p.ItemId == item);
                         if (row is null) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item });
                         var watched = body.Position >= WatchPlan.WatchedAt * body.Duration;
-                        (row.SeriesId, row.Position, row.Duration, row.Watched, row.UpdatedAt) =
-                            (items.Series, watched ? 0 : body.Position, body.Duration, row.Watched || watched, now);
+                        (row.SeriesId, row.Position, row.Duration, row.Watched, row.UpdatedAt, row.Hidden) =
+                            (items.Series, watched ? 0 : body.Position, body.Duration, row.Watched || watched, now, false);
                     }
                     await db.SaveChangesAsync(ct);
                 }

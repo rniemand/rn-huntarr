@@ -8,8 +8,8 @@ namespace RnHuntarr.Media;
 /// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new.</summary>
 public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
     string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0);
-public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> Movies, List<MediaCard> Episodes);
-public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaUnreachable> Unreachable);
+public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes);
+public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaUnreachable> Unreachable);
 
 /// <summary>What stands in Home's rows, one instance at a time; the endpoint merges them, newest first.</summary>
 public static class MediaPlan
@@ -21,25 +21,31 @@ public static class MediaPlan
     /// <summary>MEDIA-07: a show's episodes imported this close to its newest one arrived together, and count as new.</summary>
     public static readonly TimeSpan Together = TimeSpan.FromDays(1);
 
-    private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
+    internal static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
     /// <summary>WATCH-07: opened for a moment isn't begun: it would start from the beginning.</summary>
     private static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;
 
-    public static MediaRows Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
+    public static MediaRows Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress, IEnumerable<MediaListItem> list)
     {
         var places = progress.ToDictionary(p => p.ItemId);
         MediaCard Card(RadarrMovieIn m, DateTimeOffset at) => new("movie", i.Id, name, m.Id, 0, m.Title, m.Year, at, SearchIndex.Cover(i.Id, m.Images, "poster"),
             SearchIndex.Cover(i.Id, m.Images, "fanart"), m.Overview, places.GetValueOrDefault(m.Id)?.Watched ?? false,
             places.GetValueOrDefault(m.Id)?.Position ?? 0, places.GetValueOrDefault(m.Id)?.Duration ?? 0);
         var here = movies.Where(m => m.HasFile).ToList();
-        return new([.. here.Where(m => places.TryGetValue(m.Id, out var p) && HasPlace(p)).Select(m => Card(m, Utc(places[m.Id].UpdatedAt)))],
+        return new([.. here.Where(m => places.TryGetValue(m.Id, out var p) && HasPlace(p) && !p.Hidden).Select(m => Card(m, Utc(places[m.Id].UpdatedAt)))],
+            [.. here.Join(list, m => m.Id, l => l.ItemId, (m, l) => Card(m, Utc(l.CreatedAt)))],
             [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], []);
     }
+
+    /// <summary>MEDIA-14: the shows on My List; At is when they were put there.</summary>
+    public static List<MediaCard> Listed(Instance i, string? name, List<SonarrSeries> shows, IEnumerable<MediaListItem> list) =>
+        [.. shows.Where(s => s.Statistics?.EpisodeFileCount > 0).Join(list, s => s.Id, l => l.ItemId, (s, l) => new MediaCard("show", i.Id, name, s.Id, s.Id, s.Title, s.Year,
+            Utc(l.CreatedAt), SearchIndex.Cover(i.Id, s.Images, "poster"), SearchIndex.Cover(i.Id, s.Images, "fanart"), s.Overview))];
 
     /// <summary>MEDIA-06: the shows watched latest, whose episodes are worth reading.</summary>
     public static List<SonarrSeries> Begun(List<SonarrSeries> shows, IEnumerable<WatchProgress> progress)
     {
-        var latest = progress.GroupBy(p => p.SeriesId).Where(g => g.Any(p => p.Watched || HasPlace(p))).ToDictionary(g => g.Key, g => g.Max(p => p.UpdatedAt));
+        var latest = progress.GroupBy(p => p.SeriesId).Where(g => g.Any(p => p.Watched || HasPlace(p)) && g.Any(p => !p.Hidden)).ToDictionary(g => g.Key, g => g.Max(p => p.UpdatedAt));
         return [.. shows.Where(s => latest.ContainsKey(s.Id) && s.Statistics?.EpisodeFileCount > 0).OrderByDescending(s => latest[s.Id]).Take(Most)];
     }
 

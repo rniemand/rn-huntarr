@@ -19,9 +19,10 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
 
-  // MEDIA-09: every movie or show that can be played, as posters.
-  let { kind }: { kind: 'movie' | 'show' } = $props(); // the page is built again for each
-  const noun = $derived(kind === 'movie' ? 'movies' : 'shows');
+  // MEDIA-09: every movie or show that can be played, as posters. MEDIA-14: or both, on My List.
+  let { kind }: { kind: 'movie' | 'show' | 'list' } = $props(); // the page is built again for each
+  const noun = $derived({ movie: 'movies', show: 'shows', list: 'titles' }[kind]);
+  const heading = $derived({ movie: 'Movies', show: 'Shows', list: 'My List' }[kind]);
 
   const data = $derived(titles.data);
   let error = $state('');
@@ -41,16 +42,18 @@
   let sort = $state(savedSort in sorts ? savedSort : '');
   $effect(() => localStorage.setItem(sortKey, sort));
 
-  const all = $derived((data?.titles ?? []).filter((t) => t.kind === kind));
+  const all = $derived((data?.titles ?? []).filter((t) => (kind === 'list' ? t.listed : t.kind === kind)));
   const genres = $derived([...new Set(all.flatMap((t) => t.genres))].sort());
-  const shown = $derived(sorted(all.filter((t) => keep(t, { genre, unwatched })), sort));
+  const kept = $derived(all.filter((t) => keep(t, { genre, unwatched })));
+  const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => Date.parse(b.listed ?? '') - Date.parse(a.listed ?? '')) : sorted(kept, sort));
+  const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   let items = $state<HTMLElement>();
 </script>
 
 <MediaHeader>
   <div class="page-head">
     <!-- beside the heading, which is also the browser tab's title -->
-    <div class="title"><h1>{kind === 'movie' ? 'Movies' : 'Shows'}</h1>{#if data}<span class="muted">{shown.length}</span>{/if}</div>
+    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted">{shown.length}</span>{/if}</div>
     <div class="tools">
       {#if all.length}
         <select aria-label="Genre" bind:value={genre}>
@@ -59,8 +62,8 @@
           {#if genre && !genres.includes(genre)}<option value={genre}>{genre}</option>{/if}
         </select>
         <select aria-label={`Sort ${noun}`} bind:value={sort}>
-          <option value="">A–Z</option>
-          {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+          <option value="">{kind === 'list' ? 'Newest on the list' : 'A–Z'}</option>
+          {#each Object.entries(sorts).filter(([k]) => kind === 'list' || k !== 'title') as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         <label class="check small"><input type="checkbox" bind:checked={unwatched} /> Unwatched</label>
       {/if}
@@ -73,13 +76,15 @@
     <LoadError text={error} />
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else if !all.length && kind === 'list'}
+    <p class="muted">Nothing here yet. Press My List on a movie's or show's page to keep it here for later.</p>
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No {noun} to play yet. They show here once {kind === 'movie' ? 'Radarr' : 'Sonarr'} has downloaded one.</p>{/if}
   {:else if !shown.length}
     <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = ''; unwatched = false; }}>Clear the filters</button></p>
   {:else}
-    <Scrubber names={sort ? [] : shown.map((t) => t.title)} {items} label={`Jump to ${noun} by letter`}>
-      <MediaTiles titles={shown} bind:items />
+    <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>
+      <MediaTiles titles={shown} kinds={kind === 'list'} bind:items />
     </Scrubber>
   {/if}
 </MediaHeader>

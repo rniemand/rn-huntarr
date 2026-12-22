@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { first, firstUp, keep, lasts, search, sorted, upNext, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { about, first, firstUp, keep, lasts, search, sorted, upNext, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
-  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, ...more });
+  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, ...more });
 const names = (list: MediaTitle[]) => list.map((t) => t.title);
 
 test('sorts by title with accents among their letters, and by a value with ties and missing ones after', () => {
@@ -39,11 +39,18 @@ const card = (title: string, more: Partial<MediaCard> = {}): MediaCard => ({ kin
 
 test('Home opens with what was watched last, else with what is newest', () => {
   const old = card('Old'), fresh = card('Fresh', { kind: 'show', at: '2024-06-01T00:00:00Z' });
-  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], unreachable: [], ...more });
+  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], list: [], unreachable: [], ...more });
   expect(first(rows({ continue: [old], episodes: [fresh] }))?.title).toBe('Old');
   expect(first(rows({ movies: [old], episodes: [fresh] }))?.title).toBe('Fresh');
   expect(first(rows({ movies: [old] }))?.title).toBe('Old');
+  expect(first(rows({ list: [old] }))?.title).toBe('Old');
   expect(first(rows({}))).toBeUndefined();
+});
+
+test('a card opens the season of its episodes, and a show from My List its own choice', () => {
+  const show = { kind: 'show' as const, series_id: 7, season: 2 };
+  expect([about(card('', { ...show, new: 1 })), about(card('', { ...show, season: 0 })), about(card('', { ...show, kind: 'episode' })), about(card(''))])
+    .toEqual(['/media/show/i/7/2', '/media/show/i/7', '/media/show/i/7/2', '/media/movie/i/1']);
 });
 
 test('says how much of a card is left', () => {

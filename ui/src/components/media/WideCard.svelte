@@ -2,15 +2,17 @@
   import * as icons from '../../lib/icons';
   import { playing, small, upNext, type MediaCard } from '../../lib/media';
   import { resumeAt } from '../../lib/watch';
+  import IconButton from '../IconButton.svelte';
   import WatchMark from '../WatchMark.svelte';
 
-  // MEDIA-06: something to go on with: pressing it plays it.
-  let { card }: { card: MediaCard } = $props();
+  // MEDIA-06: something to go on with: pressing it plays it. onremove: takes it out of the row.
+  let { card, onremove, busy = false }: { card: MediaCard; onremove: () => void; busy?: boolean } = $props();
   const at = $derived(resumeAt(card));
   const line = $derived([card.code, upNext(card), card.instance_name].filter(Boolean).join(' · '));
   let noArt = $state(false);
 </script>
 
+<div class="wide">
 <a href={playing(card)} aria-label={`${at ? 'Resume' : 'Play'} ${card.title}, ${line}`}>
   <span class="art">
     {#if card.fanart && !noArt}<img src={small(card.fanart)} alt="" loading="lazy" onerror={() => (noArt = true)} />{:else}<span class="blank">{card.title}</span>{/if}
@@ -20,8 +22,13 @@
   <span class="name">{card.title}</span>
   <span class="muted small">{line}</span>
 </a>
+<span class="remove"><IconButton icon={icons.clear} label={`Remove ${card.title} from Continue watching`} {busy} onclick={onremove} /></span>
+</div>
 
 <style>
+  .wide { position: relative; }
+  .remove { position: absolute; top: 0.4rem; right: 0.4rem; }
+  .remove :global(.icon-btn) { border-color: transparent; background: rgb(0 0 0 / 0.6); color: #fff; }
   a { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; color: var(--text); text-decoration: none; }
   .art { position: relative; aspect-ratio: 16 / 9; margin-bottom: 0.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--panel-2);
     transition: transform 0.15s ease, border-color 0.15s ease; }

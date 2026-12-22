@@ -12,6 +12,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import ListButton from '../../components/media/ListButton.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
   import Modal from '../../components/Modal.svelte';
@@ -103,6 +104,7 @@
         {#if up}
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={`/watch/sonarr/${id}/${up.id}`} text={`${at ? 'Resume' : 'Play'} ${code(up)}`}
             label={`${at ? `Resume from ${clock(at)}` : 'Play'}: ${code(up)}${up.title ? ` · ${up.title}` : ''}`} />
+          <ListButton {id} itemId={seriesId} title={show.title} />
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = true)}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}

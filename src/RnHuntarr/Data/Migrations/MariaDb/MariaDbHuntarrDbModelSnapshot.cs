@@ -847,6 +847,39 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.MediaListItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("media_list", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.NotificationTarget", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1554,6 +1587,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<double>("Duration")
                         .HasColumnType("double")
                         .HasColumnName("duration");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("hidden");
 
                     b.Property<Guid>("InstanceId")
                         .HasColumnType("char(36)")

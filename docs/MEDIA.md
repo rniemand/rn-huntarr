@@ -267,6 +267,15 @@ Add decisions and deviations here as the steps are built.
 - A movie or show only opened for a moment (under 30 s, WATCH-07) isn't in Continue watching.
 - Wide cards ask for the *arr's 360 px fanart with `?size=360`; the original is the fallback.
 
+**M5** (migration `MyList`: table `media_list`, column `watch_progress.hidden`)
+- `GET /api/media/{instance}/list/{item_id}` → `{listed}` is new, for the button on a title's page. `/api/media/titles` gives each title
+  `listed`, the date it was put on the list, and `/api/media/home` gives the row `list`.
+- My List is the grid page with both kinds: newest on it first, with A–Z added to the sorts. Its row on Home shows no count of episodes to watch.
+- The My List button shows only on titles with something to play, as the list hides the others.
+- Remove keeps the place, so the title's own page still says Resume. Marking episodes as watched by hand doesn't bring a removed show
+  back; playing does.
+- A title deleted from Sonarr or Radarr and added again gets a new number there, so it isn't on the list any more. Its row stays, unseen.
+
 ## 8. Steps
 
 One at a time, in order. Each ends with something you can open and try, all tests passing and a commit on `feature/my-media`.
@@ -277,7 +286,7 @@ One at a time, in order. Each ends with something you can open and try, all test
 | M2 | **Movie page:** artwork head, Play, Resume, Play from the start, Watched | MEDIA-11, 13 (movies) | done |
 | M3 | **Show page:** season picker, episodes, where to go on; Watched for an episode, season and show | MEDIA-12, 13 | done |
 | M4 | **Home:** hero, Continue watching, recently added | MEDIA-05–08 | done |
-| M5 | **My List,** and removing from Continue watching (the database change) | MEDIA-14, 06 | todo |
+| M5 | **My List,** and removing from Continue watching (the database change) | MEDIA-14, 06 | done |
 | M6 | **Episode pictures** | MEDIA-15 | todo |
 | M7 | **Finish:** phone, keyboard and light-theme pass, large library, README with a screenshot, §3 into SPEC.md §30 | MEDIA-16, 17, all | todo |
 

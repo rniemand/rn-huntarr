@@ -9,8 +9,7 @@
 
   // MEDIA-02/10: My Media's links and search box. While something is searched, the results stand in for the page.
   let { children }: { children: Snippet } = $props();
-  // My List joins with its page (M5).
-  const links = [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']];
+  const links = [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows'], ['/media/list', 'My List']];
   const title = $derived(route.path.match(/^\/media\/(movie|show)\//)?.[1]); // a title's page is under its grid's link
   const here = $derived(title ? `/media/${title}s` : route.path);
 

@@ -4,6 +4,7 @@ import { resumeAt } from './watch';
 export interface MediaTitle {
   kind: 'movie' | 'show'; instance_id: string; instance_name: string | null; id: number; title: string; year: number; added: string | null; rating: number | null;
   genres: string[]; poster: string | null; watched: boolean; unwatched: number; position: number; duration: number;
+  listed: string | null; // MEDIA-14: when it was put on My List
 }
 export interface Unreachable { name: string; error: string; age: number | null }
 export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] }
@@ -14,22 +15,24 @@ export interface MediaCard {
   poster: string | null; fanart: string | null; overview: string | null; watched: boolean; position: number; duration: number;
   code: string | null; episode_title: string | null; season: number; new: number;
 }
-export interface MediaHome { continue: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; unreachable: Unreachable[] }
+export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; unreachable: Unreachable[] }
 
 export const playing = (c: MediaCard) => `/watch/${c.kind === 'movie' ? 'radarr' : 'sonarr'}/${c.instance_id}/${c.id}`;
-export const about = (c: MediaCard) => (c.kind === 'movie' ? `/media/movie/${c.instance_id}/${c.id}` : `/media/show/${c.instance_id}/${c.series_id}/${c.season}`);
+/** A show opens at the season of its card's episodes; one on My List has none, so its page picks. */
+export const about = (c: MediaCard) =>
+  c.kind === 'movie' ? `/media/movie/${c.instance_id}/${c.id}` : `/media/show/${c.instance_id}/${c.series_id}${c.kind === 'episode' || c.new ? `/${c.season}` : ''}`;
 /** The *arr's small copy of fanart: the original is often a few MB. */
 export const small = (fanart: string) => `${fanart}?size=360`;
 /** MEDIA-06: "23 min left", or "Next" for an episode not begun. */
 export const upNext = (c: MediaCard) => (resumeAt(c) ? `${lasts(Math.max(1, Math.round((c.duration - c.position) / 60)))} left` : 'Next');
 /** MEDIA-05: what Home opens with: the last thing watched, else the newest. */
 export const first = (h: MediaHome): MediaCard | undefined =>
-  h.continue[0] ?? [h.movies[0], h.episodes[0]].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  h.continue[0] ?? [h.movies[0], h.episodes[0]].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? h.list[0];
 
 const byTitle = new Intl.Collator(undefined, { numeric: true }).compare;
-/** '' is A–Z; the others put the largest first and ties A–Z. */
+/** '' is A–Z (on My List the newest on it, MEDIA-14); the others put the largest first and ties A–Z. */
 export const sorts: Record<string, [string, (t: MediaTitle) => number]> = {
-  added: ['Recently added', (t) => Date.parse(t.added ?? '') || 0], year: ['Newest', (t) => t.year], rating: ['Highest rated', (t) => t.rating ?? -1],
+  title: ['A–Z', () => 0], added: ['Recently added', (t) => Date.parse(t.added ?? '') || 0], year: ['Newest', (t) => t.year], rating: ['Highest rated', (t) => t.rating ?? -1],
 };
 export function sorted(titles: MediaTitle[], sort: string): MediaTitle[] {
   const value = sorts[sort]?.[1];

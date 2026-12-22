@@ -180,6 +180,8 @@
       {@render page(lazy.MediaGrid, { kind: 'movie' })}
     {:else if route.path === '/media/shows'}
       {@render page(lazy.MediaGrid, { kind: 'show' })}
+    {:else if route.path === '/media/list'}
+      {@render page(lazy.MediaGrid, { kind: 'list' })}
     {:else if showMatch}
       <!-- a season is a choice on the page, not a page of its own -->
       {#key `${showMatch[1]}/${showMatch[2]}`}{@render page(lazy.MediaShow, { id: showMatch[1], seriesId: showMatch[2], season: showMatch[3] })}{/key}

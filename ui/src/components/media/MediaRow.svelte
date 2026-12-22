@@ -14,11 +14,18 @@
     start = strip.scrollLeft < 2;
     end = strip.scrollLeft + strip.clientWidth > strip.scrollWidth - 2;
   }
+  // At the start it stays there: when a card comes in front, the browser would keep the old first one in place.
+  let atStart = true;
+  $effect.pre(() => {
+    void list;
+    atStart = !strip || strip.scrollLeft < 2;
+  });
   $effect(() => {
     void list;
     if (!strip) return;
     const watch = new ResizeObserver(edges);
     watch.observe(strip);
+    if (atStart) strip.scrollLeft = 0;
     edges();
     return () => watch.disconnect();
   });

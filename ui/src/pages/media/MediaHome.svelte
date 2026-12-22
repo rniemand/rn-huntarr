@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { message } from '../../lib/api';
+  import { tick } from 'svelte';
+  import { api, message } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { about, first, playing, upNext, type MediaCard } from '../../lib/media';
   import { home } from '../../lib/titles.svelte';
@@ -24,10 +25,29 @@
   });
 
   const hero = $derived(data && first(data));
+  // MEDIA-06
+  let removing = $state('');
+  async function remove(c: MediaCard) {
+    removing = key(c);
+    const at = data!.continue.indexOf(c);
+    try {
+      await api('DELETE', `/api/media/${c.instance_id}/continue/${c.series_id || c.id}`);
+      if (home.data) home.data = { ...home.data, continue: home.data.continue.filter((x) => key(x) !== key(c)) };
+      await tick();
+      // the button is gone: the keyboard goes on with the card that took its place
+      const links = document.querySelectorAll<HTMLElement>('.remove button');
+      links[Math.min(at, links.length - 1)]?.focus();
+      await home.read.load(); // a 21st may take its place
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      removing = '';
+    }
+  }
   const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}`;
   const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${c.new} new episodes`,
     c.kind === 'movie' && c.year, data?.continue.includes(c) && upNext(c), c.instance_name].filter(Boolean).map(String);
-  const added = (c: MediaCard) => [c.kind === 'movie' ? c.year || null : (c.code ?? `${c.new} new episodes`), c.instance_name].filter(Boolean).join(' · ');
+  const added = (c: MediaCard) => [c.kind === 'movie' || !c.new ? c.year || null : (c.code ?? `${c.new} new episodes`), c.instance_name].filter(Boolean).join(' · ');
 </script>
 
 {#snippet poster(c: MediaCard)}
@@ -56,7 +76,8 @@
         <IconButton labelled sameTab tone={hero.kind === 'show' ? 'primary' : ''} icon={icons.details} href={about(hero)} label={`Details of ${hero.title}`} text="Details" />
       </div>
     </MediaHero>
-    <MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} />{/snippet}</MediaRow>
+    <MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
+    <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
     <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
   {/if}
