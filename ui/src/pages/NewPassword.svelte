@@ -1,6 +1,6 @@
 <script lang="ts">
   import { put, message, ApiError } from '../lib/api';
-  import { session, refreshSession, logout } from '../lib/session.svelte';
+  import { session, startAfresh, logout } from '../lib/session.svelte';
 
   // USERS-18: signed in with a password someone else chose. Nothing else works until it is changed, so there is no menu.
   let current = $state('');
@@ -18,7 +18,7 @@
     busy = true;
     try {
       await put('/api/user/password', { current_password: current, new_password: password });
-      await refreshSession(); // App.svelte then shows the page asked for
+      startAfresh(); // with this account's preferences, which open only now
     } catch (e) {
       if (e instanceof ApiError) fields = e.fields;
       if (!Object.keys(fields).length) error = message(e);

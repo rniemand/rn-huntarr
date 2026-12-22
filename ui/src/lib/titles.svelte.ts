@@ -25,4 +25,5 @@ export const home = new Kept<MediaHome>('/api/media/home');
 export const artists = new Kept<MediaArtists>('/api/media/artists'); // USERS-26
 /** USERS-25: the enabled libraries, which say what My Media has; null until known. */
 export const sources = $state<{ list: { instance_id: string; app: string; name: string; primary: boolean }[] | null }>({ list: null });
-export const loadSources = async () => void (sources.list = await get('/api/media/sources'));
+let asking: Promise<void> | null = null; // the side panel and the page ask at the same moment
+export const loadSources = () => (asking ??= get<typeof sources.list>('/api/media/sources').then((list) => void (sources.list = list)).finally(() => (asking = null)));

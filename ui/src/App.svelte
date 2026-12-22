@@ -3,13 +3,15 @@
   import { setUnauthorizedHandler, message } from './lib/api';
   import { route, navigate, interceptLinks, leaving, pageKey } from './lib/router.svelte';
   import Modal from './components/Modal.svelte';
-  import { session, refreshSession, returnKey } from './lib/session.svelte';
+  import { session, refreshSession, startAfresh, returnKey } from './lib/session.svelte';
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import Login from './pages/Login.svelte';
   import NewPassword from './pages/NewPassword.svelte';
   import Placeholder from './pages/Placeholder.svelte';
   import type { AppName } from './lib/settings';
+  import { userPath, mediaHome } from './lib/userPaths';
+  import { loadSources, sources } from './lib/titles.svelte';
   import { player, current } from './lib/player.svelte';
 
   // UI-54: each page is a file of its own, so the first one opens without waiting for the rest. The others follow once the
@@ -57,8 +59,9 @@
   let loadError = $state('');
 
   setUnauthorizedHandler(() => {
+    const was = session.authenticated;
     session.authenticated = false;
-    refreshSession().catch(() => {});
+    refreshSession().then(() => { if (was && !session.authenticated) startAfresh(); }, () => {}); // USERS-24
   });
 
   refreshSession().catch((e) => (loadError = message(e)));
@@ -85,6 +88,14 @@
       sessionStorage.removeItem(returnKey);
       navigate(back, true, true);
     }
+  });
+
+  // USERS-21: a user has My Media in place of Home and the libraries, and no other admin pages.
+  const elsewhere = $derived(session.role === 'user' && (route.path === '/' || userPath(route.path) !== route.path));
+  $effect(() => {
+    if (!elsewhere || !session.authenticated || session.mustChangePassword) return;
+    if (route.path !== '/') navigate(route.path, true, true);
+    else loadSources().catch(() => {}).finally(() => route.path === '/' && navigate(mediaHome(sources.list?.map((s) => s.app) ?? []) || '/media', true, true));
   });
 
   // UI-30: the browser tab is named after the page's heading, led by the song while one plays.
@@ -149,7 +160,9 @@
 {:else if session.authenticated}
   <Layout>
     {#key pageKey.n}
-    {#if route.path === '/'}
+    {#if elsewhere}
+      <div class="skeleton" role="status" aria-label="Loading"></div>
+    {:else if route.path === '/'}
       {@render page(lazy.Home)}
     {:else if route.path === '/apps/sabnzbd'}
       {@render page(lazy.Sabnzbd)}

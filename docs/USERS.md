@@ -270,6 +270,13 @@ Notes made while building go here.
   users are sent on by USERS-21 (U6).
 - **U5:** without a Sonarr or Radarr, the header's box for movies and shows isn't there, and My Media in the side panel opens Music. For users the side
   panel still asks `/api/status`, so My Media isn't in it until U6.
+- **U6:** the redirects are one list, `ui/src/lib/userPaths.ts`. Links inside the app are turned into the My Media address before they open, so Back
+  works as usual; an address typed or opened in a new tab is replaced. An address the app doesn't know also goes to `/` for a user.
+- **U6:** the links to GitHub and Docker Hub and the version are for admins only, as USERS-20 doesn't name them.
+- **U6:** a session that ended elsewhere (role changed, password reset, account removed) also loads the page afresh at the next request, and keeps the
+  page to return to. After Sign out, every tab starts at Home at the next sign-in.
+- **U6:** changes to preferences are sent before signing out. A page whose browser has since changed accounts sends none, so they can't land with the
+  next account.
 
 ## 8. Slices
 
@@ -282,7 +289,7 @@ Each ends with working, tested code on the branch. Merge only after U7: before t
 | **U3** Private songs lists | Likes, dislikes and playlists per account | 16 | done |
 | **U4** Answers for users | `media/sources`, fields and messages by role, search, lyrics | 10, 11, 22 | done |
 | **U5** Music and downloads | Music pages and their endpoints, Download on movies and episodes | 25–30 | done |
-| **U6** The user's app | Side panel, redirects, no refused requests, changing accounts | 20, 21, 23, 24 | todo |
+| **U6** The user's app | Side panel, redirects, no refused requests, changing accounts | 20, 21, 23, 24 | done |
 | **U7** Whole check | The browser check of §6 on SQLite and MariaDB; README; requirements moved to SPEC.md §31, and AUTH-02, 04, 05, 06, MEDIA-01, 02, LIKE and QUEUE updated there | all | todo |
 
 ## 9. Kick-off and pick-up prompt

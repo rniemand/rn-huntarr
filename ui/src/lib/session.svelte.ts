@@ -1,5 +1,6 @@
-import { tick } from 'svelte';
 import { get, post } from './api';
+import { clearAll } from './dirty.svelte';
+import { forgetPrefs, savePrefs } from './prefs';
 
 export type AuthMode = 'login' | 'local_bypass' | 'no_login';
 
@@ -43,8 +44,24 @@ export async function refreshSession() {
 export const returnKey = 'rn-huntarr.return-to'; // UI-49: the page to go back to after signing in (sessionStorage)
 
 export async function logout() {
+  await savePrefs();
   await post('/api/auth/logout');
-  await refreshSession();
-  await tick(); // App.svelte has gone to /login by then
-  sessionStorage.removeItem(returnKey); // signed out on purpose: the next sign-in starts at Home
+  startAfresh('/'); // signed out on purpose: the next sign-in starts at Home
 }
+
+// USERS-24: another account, or none, in this browser: this page and the other open tabs load afresh, so nothing of the last one stays.
+const tabs = new BroadcastChannel('rn-huntarr.session');
+let over = false;
+function load(path?: string) {
+  over = true;
+  forgetPrefs(); // what this page still holds is not the next account's
+  clearAll(); // no question about unsaved changes
+  if (path) location.replace(path);
+  else location.reload();
+}
+tabs.onmessage = () => load();
+export function startAfresh(path?: string) {
+  tabs.postMessage(null);
+  load(path);
+}
+addEventListener('pageshow', (e) => e.persisted && over && location.reload()); // Back to a page the browser kept as it was

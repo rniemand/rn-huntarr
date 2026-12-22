@@ -1,6 +1,8 @@
 // Minimal history router: the current path as state, pushState navigation, back/forward support.
 // Leaving a page with unsaved changes asks first (UI-03), in the Modal App.svelte shows while `leaving.go` is set (MOB-27).
 import { anyDirty, clearAll } from './dirty.svelte';
+import { session } from './session.svelte';
+import { userPath } from './userPaths';
 
 export const route = $state({ path: location.pathname });
 
@@ -26,6 +28,7 @@ export const leaving = $state<{ go: (() => void) | null }>({ go: null });
 
 /** `force` skips the unsaved-changes question (used for auth redirects). */
 export function navigate(path: string, replace = false, force = false) {
+  if (session.role === 'user') path = userPath(path); // USERS-21
   const page = path.split(/[?#]/)[0]; // a ?query or #fragment stays in the address (a page may read it) but isn't part of the route
   if (page === route.path) return;
   if (force) clearAll();

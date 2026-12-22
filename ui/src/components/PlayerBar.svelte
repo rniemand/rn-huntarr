@@ -297,11 +297,13 @@
 
   // PLAY-18: keyboard shortcuts, anywhere but in a text field, a tab strip, a slider or a dialog.
   let showKeys = $state(false);
+  const admin = session.role === 'admin';
   const shortcuts: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 5 seconds'], ['P / N', 'Previous / next song'], ['M', 'Mute / unmute'],
-    ['/ or Ctrl+Space', 'Search'], ['G then H, M, E, Y, L or S', 'Go to Home, My Songs, Encoder, History, Logs or Settings'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
+    ['/ or Ctrl+Space', 'Search'], admin ? ['G then H, M, E, Y, L or S', 'Go to Home, My Songs, Encoder, History, Logs or Settings'] : ['G then H or M', 'Go to My Media or My Songs'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
   ];
-  const goKeys: Record<string, () => string> = { h: () => '/', m: () => mySongs.path, e: () => '/encoder', y: () => '/history', l: () => '/logs', s: () => '/settings' };
+  const goKeys: Record<string, () => string> = { h: () => '/', m: () => mySongs.path,
+    ...(admin && { e: () => '/encoder', y: () => '/history', l: () => '/logs', s: () => '/settings' }) };
   let goAt = 0;
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
@@ -490,7 +492,7 @@
     </span>
   {/if}
   <IconButton plain icon={icons.saveFile} label={`Download ${track!.title}`} href={`/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`} />
-  <IconButton plain icon={icons.library} label="Browse the Lidarr library" href={`/lidarr/${track!.instanceId}`} sameTab />
+  <IconButton plain icon={icons.library} label={admin ? 'Browse the Lidarr library' : 'Browse the music'} href={`/lidarr/${track!.instanceId}`} sameTab />
   <IconButton plain icon={icons.playlist} label="My songs" href="/liked" sameTab />
 {/snippet}
 
@@ -567,7 +569,7 @@
       {@render moreItem(icons.speed, 'Playback speed', cycleRate, `${rate}×`, rate !== 1)}
       <hr />
       {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`, true)}
-      {@render moreLink(icons.library, 'Lidarr library', `/lidarr/${track.instanceId}`)}
+      {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track.instanceId}`)}
       {@render moreLink(icons.playlist, 'My songs', '/liked')}
       {@render moreItem(icons.keyboard, 'Keyboard shortcuts', () => { closeMore(); showKeys = true; }, '?')}
     </div>

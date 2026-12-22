@@ -9,18 +9,20 @@ const USER_KEY = 'rn-huntarr.prefs-user'; // whose prefs this browser holds
 // older value back.
 const UNSAVED_KEY = 'rn-huntarr.prefs-unsaved';
 const DEVICE = new Set([USER_KEY, UNSAVED_KEY, 'rn-huntarr.volume', 'rn-huntarr.sidebar.apps-collapsed', 'rn-huntarr.mini-lyrics', 'rn-huntarr.download-alerts']);
-export const syncs = (key: string) => key.startsWith(PREFIX) && !DEVICE.has(key) && !key.endsWith('.results'); // Prowlarr's cached results: too big
+const personal = (key: string) => key.startsWith(PREFIX) && !DEVICE.has(key);
+export const syncs = (key: string) => personal(key) && !key.endsWith('.results'); // Prowlarr's cached results: too big
 
 const proto = Storage.prototype;
 const setItem = proto.setItem;
 const removeItem = proto.removeItem;
-const keys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter(syncs);
+const keys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter(personal);
 
-let pulled = false;
-export const prefsPulled = () => pulled;
+let owner: string | null = null; // whose prefs this page works with
+/** False too once another tab has brought in another account's: this page's changes must not reach those. */
+export const prefsPulled = () => owner !== null && localStorage.getItem(USER_KEY) === owner;
 /** Signed out: stop pushing; the next sign-in pulls (maybe another user's) again. */
 export function forgetPrefs() {
-  pulled = false;
+  owner = null;
 }
 function unsaved(): string[] {
   try {
@@ -34,7 +36,7 @@ const setUnsaved = (list: string[]) => setItem.call(localStorage, UNSAVED_KEY, J
 
 const refused = new Set<string>(); // values the server won't take (too big): not sent again until they change
 let timer: ReturnType<typeof setTimeout> | null = null;
-const later = (ms: number) => (timer ??= setTimeout(flush, ms));
+const later = (ms: number) => (timer ??= setTimeout(savePrefs, ms));
 
 function queue(key: string) {
   refused.delete(key);
@@ -52,7 +54,7 @@ async function send(list: string[]) {
   const batch = valuesOf(list);
   try {
     await put('/api/prefs', batch);
-    if (pulled) done(batch);
+    if (prefsPulled()) done(batch);
   } catch (e) {
     if (!(e instanceof ApiError && (e.status === 400 || e.status === 413))) throw e;
     if (list.length === 1) refused.add(list[0]);
@@ -61,10 +63,11 @@ async function send(list: string[]) {
 }
 
 let sending = false;
-async function flush() {
+/** Sends the changes the server doesn't have yet. */
+export async function savePrefs() {
   if (timer) clearTimeout(timer);
   timer = null;
-  if (!pulled) return; // signed out: they wait for this user's next sign-in here
+  if (!prefsPulled()) return; // signed out: they wait for this user's next sign-in here
   if (sending) return void later(1000);
   const list = unsaved().filter((k) => !refused.has(k));
   if (!list.length) return;
@@ -80,12 +83,12 @@ async function flush() {
 }
 
 proto.setItem = function (this: Storage, key: string, value: string) {
-  const changed = this === localStorage && pulled && syncs(key) && this.getItem(key) !== String(value);
+  const changed = this === localStorage && prefsPulled() && syncs(key) && this.getItem(key) !== String(value);
   setItem.call(this, key, value);
   if (changed) queue(key);
 };
 proto.removeItem = function (this: Storage, key: string) {
-  const changed = this === localStorage && pulled && syncs(key) && this.getItem(key) !== null;
+  const changed = this === localStorage && prefsPulled() && syncs(key) && this.getItem(key) !== null;
   removeItem.call(this, key);
   if (changed) queue(key);
 };
@@ -93,7 +96,7 @@ proto.removeItem = function (this: Storage, key: string) {
 // Leaving the page: send what's waiting (keepalive lets the request finish after the page is gone). The browser takes at most 64 KB
 // that way; what doesn't fit stays unsaved and goes with the next visit. What is sent counts as saved: no answer can come any more.
 addEventListener('pagehide', () => {
-  if (!pulled) return;
+  if (!prefsPulled()) return;
   const batch: Record<string, string | null> = {};
   let size = 0;
   for (const [k, v] of Object.entries(valuesOf(unsaved().filter((k) => !refused.has(k))))) {
@@ -132,10 +135,10 @@ export async function pullPrefs(): Promise<boolean> {
     changed = true;
   }
   setItem.call(localStorage, USER_KEY, String(user));
-  pulled = true;
+  owner = String(user);
   if (!Object.keys(prefs).length && (before === null || before === String(user))) {
-    for (const k of keys()) queue(k); // first time: this browser's choices become the user's
+    for (const k of keys().filter(syncs)) queue(k); // first time: this browser's choices become the user's
   }
-  void flush();
+  void savePrefs();
   return changed;
 }

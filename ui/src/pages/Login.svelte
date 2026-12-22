@@ -1,6 +1,6 @@
 <script lang="ts">
   import { post, message, ApiError } from '../lib/api';
-  import { refreshSession } from '../lib/session.svelte';
+  import { startAfresh } from '../lib/session.svelte';
 
   let username = $state('');
   let password = $state('');
@@ -15,7 +15,7 @@
     busy = true;
     try {
       await post('/api/auth/login', { username, password, code: needCode ? code : undefined });
-      await refreshSession(); // App.svelte then goes back to the page asked for (UI-49)
+      startAfresh(); // USERS-24; App.svelte then goes back to the page asked for (UI-49)
     } catch (e) {
       if (e instanceof ApiError && e.data.two_factor_required) {
         error = needCode ? message(e) : '';

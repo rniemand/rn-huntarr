@@ -4,6 +4,7 @@
   import { pickRows, pickPage } from '../lib/pick';
   import { toast } from '../lib/toast.svelte';
   import { get, message } from '../lib/api';
+  import { session } from '../lib/session.svelte';
   import { date, matches } from '../lib/library';
   import { toItem, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { dragSongs } from '../lib/playlists.svelte';
@@ -111,7 +112,7 @@
   {/if}
   {#if songs.length === 0}
     <p class="muted">No liked songs yet. Use the heart in the player, or next to a track on an album page.</p>
-    <p><a href="/apps/lidarr">Browse your music in Lidarr</a></p>
+    <p>{#if session.role === 'admin'}<a href="/apps/lidarr">Browse your music in Lidarr</a>{:else}<a href="/media/music">Browse the music</a>{/if}</p>
   {:else}
     <div class="icon-row tight">
       <IconButton plain icon={icons.play} text="Play" label="Play the liked songs" disabled={!playable.length} onclick={() => playNow(fresh(playable))} />

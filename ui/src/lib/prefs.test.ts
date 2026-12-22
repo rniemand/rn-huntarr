@@ -103,6 +103,22 @@ test('a failed save is tried again', async () => {
   expect(server['rn-huntarr.a']).toBe('x');
 });
 
+test("another account in another tab: this page's changes don't reach it, and the browser forgets this account's but not the device's", async () => {
+  await visit();
+  setItem.call(localStorage, 'rn-huntarr.prowlarr.results', 'mine');
+  setItem.call(localStorage, 'rn-huntarr.volume', '0.5');
+  const old = window.localStorage; // the page still open, with its timer running
+  old.setItem('rn-huntarr.a', 'mine');
+  [user, server] = [2, { 'rn-huntarr.theirs': '1' }];
+  setItem.call(localStorage, 'rn-huntarr.prefs-user', '2'); // the other tab signed in
+  old.setItem('rn-huntarr.b', 'mine');
+  await wait(16);
+  expect(server).toEqual({ 'rn-huntarr.theirs': '1' });
+  setItem.call(localStorage, 'rn-huntarr.prefs-user', '1');
+  await visit();
+  expect(['prowlarr.results', 'a', 'volume'].map((k) => localStorage.getItem(`rn-huntarr.${k}`))).toEqual([null, null, '0.5']);
+});
+
 test("one user's unsaved changes never reach another's", async () => {
   const { forgetPrefs, pullPrefs } = await visit();
   localStorage.setItem('rn-huntarr.a', 'mine');

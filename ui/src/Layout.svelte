@@ -12,6 +12,8 @@
   import { appLevel, loadHealth } from './lib/health.svelte';
   import HealthDialog from './components/HealthDialog.svelte';
   import { poller } from './lib/poll';
+  import { mediaHome } from './lib/userPaths';
+  import { loadSources, sources } from './lib/titles.svelte';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
@@ -38,8 +40,9 @@
   let sidebar: HTMLElement;
   let globalSearch: GlobalSearch;
   let version = $state('');
+  const admin = session.role === 'admin'; // USERS-20, 23: the rest is not shown to users, nor asked for
 
-  get<{ version: string }>('/api/system/info')
+  if (admin) get<{ version: string }>('/api/system/info')
     .then((info) => (version = info.version.split('+')[0]))
     .catch(() => {});
 
@@ -56,12 +59,11 @@
   let mediaPath = $state(''); // MEDIA-01, USERS-25: with an enabled Sonarr or Radarr, or only a Lidarr
   $effect(() => {
     route.path;
-    get<InstanceStatus[]>('/api/status').then((all) => {
+    (admin ? get<InstanceStatus[]>('/api/status') : loadSources().then(() => sources.list!.map((s) => ({ ...s, enabled: true })))).then((all) => {
       const found: Record<string, string> = {};
       for (const i of all) if (i.primary || !found[`/apps/${i.app}`]) found[`/apps/${i.app}`] = `/${i.app}/${i.instance_id}`;
       libraries = found;
-      const enabled = (...of: string[]) => all.some((i) => i.enabled && of.includes(i.app));
-      mediaPath = enabled('sonarr', 'radarr') ? '/media' : enabled('lidarr') ? '/media/music' : '';
+      mediaPath = mediaHome(all.filter((i) => i.enabled).map((i) => i.app));
     }).catch(() => {});
   });
   const projectLinks = [
@@ -70,17 +72,19 @@
   ];
   // ENC-07: the encoder queue's link and count, only while encoding is on
   const encoderPoll = poller(() => loadEncoding(), 15000);
-  encoderPoll.run();
-  $effect(() => encoderPoll.start());
+  if (admin) encoderPoll.run();
+  $effect(() => (admin ? encoderPoll.start() : undefined));
   const encoderCount = $derived(encoding.queued + encoding.running);
   // HEALTH-05: the apps' own problems; the server checks every 5 minutes, so a minute here is plenty.
   const healthPoll = poller(() => loadHealth(), 60000);
-  healthPoll.run();
-  $effect(() => healthPoll.start());
+  if (admin) healthPoll.run();
+  $effect(() => (admin ? healthPoll.start() : undefined));
 
-  const links = $derived([
-    [mySongs.path, 'My Songs', playlist], // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
-    ...(mediaPath ? [[mediaPath, 'My Media', media]] : []), // MEDIA-01
+  const songs = $derived([mySongs.path, 'My Songs', playlist]); // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
+  const myMedia = $derived(mediaPath ? [[mediaPath, 'My Media', media]] : []); // MEDIA-01
+  const links = $derived(!admin ? [...myMedia, songs, ['/user', 'Account', user]] : [
+    songs,
+    ...myMedia,
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
   ]);
   const configLinks = $derived([ // UI-58
@@ -88,9 +92,11 @@
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
     ['/history', 'History', history],
-    ...(session.mode === 'login' && session.role === 'admin' ? [['/users', 'Users', users]] : []), // USERS-12
+    ...(session.mode === 'login' ? [['/users', 'Users', users]] : []), // USERS-12
     ...(session.mode === 'login' ? [['/user', 'Account', user]] : []), // UI-21: only with a sign-in
   ]);
+
+  const homePath = $derived((!admin && mediaPath) || '/');
 
   // PLAY-34: from the whole library of the primary Lidarr
   const lidarrId = $derived(libraries['/apps/lidarr']?.split('/')[2]);
@@ -132,7 +138,7 @@
   });
 
   let topbarHeight = $state(0); // the phone top bar (0 on desktop, where it's hidden): the player sticks just below it
-  $effect(() => (downloadAlerts.on ? watchDownloads() : undefined)); // UI-39
+  $effect(() => (admin && downloadAlerts.on ? watchDownloads() : undefined)); // UI-39
 
 </script>
 
@@ -143,16 +149,17 @@
   <header class="topbar" bind:offsetHeight={topbarHeight}>
     <button class="menu" bind:this={menuButton} aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen ? closeMenu() : openMenu())}>☰</button>
     <span class="brand">RnHuntarr</span>
-    <IconButton icon={home} label="Home" href="/" sameTab /><!-- always one tap from Home, without opening the menu -->
+    <IconButton icon={home} label="Home" href={homePath} sameTab /><!-- always one tap from Home, without opening the menu -->
     <IconButton icon={search} label="Search" onclick={() => globalSearch.show()} />
   </header>
 
   <nav class="sidebar" class:open={menuOpen} bind:this={sidebar} aria-label="Main" inert={narrow.current && !menuOpen}>
     <!-- UI-20: search sits beside the name, icon only (like Sign out) -->
     <div class="brand-row">
-      <a class="brand" href="/">RnHuntarr</a>
+      <a class="brand" href={homePath}>RnHuntarr</a>
       <IconButton plain icon={search} label="Search (/ or Ctrl+Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
     </div>
+    {#if admin}
     <a class="item" href="/" class:active={route.path === '/'}><span class="icon" aria-hidden="true" style:mask-image={`url("${home}")`}></span>Home</a>
     {#snippet heading(group: Group, label: string)}
       {#if narrow.current}
@@ -190,6 +197,7 @@
         {/each}
       </div>
     {/if}
+    {/if}
     {#snippet link(href: string, label: string, icon: string)}
       <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
     {/snippet}
@@ -204,13 +212,15 @@
       {/if}
     {/each}
     <div class="footer">
-      <LoadWidget /><!-- SYS-01 -->
+      {#if admin}<LoadWidget />{/if}<!-- SYS-01 -->
       <!-- UI-10: project links, opened in a new tab. -->
       <div class="project-links">
+        {#if admin}
         {#each projectLinks as [href, label, icon] (href)}
           <a {href} target="_blank" rel="noopener noreferrer"><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
         {/each}
         <span class="version muted small">v{version}</span>
+        {/if}
         <!-- UI-13/37: the theme (System, Light, Dark); a click moves to the next. It shares the Docker Hub link's row. -->
         <button class="theme" onclick={toggleTheme} title="Change the theme" aria-label={`Theme: ${theme.mode}. Change`}>
           <span class="icon" aria-hidden="true" style:mask-image={`url("${theme.mode === 'system' ? themeSystem : theme.mode === 'light' ? sun : moon}")`}></span>{theme.mode === 'system' ? 'System' : theme.mode === 'light' ? 'Light' : 'Dark'}
