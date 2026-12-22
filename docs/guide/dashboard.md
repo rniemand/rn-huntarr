@@ -1,0 +1,72 @@
+# Dashboard and monitoring
+
+[← Back to the README](../../README.md)
+
+## Home
+
+Home shows one app at a time, under a row of tiles with each app's status and how much is missing or can be upgraded.
+
+![Home](../images/home.png)
+
+For **Sonarr, Radarr and Lidarr**:
+
+- Number tiles for hunted, upgraded, wanted, upgrades, upcoming and queued. Click one to see what it counts.
+- How much of the hourly search cap is used, when the next cycle runs, and what the last one did.
+- Buttons to open the app, run a cycle now, pause, start an [import](hunting.md#importing-a-folder) or reset the counters.
+- Tabs:
+
+| Tab | Shows |
+|---|---|
+| Queue | The app's downloads, why an import is stuck, and a way to delete them. |
+| History | What was searched. |
+| Missing, Upgrades | Everything the hunt will get to. Search, pick a release or ignore; tick several to do them together. |
+| Discover | [Suggestions](library.md#discover-and-add) based on your library. |
+| Search | [Find and add](library.md#discover-and-add) something new. |
+| Logs | The app's own log, live. |
+
+[SABnzbd, Prowlarr and Profilarr](downloads.md) have their own tiles once connected. With several instances of an app, Home
+shows the one marked **primary** on the app's page.
+
+When something is wrong, a **Needs attention** row at the top links to it: an app that's offline, a health warning, a failed
+download or a failed encode.
+
+## Health
+
+Every 5 minutes RnHuntarr asks each app for its own problems, such as a failing indexer or a missing root folder. They show
+as a badge on the app's card and a dot in the side panel, with help links. Hide the ones you don't care about. Notices such
+as "a new version is available" are left out unless you turn them on in Settings → General.
+
+## Notifications
+
+**Settings → Notifications** sends to up to 5 places:
+
+- **Discord**, **ntfy**, any **Webhook** (JSON), or **Apprise**, which reaches Telegram, Pushover, Slack, email and 100+
+  more through your own Apprise API server.
+
+Each picks what it hears about: encodes failed or finished, the daily download limit, an app down for a while, new health
+issues, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
+errors. Set **Public URL** to have messages link back to RnHuntarr.
+
+"Downloaded" and "imported" messages are left to the apps' own Settings → Connect.
+
+## Logs
+
+**Configuration → Logs** shows live logs for RnHuntarr and for each app's hunting. Filter by app, instance, level or text, pause, copy or
+download them. Turn on *Enable verbose logging* in Settings → General for more detail. API keys are never logged.
+
+## Performance
+
+A small meter in the side panel shows CPU and memory, and progress while something encodes. Click it for live charts of the
+last minute, for the whole machine, RnHuntarr itself, the encoder and, if you like, every CPU core. On anything but Linux or
+Docker, only RnHuntarr and the encoder are shown.
+
+## Getting around
+
+- **Search** (`/` or `Ctrl+Space`) finds shows, episodes, movies, artists, albums, songs, settings and pages.
+- **Shortcuts:** `G` then `H`, `M`, `E`, `Y`, `L` or `S` goes to Home, My Songs, Encoder, History, Logs or Settings. `?`
+  lists them all while a song is loaded.
+- **Theme:** dark, light or following your device. The button is at the bottom of the side panel.
+- **Your choices follow you:** sorts, filters, page sizes and the like are kept with your account, in every browser.
+- **On a phone,** everything works by touch.
+
+<img src="../images/mobile.png" alt="Home on a phone" width="300">

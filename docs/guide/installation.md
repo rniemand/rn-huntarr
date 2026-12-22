@@ -1,0 +1,99 @@
+# Installation
+
+[← Back to the README](../../README.md)
+
+The [quick start](../../README.md#quick-start) is enough to run RnHuntarr. This page covers the rest: folders, variables,
+graphics cards, reverse proxies, updates and backups.
+
+## Folders
+
+Only `/config` is required. The others switch on features, so add them when you want them.
+
+| Mount | Needed for | Access |
+|---|---|---|
+| `/config` | Everything: database, settings, logs. | read-write |
+| `/music` | [Playing music](music.md) and [encoding it](encoding.md). | `:ro` to play, read-write to encode |
+| `/tv`, `/movies` | [Watching and downloading](video.md), [encoding video](encoding.md), [missing subtitles](library.md#missing-subtitles). | `:ro`, or read-write to save subtitles |
+| `/backup` | Keeping the originals of encoded music. | read-write |
+| `/video` | Encoded episodes and movies. | read-write |
+
+**Use the same paths as Sonarr, Radarr and Lidarr.** If Lidarr sees `/music/Artist/Album/01.flac`, mount that folder at
+`/music` here too. When Sonarr or Radarr uses another path, set it under **Settings → Encoding → Sonarr · TV** or
+**Radarr · movies**: *Sonarr's folder* is the path Sonarr sees (say `/media/tv`), *Same folder in RnHuntarr* is where it is
+mounted here (`/tv`). This applies to watching and subtitles too, not only encoding.
+
+A compose file with everything:
+
+```yaml
+services:
+  rn-huntarr:
+    image: niemandr/rn-huntarr:latest
+    container_name: rn-huntarr
+    ports:
+      - "9705:9705"
+    volumes:
+      - ./config:/config
+      - /path/to/music:/music
+      - /path/to/tv:/tv
+      - /path/to/movies:/movies
+      - /path/to/backup:/backup
+      - /path/to/encoded:/video
+    environment:
+      - TZ=Europe/London
+      - PUID=1000
+      - PGID=1000
+    restart: unless-stopped
+```
+
+## Variables
+
+| Variable | Default | What it does |
+|---|---|---|
+| `TZ` | `UTC` | Time zone for logs, hourly caps, schedules and the daily download limit. |
+| `PUID` / `PGID` | `1000` | User and group RnHuntarr runs as. They own `./config`, and need write access to any folder it writes to. Never root. |
+| `PORT` | `9705` | Port the app listens on inside the container. |
+| `BACKUP_DIR` | `/backup` | Where originals are kept before encoding music. |
+| `VIDEO_DIR` | `/video` | Where encoded episodes and movies go, in its `tv` and `movies` folders. |
+| `DB_ENGINE`, `DB_CONNECTION_STRING` | SQLite | Use [MariaDB](mariadb.md) instead of the built-in database. |
+| `RESET_AUTH` | off | `true` runs the account setup again; see [a lost password](accounts.md#a-lost-password-or-phone). |
+
+On Unraid, use `PUID=99` and `PGID=100`. Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as
+`./config` is already writable by that user. The image has a `/ping` health check.
+
+## Graphics card
+
+Optional. A graphics card speeds up [encoding video](encoding.md#video) and converting what you [watch](video.md).
+
+- **NVIDIA:** install the NVIDIA Container Toolkit on the host and add `runtime: nvidia` with
+  `NVIDIA_VISIBLE_DEVICES=all` (on Unraid, `--runtime=nvidia`). The image already sets `NVIDIA_DRIVER_CAPABILITIES`.
+- **Intel Quick Sync** (amd64 images): pass the device with `devices: ["/dev/dri:/dev/dri"]`. No `group_add` is needed.
+
+## Reverse proxy
+
+- Use HTTPS if RnHuntarr can be reached from outside your home.
+- Enter the proxy's address under **Settings → Security → Trusted proxy IPs/CIDRs**. Without that, all visitors look like
+  one, and share one limit of five sign-in attempts a minute.
+- Allow answers to take 40 seconds: jumping ahead in a video can wait for the conversion.
+
+## Updating and backups
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Database changes are applied on start, and an older version can't read a newer database. **Back up first** if you may want
+to go back: stop the container and copy `./config`. With MariaDB, back up its database too, e.g. with `mariadb-dump`.
+
+## Running from source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [Node.js 22](https://nodejs.org).
+
+```sh
+cd ui && npm ci && npm run build && cd ..   # builds the UI into src/RnHuntarr/wwwroot
+dotnet run --project src/RnHuntarr          # API and UI on http://localhost:9705
+```
+
+For UI work with hot reload, keep the app running, run `npm run dev` in `ui/` and open <http://localhost:5173> (it proxies
+`/api` to the app). To build the Docker image yourself, use the repository's [`docker-compose.yml`](../../docker-compose.yml)
+(`build: .`). Encoding and playing need ffmpeg and HandBrakeCLI, which the Docker image includes; elsewhere they are taken
+from the `PATH`, or from `FFMPEG_PATH`, `FFPROBE_PATH` and `HANDBRAKE_PATH`.

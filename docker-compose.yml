@@ -18,7 +18,7 @@ services:
       - TZ=Europe/Amsterdam
       - PUID=1000
       - PGID=1000
-      # Optional: keep the data in MariaDB (the service below) instead of ./config/rn-huntarr.db (README: Using MariaDB)
+      # Optional: keep the data in MariaDB (the service below) instead of ./config/rn-huntarr.db (docs/guide/mariadb.md)
       # - DB_ENGINE=mariadb
       # - DB_CONNECTION_STRING=Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=change-me
     # Hardware video encoding (optional; Settings → Encoding shows the GPU presets once HandBrake finds one, and the

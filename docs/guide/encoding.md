@@ -1,0 +1,89 @@
+# Encoding
+
+[← Back to the README](../../README.md)
+
+Make your files smaller or easier to play. Everything is off until you turn it on under **Settings → Encoding**, which then
+adds the **Encoder** page to the side panel.
+
+| | [Music](#music) | [Video](#video) |
+|---|---|---|
+| Works on | Lidarr songs | Sonarr episodes, Radarr movies |
+| Result | **Replaces** the original, with an optional backup | A **separate copy**; the original isn't touched |
+| Uses | ffmpeg | [HandBrake](https://handbrake.fr/) |
+
+Both are included in the Docker image.
+
+## Music
+
+### Before you start
+
+- **Mount the music folder read-write,** at the path Lidarr uses. `PUID`/`PGID` needs write access to it, so set them to the
+  folder's owner (usually the same as Lidarr's).
+- **For backups, mount a folder at `/backup`.** `/music/Artist/Album/01.flac` is kept as
+  `/backup/music/Artist/Album/01.flac`, until you restore or delete it.
+- **Use a Lidarr quality profile that accepts the new format.** If a profile wants FLAC and you encode to MP3, Lidarr and
+  RnHuntarr's upgrades will download the FLAC again.
+
+### Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Enable encoding | off | Allows encoding music. |
+| Format and Quality | MP3 V0 | FLAC, ALAC, MP3, AAC, Opus or Ogg Vorbis, each with several qualities. |
+| Highest sample rate, Reduce to 16-bit, Mix surround down to stereo | off | Limits for hi-res and surround originals. |
+| Back up originals | off | Keep each original so it can be restored. Without it, the original is deleted. |
+| Encode new tracks automatically | off | Queue lossless files (FLAC, ALAC, WAV, AIFF, APE, WavPack) as Lidarr imports them. Your existing library isn't queued. |
+| Parallel audio encoders | `1` | Files encoded at the same time, 1 to 14. |
+
+### Using it
+
+- Queue a song, an album or an artist with its **Encode** button, or see everything that isn't in your format yet in the
+  library's **Encode candidates** tab. A green tick marks albums that are done.
+- **Lossy files count too.** Encode also re-encodes an MP3 or AAC that isn't in your chosen format and quality, which loses
+  some quality again. When its original is in the backup folder, that is used instead. Lossy files are never turned into FLAC or ALAC.
+- **Restore** puts an original back, for one song or the album. You can also download it.
+- A new file is made beside the original first, and only replaces it once that worked. Lidarr then rescans the folder.
+- Opus and Ogg files lose embedded cover art. AAC files lose MusicBrainz tags, so Lidarr matches them by name and number.
+
+## Video
+
+### Before you start
+
+- **Mount Sonarr's and Radarr's folders.** Read-only is enough. If the paths differ, see [folders](installation.md#folders).
+- **Mount an output folder at `/video`,** writable by `PUID`/`PGID`. Nothing is queued without it.
+  `/tv/Show/Season 1/Show - S01E01.mkv` becomes `/video/tv/tv/Show/Season 1/Show - S01E01.mp4`.
+
+Sonarr and Radarr don't see the copies.
+
+### Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Encode Sonarr episodes / Radarr movies | off | Allows encoding that app's files. |
+| Preset | Fast 1080p30 | One of HandBrake's presets, for each app. |
+| Encode new imports automatically | off | Queue files as Sonarr or Radarr imports them. Your existing library isn't queued. |
+| Keep every audio track | on | Not only the first. |
+| Keep subtitles | on | Never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
+| Keep only if smaller | on | Discard a copy that is no smaller than its original. |
+| Parallel video encoders | `1` | Files encoded at the same time, 1 to 4. |
+
+### Using it
+
+- Queue an episode, a season or a movie with its **Encode** button. What has a copy shows an **Encoded** badge, with
+  buttons to download or delete it.
+- **Encode as** on a movie's page makes extra versions with other presets, for example one for a phone.
+- To encode a file again, delete its copy first.
+- When Sonarr or Radarr replaces a file, you can encode it again, and the old copy is then deleted.
+- **Leftover copies** in Settings finds copies whose original is gone, and deletes them. Copies of a media folder that
+  isn't mounted are never counted.
+
+HandBrake runs at low priority, and a file isn't started without at least its own size free in the output folder.
+
+With a [graphics card](installation.md#graphics-card), HandBrake's NVENC or QSV presets appear in the list by themselves.
+
+## The Encoder page
+
+- **Queue:** progress and time left. Pause, cancel, hold a file or drag it to another place. Holding the file being encoded stops
+  it; it starts over when resumed. Music and video encode side by side.
+- **History:** every finished file, with its size before and after.
+- **Reporting:** how much space encoding music has saved.

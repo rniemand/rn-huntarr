@@ -1,0 +1,44 @@
+# Accounts and security
+
+[← Back to the README](../../README.md)
+
+## Who has to sign in
+
+You choose this at setup, and can change it under **Settings → Security**.
+
+| Mode | Use it when |
+|---|---|
+| **Login** (recommended) | Everyone signs in. Needed for more than one account. |
+| **Local bypass** | No sign-in from your home network; anyone else signs in. |
+| **No login** | RnHuntarr sits behind a reverse proxy that does its own sign-in (Authelia, Authentik, …). |
+
+Turn on **two-factor** sign-in with any authenticator app at setup, or later on the **Account** page. That's also where you change
+your user name and password.
+
+## Accounts for other people
+
+Give family or friends their own sign-in, to play your music, shows and movies and nothing else. An admin adds them
+under **Configuration → Users**, with a name, a role and a first password that they must change when they first sign in.
+
+| Role | Can |
+|---|---|
+| **User** | Play and download everything in [My Media](video.md), and fetch a missing subtitle while watching. No settings, no apps, no deleting. |
+| **Admin** | Everything, like you. |
+
+- Everyone has their own likes, playlists, ratings, watch progress and My List.
+- **Everyone sees the whole library.** There's no limit by age rating or library.
+- **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
+- Removing someone also deletes their likes, playlists and progress.
+- For people outside your home, set up a [reverse proxy](installation.md#reverse-proxy) with HTTPS.
+
+## A lost password or phone
+
+- **Someone else's:** an admin resets the password or turns off two-factor on the Users page.
+- **The first account's:** start the container once with `RESET_AUTH=true`, then take it out again. Setup runs again and makes
+  a new first account. Everything else is kept, other accounts too.
+
+## How your data is protected
+
+- API keys and tokens are stored but never sent back to the browser, and never logged.
+- Sign-in attempts are limited to five a minute for each address.
+- The container never runs as root.

@@ -1,0 +1,69 @@
+# Library
+
+[← Back to the README](../../README.md)
+
+Browse what's in Sonarr, Radarr and Lidarr, and fix gaps without leaving RnHuntarr. Open a library with the icon beside the
+app's name in the side panel.
+
+Pages open at once from RnHuntarr's own copy of what each app last said, then check for changes. If an app is down you still
+see its last data, with a notice.
+
+## Browsing
+
+- Galleries of posters and covers, with sorting, filters and an A–Z bar. Show or hide what's unmonitored, or show only what
+  has missing files.
+- **Shows:** seasons and episodes with quality and size.
+- **Movies:** filter by age rating and file size, mark favourites, or switch to a table.
+- **Artists:** albums and songs with quality and bitrate, your ratings, and the library in numbers.
+
+Each library also has tabs:
+
+| Tab | In | Shows |
+|---|---|---|
+| Monitored | all | Everything monitored in one table, to search, sort or unmonitor. In Lidarr you can tick several albums and search for them all. |
+| Recently added | Lidarr | Newest albums first. |
+| Missing | Lidarr | Missing albums. |
+| Missing Subs | Sonarr, Radarr | See [missing subtitles](#missing-subtitles). |
+| Encoded | Sonarr, Radarr | Your [encoded copies](encoding.md#video), to download or delete. |
+| Encode candidates | Lidarr | With music encoding on: music that isn't in your chosen [format](encoding.md#music) yet. |
+
+## Managing
+
+From a show, season, episode, movie, artist or album you can:
+
+- turn **monitoring** on or off;
+- **search**, and let the app grab the best release;
+- **pick a release** yourself from a list you can sort and filter;
+- change the **quality profile** of a show or artist;
+- **delete** files, or a whole show or movie (with a confirmation);
+- **download** a file to your computer;
+- open it in the app itself.
+
+## Release calendars
+
+Each library has a month calendar of what's coming out, and what you already have.
+
+## Discover and add
+
+On **Home**, the Discover tab of each app suggests things you don't have yet:
+
+| App | Suggestions from |
+|---|---|
+| Radarr | Radarr's own lists, plus what's trending and popular |
+| Sonarr | [TMDB](https://www.themoviedb.org), based on the shows you added last. Needs a free API key (Settings → Discover) |
+| Lidarr | [ListenBrainz](https://listenbrainz.org), based on the artists you added last. No key |
+
+Add one with a quality profile and folder, or ignore it for good. The **Search** tab beside it finds any show, movie or artist by name
+and adds it.
+
+## Missing subtitles
+
+The **Missing Subs** tab of Sonarr and Radarr lists files without subtitles in your language, inside the file or beside it.
+Fetch them one by one or all at once.
+
+- **TV** subtitles come from [Gestdown](https://www.gestdown.info) (free, no key).
+- **Movies**, and TV that Gestdown doesn't have, come from [OpenSubtitles.com](https://www.opensubtitles.com). You need a
+  free account and API key (Settings → Subtitles), and downloads per day are limited.
+
+They're saved beside the video as `Name.en.srt`, where Plex, VLC and others find them. So `/tv` and `/movies` must be mounted
+[read-write](installation.md#folders).

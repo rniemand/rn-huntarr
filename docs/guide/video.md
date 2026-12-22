@@ -1,0 +1,74 @@
+# My Media and the video player
+
+[← Back to the README](../../README.md)
+
+**My Media** is a Plex-style place to pick something and play it in the browser, on a computer or phone. It needs `/tv` and
+`/movies` [mounted](installation.md#folders); read-only is enough.
+
+![My Media](../images/media.jpg)
+
+## My Media
+
+- **Home:** carry on where you left off, what's new, and your list.
+- **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, unwatched, 4K, HDR and video format.
+- **Music:** every artist with something downloaded.
+- **My List** for later.
+- Mark a movie, episode, season or whole show as watched.
+- Download any movie, episode, album or song.
+
+## The player
+
+- **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself.
+- **Skip intro**, **Skip recap** and **Next episode** at the credits, when the file has chapters with such names.
+- **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered.
+- **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
+  account and folder access.
+- **Subtitles out of step?** Shift them at the bottom of the same menu.
+- **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection.
+
+| Key | Does |
+|---|---|
+| `Space` or `K` | Play / pause |
+| `←` `→` | Back / forward 10 seconds (on a phone, double-tap the sides) |
+| `↑` `↓` | Volume |
+| `0`–`9` | Jump to that tenth of the video |
+| `F` | Full screen |
+| `M` | Mute |
+| `A` / `C` | Audio track / subtitles |
+| `P` / `N` | Previous / next episode |
+| `<` `>` | Speed |
+| `I` | Picture in picture (Firefox has its own button) |
+| `S` | Stop |
+
+## Good to know
+
+You don't need to set anything up for this. It explains why some files are heavier on your server than others.
+
+**What gets converted**
+
+| File | What happens |
+|---|---|
+| MP4, M4V or WebM the browser can play | Sent as it is |
+| MKV with H.264 video, up to 4K | Picture kept, only the sound is converted. Light work |
+| MKV with HEVC video | The same, in a browser that plays HEVC |
+| HDR | Kept on a screen that shows it, else converted |
+| Dolby Vision | Plays as the HDR10 picture most such files also have, or is converted |
+| Everything else | Converted to H.264, up to 1080p in stereo |
+
+If RnHuntarr has an [encoded copy](encoding.md#video) that plays as it is, it uses that when the original can't.
+
+**Also converted:** choosing an audio track other than the file's default, a lower quality, or Blu-ray and DVD subtitles,
+which are pictures and are drawn into the video.
+
+**What it costs**
+
+- **CPU:** converting is heavy, and 4K HDR the heaviest; a small NAS may not keep up. Encode such titles first with an MP4
+  preset. At most 3 videos are converted at once.
+- **CPU limits:** with a Docker limit (`cpus:`), a converted video can stutter while the Encoder runs. Hold the Encoder, or raise the limit.
+- **Graphics card:** one [passed to the container](installation.md#graphics-card) is used by itself. It does part of the work, so it helps less
+  with 4K HDR.
+- **Connection:** a 4K film in its original quality can need 80 Mbit/s.
+- **Disk:** a converted video keeps about 3 minutes in the container's `/tmp`, some 200 MB, or up to about 1 GB for a
+  Blu-ray copy whose picture is kept. It's deleted as you go.
+- **Episode pictures** are made from a little of each file the first time you see them, which can wake a sleeping disk.
+  They're kept in the config folder, some 30 KB each.

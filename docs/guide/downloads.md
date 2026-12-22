@@ -1,0 +1,31 @@
+# SABnzbd, Prowlarr and Profilarr
+
+[← Back to the README](../../README.md)
+
+All three are optional. Connect them under **Apps** in the side panel; each then gets a tile on Home.
+
+## SABnzbd
+
+![SABnzbd on Home](../images/sabnzbd.png)
+
+- **Queue:** live, with speed and time left. Pause, resume, reorder, sort or delete downloads, one or several at once.
+- **Speed graph** of the last 5 minutes, and totals for today, this week and this month.
+- **History** with filters, and why something failed.
+- **Categories:** add, change and remove SABnzbd's own categories.
+- **Servers:** what each news server delivered, over 7 days to a year.
+- **Daily download limit:** stop [hunting](hunting.md#limits) for the day after a set number of GB.
+- **Browser notifications** when a download finishes or fails, set per browser on the SABnzbd page.
+
+You can add up to 9 instances. Home shows the primary one.
+
+## Prowlarr
+
+Search all your indexers from one place, by text, category or indexer, and send a result straight to SABnzbd. Releases you've
+already sent are marked, so you don't get them twice. Recent searches and sent releases have their own tabs.
+
+![Prowlarr search](../images/prowlarr.png)
+
+## Profilarr
+
+See how many quality profiles your databases hold, which apps they are synced to, and when that last happened. Works with
+Profilarr v2; an API key with read access to System is enough.

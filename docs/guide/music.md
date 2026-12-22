@@ -1,0 +1,51 @@
+# Music player
+
+[← Back to the README](../../README.md)
+
+Play your Lidarr music in the browser, on a computer or phone. It needs your [music folder mounted](installation.md#folders) at the path Lidarr
+uses; read-only is enough.
+
+![An album playing](../images/music.png)
+
+The player stays with you on every page, and keeps its queue and place across reloads. It works with media keys, a phone's
+lock screen and, in Chrome and Edge, as a small window that floats above other programs.
+
+## Finding something to play
+
+- **Play, shuffle or queue** an album, an artist, a playlist or your liked songs.
+- **Shuffle** a number of random songs from the whole library.
+- **Pick songs** by genre, artist or maximum length.
+- **Continuous play** keeps adding random songs, so the music never runs out. The button beside My Songs starts it.
+- **Radio** goes on from the current song with more by the same artist or in the same genre.
+- **Skip an artist or album** so shuffle and continuous play leave it out.
+
+## My Songs
+
+- **Liked** and **disliked** songs, **top rated** (one to five stars) and **recently played**.
+- **Playlists:** create, rename, reorder by dragging, and add songs by searching. Tick several songs to act on them together.
+- Save the current queue as a playlist.
+
+These are your own: every [account](accounts.md) has its own likes, ratings and playlists.
+
+## Lyrics
+
+Lyrics scroll along with the song. They come from [LRCLIB](https://lrclib.net) (free, no key) and are kept in RnHuntarr. Click a line to jump to
+it. Wrong ones? Search for others, or edit them on the album's page.
+
+## Player extras
+
+- Sleep timer, playback speed, repeat, and dragging the queue into order.
+- Clearing or replacing the queue can be undone.
+- Download a song or a whole album.
+- On a phone, swipe the player left or right to change songs.
+
+| Key | Does |
+|---|---|
+| `Space` or `K` | Play / pause |
+| `←` `→` | Back / forward 5 seconds |
+| `P` `N` | Previous / next song |
+| `M` | Mute |
+| `L` | Like / unlike |
+| `R` | Repeat: off, the queue, this song |
+| `S` | Shuffle what's next |
+| `?` | All shortcuts |
