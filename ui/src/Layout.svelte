@@ -26,12 +26,13 @@
   let menuOpen = $state(false);
   // MOB-19: below 768 px the sidebar is a slide-in menu; while it's closed it is only moved off-screen, so it's made inert
   const narrow = new MediaQuery('max-width: 768px');
-  // UI-16: on desktop the Apps group folds away, remembered in this browser; the phone menu always lists them.
-  const appsKey = 'rn-huntarr.sidebar.apps-collapsed';
-  let appsCollapsed = $state(localStorage.getItem(appsKey) === 'true');
-  function toggleApps() {
-    appsCollapsed = !appsCollapsed;
-    localStorage.setItem(appsKey, String(appsCollapsed));
+  // UI-16, UI-58: on desktop the Apps and Configuration groups fold away, remembered in this browser; the phone menu always lists them.
+  type Group = 'apps' | 'config';
+  const groupKey = (group: Group) => `rn-huntarr.sidebar.${group}-collapsed`;
+  const collapsed = $state({ apps: localStorage.getItem(groupKey('apps')) === 'true', config: localStorage.getItem(groupKey('config')) === 'true' });
+  function toggleGroup(group: Group) {
+    collapsed[group] = !collapsed[group];
+    localStorage.setItem(groupKey(group), String(collapsed[group]));
   }
   let menuButton: HTMLButtonElement;
   let sidebar: HTMLElement;
@@ -80,11 +81,13 @@
     [mySongs.path, 'My Songs', playlist], // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
     ...(playable ? [['/media', 'My Media', media]] : []), // MEDIA-01
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
-    ['/history', 'History', history],
+  ]);
+  const configLinks = [ // UI-58
+    ['/settings', 'Settings', settings],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
-    ['/settings', 'Settings', settings],
-  ]);
+    ['/history', 'History', history],
+  ];
 
   // PLAY-34
   let starting = $state(false);
@@ -147,14 +150,17 @@
       <IconButton plain icon={search} label="Search (/ or Ctrl+Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
     </div>
     <a class="item" href="/" class:active={route.path === '/'}><span class="icon" aria-hidden="true" style:mask-image={`url("${home}")`}></span>Home</a>
-    {#if narrow.current}
-      <span class="group">Apps</span>
-    {:else}
-      <button type="button" class="group group-toggle" aria-expanded={!appsCollapsed} onclick={toggleApps}>Apps<span class="chev" aria-hidden="true"></span></button>
-    {/if}
+    {#snippet heading(group: Group, label: string)}
+      {#if narrow.current}
+        <span class="group">{label}</span>
+      {:else}
+        <button type="button" class="group group-toggle" aria-expanded={!collapsed[group]} onclick={() => toggleGroup(group)}>{label}<span class="chev" aria-hidden="true"></span></button>
+      {/if}
+    {/snippet}
+    {@render heading('apps', 'Apps')}
     {#each apps as [href, label, icon] (href)}
       <!-- collapsed: the app you're on still shows -->
-      {#if narrow.current || !appsCollapsed || route.path === href}
+      {#if narrow.current || !collapsed.apps || route.path === href}
         {@const level = appLevel(href.slice('/apps/'.length))}
         {@const lib = libraries[href]}
         <div class="app-row" class:linked={!!lib}>
@@ -165,8 +171,14 @@
         </div>
       {/if}
     {/each}
+    {@render heading('config', 'Configuration')}
+    {#each configLinks as [href, label, icon] (href)}
+      {#if narrow.current || !collapsed.config || route.path === href}
+        <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}</a>
+      {/if}
+    {/each}
     <!-- UI-19: with the apps folded away, their media browsers stay one click away -->
-    {#if !narrow.current && appsCollapsed && Object.keys(libraries).length}
+    {#if !narrow.current && collapsed.apps && Object.keys(libraries).length}
       <div class="lib-row">
         {#each [['Lidarr', music], ['Radarr', film], ['Sonarr', tv]] as [label, icon] (label)}
           {@const lib = libraries[`/apps/${label.toLowerCase()}`]}
