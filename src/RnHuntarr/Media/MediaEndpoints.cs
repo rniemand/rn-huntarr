@@ -8,9 +8,11 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Media;
 
 /// <summary>MEDIA-04/09: a movie or show with something to play; Unwatched: a show's episodes, Position and Duration: a movie's place;
-/// Listed: when it was put on My List (MEDIA-14).</summary>
+/// Listed: when it was put on My List (MEDIA-14); Codec: a movie's (MEDIA-19).</summary>
 public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
-    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null);
+    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null);
+/// <summary>MEDIA-19: what a show's files are, the most common first.</summary>
+public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs);
 /// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
 public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
@@ -39,6 +41,30 @@ public static class MediaEndpoints
             });
             var listed = (await Listed(db, ctx, ct)).SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => MediaPlan.Utc(l.CreatedAt));
             return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var at) ? t with { Listed = at } : t)], Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-19: apart from the titles, which don't wait for it: Sonarr lists files per show only, so that's a call per show the first time.
+        // No cache headers: they would make the page ask Sonarr for every show again. Imports refresh what they touch (CACHE-05).
+        app.MapGet("/api/media/codecs", async (HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var read = await Every<List<ShowCodecs>>(db, arr, ct, async (i, _, client) =>
+            {
+                var found = new ConcurrentBag<ShowCodecs>();
+                if (i.App != ArrApp.Sonarr) return ([], []);
+                var shows = await Series(cache, i, client, false, ct);
+                await Parallel.ForEachAsync(shows.Value.Where(s => s.Statistics?.EpisodeFileCount > 0), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (s, token) =>
+                {
+                    try
+                    {
+                        var files = (await LibraryEndpoints.Episodes(cache, i, client, s.Id, false, token)).Value.Files;
+                        found.Add(new(i.Id, s.Id, [.. files.Select(f => MediaPlan.Codec(f.Path, f.MediaInfo)).OfType<string>().CountBy(c => c)
+                            .OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key)]));
+                    }
+                    catch (Exception) when (!token.IsCancellationRequested) { } // this show goes without
+                });
+                return ([], [.. found]);
+            });
+            return read.SelectMany(r => r.Value ?? []);
         });
 
         app.MapGet("/api/media/home", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
@@ -234,7 +260,8 @@ public static class MediaEndpoints
         {
             var p = places.GetValueOrDefault(m.Id);
             return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings),
-                m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0);
+                m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0,
+                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo));
         })];
     }
 

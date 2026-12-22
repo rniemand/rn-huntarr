@@ -21,6 +21,22 @@ public static class MediaPlan
     /// <summary>MEDIA-07: a show's episodes imported this close to its newest one arrived together, and count as new.</summary>
     public static readonly TimeSpan Together = TimeSpan.FromDays(1);
 
+    /// <summary>MEDIA-19: "H.264 MKV": the picture's codec, by one name for the *arr's several (x264, h264, AVC), and the kind of file. Null: not known.</summary>
+    public static string? Codec(string? path, RadarrMediaInfo? info)
+    {
+        if (string.IsNullOrWhiteSpace(info?.VideoCodec)) return null;
+        var codec = info.VideoCodec.Trim();
+        var name = codec.ToLowerInvariant() switch
+        {
+            "x264" or "h264" or "h.264" or "avc" => "H.264",
+            "x265" or "h265" or "h.265" or "hevc" => "HEVC",
+            "mpeg2" => "MPEG-2",
+            "vc1" => "VC-1",
+            _ => codec,
+        };
+        return $"{name} {Path.GetExtension(path)?.TrimStart('.').ToUpperInvariant()}".TrimEnd();
+    }
+
     internal static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
     /// <summary>WATCH-07: opened for a moment isn't begun: it would start from the beginning.</summary>
     private static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;

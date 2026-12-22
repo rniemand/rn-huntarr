@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RnHuntarr.Data;
+using RnHuntarr.Media;
 using RnHuntarr.Transcode;
 using RnHuntarr.Watch;
 using static RnHuntarr.Tests.FakeArr;
@@ -146,6 +147,25 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal(2, (int)One(all, "Firefly")["unwatched"]!);
         Assert.Empty(all["unreachable"]!.AsArray());
     }
+
+    [Fact] // MEDIA-19
+    public async Task Says_what_a_shows_files_are_the_most_common_first()
+    {
+        _files = """
+            [{"id": 1, "path": "/tv/a.mkv", "mediaInfo": {"videoCodec": "x265"}}, {"id": 2, "path": "/tv/b.mkv", "mediaInfo": {"videoCodec": "h264"}},
+             {"id": 3, "path": "/tv/c.mkv", "mediaInfo": {"videoCodec": "x264"}}, {"id": 4, "path": "/tv/d.mkv"}]
+            """;
+        await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        var show = Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/media/codecs"))!.AsArray())!;
+        Assert.Equal(sonarr, show["instance_id"]!.GetValue<Guid>());
+        Assert.Equal(["H.264 MKV", "HEVC MKV"], show["codecs"]!.AsArray().Select(c => (string)c!));
+    }
+
+    [Theory] // MEDIA-19
+    [InlineData("/m/a.mkv", "x264", "H.264 MKV"), InlineData("/m/a.mp4", "h265", "HEVC MP4"), InlineData("/m/a.mkv", "AV1", "AV1 MKV"),
+     InlineData(null, "AVC", "H.264"), InlineData("/m/a.mkv", "", null), InlineData("/m/a.mkv", null, null)]
+    public void Codecs_have_one_name(string? path, string? codec, string? expected) => Assert.Equal(expected, MediaPlan.Codec(path, new(VideoCodec: codec)));
 
     [Fact]
     public async Task Shows_what_is_watched()

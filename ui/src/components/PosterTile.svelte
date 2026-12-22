@@ -15,6 +15,7 @@
     text = '',
     badge = null,
     corner = '',
+    cornerTitle = undefined,
     size = '',
     favorite = false,
     check = '',
@@ -24,7 +25,7 @@
     progress = undefined,
     left = 0,
   }: {
-    href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string;
+    href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string; cornerTitle?: string;
     status?: [string, Tone] | null; text?: string; // LIB-54: a badge and a few lines of text under the title
     favorite?: boolean; // LIB-34: a heart at the top left
     check?: string; // ENC-14: a green tick at the top left, with this as its label
@@ -44,7 +45,7 @@
       <span class="blank">{title}</span>
     {/if}
     {#if badge}<span class="badge {badge[1]} on-art">{badge[0]}</span>{/if}
-    {#if corner}<span class="badge muted corner" class:left={!!size}>{corner}</span>{/if}
+    {#if corner}<span class="badge muted corner" class:left={!!size} title={cornerTitle}>{corner}</span>{/if}
     {#if size}<span class="badge muted corner">{size}</span>{/if}
     {#if left}<span class="badge on-art left-to-watch" role="img" aria-label={`${left} not watched`} title={`${left} not watched`}>{left}</span>{/if}
     {#if check}<span class="check" role="img" aria-label={check} title={check} style:mask-image={`url("${icons.inFormat}")`}></span>{/if}

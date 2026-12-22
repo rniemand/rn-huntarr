@@ -998,6 +998,8 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 - **MEDIA-09** A grid of posters with title and year; a **Watched** tick or progress line, and for shows the number of episodes not yet watched. Sort by title, recently added, year or rating; filter by genre and **Unwatched**. Sort is remembered, filters are kept while the app is open. The A–Z bar shows when sorted by title.
 - **MEDIA-10** **Search** finds movies and shows by title as you type, accents ignored, from any My Media page. Escape or clearing it goes back to the page.
 
+- **MEDIA-19** (at the user's request) A badge on each poster gives the video codec and file type ("H.264 MKV"), from Radarr's and Sonarr's media info. A show has its most common one and how many others ("H.264 MKV +1"), all of them on hover; these come after the posters, as Sonarr is asked per show the first time. A movie's page and a show's episodes say it too. It describes the downloaded file, not an encoded copy.
+
 ### A title's page
 
 - **MEDIA-11** A movie's page has its fanart across the top, poster, title, year, length, age rating, genres, score, quality and story. Actions: **Play**, or **Resume from 41:07** with **Play from the start**; **My List**; **Watched**; and a link to the movie in the Radarr library.

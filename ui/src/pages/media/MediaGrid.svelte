@@ -10,7 +10,7 @@
   import { message } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { keep, sorted, sorts } from '../../lib/media';
-  import { titles } from '../../lib/titles.svelte';
+  import { loadShowCodecs, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -29,6 +29,11 @@
   const failed = (e: unknown) => (data ? toast(message(e), false) : (error = message(e)));
   $effect(() => {
     titles.read.load().catch(failed);
+  });
+
+  // MEDIA-19: after the titles, and again when they change: a new episode may be another codec
+  $effect(() => {
+    if (data && kind !== 'movie') loadShowCodecs().catch(() => {}); // the posters just go without
   });
 
   const saved = untrack(() => filters[kind]);

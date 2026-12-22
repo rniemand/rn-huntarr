@@ -23,7 +23,7 @@
   // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
   interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
     genres: string[] | null; ratings: { value: number } | null }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; episode_file_id: number }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; episode_file_id: number; codec: string | null }
   let { id, seriesId, season }: { id: string; seriesId: string; season?: string } = $props(); // the page is built again for each show
 
   let show = $state<Show | null>(null);
@@ -138,7 +138,7 @@
             </a>
             <div class="what">
               <h3>{name}</h3>
-              <p class="muted small">{[lasts(e.runtime || show.runtime), p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
+              <p class="muted small">{[lasts(e.runtime || show.runtime), e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
             </div>
             <span class="mark"><IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
               label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => mark(String(e.id), !p?.watched, { episode_id: e.id })} /></span>

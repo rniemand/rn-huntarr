@@ -18,7 +18,7 @@
   import WatchMark from '../../components/WatchMark.svelte';
 
   // MEDIA-11: a movie to watch. Its files are managed in the Radarr library.
-  interface Movie { id: number; title: string; year: number; has_file: boolean; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null;
+  interface Movie { id: number; title: string; year: number; has_file: boolean; overview: string | null; runtime: number; quality: string | null; codec: string | null; images: ArrImage[] | null;
     certification: string | null; genres: string[] | null; rating: number | null }
   let { id, movieId }: { id: string; movieId: string } = $props(); // the page is built again for each
 
@@ -36,7 +36,7 @@
   const at = $derived(resumeAt(progress));
   const play = $derived(`/watch/radarr/${id}/${movieId}`);
   const facts = $derived(movie ? [movie.year || null, lasts(movie.runtime), movie.certification, movie.rating && `★ ${movie.rating}`, movie.genres?.slice(0, 3).join(', '),
-    movie.has_file ? movie.quality : null].filter(Boolean).map(String) : []);
+    movie.has_file && movie.quality, movie.has_file && movie.codec].filter(Boolean).map(String) : []);
 
   let marking = $state(false);
   async function mark() {

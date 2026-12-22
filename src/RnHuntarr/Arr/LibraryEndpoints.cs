@@ -27,7 +27,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
-    string? Overview = null, int Runtime = 0); // MEDIA-12
+    string? Overview = null, int Runtime = 0, // MEDIA-12
+    string? Codec = null); // MEDIA-19
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, SonarrSeriesTitle? Series);
@@ -88,13 +89,15 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     bool Favorite = false, // LIB-34
     List<MovieFileRow>? Files = null, // LIB-35: on the movie page; in the list only the encoded copies (VENC-18)
     List<MovieEncode>? Queue = null, // VENC-18: on the movie page only
-    List<string>? Genres = null, double? Rating = null) // MEDIA-11
+    List<string>? Genres = null, double? Rating = null, // MEDIA-11
+    string? Codec = null) // MEDIA-19
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
         MovieFileId: m.MovieFile?.Id ?? 0,
         Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim(),
-        Genres: m.Genres, Rating: Media.MediaEndpoints.Score(m.Ratings));
+        Genres: m.Genres, Rating: Media.MediaEndpoints.Score(m.Ratings),
+        Codec: Media.MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo));
 }
 
 /// <summary>DISC-01: a movie on Radarr's Discover list (<c>importlist/movie</c>).</summary>
@@ -263,7 +266,7 @@ public static partial class LibraryEndpoints
                 return Results.Ok(cached.Value.Episodes
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
-                        Quality = f.Quality?.Quality?.Name, Size = f.Size,
+                        Quality = f.Quality?.Quality?.Name, Size = f.Size, Codec = Media.MediaPlan.Codec(f.Path, f.MediaInfo),
                         Encoded = paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path)) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
                     } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
