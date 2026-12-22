@@ -15,6 +15,8 @@
   import Modal from '../../components/Modal.svelte';
   import EncodeAs from '../../components/EncodeAs.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
+  import WatchMark from '../../components/WatchMark.svelte';
+  import { loadProgress, type Progress } from '../../lib/watch';
   import { encoding } from '../../lib/encoding.svelte';
   import { visible } from '../../lib/libraryPrefs.svelte';
   import { filters, keep, sorts } from './RadarrMovies.svelte';
@@ -54,6 +56,11 @@
     const at = shown.findIndex((m) => String(m.id) === movieId);
     const link = (m: Listed | undefined, what: string) => (at >= 0 && m ? { href: `/radarr/${id}/${m.id}`, label: `${what} movie: ${m.title}` } : null);
     return { prev: link(shown[at - 1], 'Previous'), next: link(shown[at + 1], 'Next') };
+  });
+
+  let progress = $state<Record<number, Progress | undefined>>({}); // WATCH-08
+  $effect(() => {
+    loadProgress(id).then((p) => (progress = p)).catch(() => {}); // only the mark depends on it
   });
 
   function movieState(m: Movie): [string, Tone] {
@@ -179,6 +186,7 @@
       <span class="badge {tone}">{label}</span>
       {#if movie.encoded}<span class="badge good">Encoded</span>{/if}
       {#if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
+      <WatchMark progress={progress[movie.id]} />
     </div>
     {#if movie.has_file}
       <dl class="summary">

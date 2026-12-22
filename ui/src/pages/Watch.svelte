@@ -4,8 +4,9 @@
   import { message } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { player } from '../lib/player.svelte';
+  import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, whyNot, type Stream } from '../lib/watch';
+  import { startStream, endStream, saveProgress, whyNot, type Stream } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -17,11 +18,27 @@
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
   let place = 0; // seconds; where a new stream carries on
+  let saved: number | null = null; // WATCH-06: the place the server has; null before the first stream
+  let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
   let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
   let closed = false;
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
+  function save() {
+    if (!stream || place === saved) return;
+    saved = place;
+    saveProgress(id, item, place, shown.duration);
+  }
+
+  function startOver() {
+    resumed = place = 0;
+    if (!video) return;
+    video.currentTime = 0;
+    video.play().catch(() => {});
+  }
+
   function drop() {
+    save();
     hls?.destroy();
     hls = null;
     if (stream) endStream(stream.session);
@@ -37,6 +54,7 @@
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
+      if (saved === null) saved = place = resumed = started.position;
       if (started.mode === 'converted' && lib.default.isSupported()) {
         const Lib = lib.default;
         hls = new Lib({
@@ -92,7 +110,7 @@
 
   onMount(() => {
     player.paused = true; // WATCH-01: the music stops
-    const leave = () => { if (stream) endStream(stream.session); };
+    const leave = () => { save(); if (stream) endStream(stream.session); };
     addEventListener('pagehide', leave);
     void open();
     return () => {
@@ -106,9 +124,14 @@
 <main class="watch">
   <!-- svelte-ignore a11y_media_has_caption : subtitles come in W5 (WATCH-15) -->
   <video bind:this={video} playsinline hidden={!!error}
-    ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; if (!e.currentTarget.paused) renewals = 0; } }}
+    ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { if (stream && e.currentTarget.currentTime > 0) place = e.currentTarget.currentTime; }}
+    onpause={save} onseeked={save} onended={() => { place = shown.duration; save(); }}
+    onplaying={() => { if (resumed) setTimeout(() => (resumed = 0), 8000); }}
     onerror={() => { if (stream && !hls) void failed(stream.url, () => {}); }}></video>
+  {#if resumed && !error}
+    <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
+  {/if}
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={stream?.mode === 'converted'} failed={!!error} onclose={close} />
   {/if}
@@ -123,5 +146,7 @@
     --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; }
   video[hidden] { display: none; }
+  .resumed { position: absolute; z-index: 1; left: calc(1rem + env(safe-area-inset-left)); bottom: calc(7rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
 </style>

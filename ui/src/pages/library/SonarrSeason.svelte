@@ -11,6 +11,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
+  import WatchMark from '../../components/WatchMark.svelte';
+  import { loadProgress, type Progress } from '../../lib/watch';
   import { encoding } from '../../lib/encoding.svelte';
 
   // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size. LIB-17: an interactive search, picking the release to grab.
@@ -36,6 +38,11 @@
 
   $effect(() => {
     loadAll().catch((e) => (error = message(e)));
+  });
+
+  let progress = $state<Record<number, Progress | undefined>>({}); // WATCH-08
+  $effect(() => {
+    loadProgress(id, seriesId).then((p) => (progress = p)).catch(() => {}); // only the marks depend on it
   });
 
   const title = $derived(season === '0' ? 'Specials' : `Season ${season}`);
@@ -170,7 +177,7 @@
           {@const [label, tone] = episodeState(e)}
           <tr>
             <td class="lead">{e.episode_number}</td>
-            <td class="primary">{e.title ?? ''}</td>
+            <td class="primary">{e.title ?? ''} <WatchMark progress={progress[e.id]} /></td>
             <td class="muted">{date(e.air_date_utc)}</td>
             <td><span class="badge {tone}">{label}</span></td>
             <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}

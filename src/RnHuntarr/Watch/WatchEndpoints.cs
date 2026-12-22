@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
@@ -6,17 +7,19 @@ using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Watch;
 
-/// <summary>WATCH-01/02/10: playing a Sonarr episode or Radarr movie in the browser.</summary>
+/// <summary>WATCH-01/02/06/10: playing a Sonarr episode or Radarr movie in the browser, and how far each user is.</summary>
 public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is.</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false);
-    public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration);
+    public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position);
+    public sealed record ProgressBody(double Position, double Duration);
+    public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt);
 
     public static void MapWatchEndpoints(this IEndpointRouteBuilder app)
     {
         // The item is Sonarr's episode or Radarr's movie; the paths come from the *arr, never the request (WATCH-19).
-        app.MapPost("/api/instances/{id:guid}/watch/{itemId:int}", (Guid id, int itemId, WatchBody body, HuntarrDb db, ArrClientFactory arr,
+        app.MapPost("/api/instances/{id:guid}/watch/{itemId:int}", (Guid id, int itemId, WatchBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
                 Ffmpeg ffmpeg, EncodePaths paths, WatchSessions sessions, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
@@ -29,6 +32,7 @@ public static class WatchEndpoints
                     var e = await client.Get<SonarrEpisode>($"episode/{itemId}", ct);
                     if (!e.HasFile) return Error(StatusCodes.Status404NotFound, "This episode isn't downloaded.");
                     var file = await client.Get<SonarrEpisodeFile>($"episodefile/{e.EpisodeFileId}", ct);
+                    sessions.Items[(id, itemId)] = await Items(client, e, ct);
                     title = (await client.Get<SonarrSeriesTitle>($"series/{e.SeriesId}", ct)).Title ?? "";
                     (detail, path) = ($"S{e.SeasonNumber:00}E{e.EpisodeNumber:00}{(string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}")}", file.Path);
                 }
@@ -64,9 +68,12 @@ public static class WatchEndpoints
                     }
                     if (!direct && (probe.Video is null || probe.Duration <= 0))
                         return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
+                    var user = LikeEndpoints.UserId(ctx);
+                    var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
                     return sessions.Add(play, probe, direct) is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Close one and try again.")
-                        : Results.Ok(new WatchOut(session, direct ? "direct" : "converted", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration));
+                        : Results.Ok(new WatchOut(session, direct ? "direct" : "converted", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
+                            WatchPlan.StartAt(place, probe.Duration)));
                 }
                 catch (Win32Exception)
                 {
@@ -77,6 +84,42 @@ public static class WatchEndpoints
                     return Error(StatusCodes.Status409Conflict, e.Message);
                 }
             }));
+
+        // WATCH-06: saved for every episode in the file.
+        app.MapPut("/api/instances/{id:guid}/watch/{itemId:int}/progress", (Guid id, int itemId, ProgressBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
+                WatchSessions sessions, TimeProvider clock, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
+            {
+                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                if (body.Position < 0 || body.Duration <= 0) return Error(StatusCodes.Status400BadRequest, "A place needs a position and a duration.");
+                (int Series, List<int> Ids) items = (0, [itemId]);
+                if (instance.App == ArrApp.Sonarr && !sessions.Items.TryGetValue((id, itemId), out items)) // RnHuntarr restarted meanwhile
+                    sessions.Items[(id, itemId)] = items = await Items(client, await client.Get<SonarrEpisode>($"episode/{itemId}", ct), ct);
+                var user = LikeEndpoints.UserId(ctx);
+                async Task Save()
+                {
+                    var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && items.Ids.Contains(p.ItemId)).ToListAsync(ct);
+                    foreach (var item in items.Ids)
+                    {
+                        var row = rows.Find(p => p.ItemId == item);
+                        if (row is null) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item });
+                        var watched = body.Position >= WatchPlan.WatchedAt * body.Duration;
+                        (row.SeriesId, row.Position, row.Duration, row.Watched, row.UpdatedAt) =
+                            (items.Series, watched ? 0 : body.Position, body.Duration, row.Watched || watched, clock.GetUtcNow().UtcDateTime);
+                    }
+                    await db.SaveChangesAsync(ct);
+                }
+                try { await Save(); }
+                catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the first save from another browser got in between
+                return Results.NoContent();
+            }));
+
+        app.MapGet("/api/instances/{id:guid}/watch", (Guid id, [FromQuery(Name = "series_id")] int? seriesId, HttpContext ctx, HuntarrDb db) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            return db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == id && (seriesId == null || p.SeriesId == seriesId))
+                .Select(p => new ProgressOut(p.ItemId, p.SeriesId, p.Position, p.Duration, p.Watched, p.UpdatedAt)).ToList();
+        });
 
         app.MapGet("/api/watch/{session:guid}/file", (Guid session, WatchSessions sessions) =>
             sessions.DirectFile(session) is not { } path || !File.Exists(path) ? Ended()
@@ -110,6 +153,10 @@ public static class WatchEndpoints
 
         app.MapDelete("/api/watch/{session:guid}", (Guid session, WatchSessions sessions) => sessions.End(session) ? Results.NoContent() : Results.NotFound());
     }
+
+    /// <summary>The show and the episodes that share this one's file.</summary>
+    private static async Task<(int Series, List<int> Ids)> Items(ArrClient client, SonarrEpisode e, CancellationToken ct) =>
+        (e.SeriesId, e.HasFile ? [.. (await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={e.EpisodeFileId}", ct)).Select(x => x.Id).Append(e.Id).Distinct()] : [e.Id]);
 
     private static IResult Ended() => Error(StatusCodes.Status404NotFound, "This stream has ended.");
     private static IResult Error(int status, string error) => Results.Json(new { error }, statusCode: status);

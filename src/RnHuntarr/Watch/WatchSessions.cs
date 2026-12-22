@@ -17,6 +17,9 @@ public sealed class WatchSessions : IDisposable
     public static readonly TimeSpan MayReplace = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SegmentWait = TimeSpan.FromSeconds(30);
 
+    /// <summary>WATCH-06: the show and episodes of the files played, by instance and episode, so saving a place doesn't ask Sonarr each time.</summary>
+    public readonly ConcurrentDictionary<(Guid Instance, int Episode), (int Series, List<int> Ids)> Items = new();
+
     private readonly ConcurrentDictionary<Guid, Stream> _streams = new();
     private readonly Lock _adding = new();
     private readonly Ffmpeg _ffmpeg;

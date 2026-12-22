@@ -45,7 +45,7 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body.error ?? first ?? body.title ?? `Request failed (${res.status}).`, fields, body);
 }
 
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, keepalive = method === 'DELETE'): Promise<Response> {
   const unsafe = method !== 'GET' && method !== 'HEAD';
   // The token is bound to the signed-in user and changes on login/logout, so read the cookie every time.
   if (unsafe && !cookie(CSRF_COOKIE)) await fetch('/api/auth/mode', { credentials: 'same-origin' });
@@ -61,7 +61,7 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
-      keepalive: method === 'DELETE', // WATCH-13: a stream is ended as its page goes away
+      keepalive, // WATCH-06/13: goes on as its page goes away
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
@@ -74,8 +74,8 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
   return res;
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await send(method, path, body);
+export async function api<T>(method: string, path: string, body?: unknown, keepalive?: boolean): Promise<T> {
+  const res = await send(method, path, body, keepalive);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Data;
 using RnHuntarr.Transcode;
 using RnHuntarr.Watch;
 using static RnHuntarr.Tests.FakeArr;
@@ -244,6 +245,73 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Null(_sessions.Playlist(oldest));
     }
 
+    [Theory] // WATCH-07
+    [InlineData(30, 0)] // hardly begun
+    [InlineData(31, 26)]
+    [InlineData(100, 0)] // a shorter file since
+    public void Playing_carries_on_a_little_before_the_saved_place(double saved, double start) => Assert.Equal(start, WatchPlan.StartAt(saved, 100));
+
+    [Fact] // WATCH-06/07
+    public async Task The_place_is_saved_per_user_for_every_episode_in_the_file()
+    {
+        var file = Path.Combine(_dir, "a.mp4");
+        File.WriteAllText(file, "film");
+        await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)));
+        app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "episode/1" or "episode/2" => Json($$"""{"id": {{path[^1]}}, "seriesId": 7, "seasonNumber": 1, "episodeNumber": {{path[^1]}}, "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
+            "episode?episodeFileId=11" => Json("""[{"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1}, {"id": 2, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2}]"""),
+            "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{JsonSerializer.Serialize(file)}}}"""),
+            "series/7" => Json("""{"id": 7, "title": "Show"}"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        var http = app.Api();
+        async Task<string> Instance(string name)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/apps/{name}/instances", new { api_url = $"http://{name}:1", api_key = "0123456789abcdef0123456789abcdef" });
+            return (await r.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
+        }
+        var (sonarr, radarr, lidarr) = (await Instance("sonarr"), await Instance("radarr"), await Instance("lidarr"));
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.WatchProgress.Add(new() { UserId = 99, InstanceId = Guid.Parse(sonarr), ItemId = 1, SeriesId = 7, Position = 900, Duration = 1000 }); // someone else's
+            db.SaveChanges();
+        }
+        async Task<HttpStatusCode> Save(string instance, int item, double position, double duration = 1000) =>
+            (await http.PutAsJsonAsync($"/api/instances/{instance}/watch/{item}/progress", new { position, duration })).StatusCode;
+        async Task<string> Saved(string instance, string query = "") => string.Join(" ", JsonNode.Parse(await http.GetStringAsync($"/api/instances/{instance}/watch{query}"))!.AsArray()
+            .OrderBy(p => (int)p!["item_id"]!).Select(p => $"{p!["item_id"]}:{p["position"]}{((bool)p["watched"]! ? "w" : "")}"));
+        async Task<double> StartsAt(int item)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/instances/{sonarr}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" } });
+            return (double)(await r.Content.ReadFromJsonAsync<JsonNode>())!["position"]!;
+        }
+
+        Assert.Equal(0, await StartsAt(1));
+        Assert.Equal("", await Saved(sonarr));
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Save(sonarr, 1, 500))), s => Assert.Equal(HttpStatusCode.NoContent, s)); // at once
+        Assert.Equal("1:500 2:500", await Saved(sonarr, "?series_id=7"));
+        Assert.Equal("", await Saved(sonarr, "?series_id=8"));
+        Assert.Equal(495, await StartsAt(2));
+
+        await Save(sonarr, 2, 900); // 90%
+        Assert.Equal("1:0w 2:0w", await Saved(sonarr));
+        Assert.Equal(0, await StartsAt(1));
+        await Save(sonarr, 1, 200); // watched again: it stays watched, and carries on
+        Assert.Equal("1:200w 2:200w", await Saved(sonarr));
+
+        await Save(radarr, 5, 40); // never played since RnHuntarr started
+        Assert.Equal("5:40", await Saved(radarr));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(radarr, 5, -1));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(radarr, 5, 1, 0));
+        Assert.Equal(HttpStatusCode.NotFound, await Save(lidarr, 5, 40));
+
+        var stranger = app.Api(signIn: false);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync($"/api/instances/{sonarr}/watch")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PutAsJsonAsync($"/api/instances/{sonarr}/watch/1/progress", new { position = 1, duration = 2 })).StatusCode);
+    }
+
     [Fact]
     public async Task The_api_plays_an_episode_or_movie_and_needs_a_sign_in()
     {
@@ -262,6 +330,7 @@ public sealed class WatchTests : IAsyncLifetime
         {
             "episode/101" => Json("""{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "Two", "hasFile": true, "monitored": true, "episodeFileId": 11}"""),
             "episode/102" => Json("""{"id": 102, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "hasFile": false, "monitored": true}"""),
+            "episode?episodeFileId=11" => Json("""[{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true}]"""),
             "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{Path1("tv/a.mp4")}}}"""),
             "series/7" => Json("""{"id": 7, "title": "Show"}"""),
             "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),

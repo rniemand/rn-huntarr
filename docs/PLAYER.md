@@ -209,6 +209,21 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
 - The volume is the music player's, remembered in the browser. Phones have no slider.
 - **Not checked:** full screen (the test browser refuses it), a real phone, iPhone's system player, Firefox and Safari. W7 has the phones.
 
+### W3, as built
+
+- **Watching something again** saves its place too, so it carries on like anything else; it keeps its Watched mark. WATCH-07's "a watched item
+  starts at the beginning" holds because reaching 90% clears the place.
+- **Seeking past 90%** counts as watched, also if you go back. There is no way to undo it in v1 (§1); going back only saves the place.
+- `POST …/watch/{item_id}` returns `position` as the place to start from: the 30 s and 5 s rules are the server's (`WatchPlan.StartAt`).
+  `watched` isn't returned, as the player has no use for it.
+- **The episodes sharing a file** are asked of Sonarr when playing starts and remembered in memory, so saving every 10 s asks it nothing. After a
+  restart of RnHuntarr the next save asks once.
+- Closing the player waits for the last save before the page reads the places, so it never shows the old one.
+- A save that fails says nothing: the next one, 10 s later, makes up for it.
+- Checked in Chromium: carrying on, Start over, seek, pause, the browser's Back, leaving by address, the end, direct and converted, and saving after
+  a restart. The new tests also ran on MariaDB. **Not checked:** two browsers on one account in practice, and a phone closing the browser
+  outright (at most 10 s are lost).
+
 Add decisions and deviations here as the slices are built.
 
 ## 8. Slices
@@ -219,7 +234,7 @@ Each leaves the branch working. Status: `todo`, `doing`, `done`.
 |-------|----------|-----|--------|
 | W1 | Streams: probe, direct or converted, segments on demand, limits and clean-up; Play buttons and a bare player page with the browser's own controls. Proves the joins. | WATCH-01, 02, 10–13, 19 | done |
 | W2 | The player's own controls, scrubbing, keys, touch, errors | WATCH-03, 04, 05 | done |
-| W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | todo |
+| W3 | Carrying on: table, saving, Start over, marks on the library pages | WATCH-06, 07, 08 (without Continue) | done |
 | W4 | Next episode, countdown, Continue on the show page | WATCH-08, 09 | todo |
 | W5 | Subtitles | WATCH-15–18 | todo |
 | W6 | GPU encoding | WATCH-14 | todo |

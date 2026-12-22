@@ -1,7 +1,8 @@
-// WATCH-01/02: starting a stream for the video player, and what this browser can play.
-import { api, post } from './api';
+// WATCH-01/02/06: starting a stream for the video player, what this browser can play, and how far each item is watched.
+import { api, get, post } from './api';
 
-export interface Stream { session: string; mode: 'direct' | 'converted'; url: string; title: string; detail: string | null; duration: number }
+export interface Stream { session: string; mode: 'direct' | 'converted'; url: string; title: string; detail: string | null; duration: number;
+  position: number } // WATCH-07: where to carry on
 
 // ffmpeg's codec names, each with a typical file of it (HEVC and AV1: 10-bit, as most are)
 const VIDEO: Record<string, string> = {
@@ -35,3 +36,20 @@ export async function whyNot(url: string): Promise<{ status: number; error: stri
     return { status: 0, error: "Can't reach RnHuntarr." };
   }
 }
+
+/** WATCH-06/08: how far an episode or movie is; position 0 when watched to the end. */
+export interface Progress { item_id: number; position: number; duration: number; watched: boolean }
+
+let saving: Promise<void> = Promise.resolve();
+
+/** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. */
+export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
+  saving = api<void>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => {});
+};
+
+/** WATCH-08: by item id. Waits for a place just saved, so the page the player closes to shows it. */
+export const loadProgress = async (instance: string, series?: string) => {
+  await saving;
+  const all = await get<Progress[]>(`/api/instances/${instance}/watch${series ? `?series_id=${series}` : ''}`);
+  return Object.fromEntries(all.map((p) => [p.item_id, p])) as Record<number, Progress | undefined>;
+};

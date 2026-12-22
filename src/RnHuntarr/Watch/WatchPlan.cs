@@ -25,6 +25,11 @@ public static class WatchPlan
     public const int KeepBehind = 15;
     /// <summary>WATCH-11: a segment this close after ffmpeg's last one is waited for; further away, restarting there is quicker.</summary>
     public const int WaitWithin = 3;
+    /// <summary>WATCH-06: this much of an episode or movie, and it's watched.</summary>
+    public const double WatchedAt = 0.9;
+
+    /// <summary>WATCH-07: where to carry on from a saved place: a little before it, or the start when it's hardly begun (or past the end of a new file).</summary>
+    public static double StartAt(double saved, double duration) => saved > 30 && saved < duration ? saved - 5 : 0;
 
     private static readonly HashSet<string> DirectContainers = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".webm" };
 
