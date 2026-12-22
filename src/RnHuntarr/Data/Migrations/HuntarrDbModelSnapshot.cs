@@ -146,9 +146,13 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("track_id");
 
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("InstanceId", "TrackId")
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
                         .IsUnique();
 
                     b.ToTable("disliked_tracks", (string)null);
@@ -809,9 +813,13 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("track_id");
 
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("InstanceId", "TrackId")
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
                         .IsUnique();
 
                     b.ToTable("liked_tracks", (string)null);
@@ -1064,6 +1072,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("updated_at");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
 
                     b.HasKey("Id");
 
@@ -1435,6 +1447,7 @@ namespace RnHuntarr.Data.Migrations
             modelBuilder.Entity("RnHuntarr.Data.User", b =>
                 {
                     b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasColumnName("id");
 
@@ -1442,10 +1455,19 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("must_change_password");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("password_hash");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("role");
 
                     b.Property<string>("SecurityStamp")
                         .IsRequired()
@@ -1470,6 +1492,9 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnName("username");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
 
                     b.ToTable("user", (string)null);
                 });

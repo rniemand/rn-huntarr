@@ -284,6 +284,71 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/instances/{await Create("sonarr")}/dislikes/1", song)).StatusCode);
     }
 
+    [Fact] // USERS-16
+    public async Task Each_account_has_its_own_songs_lists()
+    {
+        var id = await Create("lidarr");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.Users.Add(new() { Username = "guest", PasswordHash = RnHuntarr.Auth.HashPassword(TestApp.Password) });
+            db.Songs.Add(new() { InstanceId = Guid.Parse(id), TrackId = 1, ArtistId = 7, AlbumId = 20, Title = "B", Artist = "Seven", Album = "Twenty", Genres = "|Rock|" });
+            db.SaveChanges();
+        }
+        var guest = _app.Api(signIn: false);
+        (await guest.PostAsJsonAsync("/api/auth/login", new { username = "guest", password = TestApp.Password })).EnsureSuccessStatusCode();
+        string[] lists = ["likes", "likes/tracks", "dislikes", "ratings", "ratings/tracks", "plays", "skipped-artists", "skipped-albums", "saved-queues", "prefs"];
+        async Task<List<string>> All(HttpClient who)
+        {
+            var all = new List<string>();
+            foreach (var list in lists) all.Add(await who.GetStringAsync($"/api/{list}"));
+            return all;
+        }
+        async Task<int> Shuffled(HttpClient who, string filter = "count=50") => JsonNode.Parse(await who.GetStringAsync($"/api/instances/{id}/shuffle?{filter}"))!.AsArray().Count;
+        async Task Put(HttpClient who, string path, object body) => (await who.PutAsJsonAsync($"/api/{path}", body)).EnsureSuccessStatusCode();
+        var song = new { title = "B", artist = "Seven", album = "Twenty", artist_id = 7, album_id = 20 };
+        object Queue(int track) => new { name = "Mix", tracks = new[] { new { instance_id = id, track_id = track, artist_id = 7, album_id = 20, title = "B", artist = "Seven", album = "Twenty" } } };
+        var empty = await All(guest);
+
+        await Put(_http, $"instances/{id}/likes/2", song);
+        await Put(_http, $"instances/{id}/dislikes/1", song);
+        await Put(_http, $"instances/{id}/ratings/1", new { rating = 5 });
+        await Put(_http, $"instances/{id}/skipped-albums/10", new { album = "Ten", artist = "Seven", artist_id = 7 });
+        await Put(_http, "prefs", new Dictionary<string, string> { ["rn-huntarr.x"] = "1" });
+        (await _http.PostAsync($"/api/instances/{id}/plays/1", null)).EnsureSuccessStatusCode();
+        var saved = await _http.PostAsJsonAsync("/api/saved-queues", Queue(1));
+        var queue = $"/api/saved-queues/{JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["id"]}";
+
+        Assert.Equal(empty, await All(guest));
+        Assert.Equal((1, 3), (await Shuffled(_http), await Shuffled(guest))); // only your own dislikes and skips count
+        var owners = await All(_http);
+
+        // The same song both ways, and a playlist of the same name: neither touches the other's.
+        await Put(guest, $"instances/{id}/likes/1", song);
+        await Put(guest, $"instances/{id}/dislikes/2", song);
+        Assert.Equal(HttpStatusCode.Created, (await guest.PostAsJsonAsync("/api/saved-queues", Queue(3))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await guest.PostAsJsonAsync("/api/saved-queues", Queue(3))).StatusCode); // unique within an account
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(queue)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.PutAsJsonAsync(queue, Queue(3))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.PostAsJsonAsync($"{queue}/tracks", Array.Empty<object>())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.DeleteAsync(queue)).StatusCode);
+        await guest.DeleteAsync($"/api/instances/{id}/likes/2");
+        await guest.DeleteAsync($"/api/instances/{id}/dislikes/1");
+        await guest.DeleteAsync($"/api/instances/{id}/ratings/1");
+        Assert.Equal(owners, await All(_http));
+        Assert.Single(JsonNode.Parse(await guest.GetStringAsync("/api/likes"))!.AsArray());
+
+        // PLAY-30: picked by genre, from the songs table
+        var lidarr = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "track?trackIds=1" => Task.FromResult(Json("""[{"id": 1, "albumId": 20, "title": "B", "hasFile": true, "trackFileId": 12}]""")),
+            "album?albumIds=20" => Task.FromResult(Json("""[{"id": 20, "title": "Twenty", "artistId": 7}]""")),
+            _ => lidarr(path, ct),
+        };
+        Assert.Equal((0, 1), (await Shuffled(_http, "genre=Rock"), await Shuffled(guest, "genre=Rock")));
+    }
+
     [Fact] // SKIP-01
     public async Task Skipped_artists_are_per_user_and_left_out_of_shuffle()
     {

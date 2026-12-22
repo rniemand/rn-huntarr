@@ -230,7 +230,7 @@ public sealed class AuthTests : IAsyncLifetime
         await using (var db = new HuntarrDb(options))
         {
             db.Initialize();
-            db.Users.Add(new User { Username = "old", PasswordHash = RnHuntarr.Auth.HashPassword("old password") });
+            db.Users.Add(new User { Id = User.FirstId, Username = "old", PasswordHash = RnHuntarr.Auth.HashPassword("old password") });
             var general = db.GeneralSettings.Single();
             (general.AuthMode, general.ResearchAfterHours) = ("no_login", 7);
             db.SaveChanges();

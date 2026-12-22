@@ -4,7 +4,7 @@
   import { onDestroy, tick } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
-  import { refreshSession } from '../lib/session.svelte';
+  import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
   import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
@@ -40,6 +40,9 @@
   let loadError = $state('');
   let errors = $state<Record<string, string[]>>({});
   let status = $state('');
+  // USERS-06: with other accounts, everyone signs in
+  const securityFields = $derived(session.otherAccounts ? security.map((f) => (f.type === 'select' && f.key === 'auth_mode'
+    ? { ...f, options: f.options.slice(0, 1), help: 'Everyone signs in. To choose another way, remove the other accounts first (Users).' } : f)) : security);
   // CACHE-09: the library pages answer from RnHuntarr's cache; this makes every next visit ask the *arrs.
   async function clearCache() {
     try {
@@ -464,7 +467,7 @@
     <div class="panel" role="tabpanel" id="panel-security" aria-labelledby="tab-security" hidden={tab !== 'security'}>
     <fieldset class="card">
       <legend>Security</legend>
-      <SearchFields fields={security} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <SearchFields fields={securityFields} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       {#if draft.auth_mode === 'no_login'}
         <p class="warning">Anyone who can reach this address gets full control, including your *arr API keys. Only choose this behind an authenticating proxy.</p>
       {/if}

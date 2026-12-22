@@ -117,6 +117,7 @@ Auth.UseAuth(app);
 app.MapOpenApi("/api/openapi.json");
 app.MapAuthEndpoints();
 app.MapUserEndpoints();
+app.MapUsersEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapEngineEndpoints();

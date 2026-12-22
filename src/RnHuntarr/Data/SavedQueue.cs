@@ -5,6 +5,7 @@ namespace RnHuntarr.Data;
 public sealed class SavedQueue
 {
     public long Id { get; set; }
+    public int UserId { get; set; } // USERS-16: whose it is
     public string Name { get; set; } = "";
     public string TracksJson { get; set; } = "[]";
     public int TrackCount { get; set; }

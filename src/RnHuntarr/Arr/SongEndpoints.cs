@@ -44,7 +44,7 @@ public static class SongEndpoints
     internal static async Task<IResult> Random(HuntarrDb db, ArrClientFactory arr, Guid id, int user, int count, string? genre, int? artistId, int? maxSeconds,
         CancellationToken ct)
     {
-        var songs = db.Songs.AsNoTracking().Where(s => s.InstanceId == id && !db.DislikedTracks.Any(d => d.InstanceId == id && d.TrackId == s.TrackId)
+        var songs = db.Songs.AsNoTracking().Where(s => s.InstanceId == id && !db.DislikedTracks.Any(d => d.UserId == user && d.InstanceId == id && d.TrackId == s.TrackId)
             && !db.SkippedAlbums.Any(a => a.UserId == user && a.InstanceId == id && a.AlbumId == s.AlbumId));
         if (!string.IsNullOrEmpty(genre))
         {

@@ -97,6 +97,9 @@
           <input type="radio" bind:group={mode} value="login" />
           <span><strong>Login</strong> (recommended) — everyone signs in.</span>
         </label>
+        {#if session.otherAccounts}<!-- USERS-06 -->
+          <p class="muted small">There are other accounts, so signing in can't be left out.</p>
+        {:else}
         <label class="choice">
           <input type="radio" bind:group={mode} value="local_bypass" />
           <span><strong>Local bypass</strong> — no sign-in from your home network; others sign in.</span>
@@ -105,6 +108,7 @@
           <input type="radio" bind:group={mode} value="no_login" />
           <span><strong>No login</strong> — for use behind a reverse proxy that does its own sign-in.</span>
         </label>
+        {/if}
         {#if mode === 'no_login'}
           <p class="warning">Anyone who can reach this address gets full control, including your *arr API keys. Only choose this behind an authenticating proxy.</p>
         {/if}

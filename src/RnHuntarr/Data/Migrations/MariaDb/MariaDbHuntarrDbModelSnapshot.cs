@@ -155,9 +155,13 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("track_id");
 
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("InstanceId", "TrackId")
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
                         .IsUnique();
 
                     b.ToTable("disliked_tracks", (string)null);
@@ -837,9 +841,13 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("track_id");
 
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("InstanceId", "TrackId")
+                    b.HasIndex("UserId", "InstanceId", "TrackId")
                         .IsUnique();
 
                     b.ToTable("liked_tracks", (string)null);
@@ -1107,6 +1115,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("updated_at");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.HasKey("Id");
 
@@ -1500,6 +1512,7 @@ namespace RnHuntarr.Data.Migrations.MariaDb
             modelBuilder.Entity("RnHuntarr.Data.User", b =>
                 {
                     b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("int")
                         .HasColumnName("id");
 
@@ -1507,10 +1520,20 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("must_change_password");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("password_hash");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("role");
 
                     b.Property<string>("SecurityStamp")
                         .IsRequired()
@@ -1531,10 +1554,14 @@ namespace RnHuntarr.Data.Migrations.MariaDb
 
                     b.Property<string>("Username")
                         .IsRequired()
-                        .HasColumnType("longtext")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("username");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
 
                     b.ToTable("user", (string)null);
 

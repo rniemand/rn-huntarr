@@ -13,7 +13,7 @@ public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, Dat
 }
 public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> Tracks, List<string> Errors, DateTime UpdatedAt);
 
-/// <summary>QUEUE-01: named play queues, saved in RnHuntarr (so every browser has them): list, create, open (with each song's
+/// <summary>QUEUE-01: named play queues, saved in RnHuntarr (so an account has its own in every browser, USERS-16; another's is a 404): list, create, open (with each song's
 /// current track file, as for Liked songs), replace (rename, edit or overwrite the songs) and delete.</summary>
 public static class SavedQueueEndpoints
 {
@@ -22,19 +22,19 @@ public static class SavedQueueEndpoints
 
     public static void MapSavedQueueEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/saved-queues", (HuntarrDb db) =>
-            db.SavedQueues.AsNoTracking().ToList().OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase).Select(SavedQueueSummary.From).ToList());
+        app.MapGet("/api/saved-queues", (HttpContext ctx, HuntarrDb db) =>
+            Mine(ctx, db).AsNoTracking().ToList().OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase).Select(SavedQueueSummary.From).ToList());
 
-        app.MapGet("/api/saved-queues/{id:long}", async (long id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        app.MapGet("/api/saved-queues/{id:long}", async (long id, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
         {
-            if (await db.SavedQueues.AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return Results.NotFound();
+            if (await Mine(ctx, db).AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return Results.NotFound();
             var (tracks, errors) = await TrackLookup.Resolve(Read(queue), db, arr, ct);
             return Results.Ok(new SavedQueueDetail(queue.Id, queue.Name, tracks.OfType<ResolvedTrack>().ToList(), errors, queue.UpdatedAt));
         });
 
-        app.MapPost("/api/saved-queues", (SavedQueueIn body, HuntarrDb db, TimeProvider clock) =>
+        app.MapPost("/api/saved-queues", (SavedQueueIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            var queue = new SavedQueue { CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var queue = new SavedQueue { UserId = LikeEndpoints.UserId(ctx), CreatedAt = clock.GetUtcNow().UtcDateTime };
             if (Apply(queue, body, db, clock) is { } problem) return problem;
             db.SavedQueues.Add(queue);
             db.SaveChanges();
@@ -42,9 +42,9 @@ public static class SavedQueueEndpoints
         });
 
         // A whole replacement: the name and the songs, in order (the editor and "update from the current queue" both send all).
-        app.MapPut("/api/saved-queues/{id:long}", (long id, SavedQueueIn body, HuntarrDb db, TimeProvider clock) =>
+        app.MapPut("/api/saved-queues/{id:long}", (long id, SavedQueueIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            if (db.SavedQueues.SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
+            if (Mine(ctx, db).SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
             if (body.UpdatedAt is { } seen && seen.ToUniversalTime() != queue.UpdatedAt)
                 return Results.Conflict(new { error = "This playlist was changed elsewhere, so your last change wasn't saved. It now shows the latest version." });
             if (Apply(queue, body, db, clock) is { } problem) return problem;
@@ -53,9 +53,9 @@ public static class SavedQueueEndpoints
         });
 
         // QUEUE-03: songs added to the end (the Add Song modal, a drop on a playlist, the album page); a song already in it is skipped.
-        app.MapPost("/api/saved-queues/{id:long}/tracks", (long id, List<SavedQueueTrackIn> body, HuntarrDb db, TimeProvider clock) =>
+        app.MapPost("/api/saved-queues/{id:long}/tracks", (long id, List<SavedQueueTrackIn> body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            if (db.SavedQueues.SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
+            if (Mine(ctx, db).SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
             var tracks = Read(queue).Select(t => new SavedQueueTrackIn(t.InstanceId, t.TrackId, t.ArtistId, t.AlbumId, t.Title, t.Artist, t.Album)).ToList();
             var have = tracks.Select(t => (t.InstanceId, t.TrackId)).ToHashSet();
             var added = body.Where(t => have.Add((t.InstanceId, t.TrackId))).ToList();
@@ -65,8 +65,14 @@ public static class SavedQueueEndpoints
             return Results.Ok(new { added = added.Count, skipped = body.Count - added.Count });
         });
 
-        app.MapDelete("/api/saved-queues/{id:long}", (long id, HuntarrDb db) =>
-            db.SavedQueues.Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
+        app.MapDelete("/api/saved-queues/{id:long}", (long id, HttpContext ctx, HuntarrDb db) =>
+            Mine(ctx, db).Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static IQueryable<SavedQueue> Mine(HttpContext ctx, HuntarrDb db)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        return db.SavedQueues.Where(q => q.UserId == user);
     }
 
     private static List<TrackRef> Read(SavedQueue queue) => JsonSerializer.Deserialize<List<TrackRef>>(queue.TracksJson, Json) ?? [];
@@ -79,7 +85,7 @@ public static class SavedQueueEndpoints
         var tracks = body.Tracks ?? [];
         if (name.Length is < 1 or > 100 || name.Any(char.IsControl))
             errors["name"] = ["Give the queue a name of 1 to 100 characters."];
-        else if (db.SavedQueues.AsNoTracking().Where(q => q.Id != queue.Id).Select(q => q.Name).AsEnumerable()
+        else if (db.SavedQueues.AsNoTracking().Where(q => q.UserId == queue.UserId && q.Id != queue.Id).Select(q => q.Name).AsEnumerable()
                  .Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
             errors["name"] = ["There's already a queue with this name."];
         if (tracks.Count > MaxTracks)

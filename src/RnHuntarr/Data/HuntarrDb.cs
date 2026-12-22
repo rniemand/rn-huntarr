@@ -64,8 +64,8 @@ public class HuntarrDb : DbContext
         b.Entity<ProwlarrSettings>().ToTable("prowlarr_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<ProwlarrGrab>().ToTable("prowlarr_grabs").HasIndex(g => g.Title);
         b.Entity<ProwlarrGrab>().HasIndex(g => g.SentAt);
-        b.Entity<LikedTrack>().ToTable("liked_tracks").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
-        b.Entity<DislikedTrack>().ToTable("disliked_tracks").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
+        b.Entity<LikedTrack>().ToTable("liked_tracks").HasIndex(l => new { l.UserId, l.InstanceId, l.TrackId }).IsUnique();
+        b.Entity<DislikedTrack>().ToTable("disliked_tracks").HasIndex(l => new { l.UserId, l.InstanceId, l.TrackId }).IsUnique();
         b.Entity<TrackLyrics>().ToTable("track_lyrics").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
         b.Entity<TrackRating>().ToTable("track_ratings").HasIndex(r => new { r.UserId, r.InstanceId, r.TrackId }).IsUnique();
         b.Entity<TrackPlay>().ToTable("track_plays").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId }).IsUnique();
@@ -88,7 +88,7 @@ public class HuntarrDb : DbContext
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });
         b.Entity<HealthHidden>().ToTable("health_hidden").HasKey(h => new { h.InstanceId, h.Key });
         b.Entity<NotificationTarget>().ToTable("notification_targets");
-        b.Entity<User>().ToTable("user").Property(u => u.Id).ValueGeneratedNever();
+        b.Entity<User>().ToTable("user").HasIndex(u => u.Username).IsUnique();
 
         foreach (var entity in b.Model.GetEntityTypes())
         {
@@ -101,6 +101,9 @@ public class HuntarrDb : DbContext
                 if (p.ClrType == typeof(ArrApp))
                     p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<ArrApp, string>(
                         v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ArrApp>(v, true)));
+                if (p.ClrType == typeof(UserRole))
+                    p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<UserRole, string>(
+                        v => v.ToString().ToLowerInvariant(), v => Enum.Parse<UserRole>(v, true)));
             }
         }
     }

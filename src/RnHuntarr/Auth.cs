@@ -10,12 +10,14 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
-public sealed record AuthModeInfo(string Mode, bool Authenticated, bool SetupRequired, string? Username);
+/// <summary>Role: null when not signed in; OtherAccounts: besides the first (USERS-06), told to an admin and during setup only.</summary>
+public sealed record AuthModeInfo(string Mode, bool Authenticated, bool SetupRequired, string? Username, UserRole? Role = null,
+    bool MustChangePassword = false, bool OtherAccounts = false);
 
 public sealed record Credentials(string? Username, string? Password, string? Code = null);
 
 /// <summary>
-/// S12 auth core: one account, cookie sessions (AUTH-03, SEC-03), antiforgery header (SEC-05), login rate limit
+/// S12 auth core: cookie sessions (AUTH-03, SEC-03), antiforgery header (SEC-05), login rate limit
 /// (SEC-08), security headers + CSP (SEC-06) and the RESET_AUTH recovery switch (AUTH-06). S22: the local-bypass and
 /// no-login modes (AUTH-01) and trusted-proxy client addresses (SEC-04).
 /// </summary>
@@ -35,6 +37,12 @@ public static class Auth
 
     /// <summary>Who a request is when a bypass mode lets it in without a session (no username, so no user menu).</summary>
     private static readonly ClaimsPrincipal BypassUser = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bypass")], "bypass"));
+
+    /// <summary>The signed-in account, as it is now; null for a bypass or without a session (USERS-04).</summary>
+    public static User? Account(HttpContext ctx) => ctx.Items[typeof(User)] as User;
+
+    /// <summary>USERS-01: an admin's session, or a request a bypass mode let in.</summary>
+    public static bool IsAdmin(HttpContext ctx) => Account(ctx) is { Role: UserRole.Admin } || ReferenceEquals(ctx.User, BypassUser);
 
     /// <summary>bcrypt's work factor (~250 ms a hash at 12). Only the tests lower it, to bcrypt's minimum.</summary>
     public static int HashCost { get; set; } = 12;
@@ -61,14 +69,15 @@ public static class Auth
             o.ExpireTimeSpan = Sliding;
             o.SlidingExpiration = true;
             o.Events.OnRedirectToLogin = ctx => Deny(ctx.HttpContext, StatusCodes.Status401Unauthorized, "Not signed in.");
-            o.Events.OnRedirectToAccessDenied = ctx => Deny(ctx.HttpContext, StatusCodes.Status403Forbidden, "Forbidden.");
+            o.Events.OnRedirectToAccessDenied = ctx => Deny(ctx.HttpContext, StatusCodes.Status403Forbidden, "Your account can't do this.");
             o.Events.OnValidatePrincipal = ValidateSession;
         });
         services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
             .Configure<TimeProvider>((o, clock) => o.TimeProvider = clock);
 
-        // AUTH-01 Login mode: everything needs a session unless the endpoint allows anonymous.
-        services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        // AUTH-01 Login mode: everything needs a session unless the endpoint allows anonymous. USERS-07: and an admin's, unless it is open to users.
+        services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser()
+            .RequireAssertion(c => c.Resource is HttpContext http && UserAccess.Allows(http)).Build());
 
         services.AddAntiforgery(o =>
         {
@@ -87,12 +96,14 @@ public static class Auth
         });
     }
 
-    /// <summary>API → 401/403 JSON; pages → /login (AUTH-03).</summary>
+    /// <summary>API → 401/403 JSON; pages without a session → /login (AUTH-03).</summary>
     private static Task Deny(HttpContext ctx, int status, string error)
     {
-        if (IsApi(ctx.Request))
+        if (IsApi(ctx.Request) || status == StatusCodes.Status403Forbidden)
         {
             ctx.Response.StatusCode = status;
+            if (status == StatusCodes.Status403Forbidden && Account(ctx) is { MustChangePassword: true }) // USERS-18
+                return ctx.Response.WriteAsJsonAsync(new { error = "Choose a new password first.", must_change_password = true });
             return ctx.Response.WriteAsJsonAsync(new { error });
         }
         ctx.Response.Redirect("/login");
@@ -101,19 +112,22 @@ public static class Auth
 
     private static bool IsApi(HttpRequest request) => request.Path.StartsWithSegments("/api");
 
-    /// <summary>A session ends when the account is gone or reset (stamp), or 30 days after sign-in (SEC-03).</summary>
+    /// <summary>A session ends when its account is gone or changed (stamp), or 30 days after sign-in (SEC-03). Its role is read each time (USERS-04).</summary>
     private static async Task ValidateSession(CookieValidatePrincipalContext ctx)
     {
         var stamp = ctx.Principal?.FindFirstValue(StampClaim);
         var issued = long.TryParse(ctx.Principal?.FindFirstValue(IssuedClaim), out var ticks) ? ticks : 0;
         var now = ctx.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         var db = ctx.HttpContext.RequestServices.GetRequiredService<HuntarrDb>();
-        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync();
+        var id = int.TryParse(ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var given) ? given : 0;
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id);
         if (user is null || user.SecurityStamp != stamp || now - new DateTimeOffset(issued, TimeSpan.Zero) > Absolute)
         {
             ctx.RejectPrincipal();
             await ctx.HttpContext.SignOutAsync();
+            return;
         }
+        ctx.HttpContext.Items[typeof(User)] = user;
     }
 
     /// <summary>Order: headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
@@ -206,14 +220,14 @@ public static class Auth
         });
     }
 
-    /// <summary>AUTH-06: RESET_AUTH=true deletes the account and sets auth_mode back to login; other settings stay.</summary>
+    /// <summary>AUTH-06: RESET_AUTH=true deletes the first account and sets auth_mode back to login; other settings and accounts (USERS-05) stay.</summary>
     public static void ResetIfRequested(IConfiguration config, HuntarrDb db, ILogger log)
     {
         if (!string.Equals(config["RESET_AUTH"], "true", StringComparison.OrdinalIgnoreCase)) return;
-        db.Users.ExecuteDelete();
+        db.Users.Where(u => u.Id == User.FirstId).ExecuteDelete();
         db.GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.AuthMode, "login"));
-        log.LogWarning("RESET_AUTH=true: the account was deleted and auth_mode set to login; open the UI to run setup again. "
-            + "Remove RESET_AUTH from the container now, or every restart resets the account.");
+        log.LogWarning("RESET_AUTH=true: the first admin account was deleted and auth_mode set to login; open the UI to run setup again. "
+            + "Remove RESET_AUTH from the container now, or every restart resets it.");
     }
 
     public static void MapAuthEndpoints(this WebApplication app)
@@ -222,28 +236,28 @@ public static class Auth
 
         auth.MapGet("/mode", async (HttpContext ctx, HuntarrDb db) =>
         {
-            var user = await db.Users.AsNoTracking().SingleOrDefaultAsync();
+            var account = Account(ctx);
             var mode = await db.GeneralSettings.Select(g => g.AuthMode).SingleAsync();
             // authenticated includes a bypass; username only for a real session (AUTH-05: no user menu otherwise).
-            // No account: the wizard runs, except in no-login mode, which needs none (AUTH-02).
-            var session = ctx.User.FindFirstValue(ClaimTypes.Name) is not null;
-            return new AuthModeInfo(mode, ctx.User.Identity?.IsAuthenticated == true, user is null && mode != "no_login",
-                session ? user?.Username : null);
+            // No first account: the wizard runs, except in no-login mode, which needs none (AUTH-02), and for others signed in (USERS-05).
+            var setup = account is null && mode != "no_login" && !await db.Users.AnyAsync(u => u.Id == User.FirstId);
+            var admin = IsAdmin(ctx);
+            return new AuthModeInfo(mode, ctx.User.Identity?.IsAuthenticated == true, setup, account?.Username,
+                account?.Role ?? (admin ? UserRole.Admin : null), account?.MustChangePassword == true,
+                (setup || admin) && await db.Users.AnyAsync(u => u.Id != User.FirstId));
         });
 
-        // AUTH-02: only while no account exists.
+        // AUTH-02: only while there is no first account (USERS-05).
         auth.MapPost("/setup", async (Credentials body, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs) =>
         {
+            if (await db.Users.AnyAsync(u => u.Id == User.FirstId)) return Results.Conflict(new { error = "Setup is already done. Sign in instead." });
             var errors = new Dictionary<string, string[]>();
             var username = body.Username?.Trim() ?? "";
-            if (username.Length is < 3 or > 64 || username.Any(char.IsControl))
-                errors["username"] = ["Username must be 3 to 64 characters."];
-            if (body.Password is not { Length: >= 8 and <= 1024 })
-                errors["password"] = ["Password must be at least 8 characters."];
+            if (await NameProblem(db, username, User.FirstId) is { } problem) errors["username"] = [problem];
+            if (!IsPassword(body.Password)) errors["password"] = [PasswordRule];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-            if (await db.Users.AnyAsync()) return Results.Conflict(new { error = "Setup is already done. Sign in instead." });
-            var user = new User { Username = username, PasswordHash = HashPassword(body.Password!), CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var user = new User { Id = User.FirstId, Role = UserRole.Admin, Username = username, PasswordHash = HashPassword(body.Password!), CreatedAt = clock.GetUtcNow().UtcDateTime };
             db.Users.Add(user);
             try
             {
@@ -260,8 +274,10 @@ public static class Auth
 
         auth.MapPost("/login", async (Credentials body, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs, Notify.NotifyRules notify) =>
         {
-            var user = await db.Users.AsNoTracking().SingleOrDefaultAsync();
-            var nameOk = user is not null && string.Equals(user.Username, body.Username?.Trim(), StringComparison.OrdinalIgnoreCase);
+            var name = body.Username?.Trim();
+            // a handful of accounts: compared here, as the databases differ in what they call the same letters
+            var user = (await db.Users.AsNoTracking().ToListAsync()).Find(u => string.Equals(u.Username, name, StringComparison.OrdinalIgnoreCase));
+            var nameOk = user is not null;
             var passwordOk = Verify(body.Password ?? "", nameOk ? user!.PasswordHash : DummyHash);
             if (!nameOk || !passwordOk)
             {
@@ -281,7 +297,7 @@ public static class Auth
                     return Results.Json(new { error = "That code is not valid. Try the current one.", two_factor_required = true },
                         statusCode: StatusCodes.Status401Unauthorized);
                 }
-                await db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.TotpLastStep, step));
+                await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.TotpLastStep, step));
             }
             await SignIn(ctx, user!, clock);
             return Results.Ok(new { username = user!.Username });
@@ -295,6 +311,15 @@ public static class Auth
             return Results.NoContent();
         });
     }
+
+    internal const string PasswordRule = "Password must be at least 8 characters.";
+    internal static bool IsPassword(string? password) => password is { Length: >= 8 and <= 1024 };
+
+    /// <summary>USERS-03: what is wrong with a user name for the account <paramref name="id"/>, or null.</summary>
+    internal static async Task<string?> NameProblem(HuntarrDb db, string username, int id) =>
+        username.Length is < 3 or > 64 || username.Any(char.IsControl) ? "Username must be 3 to 64 characters."
+        : (await db.Users.Where(u => u.Id != id).Select(u => u.Username).ToListAsync()).Contains(username, StringComparer.OrdinalIgnoreCase) ? "Another account has this name."
+        : null;
 
     internal static async Task SignIn(HttpContext ctx, User user, TimeProvider clock)
     {

@@ -1031,3 +1031,8 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 - **MEDIA-16** Works from 360 px wide, by touch and by keyboard alone, with visible focus and names for screen readers. Nothing depends on hovering. Animations respect "reduce motion".
 - **MEDIA-17** Home opens from the cache without waiting for Sonarr or Radarr. 3,000 posters scroll smoothly; pictures load only near the screen.
 - **MEDIA-18** Everything needs a sign-in. Only ids come from requests, never paths or text for ffmpeg (as WATCH-19).
+
+## 31. User accounts — `USERS` (at the user's request)
+
+Not built yet. Admin and user roles, so others can play your media with an account of their own: requirements USERS-01 to 30 are in
+`docs/USERS.md` until the last slice moves them here.

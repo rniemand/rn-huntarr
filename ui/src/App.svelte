@@ -7,6 +7,7 @@
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import Login from './pages/Login.svelte';
+  import NewPassword from './pages/NewPassword.svelte';
   import Placeholder from './pages/Placeholder.svelte';
   import type { AppName } from './lib/settings';
   import { player, current } from './lib/player.svelte';
@@ -22,6 +23,7 @@
     Settings: () => import('./pages/Settings.svelte'),
     Watch: () => import('./pages/Watch.svelte'),
     User: () => import('./pages/User.svelte'),
+    Users: () => import('./pages/Users.svelte'),
     Scheduling: () => import('./pages/Scheduling.svelte'),
     Sabnzbd: () => import('./pages/Sabnzbd.svelte'),
     Profilarr: () => import('./pages/Profilarr.svelte'),
@@ -61,7 +63,7 @@
   $effect(() => {
     if (!session.ready) return;
     if (!session.authenticated) forgetPrefs();
-    else if (!prefsPulled()) pullPrefs().then((changed) => changed && location.reload(), () => {});
+    else if (!prefsPulled() && !session.mustChangePassword) pullPrefs().then((changed) => changed && location.reload(), () => {});
   });
 
   // Where the current session may be: setup until an account exists, login until signed in (AUTH-02, AUTH-03).
@@ -135,6 +137,8 @@
   {@render page(lazy.Setup)}
 {:else if route.path === '/login'}
   <Login />
+{:else if session.authenticated && session.mustChangePassword}
+  <NewPassword />
 {:else if session.authenticated && watchMatch}
   <!-- no key: the next episode plays in the same <video>, which keeps full screen and the leave to play that a tap gave (WATCH-09) -->
   {@render page(lazy.Watch, { app: watchMatch[1], id: watchMatch[2], item: watchMatch[3] })}
@@ -172,6 +176,8 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       {@render page(lazy.User)}
+    {:else if route.path === '/users' && session.mode === 'login' && session.role === 'admin'}
+      {@render page(lazy.Users)}
     {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || route.path === '/skipped-artists' || route.path === '/skipped-albums' || /^\/queues(\/\d+)?$/.test(route.path)}
       {@render page(lazy.MySongs, { path: route.path })}
     {:else if route.path === '/media'}

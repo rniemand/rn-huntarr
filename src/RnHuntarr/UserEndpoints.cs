@@ -1,6 +1,6 @@
-using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using QRCoder;
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
 namespace RnHuntarr;
@@ -20,25 +20,27 @@ public sealed record TwoFactorSetupDto(string Secret, string OtpauthUri, string 
 /// <summary>AUTH-04: the User page's account endpoints. They need a real session, not a bypass (AUTH-05).</summary>
 public static class UserEndpoints
 {
+    internal static async ValueTask<object?> NeedsSession(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
+        Auth.Account(ctx.HttpContext) is null
+            ? Results.Json(new { error = "Sign in with your account first." }, statusCode: StatusCodes.Status403Forbidden)
+            : await next(ctx);
+
     public static void MapUserEndpoints(this WebApplication app)
     {
-        var user = app.MapGroup("/api/user").AddEndpointFilter(async (ctx, next) =>
-            ctx.HttpContext.User.FindFirstValue(ClaimTypes.Name) is null
-                ? Results.Json(new { error = "Sign in with your account to change it." }, statusCode: StatusCodes.Status403Forbidden)
-                : await next(ctx));
+        var user = app.MapGroup("/api/user").AddEndpointFilter(NeedsSession);
 
-        user.MapGet("", async (HuntarrDb db) =>
+        user.MapGet("", async (HttpContext ctx, HuntarrDb db) =>
         {
-            var u = await db.Users.AsNoTracking().SingleAsync();
+            var u = await db.Users.AsNoTracking().SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             return new UserDto(u.Username, u.TotpSecret is not null);
         });
 
         user.MapPut("/username", async (UsernameChange body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            var u = await db.Users.SingleAsync();
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             var username = body.Username?.Trim() ?? "";
             var errors = new Dictionary<string, string[]>();
-            if (username.Length is < 3 or > 64 || username.Any(char.IsControl)) errors["username"] = ["Username must be 3 to 64 characters."];
+            if (await Auth.NameProblem(db, username, u.Id) is { } problem) errors["username"] = [problem];
             if (!Auth.Verify(body.Password ?? "", u.PasswordHash)) errors["password"] = ["Wrong password."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             u.Username = username;
@@ -49,12 +51,14 @@ public static class UserEndpoints
 
         user.MapPut("/password", async (PasswordChange body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            var u = await db.Users.SingleAsync();
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             var errors = new Dictionary<string, string[]>();
             if (!Auth.Verify(body.CurrentPassword ?? "", u.PasswordHash)) errors["current_password"] = ["Wrong password."];
-            if (body.NewPassword is not { Length: >= 8 and <= 1024 }) errors["new_password"] = ["Password must be at least 8 characters."];
+            if (!Auth.IsPassword(body.NewPassword)) errors["new_password"] = [Auth.PasswordRule];
+            else if (body.NewPassword == body.CurrentPassword) errors["new_password"] = ["Choose a password other than the current one."]; // USERS-19
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             u.PasswordHash = Auth.HashPassword(body.NewPassword!);
+            u.MustChangePassword = false;
             u.SecurityStamp = Guid.NewGuid().ToString("N"); // other sessions end (D-18)
             await db.SaveChangesAsync();
             await Auth.SignIn(ctx, u, clock);              // this one carries on
@@ -62,9 +66,9 @@ public static class UserEndpoints
         }).RequireRateLimiting(Auth.LoginLimit);
 
         // A new secret each time; it only takes effect once a code from it is verified.
-        user.MapPost("/2fa/setup", async (HuntarrDb db) =>
+        user.MapPost("/2fa/setup", async (HttpContext ctx, HuntarrDb db) =>
         {
-            var u = await db.Users.SingleAsync();
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             if (u.TotpSecret is not null) return Results.Conflict(new { error = "Two-factor sign-in is already on. Turn it off first." });
             u.TotpPendingSecret = Totp.NewSecret();
             await db.SaveChangesAsync();
@@ -74,9 +78,9 @@ public static class UserEndpoints
             return Results.Ok(new TwoFactorSetupDto(u.TotpPendingSecret, uri, "data:image/png;base64," + Convert.ToBase64String(png)));
         });
 
-        user.MapPost("/2fa/verify", async (TwoFactorCode body, HuntarrDb db, TimeProvider clock) =>
+        user.MapPost("/2fa/verify", async (TwoFactorCode body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            var u = await db.Users.SingleAsync();
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             if (u.TotpPendingSecret is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["Start the setup first."] });
             if (Totp.Verify(u.TotpPendingSecret, body.Code, clock.GetUtcNow(), 0) is not { } step)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["That code is not valid. Check the time on your phone and try the current code."] });
@@ -86,9 +90,9 @@ public static class UserEndpoints
         }).RequireRateLimiting(Auth.LoginLimit);
 
         // Needs the password and a current code (AUTH-04).
-        user.MapPost("/2fa/disable", async (TwoFactorDisable body, HuntarrDb db, TimeProvider clock) =>
+        user.MapPost("/2fa/disable", async (TwoFactorDisable body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            var u = await db.Users.SingleAsync();
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             if (u.TotpSecret is null) return Results.Conflict(new { error = "Two-factor sign-in is not on." });
             var errors = new Dictionary<string, string[]>();
             if (!Auth.Verify(body.Password ?? "", u.PasswordHash)) errors["password"] = ["Wrong password."];

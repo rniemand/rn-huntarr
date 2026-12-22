@@ -27,6 +27,8 @@ public sealed class MariaDbHuntarrDb(DbContextOptions<MariaDbHuntarrDb> options)
         [(typeof(ArrCacheEntry), nameof(ArrCacheEntry.Key))] = 255, // "movie/42", "tracks/artist/7"
         [(typeof(HealthHidden), nameof(Data.HealthHidden.Key))] = 255, // a SHA-256 in hex: 64
         [(typeof(ProwlarrGrab), nameof(ProwlarrGrab.Title))] = 700, // release names
+        [(typeof(User), nameof(User.Username))] = 64,
+        [(typeof(User), nameof(User.Role))] = 16,
     };
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -122,4 +124,10 @@ public sealed class MariaDbDesignFactory : IDesignTimeDbContextFactory<MariaDbHu
 {
     public MariaDbHuntarrDb CreateDbContext(string[] args) =>
         new(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb("Server=localhost;Database=rnhuntarr").Options);
+}
+
+/// <summary>For <c>--context HuntarrDb</c>: without its own, the tools take the MariaDB factory above, whose context is one too.</summary>
+public sealed class SqliteDesignFactory : IDesignTimeDbContextFactory<HuntarrDb>
+{
+    public HuntarrDb CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite("Data Source=design.db").Options);
 }

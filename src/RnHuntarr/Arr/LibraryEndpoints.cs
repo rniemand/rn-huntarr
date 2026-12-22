@@ -588,7 +588,7 @@ public static partial class LibraryEndpoints
                 var (n, user) = (Math.Clamp(count ?? 25, 1, MaxShuffle), LikeEndpoints.UserId(ctx));
                 if (!string.IsNullOrEmpty(genre) || artistId is not null || maxSeconds is not null)
                     return await SongEndpoints.Random(db, arr, id, user, n, genre, artistId, maxSeconds, ct);
-                var disliked = db.DislikedTracks.Where(d => d.InstanceId == id).Select(d => d.TrackId).ToHashSet(); // LIKE-03
+                var disliked = db.DislikedTracks.Where(d => d.UserId == user && d.InstanceId == id).Select(d => d.TrackId).ToHashSet(); // LIKE-03
                 var skipped = db.SkippedArtists.Where(a => a.UserId == user && a.InstanceId == id).Select(a => a.ArtistId).ToHashSet(); // SKIP-01
                 var skippedAlbums = db.SkippedAlbums.Where(a => a.UserId == user && a.InstanceId == id).Select(a => a.AlbumId).ToHashSet(); // SKIP-02
                 var artists = (await client.Get<List<LidarrArtist>>("artist", ct)).Where(a => a.Statistics?.TrackFileCount > 0 && !skipped.Contains(a.Id)).ToArray();

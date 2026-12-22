@@ -1,11 +1,16 @@
 namespace RnHuntarr.Data;
 
-/// <summary>The single account (AUTH-02). Username stored in clear, password as bcrypt (SEC-02).</summary>
+/// <summary>USERS-01: an admin does everything; a user plays media and manages their own account (UserAccess).</summary>
+public enum UserRole { User, Admin }
+
+/// <summary>An account (AUTH-02, USERS-01). Username stored in clear, password as bcrypt (SEC-02).</summary>
 public sealed class User
 {
-    public const int SingleId = 1;
+    /// <summary>USERS-02: the account setup makes, always an admin. Bypass requests count as it.</summary>
+    public const int FirstId = 1;
 
-    public int Id { get; set; } = SingleId;
+    /// <summary>Generated, and never used again (USERS-03); setup asks for <see cref="FirstId"/>.</summary>
+    public int Id { get; set; }
     public string Username { get; set; } = "";
     public string PasswordHash { get; set; } = "";
 
@@ -13,6 +18,10 @@ public sealed class User
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
 
     public DateTime CreatedAt { get; set; }
+    public UserRole Role { get; set; }
+
+    /// <summary>USERS-18: signed in with a password someone else chose; nothing works until it is changed.</summary>
+    public bool MustChangePassword { get; set; }
 
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }

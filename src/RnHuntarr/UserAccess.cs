@@ -1,0 +1,64 @@
+using System.Text.RegularExpressions;
+using RnHuntarr.Data;
+
+namespace RnHuntarr;
+
+/// <summary>USERS-07: what a user account may call. Everything else is for admins, so a new endpoint is closed until it is added here
+/// (and to docs/USERS.md §4). Route parameters are written without their type.</summary>
+public static partial class UserAccess
+{
+    private const string I = "/api/instances/{id}";
+
+    public static readonly IReadOnlySet<string> OpenToUsers = new HashSet<string>
+    {
+        "GET /api/user", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
+        "GET /api/prefs", "PUT /api/prefs",
+        "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
+        // My Media
+        "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home",
+        "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
+        "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
+        $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",
+        $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
+        // video
+        $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
+        "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
+        "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}",
+        $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download",
+        // music
+        $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
+        $"GET {I}/shuffle", $"GET {I}/song-filters", $"GET {I}/songs/{{trackId}}/genres", $"POST {I}/lyrics/{{trackId}}/lookup",
+        // songs lists
+        "GET /api/likes", "GET /api/likes/tracks", $"PUT {I}/likes/{{trackId}}", $"DELETE {I}/likes/{{trackId}}",
+        "GET /api/dislikes", $"PUT {I}/dislikes/{{trackId}}", $"DELETE {I}/dislikes/{{trackId}}",
+        "GET /api/ratings", "GET /api/ratings/tracks", $"PUT {I}/ratings/{{trackId}}", $"DELETE {I}/ratings/{{trackId}}",
+        "GET /api/plays", $"POST {I}/plays/{{trackId}}",
+        "GET /api/skipped-artists", $"PUT {I}/skipped-artists/{{artistId}}", $"DELETE {I}/skipped-artists/{{artistId}}",
+        "GET /api/skipped-albums", $"PUT {I}/skipped-albums/{{albumId}}", $"DELETE {I}/skipped-albums/{{albumId}}",
+        "GET /api/saved-queues", "GET /api/saved-queues/{id}", "POST /api/saved-queues", "PUT /api/saved-queues/{id}",
+        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}",
+    };
+
+    /// <summary>USERS-18: the one endpoint for an account that must change its password.</summary>
+    public const string ChangePassword = "PUT /api/user/password";
+
+    /// <summary>The page fallback: the UI's index.html, which holds no data.</summary>
+    private const string Pages = "{*path:nonfile}";
+
+    /// <summary>"GET /api/instances/{id}/watch/{itemId}" for a request's or a route's method and pattern.</summary>
+    public static string Name(string method, string? pattern) => $"{method} {ParameterType().Replace((pattern ?? "").TrimEnd('/'), "}")}";
+
+    /// <summary>The fallback policy (AUTH-01, USERS-07, USERS-18), for a request that is signed in or let in by a bypass.</summary>
+    public static bool Allows(HttpContext ctx)
+    {
+        if (ctx.GetEndpoint() is not { } endpoint) return true; // nothing there: 404
+        var pattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText;
+        if (pattern == Pages) return true;
+        var name = Name(ctx.Request.Method == "HEAD" ? "GET" : ctx.Request.Method, pattern);
+        if (Auth.Account(ctx) is { MustChangePassword: true }) return name == ChangePassword;
+        return Auth.IsAdmin(ctx) || OpenToUsers.Contains(name);
+    }
+
+    [GeneratedRegex(@":[a-z]+\}")]
+    private static partial Regex ParameterType();
+}

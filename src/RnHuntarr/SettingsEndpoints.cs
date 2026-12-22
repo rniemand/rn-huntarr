@@ -38,6 +38,8 @@ public static class SettingsEndpoints
                     m.OpenSubtitlesApiKey = Secret("open_subtitles_api_key", current.OpenSubtitlesApiKey).Trim();
                     m.OpenSubtitlesPassword = Secret("open_subtitles_password", current.OpenSubtitlesPassword);
                 }) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
+            if (merged.AuthMode != "login" && db.Users.Any(u => u.Id != User.FirstId)) // USERS-06
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["auth_mode"] = ["There are other accounts, so everyone has to sign in. Remove them first."] });
             db.Entry(current).CurrentValues.SetValues(merged);
             db.SaveChanges();
             level.ApplyDebugMode(current.DebugMode); // CFG-10
