@@ -364,7 +364,7 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .badge.warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, var(--panel)); }
 .badge.muted { color: var(--muted); }
 /* HEALTH-05: an app with errors or warnings, in the sidebar */
-.health-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-left: 0.45rem; vertical-align: middle; }
+.health-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-left: 0.45rem; vertical-align: middle; border: 0; padding: 0; } /* no .warning message bar */
 .health-dot.error { background: var(--error); }
 .health-dot.warning { background: var(--warning); }
 /* Progress bars and meters: a chunky track with a rounded fill. */

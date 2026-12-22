@@ -62,7 +62,7 @@ The *arrs' health APIs:
   `sonarr`, `radarr`, `lidarr`, `prowlarr` or `sabnzbd`.
 - `HealthChanged` is a small in-process publisher (like `SettingsChanged`): `event Action<HealthChange>` with
   `{instance, appeared: [issue], cleared: [issue], online_changed: bool?}`.
-- UI: `lib/health.svelte.ts` holds `GET /api/health` in a `$state` store, loaded on sign-in and refreshed every 60 s
+- UI: `lib/health.svelte.ts` holds `GET /api/health` in a `$state` store, loaded on sign-in and refreshed every 60 s (an open Home page has the apps checked about every 35 s, HOME-10)
   while the tab is visible (the server only checks every 5 min, so this is cheap); the sidebar, Home cards and app
   pages read from it. `HealthBadge.svelte` and `HealthDialog.svelte` (uses `Modal`).
 

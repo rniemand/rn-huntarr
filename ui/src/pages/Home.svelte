@@ -21,7 +21,7 @@
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
   import HealthBadge from '../components/HealthBadge.svelte';
-  import { health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
+  import { checkHealth, health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
   import { toast } from '../lib/toast.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { navigate } from '../lib/router.svelte';
@@ -169,8 +169,7 @@
     }
   }
 
-  // Polled (while the browser tab is visible): the *arrs' status and counts always (every tab shows them), Profilarr and
-  // Prowlarr while their tab is open. The SABnzbd list only says which instance its tab shows; that panel polls its own data.
+  // Polled while the browser tab is visible, whichever app's tile is open: Needs attention covers them all. The SABnzbd list only says which instance its tab shows; that panel polls its own data.
   const polls = {
     // REFRESH-01: one call covers every *arr, so the shortest of their intervals.
     arr: poller(load, every('sonarr_status_refresh', 'radarr_status_refresh', 'lidarr_status_refresh')),
@@ -179,18 +178,14 @@
     profilarr: poller(loadProfilarr, every('profilarr_status_refresh')),
     prowlarr: poller(loadProwlarr, every('prowlarr_status_refresh')),
     encodes: poller(loadFailedEncodes, 60_000),
+    // HOME-10: asks the apps themselves, so a fixed problem goes away. Just over the server's 30 s limit, which counts from a check's end.
+    health: poller(checkHealth, 35_000),
   };
   for (const p of Object.values(polls)) p.run(); // the first load, which also tells which cards there are
-  function pollWhile(on: () => boolean, ...which: (keyof typeof polls)[]) {
-    $effect(() => {
-      if (!on()) return;
-      const stops = untrack(() => which.map((w) => polls[w].start()));
-      return () => stops.forEach((stop) => stop());
-    });
-  }
-  pollWhile(() => true, 'arr', 'library', 'sab', 'encodes'); // every tab shows the *arrs' status and counts
-  pollWhile(() => shown === 'profilarr', 'profilarr');
-  pollWhile(() => shown === 'prowlarr', 'prowlarr');
+  $effect(() => {
+    const stops = untrack(() => Object.values(polls).map((p) => p.start()));
+    return () => stops.forEach((stop) => stop());
+  });
 
   const count = (n: number | null) => (n === null ? '—' : n.toLocaleString());
 
