@@ -4,7 +4,7 @@
   import { get } from './lib/api';
   import { route } from './lib/router.svelte';
   import { mySongs } from './lib/playlists.svelte';
-  import { playLiked } from './lib/player.svelte';
+  import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
   import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, playlist, encoder, library, media } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
@@ -89,11 +89,12 @@
     ['/history', 'History', history],
   ];
 
-  // PLAY-34
+  // PLAY-34: from the whole library of the primary Lidarr
+  const lidarrId = $derived(libraries['/apps/lidarr']?.split('/')[2]);
   let starting = $state(false);
   async function startPlaying() {
     starting = true;
-    await playLiked();
+    await playContinuous(lidarrId);
     starting = false;
     if (menuOpen) closeMenu(); // the player is behind it
   }
@@ -193,7 +194,7 @@
       {#if href === mySongs.path}
         <div class="app-row">
           {@render link(href, label, icon)}
-          <IconButton icon={continuous} label="Continuous play: random liked songs, non-stop" busy={starting} onclick={startPlaying} />
+          {#if lidarrId}<IconButton icon={continuous} label="Continuous play: random songs from your library, non-stop" busy={starting} onclick={startPlaying} />{/if}
         </div>
       {:else}
         {@render link(href, label, icon)}

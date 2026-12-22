@@ -542,6 +542,9 @@
         {#if rate !== 1}{@render rateButton()}{/if}
       </span>
       {@render queueButton()}
+      {#if pipApi()}<!-- PLAY-15 -->
+        <span class:on={!!popped}><IconButton plain icon={icons.popOut} label={popped ? 'Close the pop-out player' : 'Pop out the player'} onclick={popOut} /></span>
+      {/if}
       <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
         <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
       </button>
@@ -562,7 +565,6 @@
       {@render moreItem(icons.sleep, 'Sleep timer', cycleSleep, sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
       {@render moreItem(icons.speed, 'Playback speed', cycleRate, `${rate}×`, rate !== 1)}
       <hr />
-      {#if pipApi()}{@render moreItem(icons.popOut, popped ? 'Close the pop-out player' : 'Pop out the player', () => { closeMore(); popOut(); }, '', !!popped)}{/if}
       {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`, true)}
       {@render moreLink(icons.library, 'Lidarr library', `/lidarr/${track.instanceId}`)}
       {@render moreLink(icons.playlist, 'My songs', '/liked')}
@@ -770,6 +772,10 @@
     .player { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1.3fr) auto; gap: 0.5rem 0.75rem; }
     .volume input, .active { display: none; }
     .tools .tint { color: var(--accent); }
+  }
+  @media (max-width: 900px) { /* room for the song's name */
+    .player { grid-template-columns: minmax(0, 1fr) 13rem auto; }
+    .cover { display: none; }
   }
 
   /* PLAY-14 phones: the mini player, docked above the bottom edge with a progress hairline. */

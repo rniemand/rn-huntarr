@@ -306,10 +306,10 @@ export async function startContinuous(source: string, picked: Picked | null = nu
   return true;
 }
 
-/** PLAY-12/34: continuous play from the liked songs; says so when it can't. */
-export async function playLiked() {
+/** PLAY-12/34: continuous play from the liked songs, or a whole Lidarr library; says so when it can't. */
+export async function playContinuous(source: string) {
   try {
-    if (!(await startContinuous(LIKED))) toast('No liked songs can be played.', false);
+    if (!(await startContinuous(source))) toast(source === LIKED ? 'No liked songs can be played.' : 'No downloaded songs to play.', false);
   } catch (e) {
     toast(message(e), false);
   }

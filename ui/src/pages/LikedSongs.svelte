@@ -9,7 +9,7 @@
   import { dragSongs } from '../lib/playlists.svelte';
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
-  import { player, current, playNow, enqueue, playNext, playLiked, LIKED, type QueueItem } from '../lib/player.svelte';
+  import { player, current, playNow, enqueue, playNext, playContinuous, LIKED, type QueueItem } from '../lib/player.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
@@ -71,7 +71,7 @@
   let starting = $state(false);
   async function continuous() {
     starting = true;
-    await playLiked();
+    await playContinuous(LIKED);
     starting = false;
   }
 
