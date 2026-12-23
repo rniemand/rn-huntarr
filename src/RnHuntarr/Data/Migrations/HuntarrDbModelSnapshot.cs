@@ -923,6 +923,71 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("liked_tracks", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.MediaFile", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("AudioLanguages")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("audio_languages");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("details");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("error");
+
+                    b.Property<int>("MediaId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("media_id");
+
+                    b.Property<long>("ModifiedMs")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("modified_ms");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("path");
+
+                    b.Property<DateTime>("ScannedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("scanned_at");
+
+                    b.Property<int>("Season")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("season");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("size");
+
+                    b.Property<string>("SubtitleFiles")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("subtitle_files");
+
+                    b.Property<string>("SubtitleLanguages")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("subtitle_languages");
+
+                    b.HasKey("InstanceId", "FileId");
+
+                    b.HasIndex("InstanceId", "MediaId");
+
+                    b.ToTable("media_files", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.MediaListItem", b =>
                 {
                     b.Property<long>("Id")

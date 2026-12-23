@@ -45,6 +45,7 @@ public class HuntarrDb : DbContext
     public DbSet<UserPref> UserPrefs => Set<UserPref>();
     public DbSet<SavedQueue> SavedQueues => Set<SavedQueue>();
     public DbSet<EncodeJob> EncodeJobs => Set<EncodeJob>();
+    public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
     public DbSet<CleanupKeep> CleanupKeeps => Set<CleanupKeep>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
@@ -99,6 +100,11 @@ public class HuntarrDb : DbContext
         b.Entity<CleanupKeep>().ToTable("cleanup_keeps").HasIndex(k => new { k.InstanceId, k.ItemId }).IsUnique();
         b.Entity<EncodeJob>().ToTable("encode_jobs").HasIndex(j => j.Status);
         b.Entity<EncodeJob>().HasIndex(j => new { j.InstanceId, j.AlbumId });
+        b.Entity<MediaFile>(e =>
+        {
+            e.ToTable("media_files").HasKey(f => new { f.InstanceId, f.FileId });
+            e.HasIndex(f => new { f.InstanceId, f.MediaId });
+        });
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });
         b.Entity<HealthHidden>().ToTable("health_hidden").HasKey(h => new { h.InstanceId, h.Key });
         b.Entity<NotificationTarget>().ToTable("notification_targets");

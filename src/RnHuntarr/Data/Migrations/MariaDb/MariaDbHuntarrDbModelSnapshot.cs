@@ -959,6 +959,73 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.MediaFile", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("int")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("AudioLanguages")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("audio_languages");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("longtext")
+                        .HasColumnName("details");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("longtext")
+                        .HasColumnName("error");
+
+                    b.Property<int>("MediaId")
+                        .HasColumnType("int")
+                        .HasColumnName("media_id");
+
+                    b.Property<long>("ModifiedMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("modified_ms");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("path");
+
+                    b.Property<DateTime>("ScannedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("scanned_at");
+
+                    b.Property<int>("Season")
+                        .HasColumnType("int")
+                        .HasColumnName("season");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<string>("SubtitleFiles")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("subtitle_files");
+
+                    b.Property<string>("SubtitleLanguages")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("subtitle_languages");
+
+                    b.HasKey("InstanceId", "FileId");
+
+                    b.HasIndex("InstanceId", "MediaId");
+
+                    b.ToTable("media_files", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.MediaListItem", b =>
                 {
                     b.Property<long>("Id")

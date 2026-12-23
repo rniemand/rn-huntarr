@@ -1597,7 +1597,7 @@ public static partial class LibraryEndpoints
 
     /// <summary>CACHE-04: a Sonarr show changed (monitored). <paramref name="episodes"/>: its episodes too (a season's or an
     /// episode's monitored flag, a file deleted), which the calendar shows; <paramref name="gone"/>: it left the library.</summary>
-    internal static async Task SeriesChanged(ArrCache cache, Guid id, int seriesId, bool episodes = false, bool gone = false)
+    public static async Task SeriesChanged(ArrCache cache, Guid id, int seriesId, bool episodes = false, bool gone = false)
     {
         if (seriesId <= 0)
         {
@@ -1612,7 +1612,9 @@ public static partial class LibraryEndpoints
         if (episodes || gone) keys.AddRange([$"episodes/{seriesId}", "imports"]);
         if (gone) keys.Add("discover");
         await cache.Invalidate(id, [seriesId], ["series"], [.. keys]);
-        if (episodes || gone) await cache.InvalidatePrefix(id, "calendar/");
+        if (!episodes && !gone) return;
+        await cache.InvalidatePrefix(id, "calendar/");
+        cache.FileChanged(id, seriesId); // SCAN-03
     }
 
     /// <summary>CACHE-04: an episode changed (monitored, ignored), by id only: its show is read from Sonarr.</summary>
@@ -1626,11 +1628,12 @@ public static partial class LibraryEndpoints
 
     /// <summary>CACHE-04: a Radarr movie changed (monitored, file deleted): its page and the list; with <paramref name="gone"/>, the movie
     /// left the library, so Discover may offer it again.</summary>
-    internal static async Task MovieChanged(ArrCache cache, Guid id, int movieId, bool gone = false)
+    public static async Task MovieChanged(ArrCache cache, Guid id, int movieId, bool gone = false)
     {
         if (movieId <= 0) await cache.Invalidate(id, "movies"); // Radarr didn't say which
         else await cache.Invalidate(id, [movieId], ["movies"], gone ? [$"movie/{movieId}", "discover", "collections"] : [$"movie/{movieId}"]);
         await cache.InvalidatePrefix(id, "calendar/");
+        if (movieId > 0) cache.FileChanged(id, movieId); // SCAN-03
     }
 
     private static Task<IResult> SetQualityProfile(ArrApp app, Guid id, string path, QualityProfileBody body, HuntarrDb db, ArrClientFactory arr,

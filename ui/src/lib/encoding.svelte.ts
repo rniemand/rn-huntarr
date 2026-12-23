@@ -19,6 +19,12 @@ export interface EncodeQueue {
   low_memory: boolean; // VENC-21/22: the next file waits for free memory or threads
 }
 
+export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+export const isRemoval = (j: EncodeJob) => j.format === 'subtitles' || j.format === 'audio';
+/** The library page a file came from: its Lidarr album, Sonarr season (VENC-02: album_id is the season) or Radarr movie. */
+export const pageOf = (j: EncodeJob) => (j.app === 'radarr' ? `/radarr/${j.instance_id}/${j.artist_id}` : `/${j.app}/${j.instance_id}/${j.artist_id}/${j.album_id}`);
+export const jobLabel = (j: EncodeJob) => (isRemoval(j) ? `Remove non-English ${j.format}` : j.app === 'lidarr' ? `Encode to ${j.format.toUpperCase()} ${j.quality}` : `Encode to ${j.quality} (${j.format.toUpperCase()})`);
+
 /** Reads the queue (limit 0: counts only) and keeps the sidebar's copy current. */
 export async function loadEncoding(limit = 0, activePage = 1, recentPage = 1) {
   const q = await get<EncodeQueue>(`/api/encoding/queue?limit=${limit}&active_page=${activePage}&recent_page=${recentPage}`);

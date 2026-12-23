@@ -96,6 +96,7 @@ public static class SubtitleEndpoints
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 string? path, scene, group, quality;
                 MediaIds ids;
+                int media;
                 var season = 0;
                 List<int> episodes = [];
                 if (instance.App == ArrApp.Sonarr)
@@ -104,13 +105,13 @@ public static class SubtitleEndpoints
                     (path, scene, group, quality, season) = (f.Path, f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name, f.SeasonNumber);
                     var held = await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={fileId}", ct);
                     episodes = held.ConvertAll(e => e.EpisodeNumber);
-                    ids = await client.Get<MediaIds>($"series/{f.SeriesId}", ct);
+                    ids = await client.Get<MediaIds>($"series/{media = f.SeriesId}", ct);
                 }
                 else
                 {
                     var f = await client.Get<RadarrMovieFile>($"moviefile/{fileId}", ct);
                     (path, scene, group, quality) = (f.Path, f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name);
-                    ids = await client.Get<MediaIds>($"movie/{f.MovieId}", ct);
+                    ids = await client.Get<MediaIds>($"movie/{media = f.MovieId}", ct);
                 }
                 path = s.LocalPath(instance.App, path);
                 if (path is null || !File.Exists(path)) return Error(UserAccess.Message(ctx, $"RnHuntarr can't see this file. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone), stop: false);
@@ -126,6 +127,7 @@ public static class SubtitleEndpoints
                     if (found is null) return Results.Json(new { error = "No subtitle found." }, statusCode: StatusCodes.Status404NotFound);
                     var name = await SubtitleFiles.Save(path, wanted, found.HearingImpaired, found.Text, ct);
                     log.LogInformation("Saved {Name} from {Source} ({Match} match)", name, found.Source, found.Match);
+                    cache.FileChanged(id, media); // SCAN-03
                     if ((await cache.Values<MissingSubtitles>(id, [Key(wanted)], ct)).GetValueOrDefault(Key(wanted)) is { } last) // SUBS-05: off the list
                         await cache.Put(id, Key(wanted), last with { Files = [.. last.Files.Where(f => f.FileId != fileId)] });
                     var movie = instance.App == ArrApp.Radarr;

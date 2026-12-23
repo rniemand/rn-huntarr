@@ -9,6 +9,7 @@ namespace RnHuntarr.Transcode;
 public static class EncodingEndpoints
 {
     private static readonly EncodeStatus[] Finished = [EncodeStatus.Done, EncodeStatus.Skipped, EncodeStatus.Failed, EncodeStatus.Cancelled, EncodeStatus.Restored];
+    private static readonly string[] ReportKinds = ["music", "episodes", "movies", EncodeJob.Subtitles, EncodeJob.Audio];
 
     public static void MapEncodingEndpoints(this IEndpointRouteBuilder app)
     {
@@ -74,14 +75,14 @@ public static class EncodingEndpoints
         app.MapPost("/api/encoding/cancel", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
             Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct) }));
 
-        // Clears finished files from the list, except encoded ones whose original can still be restored. ENC-16: encoded music
-        // files are only hidden, for the Music Compression report.
+        // Clears finished files from the list, except encoded ones whose original can still be restored. ENC-16: jobs that
+        // went well are only hidden, for the report.
         app.MapDelete("/api/encoding/finished", async (HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
             var cleared = db.EncodeJobs.Where(j => Finished.Contains(j.Status) && j.ClearedAt == null && !(j.Status == EncodeStatus.Done && j.BackupPath != null));
-            var hidden = await cleared.Where(j => j.Status == EncodeStatus.Done && j.App == ArrApp.Lidarr)
+            var hidden = await cleared.Where(j => j.Status == EncodeStatus.Done)
                 .ExecuteUpdateAsync(s => s.SetProperty(j => j.ClearedAt, clock.GetUtcNow().UtcDateTime), ct);
-            return Results.Ok(new { Deleted = hidden + await cleared.Where(j => !(j.Status == EncodeStatus.Done && j.App == ArrApp.Lidarr)).ExecuteDeleteAsync(ct) });
+            return Results.Ok(new { Deleted = hidden + await cleared.Where(j => j.Status != EncodeStatus.Done).ExecuteDeleteAsync(ct) });
         });
 
         // ENC-20: the History tab: finished files, filtered by name and result, sorted and paged on the server.
@@ -115,14 +116,47 @@ public static class EncodingEndpoints
             return Results.Ok(new { Total = await jobs.CountAsync(ct), Items = items });
         });
 
-        // ENC-16: Music Compression report: space saved by encoding music, from the sizes logged for each encoded file (restored
-        // ones don't count: their original is back). A file encoded more than once counts each time.
-        app.MapGet("/api/encoding/reports/music-compression", async (HuntarrDb db, CancellationToken ct) =>
+        // ENC-16: the Reporting tab, of all time or the last ?days=. Sizes are those logged as each job ran. Restored files don't count: their
+        // original is back. A file done more than once counts each time. Failures are those not cleared from History.
+        app.MapGet("/api/encoding/report", async (int? days, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
-            var jobs = db.EncodeJobs.Where(j => j.App == ArrApp.Lidarr && j.Status == EncodeStatus.Done && j.SizeBefore != null && j.SizeAfter != null);
-            var before = await jobs.SumAsync(j => j.SizeBefore!.Value, ct);
-            var after = await jobs.SumAsync(j => j.SizeAfter!.Value, ct);
-            return new { Files = await jobs.CountAsync(ct), SizeBefore = before, SizeAfter = after, Saved = before - after };
+            var jobs = db.EncodeJobs.AsNoTracking().Where(j => j.Status == EncodeStatus.Done || j.Status == EncodeStatus.Failed);
+            if (days is > 0 and <= 3650)
+            {
+                var since = clock.GetUtcNow().UtcDateTime.AddDays(-days.Value);
+                jobs = jobs.Where(j => j.FinishedAt >= since);
+            }
+            var done = jobs.Where(j => j.Status == EncodeStatus.Done);
+            var groups = await jobs.GroupBy(j => new { j.App, j.Format, j.Status }).Select(g => new
+            {
+                g.Key.App, g.Key.Format, g.Key.Status, Files = g.Count(),
+                Before = g.Sum(j => j.SizeBefore != null && j.SizeAfter != null ? j.SizeBefore.Value : 0),
+                After = g.Sum(j => j.SizeBefore != null && j.SizeAfter != null ? j.SizeAfter.Value : 0),
+            }).ToListAsync(ct);
+            // how many tracks went is only in the job's message: "3 non-English subtitles removed."
+            var removed = await done.Where(j => EncodeJob.Removals.Contains(j.Format)).GroupBy(j => new { j.Format, j.Message })
+                .Select(g => new { g.Key.Format, g.Key.Message, Files = g.Count() }).ToListAsync(ct);
+            var backups = done.Where(j => j.BackupPath != null);
+            return new
+            {
+                Kinds = groups.GroupBy(g => EncodeJob.Removals.Contains(g.Format) ? g.Format : g.App switch { ArrApp.Lidarr => "music", ArrApp.Sonarr => "episodes", _ => "movies" })
+                    .OrderBy(k => Array.IndexOf(ReportKinds, k.Key)).Select(k =>
+                    {
+                        var ok = k.Where(g => g.Status == EncodeStatus.Done).ToList();
+                        return new
+                        {
+                            Kind = k.Key, Files = ok.Sum(g => g.Files), Failed = k.Sum(g => g.Files) - ok.Sum(g => g.Files), SizeBefore = ok.Sum(g => g.Before), SizeAfter = ok.Sum(g => g.After),
+                            Tracks = removed.Where(r => r.Format == k.Key).Sum(r => int.TryParse(r.Message?.Split(' ')[0], out var n) ? n * r.Files : 0),
+                        };
+                    }),
+                Backups = await backups.CountAsync(ct),
+                BackupSize = await backups.SumAsync(j => j.SizeBefore ?? 0, ct),
+                // what freed space: an encoded video is a copy beside its original
+                Biggest = await done.Where(j => (j.App == ArrApp.Lidarr || EncodeJob.Removals.Contains(j.Format)) && j.SizeBefore > j.SizeAfter)
+                    .OrderByDescending(j => j.SizeBefore - j.SizeAfter).ThenByDescending(j => j.Id).Take(5).ToListAsync(ct),
+                Failures = await jobs.Where(j => j.Status == EncodeStatus.Failed).GroupBy(j => j.Message).Select(g => new { Message = g.Key, Files = g.Count() })
+                    .OrderByDescending(g => g.Files).ThenBy(g => g.Message).Take(5).ToListAsync(ct),
+            };
         });
 
         app.MapPost("/api/encoding/jobs/{jobId:long}/restore", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>

@@ -32,6 +32,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         }
         (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, new FileInfo(job.SourcePath).Length, $"{removed} non-English {(audio ? "audio track" : "subtitle")}{(removed == 1 ? "" : "s")} removed.");
         log.LogInformation("{Path}: {Result}", job.SourcePath, job.Message);
+        cache.FileChanged(job.InstanceId, job.ArtistId); // SCAN-03: also when the *arr can't be told
         var list = ListKey(job.Format);
         if ((await cache.Values<MissingSubtitles>(job.InstanceId, [list], CancellationToken.None)).GetValueOrDefault(list) is { } last)
             await cache.Put(job.InstanceId, list, last with { Files = [.. last.Files.Where(f => f.FileId != job.TrackFileId)] });

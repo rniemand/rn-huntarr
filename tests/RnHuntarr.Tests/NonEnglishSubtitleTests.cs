@@ -157,6 +157,18 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal("2 non-English subtitles removed.", (string)last["message"]!);
         var temp = Path.Combine(Path.GetDirectoryName(_movies[1].Path)!, ".Many.mkv.rnh-subs.tmp");
         Assert.Equal(EncodeFormats.CommandLine("mkvmerge", ["--output", temp, "--subtitle-tracks", "!2,5", _movies[1].Path]), (string)last["command"]!);
+
+        // ENC-16: the report has them by kind, also once cleared from History; the failures only until then.
+        async Task<JsonNode> Report(string query = "") => (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/report" + query))!;
+        var report = await Report("?days=7");
+        var kind = report["kinds"]!.AsArray().Single()!;
+        Assert.Equal(("subtitles", 1, 2, 2), ((string)kind["kind"]!, (int)kind["files"]!, (int)kind["failed"]!, (int)kind["tracks"]!));
+        Assert.Equal(_movies[1].Path, (string)report["biggest"]!.AsArray().Single()!["source_path"]!);
+        Assert.Equal(2, report["failures"]!.AsArray().Sum(f => (int)f!["files"]!));
+        await _http.DeleteAsync("/api/encoding/finished");
+        Assert.Equal(0, (int)(await _http.GetFromJsonAsync<JsonNode>("/api/encoding/history"))!["total"]!);
+        kind = (await Report())["kinds"]!.AsArray().Single()!;
+        Assert.Equal((1, 0, 2), ((int)kind["files"]!, (int)kind["failed"]!, (int)kind["tracks"]!));
     }
 
     [Fact]

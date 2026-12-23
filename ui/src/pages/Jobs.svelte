@@ -2,30 +2,21 @@
   import LoadError from '../components/LoadError.svelte';
   import { onDestroy } from 'svelte';
   import { api, get, post, message } from '../lib/api';
-  import { loadEncoding, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
+  import { fileName as file, isRemoval, jobLabel, loadEncoding, pageOf, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
   import { copyText, toast } from '../lib/toast.svelte';
   import { bytes } from '../lib/sabnzbd';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
+  import JobsReport from '../components/JobsReport.svelte';
+  import MediaScan from '../components/MediaScan.svelte';
   import Pager from '../components/Pager.svelte';
   import Tabs from '../components/Tabs.svelte';
 
   // ENC-16: Queue (the default), History (the finished files) and Reporting tabs.
   const tabs = [['queue', 'Queue'], ['history', 'History'], ['reporting', 'Reporting']] as const;
   let tab = $state<(typeof tabs)[number][0]>('queue');
-
-  // ENC-16: Music Compression: space saved by encoding music, from the sizes logged for each encoded file. Loaded each time
-  // the tab opens.
-  let report = $state<{ files: number; size_before: number; size_after: number; saved: number } | null>(null);
-  let reportError = $state('');
-  $effect(() => {
-    if (tab !== 'reporting') return;
-    get<NonNullable<typeof report>>('/api/encoding/reports/music-compression').then((r) => ([report, reportError] = [r, '']))
-      .catch((e) => (reportError = message(e)));
-  });
-  const percent = (r: NonNullable<typeof report>) => (r.size_before ? Math.round((r.saved / r.size_before) * 1000) / 10 : 0);
 
   // ENC-07: the job queue (files to encode, and SUBS-08: to remove subtitles or audio from): what's running and waiting (pause, resume, cancel all), then the latest finished files,
   // where an encoded file with a backup can be restored (ENC-05).
@@ -74,16 +65,11 @@
 
   // ENC-13: "1 h 5 min", "12 min", "40 s"
   const eta = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`);
-  const file = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const folder = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? '';
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const tone: Record<EncodeJob['status'], string> = { queued: 'muted', running: 'warn', done: 'good', skipped: 'muted', failed: 'bad', cancelled: 'muted', restored: 'muted', held: 'warn' };
   const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored', held: 'Held' };
-  const isRemoval = (j: EncodeJob) => j.format === 'subtitles' || j.format === 'audio';
   const labelOf = (j: EncodeJob) => (!isRemoval(j) ? label[j.status] : j.status === 'running' ? `Removing ${j.format}` : j.status === 'done' ? 'Done' : label[j.status]);
-  // The library page a file came from: its Lidarr album, Sonarr season (VENC-02: album_id is the season) or Radarr movie.
-  const pageOf = (j: EncodeJob) => j.app === 'radarr' ? `/radarr/${j.instance_id}/${j.artist_id}` : `/${j.app}/${j.instance_id}/${j.artist_id}/${j.album_id}`;
-  const jobLabel = (j: EncodeJob) => (isRemoval(j) ? `Remove non-English ${j.format}` : j.app === 'lidarr' ? `Encode to ${j.format.toUpperCase()} ${j.quality}` : `Encode to ${j.quality} (${j.format.toUpperCase()})`);
 
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
   const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
@@ -248,6 +234,7 @@
     {/if}
   </section>
 
+  <MediaScan />
   {:else if tab === 'history'}
   <section class="card">
     <div class="head">
@@ -318,21 +305,7 @@
     {/if}
   </section>
   {:else}
-  <section class="card">
-    <h2>Music Compression</h2>
-    {#if reportError}
-      <p class="error small">{reportError}</p>
-    {:else if !report}
-      <div class="skeleton small" role="status" aria-label="Loading"></div>
-    {:else if report.files === 0}
-      <p class="muted small">No music encoded yet.</p>
-    {:else}
-      <p class="saved"><strong>{report.saved < 0 ? `${bytes(-report.saved)} more` : `${bytes(report.saved)} saved`}</strong>
-        <span class="muted">({percent(report)}% {report.saved < 0 ? 'bigger' : 'smaller'})</span></p>
-      <p class="small">{report.files} {report.files === 1 ? 'file' : 'files'} encoded: {bytes(report.size_before)} → {bytes(report.size_after)}</p>
-      <p class="muted small">From the sizes logged as each file was encoded; restored files don't count. Originals kept as backups still use space until they're removed.</p>
-    {/if}
-  </section>
+  <JobsReport onfailed={() => { [hFilter, hStatus, hPage] = ['', 'failed', 1]; tab = 'history'; }} />
   {/if}
   </div>
 {/if}
@@ -350,8 +323,6 @@
 
 <style>
   section { margin-bottom: 1rem; }
-  section > h2 { margin: 0 0 0.5rem; }
-  .saved { font-size: 1.5rem; margin: 0 0 0.25rem; }
   .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .head .actions { margin-left: auto; }
   .block { display: block; font-weight: 400; }

@@ -90,6 +90,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Notify.M
 builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
 builder.Services.AddHostedService<RnHuntarr.Arr.SongIndexer>(); // SONG-02
 builder.Services.AddHostedService<RnHuntarr.Arr.LibraryWarmer>(); // CACHE-15
+builder.Services.AddSingleton<RnHuntarr.Media.MediaScanner>(); // SCAN-02
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.MediaScanner>());
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexArt>(); // PLEX-09
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexSync>(); // PLEX-03

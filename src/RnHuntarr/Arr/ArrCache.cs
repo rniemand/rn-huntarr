@@ -42,6 +42,10 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
     private static readonly TimeSpan TouchEvery = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>SCAN-03: a show's or movie's files may have changed (instance, show or movie id): whatever invalidates them here says so too.</summary>
+    public event Action<Guid, int>? FilesChanged;
+    public void FileChanged(Guid instance, int media) => FilesChanged?.Invoke(instance, media);
+
     private sealed record Fetched(string Json, DateTime At);
 
     /// <summary>CACHE-02/06: the X-Cache headers for an answer built from several cached reads: the least current one decides

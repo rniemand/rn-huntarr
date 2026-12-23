@@ -47,17 +47,17 @@ public static class VideoEndpoints
                 ArrClientFactory arr, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                var (path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
+                var (_, path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
                 return path is null ? error! : TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
                     Path.GetFileName(path), enableRangeProcessing: true);
             }));
 
         // LIB-79: what's in the original file or an encoded copy (as VENC-05's download), and the subtitle files beside it.
         app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/info", (Guid id, int fileId, bool? encoded, string? version, HttpContext ctx, HuntarrDb db,
-                ArrClientFactory arr, EncodePaths paths, Ffmpeg ffmpeg, CancellationToken ct) =>
+                ArrClientFactory arr, EncodePaths paths, Ffmpeg ffmpeg, Media.MediaScanner scanner, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                var (path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
+                var (file, path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
                 if (path is null) return error!;
                 try
                 {
@@ -65,7 +65,7 @@ public static class VideoEndpoints
                     {
                         Name = Path.GetFileName(path),
                         Size = new FileInfo(path).Length,
-                        Details = await ffmpeg.Details(path, ct),
+                        Details = encoded == true ? await ffmpeg.Details(path, ct) : await scanner.Details(id, file! with { Path = path }, ct), // SCAN-04
                         SubtitleFiles = SubtitleFiles.For(path, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []).Select(f => new { Name = Path.GetFileName(f.File), f.Language, f.Forced, f.Sdh }),
                     });
                 }
@@ -78,6 +78,14 @@ public static class VideoEndpoints
                     return Conflict(e.Message);
                 }
             }));
+
+        // SCAN-05: how far the background scan of the media files is.
+        app.MapGet("/api/media-scan", async (HuntarrDb db, Media.MediaScanner scanner, CancellationToken ct) => new
+        {
+            scanner.Enabled, scanner.Status.Running, scanner.Status.Done, scanner.Status.Total, scanner.Status.Unseen, scanner.Status.FinishedAt,
+            Files = await db.MediaFiles.CountAsync(ct),
+            Unreadable = await db.MediaFiles.CountAsync(f => f.Error != null, ct),
+        });
 
         // VENC-06: deletes a file's encoded copy, or with ?version= one of its versions (the original is untouched). The UI asks first.
         app.MapDelete("/api/instances/{id:guid}/videofiles/{fileId:int}/encoded", (Guid id, int fileId, string? version, HuntarrDb db, ArrClientFactory arr,
@@ -159,16 +167,16 @@ public static class VideoEndpoints
         });
 
     /// <summary>VENC-05: where the original file or its encoded copy is, when it's there; else the answer that says why not.</summary>
-    private static async Task<(string? Path, IResult? Error)> OnDisk(HttpContext ctx, HuntarrDb db, ArrClient client, ArrApp app, int fileId, bool? encoded, string? version,
+    private static async Task<(VideoFile? File, string? Path, IResult? Error)> OnDisk(HttpContext ctx, HuntarrDb db, ArrClient client, ArrApp app, int fileId, bool? encoded, string? version,
         EncodePaths paths, CancellationToken ct)
     {
-        if (await File(db, client, app, fileId, ct) is not { Path: { } source }) return (null, Results.NotFound());
+        if (await File(db, client, app, fileId, ct) is not { Path: { } source } file) return (null, null, Results.NotFound());
         if (!EncodePaths.VideoExtensions.Contains(Path.GetExtension(source))) // VENC-05: only video files, whatever the *arr says
-            return (null, Results.Json(new { error = "Not a video file." }, statusCode: StatusCodes.Status415UnsupportedMediaType));
+            return (null, null, Results.Json(new { error = "Not a video file." }, statusCode: StatusCodes.Status415UnsupportedMediaType));
         var path = encoded == true ? Copy(paths, app, source, version) : Path.GetFullPath(source);
-        if (path is null) return (null, Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound));
-        return System.IO.File.Exists(path) ? (path, null)
-            : (null, Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {NotFound(app)}", UserAccess.FileGone) }, statusCode: StatusCodes.Status404NotFound));
+        if (path is null) return (null, null, Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound));
+        return System.IO.File.Exists(path) ? (file, path, null)
+            : (null, null, Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {NotFound(app)}", UserAccess.FileGone) }, statusCode: StatusCodes.Status404NotFound));
     }
 
     /// <summary>VENC-18: a file's plain copy, or the version asked for, picked from those on disk: the request never makes a path.</summary>

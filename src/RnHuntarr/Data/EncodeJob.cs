@@ -42,7 +42,7 @@ public sealed class EncodeJob
     public long? SizeAfter { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
-    /// <summary>ENC-16: an encoded music file cleared from the Finished list is hidden, not deleted, so the Music Compression report keeps it.</summary>
+    /// <summary>ENC-16: a job that went well and is cleared from History is hidden, not deleted, so the report keeps it.</summary>
     public DateTime? ClearedAt { get; set; }
     /// <summary>ENC-09: the command line, filled in for the queue API (not stored).</summary>
     [NotMapped] public string? Command { get; set; }

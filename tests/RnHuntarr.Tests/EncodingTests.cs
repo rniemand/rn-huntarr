@@ -160,8 +160,11 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal("flac-broken", File.ReadAllText(Music("06 Six.flac"))); // failed: the original stays
         Assert.False(File.Exists(Backup("06 Six.flac")));
         Assert.DoesNotContain(Directory.GetFiles(_music, "*", SearchOption.AllDirectories), f => f.Contains("rnh-encoding"));
-        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Post && r.Body!.Contains("RescanFolders")
+        // the queue is idle once the last file is saved; the rescan goes out just after
+        bool Rescanned() => _app.Arr.Requests.Any(r => r.Method == HttpMethod.Post && r.Body!.Contains("RescanFolders")
             && r.Body.Contains(JsonSerializer.Serialize(_music)[1..^1]));
+        for (var i = 0; i < 100 && !Rescanned(); i++) await Task.Delay(100);
+        Assert.True(Rescanned());
 
         // After Lidarr's rescan, queuing the album again finds only the failed file: the .mp3s are the encoder's own output.
         _trackFiles = TrackFiles(["01 One.mp3", "02 Two.mp3", "03 Three.mp3", "04 Four.mp3", "05 Five.mp3", "06 Six.flac"]);
@@ -252,17 +255,18 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/history?sort=nope")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/history?status=queued")).StatusCode);
 
-        // ENC-16: the report adds up the encoded files' logged sizes ("flac"/"alac", 4 bytes, and "mp3", 3, to "encoded", 7), and keeps them
+        // ENC-16: the report adds up the files' logged sizes ("flac"/"alac", 4 bytes, and "mp3", 3, to "encoded", 7), and keeps them
         // after Clear, which hides them from the list.
-        async Task<JsonNode> Report() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/reports/music-compression"))!;
+        async Task<JsonNode> Report() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/report"))!;
         var report = await Report();
-        Assert.Equal((4, 15L, 28L, -13L), (report["files"]!.GetValue<int>(), report["size_before"]!.GetValue<long>(),
-            report["size_after"]!.GetValue<long>(), report["saved"]!.GetValue<long>()));
+        Assert.Equal("""{"kind":"music","files":4,"failed":1,"size_before":15,"size_after":28,"tracks":0}""", report["kinds"]!.AsArray().Single()!.ToJsonString());
+        Assert.Equal((0, 0), (report["backups"]!.GetValue<int>(), report["biggest"]!.AsArray().Count)); // none was saved: "encoded" is bigger
+        Assert.Equal(1, report["failures"]!.AsArray().Single()!["files"]!.GetValue<int>());
         using var clear = await _http.DeleteAsync("/api/encoding/finished");
         Assert.Equal(q["finished"]!.GetValue<int>(), JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
         Assert.Empty((await Queue())["recent"]!.AsArray());
         Assert.Equal(0, (await Queue())["finished"]!.GetValue<int>());
-        Assert.Equal(report.ToJsonString(), (await Report()).ToJsonString());
+        Assert.Equal("""{"kind":"music","files":4,"failed":0,"size_before":15,"size_after":28,"tracks":0}""", (await Report())["kinds"]!.AsArray().Single()!.ToJsonString()); // a failure goes
     }
 
     [Theory] // ENC-25

@@ -90,4 +90,9 @@ It lists encodes and [subtitle and audio removals](library.md#non-english-subtit
   it; it starts over when resumed. Music, video and removals run side by side.
 - **Command:** fold out the exact command under a file's name, to see or copy it. A removal shows it once it has started.
 - **History:** every finished job, with its size before and after.
-- **Reporting:** how much space encoding music has saved.
+- **Media scan**, the line below the queue: RnHuntarr slowly reads every Sonarr and Radarr file in the background and remembers
+  what is in it, so [media info](library.md#managing) opens at once. The first time takes hours for a big library; after that
+  only new and changed files are read. Set the environment variable `MEDIA_SCAN_BACKGROUND=false` to turn it off.
+- **Reporting:** what your jobs did, of all time or lately: space saved, tracks removed, sizes per kind of job, the biggest
+  savings, and why jobs failed. Clearing History keeps the figures, except for failures. Encoded episodes and movies are copies
+  beside the originals, so they don't count as space saved.
