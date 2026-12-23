@@ -6,7 +6,7 @@ namespace RnHuntarr.Engine;
 
 /// <summary>
 /// §13 scheduler: every 60 s, fires each enabled entry whose [time, time + 4 min) window contains the local time,
-/// at most once per day (SCHED-04). Actions change <c>paused</c> and <c>cap_override</c>, never <c>enabled</c> (SCHED-05), or save a backup (OPS-09).
+/// at most once per day (SCHED-04). Actions change <c>paused</c> and <c>cap_override</c>, never <c>enabled</c> (SCHED-05), or save a backup (OPS-09), which is caught up when missed (SCHED-12).
 /// </summary>
 public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChanged changed, TimeProvider clock, ILogger<Scheduler> log)
     : BackgroundService
@@ -27,6 +27,9 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         }
     }
 
+    /// <summary>SCHED-12: the local time of the last check that worked; null until the first one since RnHuntarr started.</summary>
+    private DateTime? _checked;
+
     /// <summary>One check. Public for tests.</summary>
     public async Task Tick(CancellationToken ct = default)
     {
@@ -34,6 +37,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var local = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone).DateTime;
         var today = DateOnly.FromDateTime(local);
+        var gap = _checked is not { } last || local - last >= Window; // RnHuntarr was off, the computer asleep, or the clock put forward
 
         foreach (var schedule in await db.Schedules.Where(s => s.Enabled).OrderBy(s => s.Hour).ThenBy(s => s.Minute).ToListAsync(ct))
         {
@@ -47,17 +51,34 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
                 await Fire(db, schedule, scope.ServiceProvider, ct);
                 break;
             }
+
+            // SCHED-12: only backups; hunting paused or resumed hours late could be the wrong thing by now.
+            if (gap && schedule.Action == "backup" && LastDue(schedule, local) is { } due && !(schedule.LastFiredOn >= DateOnly.FromDateTime(due))
+                && due > TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(schedule.CreatedAt, DateTimeKind.Utc), clock.LocalTimeZone))
+            {
+                schedule.LastFiredOn = DateOnly.FromDateTime(due);
+                await Fire(db, schedule, scope.ServiceProvider, ct, due);
+            }
         }
+        _checked = local;
     }
+
+    /// <summary>The last time at or before <paramref name="local"/> that the entry was due.</summary>
+    private static DateTime? LastDue(Schedule schedule, DateTime local) => Enumerable.Range(0, 8)
+        .Select(back => DateOnly.FromDateTime(local).AddDays(-back))
+        .Where(day => schedule.Days.Count == 0 || schedule.Days.Contains(WeekDayName(day)))
+        .Select(day => (DateTime?)day.ToDateTime(new TimeOnly(schedule.Hour, schedule.Minute)))
+        .FirstOrDefault(start => start <= local);
 
     public static string WeekDayName(DateOnly day) => WeekDays[((int)day.DayOfWeek + 6) % 7];
 
-    private async Task Fire(HuntarrDb db, Schedule schedule, IServiceProvider services, CancellationToken ct)
+    private async Task Fire(HuntarrDb db, Schedule schedule, IServiceProvider services, CancellationToken ct, DateTime? missed = null)
     {
         var backup = schedule.Action == "backup";
         var (status, message) = backup
             ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock)
             : Apply(db, schedule.Action, schedule.Target);
+        if (missed is { } due) message += $" It was due at {due:yyyy-MM-dd HH:mm}, when RnHuntarr wasn't running.";
         if (backup && status == "error") services.GetRequiredService<Notify.NotifyRules>().BackupFailed(message); // before the save below: a full disk fails that too
         db.ScheduleRuns.Add(new ScheduleRun
         {

@@ -115,6 +115,51 @@ public sealed class BackupTests
         Assert.StartsWith("The backup failed: ", m["body"]!.GetValue<string>());
     }
 
+    [Fact] // SCHED-12
+    public async Task A_backup_missed_while_RnHuntarr_was_off_is_made_once_when_it_is_back()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero)); // a Wednesday
+        await using var app = new TestApp(clock: clock, settings: Sqlite);
+        var http = app.Api();
+        async Task Add(int hour, string action, params string[] days) =>
+            (await http.PostAsJsonAsync("/api/schedules", new { hour, minute = 0, action, target = "global", days })).EnsureSuccessStatusCode();
+        Scheduler Started() => new(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Scheduler>.Instance);
+        async Task<List<string>> Runs() => [.. System.Text.Json.Nodes.JsonNode.Parse(await http.GetStringAsync("/api/schedules/history"))!.AsArray()
+            .Select(r => r!["action"]!.GetValue<string>() + ": " + r["message"]!.GetValue<string>())];
+        void At(int day, int hour, int minute = 0) => clock.AdjustTime(new DateTimeOffset(2026, 12, day, hour, minute, 0, TimeSpan.Zero)); // moves no timers
+
+        await Add(3, "backup");
+        await Add(3, "pause");
+        using (var first = Started()) await first.Tick();
+        Assert.Empty(await Runs()); // 03:00 was before the entry was made
+
+        At(12, 9);
+        using (var second = Started())
+        {
+            await second.Tick();
+            Assert.EndsWith("It was due at 2026-12-12 03:00, when RnHuntarr wasn't running.", Assert.Single(await Runs())); // one for three days, and no pause
+            At(12, 9, 1);
+            await second.Tick();
+        }
+        using (var third = Started())
+        {
+            await third.Tick();
+            Assert.Single(await Runs());
+
+            await Add(9, "backup", "monday"); // made on Saturday
+            At(13, 3);
+            await third.Tick();
+            Assert.Equal(3, (await Runs()).Count); // both 03:00 entries, on time
+            Assert.DoesNotContain("due at", (await Runs())[0] + (await Runs())[1]);
+
+            At(15, 2); // asleep since Sunday 03:00: Monday's 03:00 and 09:00 were missed, Tuesday's isn't due yet
+            await third.Tick();
+        }
+        Assert.Equal(["2026-12-14 03:00", "2026-12-14 09:00"], (await Runs()).Take(2).Select(m => m.Split("due at ")[1][..16]).Order());
+        Assert.Equal(5, (await Runs()).Count);
+    }
+
     [Fact] // OPS-11
     public async Task Saved_backups_are_listed_downloaded_and_restored_by_name_and_nothing_else_is()
     {

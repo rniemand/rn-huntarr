@@ -86,8 +86,8 @@ to go back: **Settings → General → Download backup**. It holds your apps' AP
 
 For automatic backups, add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
 `./config/backups`, and the last 7 are kept. To have them on another disk, mount a folder at `/config/backups`; use one of its own,
-as RnHuntarr takes ownership of everything in it. A backup
-is missed if RnHuntarr isn't running at that time; the page's History tab shows whether each one worked. To be told when one
+as RnHuntarr takes ownership of everything in it. If RnHuntarr
+isn't running at that time, it makes one backup when it starts again. The page's History tab shows whether each one worked. To be told when one
 fails, tick **Backup failed** on a [notification target](dashboard.md#notifications).
 
 To restore a saved one, pick it under **Settings → General → Saved backups**, where you can also download it. For a file from
