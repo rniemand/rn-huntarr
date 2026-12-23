@@ -13,9 +13,10 @@ public enum HealthLevel { Error, Warning, Notice }
 
 public sealed record HealthIssue(string Source, HealthLevel Level, string Message, string? Link);
 
-/// <summary>HEALTH-01: an instance's last health check. <paramref name="App"/>: sonarr, radarr, lidarr, prowlarr or sabnzbd.</summary>
+/// <summary>HEALTH-01: an instance's last health check. <paramref name="App"/>: sonarr, radarr, lidarr, prowlarr or sabnzbd.
+/// <paramref name="Disks"/>: DISK-01, the *arrs' root folders.</summary>
 public sealed record InstanceHealth(Guid InstanceId, string App, string Name, string Url, bool Online, DateTimeOffset CheckedAt, string? Error,
-    List<HealthIssue> Issues);
+    List<HealthIssue> Issues, List<DiskFolder> Disks);
 
 /// <summary>HEALTH-10: what changed at a check. <paramref name="Online"/>: the new state when it changed, else null.</summary>
 public sealed record HealthChange(InstanceHealth Health, List<HealthIssue> Appeared, List<HealthIssue> Cleared, bool? Online);
@@ -40,10 +41,17 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
     /// <summary>Prowlarr is a single settings row, not an instance; this is its id in health results.</summary>
     public static readonly Guid ProwlarrId = new("00000000-0000-0000-0000-00000000b001");
 
-    private sealed record Target(Guid Id, string App, string Name, string Url, Func<CancellationToken, Task<List<HealthIssue>>> Fetch);
+    /// <summary>DISK-01: how old a disk reading may get. Under <see cref="Interval"/>, so each background check reads them; Home's poll and "Check now"
+    /// share that one, as the *arrs look through every root folder to answer.</summary>
+    public static readonly TimeSpan DisksEvery = TimeSpan.FromMinutes(4);
+
+    /// <param name="Disks">The *arr to ask for its disks (DISK-01); null for the other apps.</param>
+    private sealed record Target(Guid Id, string App, string Name, string Url, Func<CancellationToken, Task<List<HealthIssue>>> Fetch,
+        ArrClient? Disks = null, int LowGb = 0);
 
     private readonly ConcurrentDictionary<Guid, InstanceHealth> _results = new();
     private readonly ConcurrentDictionary<Guid, List<HealthIssue>> _known = new(); // the last issues seen while online, for diffs
+    private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, List<DiskFolder> Folders)> _disks = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Wakeup _wake = new();
     private DateTimeOffset? _checkedNowAt; // the last check "Check now" made; the scheduled ones don't count
@@ -104,6 +112,7 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
         {
             _results.TryRemove(gone, out _);
             _known.TryRemove(gone, out _);
+            _disks.TryRemove(gone, out _);
         }
         await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
             async (target, token) => Record(target, await Ask(target, token)));
@@ -139,14 +148,33 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
     {
         try
         {
-            var issues = (await target.Fetch(ct)).OrderBy(i => i.Level).ThenBy(i => i.Message, StringComparer.OrdinalIgnoreCase).ToList();
-            return new(target.Id, target.App, target.Name, target.Url, true, clock.GetUtcNow(), null, issues);
+            var found = await target.Fetch(ct);
+            var disks = target.Disks is null ? [] : await Disks(target, target.Disks, ct);
+            var issues = found.Concat(DiskSpace.Issues(disks, target.LowGb))
+                .OrderBy(i => i.Level).ThenBy(i => i.Message, StringComparer.OrdinalIgnoreCase).ToList();
+            return new(target.Id, target.App, target.Name, target.Url, true, clock.GetUtcNow(), null, issues, disks);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             var error = e is SabnzbdException ? e.Message : ArrErrors.Describe(e, Title(target.App)); // HEALTH-09: sanitised
-            return new(target.Id, target.App, target.Name, target.Url, false, clock.GetUtcNow(), error, []);
+            return new(target.Id, target.App, target.Name, target.Url, false, clock.GetUtcNow(), error, [], []);
         }
+    }
+
+    /// <summary>DISK-01: the root folders' disks, read when the last reading is old. When that fails the last one stands, so a low disk isn't
+    /// reported as solved; the app itself answered, so it isn't offline.</summary>
+    private async Task<List<DiskFolder>> Disks(Target target, ArrClient client, CancellationToken ct)
+    {
+        var last = _disks.TryGetValue(target.Id, out var d) ? d : (At: DateTimeOffset.MinValue, Folders: []);
+        if (clock.GetUtcNow() - last.At >= DisksEvery)
+        {
+            try { last = (clock.GetUtcNow(), await DiskSpace.Read(client, ct)); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { log.LogDebug(e, "Couldn't read {Instance}'s disk space", target.Name); }
+        }
+        // marked at every check, so a changed limit counts at once
+        last.Folders = DiskSpace.Mark(last.Folders, target.LowGb, d.Folders ?? []);
+        _disks[target.Id] = last;
+        return last.Folders;
     }
 
     private void Record(Target target, InstanceHealth health)
@@ -192,7 +220,7 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
         {
             var client = arr.Create(i, general);
             targets.Add(new(i.Id, i.App.ToString().ToLowerInvariant(), i.Name, i.ApiUrl,
-                async t => ArrIssues(await client.Get<JsonElement>("health", t))));
+                async t => ArrIssues(await client.Get<JsonElement>("health", t)), client, general.DiskSpaceLowGb));
         }
         if (await db.ProwlarrSettings.AsNoTracking().SingleOrDefaultAsync(ct) is { Enabled: true, ApiUrl.Length: > 0, ApiKey.Length: > 0 } p)
             targets.Add(new(ProwlarrId, "prowlarr", "Prowlarr", p.ApiUrl,

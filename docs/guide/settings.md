@@ -20,6 +20,7 @@ to one. Settings for a feature are on its own page:
 | Trusted proxy IPs/CIDRs | empty | [Reverse proxies](installation.md#reverse-proxy) allowed to pass on a visitor's real address. |
 | Enable verbose logging | off | More detailed logs, at once. |
 | Show notices in health | off | Also list the apps' notices, such as "a new version is available". |
+| Low disk space | `50` GB | Warn when the disk of a Sonarr, Radarr or Lidarr root folder has less than this free. `0` turns it off. |
 | Public URL | empty | The address you open RnHuntarr at, so notifications can link back. |
 | Offline delay | `10` minutes | How long an app must be down before a notification says so. |
 | TMDB API key | empty | [Show suggestions](library.md#discover-and-add) (Discover tab). |

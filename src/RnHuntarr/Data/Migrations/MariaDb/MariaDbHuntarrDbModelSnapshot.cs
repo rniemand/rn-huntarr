@@ -327,6 +327,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("debug_mode");
 
+                    b.Property<int>("DiskSpaceLowGb")
+                        .HasColumnType("int")
+                        .HasColumnName("disk_space_low_gb");
+
                     b.Property<bool>("EncodingAuto")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_auto");

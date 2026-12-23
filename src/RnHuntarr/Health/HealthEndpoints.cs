@@ -5,13 +5,13 @@ namespace RnHuntarr.Health;
 
 /// <param name="HiddenIssues">HEALTH-07: the issues the user hid, for "Show hidden issues"; not in <c>Issues</c>.</param>
 public sealed record InstanceHealthDto(Guid InstanceId, string App, string Name, string Url, bool Online, DateTimeOffset CheckedAt, string? Error,
-    List<HealthIssue> Issues, int Hidden, List<HealthIssue> HiddenIssues)
+    List<HealthIssue> Issues, int Hidden, List<HealthIssue> HiddenIssues, List<DiskFolder> Disks)
 {
     /// <summary>HEALTH-06: notices are left out unless the setting is on. HEALTH-07: hidden issues are moved aside.</summary>
     public static InstanceHealthDto From(InstanceHealth h, bool notices, ISet<string> hidden)
     {
         var shown = h.Issues.Where(i => notices || i.Level != HealthLevel.Notice).ToLookup(i => hidden.Contains(HealthMonitor.Key(i.Source, i.Message)));
-        return new(h.InstanceId, h.App, h.Name, h.Url, h.Online, h.CheckedAt, h.Error, [.. shown[false]], shown[true].Count(), [.. shown[true]]);
+        return new(h.InstanceId, h.App, h.Name, h.Url, h.Online, h.CheckedAt, h.Error, [.. shown[false]], shown[true].Count(), [.. shown[true]], h.Disks);
     }
 }
 

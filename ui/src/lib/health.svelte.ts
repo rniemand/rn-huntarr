@@ -3,10 +3,13 @@ import { api, get, post } from './api';
 // HEALTH-03/04: each app's own problems, as RnHuntarr last checked them (every 5 minutes on the server).
 export type HealthLevel = 'error' | 'warning' | 'notice';
 export interface HealthIssue { source: string; level: HealthLevel; message: string; link: string | null }
+/** DISK-01: the space on a root folder's disk, in bytes. */
+export interface DiskFolder { path: string; free: number; total: number | null; low: boolean }
 export interface InstanceHealth {
   instance_id: string; app: string; name: string; url: string; online: boolean; checked_at: string; error: string | null;
   issues: HealthIssue[]; hidden: number;
   hidden_issues: HealthIssue[]; // HEALTH-07: not in issues, badges or dots
+  disks: DiskFolder[]; // DISK-01
 }
 
 /** `open`: the instance whose issues the dialog shows. */

@@ -17,6 +17,7 @@ public sealed class HealthTests : IAsyncLifetime
     private readonly TestApp _app;
     private readonly HttpClient _http;
     private string _health = "[]";
+    private string? _roots, _disks; // null: the *arr fails to answer
     private string _warnings = """{"warnings": []}""";
     private readonly List<HealthChange> _changes = [];
 
@@ -26,6 +27,8 @@ public sealed class HealthTests : IAsyncLifetime
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(
             path == "health" ? _health == "down" ? Status(HttpStatusCode.ServiceUnavailable) : Json(_health)
+            : path == "rootfolder" ? _roots is null ? Status(HttpStatusCode.InternalServerError) : Json(_roots)
+            : path == "diskspace" ? _disks is null ? Status(HttpStatusCode.NotFound) : Json(_disks)
             : path.Contains("mode=warnings") ? Json(_warnings)
             : Json("{}"));
         _app.Services.GetRequiredService<HealthChanged>().Changed += _changes.Add;
@@ -79,6 +82,81 @@ public sealed class HealthTests : IAsyncLifetime
         Assert.Null(issues[1]!["link"]); // only http(s) links
         Assert.Equal("https://wiki.servarr.com/sonarr/system#updates", issues[2]!["link"]!.GetValue<string>());
         Assert.Contains(_app.Arr.Requests, r => r.Url == "http://sonarr:8989/api/v3/health");
+    }
+
+    private static string Root(double freeGb, string path = "/tv") =>
+        $$"""[{"path": "{{path}}", "accessible": true, "freeSpace": {{(long)(freeGb * (1L << 30))}}}]""";
+
+    private async Task<JsonNode> CheckAfter(TimeSpan wait)
+    {
+        _clock.Advance(wait);
+        return (await Check()).Single()!;
+    }
+
+    [Fact] // DISK-01
+    public async Task Root_folders_have_their_free_space_and_total()
+    {
+        await Sonarr();
+        const long tb = 1L << 40;
+        _roots = $$"""
+            [{"path": "/tv", "accessible": true, "freeSpace": {{tb}} }, {"path": "/tv2/kids", "accessible": true, "freeSpace": {{2 * tb}} },
+             {"path": "/gone", "accessible": false, "freeSpace": 0}, {"path": "/music", "freeSpace": {{tb}}, "totalSpace": {{3 * tb}} },
+             {"path": "/odd", "accessible": true, "freeSpace": {{5 * tb}} }]
+            """;
+        _disks = $$"""
+            [{"path": "/", "freeSpace": 100, "totalSpace": 200}, {"path": "/tv", "freeSpace": {{tb - 5000}}, "totalSpace": {{8 * tb}} },
+             {"path": "/tv2", "freeSpace": {{2 * tb}}, "totalSpace": {{4 * tb}} }]
+            """;
+
+        var disks = (await Check()).Single()!["disks"]!.AsArray();
+
+        // /odd is only under "/", another disk going by its free space, so its total isn't known
+        Assert.Equal([("/music", tb, 3 * tb), ("/odd", 5 * tb, null), ("/tv", tb, 8 * tb), ("/tv2/kids", 2 * tb, (long?)(4 * tb))],
+            disks.Select(d => ((string)d!["path"]!, (long)d["free"]!, (long?)d["total"])));
+        Assert.All(disks, d => Assert.False((bool)d!["low"]!));
+    }
+
+    [Fact] // DISK-02
+    public async Task Low_disk_space_is_one_warning_until_there_is_clearly_room_again()
+    {
+        await Sonarr();
+        _roots = Root(60);
+        Assert.Empty((await Check()).Single()!["issues"]!.AsArray());
+
+        _roots = Root(49);
+        var low = await CheckAfter(TimeSpan.FromMinutes(5));
+        var issue = Assert.Single(low["issues"]!.AsArray())!;
+        Assert.Equal(("Disk space", "warning", "Low disk space: /tv has less than 50 GB free."),
+            ((string)issue["source"]!, (string)issue["level"]!, (string)issue["message"]!));
+        Assert.True((bool)low["disks"]![0]!["low"]!);
+
+        _roots = Root(52); // just over the limit: still low
+        Assert.Single((await CheckAfter(TimeSpan.FromMinutes(5)))["issues"]!.AsArray());
+        _roots = null; // can't be read: the last reading stands, and the app is still online
+        var unread = await CheckAfter(TimeSpan.FromMinutes(5));
+        Assert.Single(unread["issues"]!.AsArray());
+        Assert.True((bool)unread["online"]!);
+        Assert.Equal((1, 0), (_changes.Sum(c => c.Appeared.Count), _changes.Sum(c => c.Cleared.Count)));
+
+        _roots = Root(56);
+        Assert.Empty((await CheckAfter(TimeSpan.FromMinutes(5)))["issues"]!.AsArray());
+        Assert.Equal((1, 1), (_changes.Sum(c => c.Appeared.Count), _changes.Sum(c => c.Cleared.Count)));
+    }
+
+    [Fact] // DISK-01/02
+    public async Task Disks_are_read_every_few_minutes_and_a_changed_limit_counts_at_once()
+    {
+        await Sonarr();
+        _roots = Root(40);
+        Assert.Single((await Check()).Single()!["issues"]!.AsArray());
+        using (var off = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { disk_space_low_gb = 0 })))
+            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+
+        Assert.Empty((await CheckAfter(TimeSpan.FromSeconds(35)))["issues"]!.AsArray());
+
+        Assert.Single(_app.Arr.Requests, r => r.Url.EndsWith("/rootfolder")); // Home's poll doesn't read them again
+        using var bad = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { disk_space_low_gb = -1 }));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
     }
 
     [Fact]

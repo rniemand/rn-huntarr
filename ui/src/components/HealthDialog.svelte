@@ -52,7 +52,8 @@
         {#if showHidden}<div class="hidden-list">{@render list(h.hidden_issues, true)}</div>{/if}
       {/if}
     {/if}
-    <p class="muted small">Checked at {when(h.checked_at)}. {titles[h.app] ?? h.app} keeps this list itself; fix an issue there and it clears at the next check.</p>
+    <p class="muted small">Checked at {when(h.checked_at)}. {titles[h.app] ?? h.app} keeps this list itself; fix an issue there and it clears at the next check.{[...h.issues, ...h.hidden_issues].some((i) => i.source === 'Disk space')
+      ? " Low disk space is RnHuntarr's own warning, read every few minutes; its limit is in Settings → General." : ''}</p>
     {#if error}<p class="error small">{error}</p>{/if}
     <div class="actions">
       <button type="button" disabled={busy} onclick={check}>{busy ? 'Checking…' : 'Check now'}</button>

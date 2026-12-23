@@ -312,6 +312,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("debug_mode");
 
+                    b.Property<int>("DiskSpaceLowGb")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("disk_space_low_gb");
+
                     b.Property<bool>("EncodingAuto")
                         .HasColumnType("INTEGER")
                         .HasColumnName("encoding_auto");

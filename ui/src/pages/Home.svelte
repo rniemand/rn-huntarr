@@ -21,6 +21,7 @@
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
   import HealthBadge from '../components/HealthBadge.svelte';
+  import { bytes } from '../lib/sabnzbd';
   import { checkHealth, health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
   import { toast } from '../lib/toast.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
@@ -553,6 +554,15 @@
           </div>
         {/if}
         {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
+        {@const disks = healthOf(i.instance_id)?.disks ?? []}
+        {#if disks.length}
+          <!-- DISK-01 -->
+          <ul class="disks small" aria-label="Free disk space">
+            {#each disks as d (d.path)}
+              <li class:low={d.low}><span class="muted">{d.path}</span> {bytes(d.free)} free{d.low ? ' (low)' : ''}{#if d.total}<span class="muted">{` of ${bytes(d.total)}`}</span>{/if}</li>
+            {/each}
+          </ul>
+        {/if}
         {#if cardTab[app] === 'overview'}
           <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
             {#key i.instance_id}<ArrQueue instance={i} />{/key}
@@ -596,6 +606,8 @@
 </Modal>
 
 <style>
+  .disks { list-style: none; margin: 0.35rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; overflow-wrap: anywhere; }
+  .disks .low { color: var(--warning); }
   .steps { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.75rem; }
   .steps p { margin: 0.15rem 0 0; }
   .steps .badge { margin-left: 0.4rem; }

@@ -12,6 +12,7 @@ For **Sonarr, Radarr and Lidarr**:
 
 - Number tiles for hunted, upgraded, wanted, upgrades, upcoming and queued. Click one to see what it counts.
 - How much of the hourly search cap is used, when the next cycle runs, and what the last one did.
+- Free space on the disks of its root folders, with a [warning when it runs low](settings.md).
 - Buttons to open the app, run a cycle now, pause, start an [import](hunting.md#importing-a-folder) or reset the counters.
 - Tabs:
 

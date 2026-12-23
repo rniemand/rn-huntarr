@@ -168,6 +168,7 @@ Upstream key names (for reference only, no import — D-7): `hunt_missing_items|
 | `debug_mode` | false | System → "Enable verbose logging" | Switches log level to DEBUG live |
 | `history_retention_days` | 90 | History → "Keep history for N days" (1–3650) | HIST-05 |
 | `daily_download_limit_gb` | 0 | General → Downloads → "Daily download limit (GB)" (0–100000) | LIMIT-01. 0 = off |
+| `disk_space_low_gb` | 50 | General → "Low disk space (GB)" (0–100000) | DISK-02. 0 = off |
 | `public_url` | empty | Notifications → "Public URL" (http/https) | NOTIFY-06. Messages link to it; none when empty |
 | `notify_offline_minutes` | 10 | Notifications → "Offline delay (minutes)" (5–120) | NOTIFY-05 |
 
@@ -901,6 +902,11 @@ Each app's own list of problems, shown in RnHuntarr. Design and phase notes: `do
 - **HEALTH-08** A health check newer than the hunt loop's last look decides the card's Online/Offline; `/api/status` is unchanged.
 - **HEALTH-09** Health calls use each app's normal client (SSL verification, timeout, no redirects) and never send or log API keys; an unreachable app is `online: false` with a sanitised error, logged once per outage.
 - **HEALTH-10** Changes (an issue appears or clears, an app goes offline or comes back) raise an in-process `HealthChanged` event; nothing for the first result after start-up, and nothing appears or clears while an app is down.
+
+### Disk space — `DISK` (at the user's request)
+
+- **DISK-01** A Sonarr, Radarr or Lidarr card on Home shows, under its last cycle, the free space on each root folder's disk, and its size when known. The health check (HEALTH-01) reads it from the *arr's `rootfolder`, at most every 4 minutes, as the *arr looks through its root folders to answer; `disks` in `GET /api/health` is `[{path, free, total, low}]` in bytes. Lidarr gives the size itself; for the others it is that of the disk in `diskspace` that holds the folder and has the same free space, else null. A folder the *arr can't reach is left out. When a reading fails, the last one stands.
+- **DISK-02** A folder with less than `disk_space_low_gb` free (Settings → General → **Low disk space (GB)**, 0–100000, default 50, 0 = off) is a health warning, so it is in Needs attention (HOME-10), the badge and the sidebar dot, is sent as `health_issue` (NOTIFY-04), and can be hidden (HEALTH-07). It clears once a tenth more than the limit is free, so a disk hovering around it warns once.
 
 ## 26. Notifications — `NOTIFY` (at the user's request)
 
