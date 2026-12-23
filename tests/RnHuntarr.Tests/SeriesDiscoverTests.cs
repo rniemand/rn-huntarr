@@ -130,7 +130,8 @@ public sealed class SeriesDiscoverTests : IAsyncLifetime
         Assert.Equal(6, post["qualityProfileId"]!.GetValue<int>());
         Assert.Equal("/anime", post["rootFolderPath"]!.GetValue<string>());
         Assert.True(post["monitored"]!.GetValue<bool>());
-        Assert.True(post["addOptions"]!["searchForMissingEpisodes"]!.GetValue<bool>());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"monitor": "all", "searchForMissingEpisodes": true}"""), post["addOptions"])); // when none is chosen
+        Assert.Equal("all", post["monitorNewItems"]!.GetValue<string>());
 
         // no TVDB id on TMDB, an unknown folder or no profile: refused, nothing sent
         using var noTvdb = await _http.PostAsJsonAsync($"/api/instances/{id}/series-discover/2/add", new { quality_profile_id = 6 });
@@ -140,6 +141,26 @@ public sealed class SeriesDiscoverTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, badFolder.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, noProfile.StatusCode);
         Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Theory] // SDISC-04
+    [InlineData("series-discover/1", "all", "all", true)]
+    [InlineData("series-discover/1", "firstSeason", "none", true)]
+    [InlineData("series-discover/1", "pilot", "none", true)]
+    [InlineData("series-discover/1", "lastSeason", "all", true)]
+    [InlineData("series-discover/1", "future", "all", false)]
+    [InlineData("series-discover/1", "none", "none", false)]
+    [InlineData("series-lookup/500", "pilot", "none", true)]
+    public async Task Add_downloads_only_the_chosen_episodes(string show, string monitor, string newSeasons, bool search)
+    {
+        var id = await Create("sonarr");
+        await SetTmdbKey("v3-key");
+        using var bad = await _http.PostAsJsonAsync($"/api/instances/{id}/{show}/add", new { quality_profile_id = 6, monitor = "skip" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/{show}/add", new { quality_profile_id = 6, monitor });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = JsonNode.Parse(Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post).Body!)!;
+        Assert.Equal((monitor, search, newSeasons), ((string)post["addOptions"]!["monitor"]!, (bool)post["addOptions"]!["searchForMissingEpisodes"]!, (string)post["monitorNewItems"]!));
     }
 
     [Fact] // SDISC-03

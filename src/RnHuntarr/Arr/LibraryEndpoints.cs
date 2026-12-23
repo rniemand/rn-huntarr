@@ -122,7 +122,8 @@ public sealed partial record DiscoverMovie(int TmdbId, string Title, int Year, s
 public sealed record RadarrProfile(int Id, string Name);
 public sealed record RadarrRootFolder(string Path);
 public sealed record Discover(List<DiscoverMovie> Movies, List<RadarrProfile> Profiles, List<string> RootFolders);
-public sealed record DiscoverAdd(int? QualityProfileId, string? RootFolder);
+/// <summary>Monitor (SDISC-04): which of a show's episodes to download; all when it isn't given. Shows only.</summary>
+public sealed record DiscoverAdd(int? QualityProfileId, string? RootFolder, string? Monitor = null);
 
 /// <summary>LDISC-01: a Lidarr artist as a ListenBrainz seed, an import list exclusion, and a root folder with its default metadata profile.</summary>
 public sealed record LidarrSeed(string ArtistName, string? ForeignArtistId, DateTimeOffset? Added);
@@ -931,8 +932,8 @@ public static partial class LibraryEndpoints
                 }
             }));
 
-        // SDISC-02: adds a discovered show to Sonarr with the chosen quality profile and root folder, all seasons monitored,
-        // and searches for the missing episodes. TMDB gives its TVDB id; Sonarr's own lookup fills in the show.
+        // SDISC-02: adds a discovered show to Sonarr with the chosen quality profile, root folder and episodes (SDISC-04),
+        // and searches for those. TMDB gives its TVDB id; Sonarr's own lookup fills in the show.
         app.MapPost("/api/instances/{id:guid}/series-discover/{tmdbId:int}/add", (Guid id, int tmdbId, DiscoverAdd body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
@@ -1238,10 +1239,13 @@ public static partial class LibraryEndpoints
             : (show, tvdb, null);
     }
 
-    /// <summary>SDISC-02, FIND-02: adds the looked-up show with the chosen profile and folder, and searches for its episodes.</summary>
+    /// <summary>SDISC-02, FIND-02: adds the looked-up show with the chosen profile and folder, and searches for the chosen episodes (SDISC-04).</summary>
     private static async Task<IResult> AddShow(ArrClient client, Guid id, DiscoverAdd body, ArrCache cache,
         Func<Task<(JsonObject? Show, int TvdbId, IResult? Error)>> lookUp, CancellationToken ct)
     {
+        var monitor = body.Monitor ?? "all";
+        if (monitor is not ("all" or "firstSeason" or "pilot" or "lastSeason" or "future" or "none"))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["monitor"] = ["Use all, firstSeason, pilot, lastSeason, future or none."] });
         var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
         var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
         if (folder is null)
@@ -1252,7 +1256,9 @@ public static partial class LibraryEndpoints
         show["rootFolderPath"] = folder;
         show["monitored"] = true;
         show["seasonFolder"] = true;
-        show["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
+        // Sonarr would otherwise monitor, and so download, a season announced later.
+        show["monitorNewItems"] = monitor is "firstSeason" or "pilot" or "none" ? "none" : "all";
+        show["addOptions"] = new JsonObject { ["monitor"] = monitor, ["searchForMissingEpisodes"] = monitor is not ("future" or "none") };
         try { await client.Post("series", show, ct); }
         finally
         {

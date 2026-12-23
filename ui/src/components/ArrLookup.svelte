@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { get, post, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
+  import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
   import { urlParam, setUrlParam } from '../lib/url';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
 
@@ -31,6 +32,7 @@
   const saved = (() => { try { return JSON.parse(localStorage.getItem(prefKey) ?? 'null') ?? {}; } catch { return {}; } })();
   let profile = $state<number>(Number(saved.profile) || 0);
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
+  let episodes = $state<Episodes>(episodesFrom(saved.episodes)); // SDISC-04
 
   async function find(e?: SubmitEvent) {
     e?.preventDefault();
@@ -63,12 +65,12 @@
 
   async function add(r: Result) {
     working[r.key] = true;
-    const as = profileName;
+    const [as, chosen] = [profileName, episodes];
     try {
-      await post(`/api/instances/${id}/${route}/${r.key}/add`, { quality_profile_id: profile, root_folder: folder || null });
+      await post(`/api/instances/${id}/${route}/${r.key}/add`, { quality_profile_id: profile, root_folder: folder || null, ...(kind === 'show' && { monitor: chosen }) });
       added[r.key] = true;
-      localStorage.setItem(prefKey, JSON.stringify({ profile, folder }));
-      toast(`Added ${name(r)} as ${as}; ${arr} is searching for ${wanted}.`);
+      localStorage.setItem(prefKey, JSON.stringify({ profile, folder, episodes: chosen }));
+      toast(`Added ${name(r)} as ${as}; ${kind === 'show' ? afterAdding(chosen) : `${arr} is searching for ${wanted}`}.`);
       // FIND-03: the *arr now knows its id, so the lookup gives its library page
       get<{ results: Result[] }>(`/api/instances/${id}/lookup?term=${encodeURIComponent(searched)}`)
         .then((d) => { r.path = d.results.find((x) => x.key === r.key)?.path ?? null; }).catch(() => {});
@@ -95,6 +97,13 @@
         {#each profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
       </select>
     </label>
+    {#if kind === 'show'}
+      <label>Download
+        <select bind:value={episodes}>
+          {#each episodeChoices as [value, text] (value)}<option {value}>{text}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if folders.length > 1}
       <label>Root folder
         <select bind:value={folder}>
@@ -122,7 +131,7 @@
             <span class="badge good">Added</span>
           {:else}
             {#if working[r.key]}<span class="spinner" role="status" aria-label={`Adding ${name(r)}`}></span>{/if}
-            <button type="button" disabled={!profile || r.key in working} title={`Add to ${arr} with the ${profileName} profile and search for ${wanted}`}
+            <button type="button" disabled={!profile || r.key in working} title={`Add to ${arr} with the ${profileName} profile${kind === 'show' ? `: ${episodeChoices.find(([v]) => v === episodes)![1].toLowerCase()}` : ` and search for ${wanted}`}`}
               aria-label={`Add ${name(r)} to ${arr}`} onclick={() => add(r)}>Add</button>
           {/if}
         </div>

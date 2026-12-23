@@ -56,6 +56,9 @@ On **Home**, the Discover tab of each app suggests things you don't have yet:
 Add one with a quality profile and folder, or ignore it for good. The **Search** tab beside it finds any show, movie or artist by name
 and adds it.
 
+For a show, the **Download** menu says how much to get: all seasons, season 1 only, the pilot only, the latest season and new ones,
+new episodes only, or nothing yet. With season 1 or the pilot only, seasons announced later aren't downloaded either.
+
 ## Missing subtitles
 
 The **Missing Subs** tab of Sonarr and Radarr lists files without subtitles in your language, inside the file or beside it.

@@ -6,6 +6,7 @@
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
+  import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
 
   // DISC-01/02/03: the Discover tab of the Radarr card: Radarr's suggestions (import lists, recommendations, trending,
   // popular) not yet in Radarr; add one with the chosen quality profile, or ignore it (a Radarr import list exclusion).
@@ -29,7 +30,8 @@
   const saved = (() => { try { return JSON.parse(localStorage.getItem(prefKey) ?? 'null') ?? {}; } catch { return {}; } })();
   let profile = $state<number>(Number(saved.profile) || 0);
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
-  $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder })));
+  let episodes = $state<Episodes>(episodesFrom(saved.episodes)); // SDISC-04
+  $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder, episodes })));
 
   getLatest<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
     .then((d) => {
@@ -55,13 +57,14 @@
   const name = (m: Movie) => `${m.title} (${m.year})`;
 
   async function act(m: Movie, what: 'add' | 'ignore') {
+    const chosen = episodes;
     working[m.tmdb_id] = what === 'add' ? 'Adding…' : 'Ignoring…';
     try {
       await post(`/api/instances/${id}/${route}/${m.tmdb_id}/${what}`,
-        what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined);
+        what === 'add' ? { quality_profile_id: profile, root_folder: folder || null, ...(kind === 'show' && { monitor: chosen }) } : undefined);
       movies = movies?.filter((x) => x.tmdb_id !== m.tmdb_id) ?? null;
       toast(what === 'add'
-        ? `Added ${name(m)} as ${profiles.find((p) => p.id === profile)?.name}; ${arr} is searching for it.`
+        ? `Added ${name(m)} as ${profiles.find((p) => p.id === profile)?.name}; ${kind === 'show' ? afterAdding(chosen) : `${arr} is searching for it`}.`
         : `Ignored ${name(m)}: ${arr} won't suggest it again.`);
     } catch (e) {
       toast(message(e), false);
@@ -88,6 +91,13 @@
         {#each profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
       </select>
     </label>
+    {#if kind === 'show'}
+      <label>Download
+        <select bind:value={episodes}>
+          {#each episodeChoices as [value, text] (value)}<option {value}>{text}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if folders.length > 1}
       <label>Root folder
         <select bind:value={folder}>
@@ -123,7 +133,7 @@
               <td class="row-action">
                 {#if working[m.tmdb_id]}<span class="spinner" role="status" aria-label={`${working[m.tmdb_id]} ${name(m)}`}></span>{/if}
                 <IconButton icon={icons.download} text="Download" disabled={!profile || m.tmdb_id in working}
-                  label={`Add ${name(m)} to ${arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for it`}
+                  label={`Add ${name(m)} to ${arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile${kind === 'show' ? `: ${episodeChoices.find(([v]) => v === episodes)![1].toLowerCase()}` : ' and search for it'}`}
                   onclick={() => act(m, 'add')} />
                 <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={m.tmdb_id in working}
                   label={`Ignore ${name(m)}: add it to ${arr}'s import list exclusions`} onclick={() => act(m, 'ignore')} />
