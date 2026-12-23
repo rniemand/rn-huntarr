@@ -11,6 +11,7 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
+  import MediaInfo from '../../components/MediaInfo.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
   import { loadProgress, type Progress } from '../../lib/watch';
   import { encoding } from '../../lib/encoding.svelte';
@@ -94,6 +95,7 @@
       delete encodingBusy[key];
     }
   }
+  let info = $state<string | null>(null); // LIB-79: the file whose media info is open
   const fileUrl = (e: Episode) => `/api/instances/${id}/videofiles/${e.episode_file_id}`;
   const encodeLabel: Record<string, string> = { queued: 'Queued to encode', running: 'Encoding', held: 'Encode held' };
 
@@ -182,6 +184,7 @@
             <td><span class="badge {tone}">{label}</span></td>
             <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}
               {#if e.encoded}<span class="copy"><span class="badge good">Encoded</span>
+                <IconButton plain icon={icons.details} text="Media info of encoded" label={`Media info of the encoded copy of ${code(e)}`} onclick={() => (info = `${fileUrl(e)}/info?encoded=true`)} />
                 <IconButton plain icon={icons.saveFile} text="Download encoded" label={`Download the encoded copy of ${code(e)}`} href={`${fileUrl(e)}/download?encoded=true`} />
                 <IconButton plain icon={icons.trash} text="Delete encoded" label={`Delete the encoded copy of ${code(e)}`} tone="danger"
                   onclick={() => { deleteError = ''; removingEncoded = e; }} /></span>{:else if e.encoding}<span class="badge warn">{encodeLabel[e.encoding]}</span>{/if}</td>
@@ -193,6 +196,7 @@
                 {#if e.has_file}
                   <span class="divide" aria-hidden="true"></span><!-- finding a file | the file itself -->
                   <IconButton plain sameTab icon={icons.play} text="Play" label={`Play ${code(e)}`} href={`/watch/sonarr/${id}/${e.id}`} />
+                  <IconButton plain icon={icons.details} text="Media info" label={`Media info of the file for ${code(e)}`} onclick={() => (info = `${fileUrl(e)}/info`)} />
                   <IconButton plain icon={icons.saveFile} text="Download" label={`Download the file for ${code(e)}`} href={`${fileUrl(e)}/download`} />
                   {#if encoding.sonarr && !e.encoded && !e.encoding}
                     <IconButton plain icon={icons.encodeVideo} text="Encode" label={`Encode ${code(e)}`} busy={encodingBusy[e.id]}
@@ -212,6 +216,7 @@
   </div>
 {/if}
 
+<MediaInfo bind:url={info} />
 <ReleasePicker instanceId={id} app="Sonarr" bind:search={picking} ongrabbed={(text) => toast(text)} />
 
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete episode file">

@@ -39,6 +39,7 @@ From a show, season, episode, movie, artist or album you can:
 - change the **quality profile** of a show, movie or artist;
 - **delete** files, or a whole show or movie (with a confirmation);
 - **download** a file to your computer;
+- see a video file's **media info**: resolution, codecs, HDR, bit rate, and every audio and subtitle track (the ⓘ button, for encoded copies too);
 - open it in the app itself.
 
 To change several at once, press **Select** beside the count at the top of a Sonarr, Radarr or Lidarr library. Click the posters you

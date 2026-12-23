@@ -32,7 +32,8 @@ public sealed class EncodeJob
     public string Format { get; set; } = "";
     public string Quality { get; set; } = "";
     /// <summary>VENC-09: extra HandBrake options for a video file, comma separated: all-audio, all-subtitles.
-    /// ENC-25: or a music file's limits: rate=44100, 16bit, stereo; once it has run, only those that changed it.</summary>
+    /// ENC-25: or a music file's limits: rate=44100, 16bit, stereo; once it has run, only those that changed it.
+    /// SUBS-08: or the command line that takes a file's tracks out, once it has started: only the file says which tracks.</summary>
     public string? Options { get; set; }
     public EncodeStatus Status { get; set; }
     /// <summary>Why it was skipped or failed.</summary>
@@ -43,7 +44,7 @@ public sealed class EncodeJob
     public DateTime? FinishedAt { get; set; }
     /// <summary>ENC-16: an encoded music file cleared from the Finished list is hidden, not deleted, so the Music Compression report keeps it.</summary>
     public DateTime? ClearedAt { get; set; }
-    /// <summary>ENC-09: the ffmpeg command line, filled in for the queue API (not stored).</summary>
+    /// <summary>ENC-09: the command line, filled in for the queue API (not stored).</summary>
     [NotMapped] public string? Command { get; set; }
     /// <summary>VENC-10: how far it is, 0–1, while it encodes (audio and video encode side by side), for the queue API.</summary>
     [NotMapped] public double? Progress { get; set; }

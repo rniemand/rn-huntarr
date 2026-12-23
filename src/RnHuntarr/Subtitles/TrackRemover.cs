@@ -22,7 +22,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         {
             job.SizeBefore = new FileInfo(job.SourcePath) is { Exists: true } file ? file.Length : null;
             progress(0);
-            removed = await Remove(job.App, job.SourcePath, audio, p => progress(p), ct);
+            removed = await Remove(db, job, audio, p => progress(p), ct);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -39,8 +39,9 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             _ = Task.Run(() => Tell(arr.Create(instance, settings), instance, new(job.TrackFileId, job.ArtistId, job.AlbumId, job.SourcePath)), CancellationToken.None); // the next file needn't wait for the *arr
     }
 
-    private async Task<int> Remove(ArrApp app, string path, bool audio, Action<double> progress, CancellationToken ct)
+    private async Task<int> Remove(HuntarrDb db, EncodeJob job, bool audio, Action<double> progress, CancellationToken ct)
     {
+        var (app, path) = (job.App, job.SourcePath);
         if (!File.Exists(path)) throw new EncodeException($"RnHuntarr can't find {path}. {VideoEndpoints.NotFound(app)}");
         var dir = Path.GetDirectoryName(path)!;
         if (!EncodingEndpoints.Writable(dir)) throw new EncodeException($"RnHuntarr can't write to {dir}: mount the folder read-write (without :ro).");
@@ -49,7 +50,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         // SUBS-11: the *arr doesn't tell a commentary from the film's own sound
         if (audio && !probe.Streams.Any(s => s is { Type: "audio", Extra: false } && SubtitleFiles.Code(s.Language) == "en"))
             throw new EncodeException("It has no English audio besides a commentary or description, so its audio was left alone.");
-        if (drop.Count > 0) await Rewrite(app, path, audio, probe, drop, progress, ct);
+        if (drop.Count > 0) await Rewrite(db, job, audio, probe, drop, progress, ct);
         if (audio) return drop.Count;
         var beside = SubtitleFiles.ForeignBeside(path);
         foreach (var file in beside)
@@ -61,8 +62,9 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
     }
 
     /// <summary>SUBS-09: writes the file without those tracks beside it, checks that everything else is in it, and only then puts it in the original's place.</summary>
-    private async Task Rewrite(ArrApp app, string path, bool audio, MediaProbe probe, List<MediaStream> drop, Action<double> progress, CancellationToken ct)
+    private async Task Rewrite(HuntarrDb db, EncodeJob job, bool audio, MediaProbe probe, List<MediaStream> drop, Action<double> progress, CancellationToken ct)
     {
+        var (app, path) = (job.App, job.SourcePath);
         var mkv = Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase);
         if (!mkv && Path.GetExtension(path).ToLowerInvariant() is not (".mp4" or ".m4v"))
             throw new EncodeException($"{(audio ? "Audio tracks" : "Subtitles")} inside a {Path.GetExtension(path)} file can't be removed, only those in .mkv and .mp4.");
@@ -73,7 +75,10 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         var temp = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}.rnh-subs.tmp"); // hidden, and no video to a scanner
         try
         {
-            await ffmpeg.RemoveTracks(path, temp, mkv, audio, probe, [.. drop.Select(s => s.Index)], progress, ct);
+            List<int> tracks = [.. drop.Select(s => s.Index)];
+            job.Options = EncodeFormats.CommandLine(mkv ? "mkvmerge" : "ffmpeg", Ffmpeg.RemovalArgs(path, temp, mkv, audio, probe, tracks)); // ENC-09
+            await db.SaveChangesAsync(ct); // to be seen while it runs
+            await ffmpeg.RemoveTracks(path, temp, mkv, audio, probe, tracks, progress, ct);
             if (Lost(probe, drop, await ffmpeg.Probe(temp, ct), mkv) is { } lost)
                 throw new EncodeException($"The new file wasn't the same as the original apart from the {(audio ? "audio removed" : "subtitles")} ({lost}), so the original was kept.");
             before.Refresh();

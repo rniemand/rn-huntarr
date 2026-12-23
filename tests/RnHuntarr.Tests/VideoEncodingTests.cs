@@ -48,6 +48,8 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
     {
         public override Task<string> Codec(string path, CancellationToken ct) => Task.FromResult("flac");
+        public override Task<MediaDetails> Details(string path, CancellationToken ct) => File.ReadAllText(path) == "tiny" ? throw new EncodeException("ffprobe can't read the file: no")
+            : Task.FromResult(new MediaDetails(Path.GetExtension(path), 60, 1000, []));
         public override Task<TimeSpan?> Duration(string path, CancellationToken ct) => Task.FromResult<TimeSpan?>(null);
         public override Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
         {
@@ -219,6 +221,16 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.Equal(Original, await _http.GetStringAsync($"/api/instances/{id}/videofiles/11/download"));
         using (var none = await _http.GetAsync($"/api/instances/{id}/videofiles/21/download?encoded=true"))
             Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+
+        // LIB-79: media info of either file, with the subtitle files beside it.
+        Write("tv/Mr. Show/Season 1/Show - S01E01.en.srt", "");
+        async Task<JsonNode> Info(string file) => JsonNode.Parse(await (await _http.GetAsync($"/api/instances/{id}/videofiles/{file}")).Content.ReadAsStringAsync())!;
+        var info = await Info("11/info");
+        Assert.Equal(("Show - S01E01.mkv", Original.Length, ".mkv"), ((string)info["name"]!, (int)info["size"]!, (string)info["details"]!["container"]!));
+        Assert.Equal(("Show - S01E01.en.srt", "en"), ((string)info["subtitle_files"]![0]!["name"]!, (string)info["subtitle_files"]![0]!["language"]!));
+        Assert.Equal("Show - S01E01.mp4", (string)(await Info("11/info?encoded=true"))["name"]!);
+        Assert.Equal("This file has no encoded copy.", (string)(await Info("21/info?encoded=true"))["error"]!);
+        Assert.Equal("ffprobe can't read the file: no", (string)(await Info("31/info"))["error"]!);
 
         // LIB-56: the Encoded tab's tree has the show, season and episode with a copy, and nothing else.
         async Task<string> Tree() => await _http.GetStringAsync($"/api/instances/{id}/encoded-episodes");

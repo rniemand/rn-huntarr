@@ -88,5 +88,6 @@ It lists encodes and [subtitle and audio removals](library.md#non-english-subtit
 
 - **Queue:** progress and time left. Pause, cancel, hold a file or drag it to another place. Holding a running job stops
   it; it starts over when resumed. Music, video and removals run side by side.
+- **Command:** fold out the exact command under a file's name, to see or copy it. A removal shows it once it has started.
 - **History:** every finished job, with its size before and after.
 - **Reporting:** how much space encoding music has saved.

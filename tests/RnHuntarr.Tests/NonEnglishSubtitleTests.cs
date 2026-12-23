@@ -138,6 +138,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal(0, await Queue(10)); // already waiting
         Assert.Equal("10:queued 40:queued 50:queued", await Statuses());
         var queue = (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/queue"))!;
+        Assert.Null(queue["active"]![0]!["command"]); // not known before it looks in the file
         Assert.Equal((3, "subtitles", _movies[1].Path), ((int)queue["queued"]!, (string)queue["active"]![0]!["format"]!, (string)queue["active"]![0]!["source_path"]!));
         var movies = (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/movies"))!;
         Assert.All(movies, m => Assert.Null(m!["encoding"])); // the library doesn't say it's being encoded
@@ -154,6 +155,8 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal(("done", null), await Remove(10)); // and can be asked for again
         var last = (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/history?status=done"))!["items"]![0]!;
         Assert.Equal("2 non-English subtitles removed.", (string)last["message"]!);
+        var temp = Path.Combine(Path.GetDirectoryName(_movies[1].Path)!, ".Many.mkv.rnh-subs.tmp");
+        Assert.Equal(EncodeFormats.CommandLine("mkvmerge", ["--output", temp, "--subtitle-tracks", "!2,5", _movies[1].Path]), (string)last["command"]!);
     }
 
     [Fact]

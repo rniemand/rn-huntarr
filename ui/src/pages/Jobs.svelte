@@ -137,11 +137,12 @@
   };
 </script>
 
-<!-- ENC-09: the ffmpeg command line, folded away under the file name. -->
+<!-- ENC-09: the command line, folded away under the file name. -->
 {#snippet command(j: EncodeJob)}
   {#if j.command}
-    <details class="cmd"><summary class="muted">ffmpeg command</summary><code>{j.command}</code>
-      <button type="button" class="small" onclick={() => copyText(j.command!, 'Copied the ffmpeg command.')}>Copy</button></details><!-- ENC-24 -->
+    {@const tool = j.command.split(' ')[0]}
+    <details class="cmd"><summary class="muted">{tool} command</summary><code>{j.command}</code>
+      <button type="button" class="small" onclick={() => copyText(j.command!, `Copied the ${tool} command.`)}>Copy</button></details><!-- ENC-24 -->
   {/if}
 {/snippet}
 

@@ -14,7 +14,7 @@ public interface IFfmpegRun
 }
 
 /// <summary>ENC-01: runs ffmpeg and ffprobe (FFMPEG_PATH / FFPROBE_PATH, else from PATH). Virtual so tests can stand in for it.</summary>
-public class Ffmpeg(IConfiguration config)
+public partial class Ffmpeg(IConfiguration config)
 {
     private string FfmpegExe => config["FFMPEG_PATH"] ?? "ffmpeg";
     private string FfprobeExe => config["FFPROBE_PATH"] ?? "ffprobe";
@@ -96,6 +96,43 @@ public class Ffmpeg(IConfiguration config)
         return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
+    /// <summary>LIB-79: everything the media info dialog shows of a video file.</summary>
+    public virtual async Task<MediaDetails> Details(string path, CancellationToken ct)
+    {
+        var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-show_entries",
+            "format=duration,bit_rate,format_long_name:stream=index,codec_type,codec_name,profile,pix_fmt,color_transfer,width,height,avg_frame_rate,channels,channel_layout,sample_rate,bit_rate:stream_disposition=default,attached_pic,forced,hearing_impaired,comment,visual_impaired:stream_tags=language,title,BPS,BPS-eng:stream_side_data=side_data_type,dv_bl_signal_compatibility_id", "-of", "json", $"file:{path}"], ct);
+        return code == 0 ? ParseDetails(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
+    }
+
+    public static MediaDetails ParseDetails(string json)
+    {
+        var probe = ParseProbe(json);
+        var root = System.Text.Json.JsonDocument.Parse(json).RootElement;
+        static string? Text(System.Text.Json.JsonElement e, params string[] path)
+        {
+            foreach (var name in path)
+                if (!e.TryGetProperty(name, out e)) return null;
+            return e.ToString();
+        }
+        static long Number(string? text) => long.TryParse(text, out var n) ? n : 0;
+        static double Rate(string? fraction) => fraction?.Split('/') is [var a, var b] && Number(b) > 0 ? Math.Round((double)Number(a) / Number(b), 3) : 0;
+        var streams = root.TryGetProperty("streams", out var all) ? all.EnumerateArray().ToList() : [];
+        return new(Text(root, "format", "format_long_name"), probe.Duration, Number(Text(root, "format", "bit_rate")),
+            [.. probe.Streams.Zip(streams).Where(x => x.First is { Picture: false, Type: "video" or "audio" or "subtitle" }).Select(x =>
+            {
+                var (s, e) = x;
+                return new TrackDetails(s.Type, s.Codec, Text(e, "profile"), Subtitles.SubtitleFiles.Code(s.Language), s.Title, s.Default, s.Forced, s.Sdh, s.Extra,
+                    s.Width, s.Height, Rate(Text(e, "avg_frame_rate")), s.PixelFormat is { } p && BitDepth().Match(p) is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : s.PixelFormat is null ? 0 : 8,
+                    string.Join(", ", new[] { s.DolbyVision is null ? null : "Dolby Vision", s.Transfer switch { "smpte2084" => "HDR10", "arib-std-b67" => "HLG", _ => null } }.OfType<string>()),
+                    (int)Number(Text(e, "channels")), Text(e, "channel_layout"), (int)Number(Text(e, "sample_rate")),
+                    // Matroska has no bit rate of its own; mkvmerge writes it as a tag
+                    Number(Text(e, "bit_rate") ?? Text(e, "tags", "BPS") ?? Text(e, "tags", "BPS-eng")));
+            })]);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"p0?(\d+)(le|be)$")] // yuv420p10le, p010le
+    private static partial System.Text.RegularExpressions.Regex BitDepth();
+
     public static Watch.MediaProbe ParseProbe(string json)
     {
         var root = System.Text.Json.JsonDocument.Parse(json).RootElement;
@@ -155,14 +192,12 @@ public class Ffmpeg(IConfiguration config)
     {
         if (!mkv)
         {
-            // the first -disposition: without one, ffmpeg turns the first subtitle left on by default
-            await Encode(["-v", "error", "-nostdin", "-y", "-i", $"file:{path}", "-map", "0", .. tracks.SelectMany(t => new[] { "-map", $"-0:{t}" }), "-map", "-0:d", "-c", "copy",
-                "-disposition:v:0", probe.Video?.Default == false ? "0" : "default", "-strict", "unofficial", "-movflags", "+faststart", "-f", "mp4", $"file:{output}"],
+            await Encode(RemovalArgs(path, output, mkv, audio, probe, tracks),
                 t => { if (probe.Duration > 0) progress(Math.Clamp(t.TotalSeconds / probe.Duration, 0, 1)); }, ct);
             return;
         }
         var error = "no details";
-        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", "--output", output, audio ? "--audio-tracks" : "--subtitle-tracks", $"!{string.Join(',', tracks)}", path], ct, line =>
+        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", .. RemovalArgs(path, output, mkv, audio, probe, tracks)], ct, line =>
         {
             const string at = "#GUI#progress ", wrong = "#GUI#error ";
             if (line.StartsWith(at, StringComparison.Ordinal) && int.TryParse(line.AsSpan(at.Length).TrimEnd('%'), out var percent)) progress(percent / 100.0);
@@ -170,6 +205,13 @@ public class Ffmpeg(IConfiguration config)
         });
         if (code is not (0 or 1)) throw new EncodeException($"mkvmerge failed: {error}"); // 1: done, with warnings
     }
+
+    /// <summary>What <see cref="RemoveTracks"/> tells mkvmerge (.mkv) or ffmpeg.</summary>
+    public static List<string> RemovalArgs(string path, string output, bool mkv, bool audio, Watch.MediaProbe probe, IReadOnlyList<int> tracks) => mkv
+        ? ["--output", output, audio ? "--audio-tracks" : "--subtitle-tracks", $"!{string.Join(',', tracks)}", path]
+        : ["-v", "error", "-nostdin", "-y", "-i", $"file:{path}", "-map", "0", .. tracks.SelectMany(t => new[] { "-map", $"-0:{t}" }), "-map", "-0:d", "-c", "copy",
+            // the first -disposition: without one, ffmpeg turns the first subtitle left on by default
+            "-disposition:v:0", probe.Video?.Default == false ? "0" : "default", "-strict", "unofficial", "-movflags", "+faststart", "-f", "mp4", $"file:{output}"];
 
     /// <summary>WATCH-11: starts ffmpeg without waiting for it.</summary>
     public virtual IFfmpegRun Start(IReadOnlyList<string> args) => new FfmpegRun(FfmpegExe, args);

@@ -93,13 +93,16 @@ public static class EncodeFormats
     public static string TempFor(string source, EncodeFormat format) =>
         Path.Combine(Path.GetDirectoryName(source)!, $".{Path.GetFileNameWithoutExtension(source)}.rnh-encoding{format.Extension}");
 
-    /// <summary>ENC-09: a job's ffmpeg command line, quoted for a POSIX shell; null when its format or quality is unknown.</summary>
+    /// <summary>ENC-09: a job's command line, quoted for a POSIX shell; null when its format or quality is unknown, or it removes tracks and hasn't run one.</summary>
     public static string? Command(Data.EncodeJob job) =>
-        job.App != Data.ArrApp.Lidarr
-            ? job.OutputPath is { } o ? "HandBrakeCLI " + string.Join(' ', HandBrake.Args(job.SourcePath, o, job.Quality, job.Format, job.Options).Select(Quote)) : null
+        Data.EncodeJob.Removals.Contains(job.Format) ? job.Options
+        : job.App != Data.ArrApp.Lidarr
+            ? job.OutputPath is { } o ? CommandLine("HandBrakeCLI", HandBrake.Args(job.SourcePath, o, job.Quality, job.Format, job.Options)) : null
         : All.TryGetValue(job.Format, out var f) && f.Qualities.TryGetValue(job.Quality, out var q)
-            ? "ffmpeg " + string.Join(' ', FfmpegArgs(job.Message == Encoder.FromBackup ? job.BackupPath! : job.SourcePath, TempFor(job.SourcePath, f), f, q, job.Options).Select(Quote))
+            ? CommandLine("ffmpeg", FfmpegArgs(job.Message == Encoder.FromBackup ? job.BackupPath! : job.SourcePath, TempFor(job.SourcePath, f), f, q, job.Options))
             : null;
+
+    public static string CommandLine(string tool, IEnumerable<string> args) => $"{tool} {string.Join(' ', args.Select(Quote))}";
 
     private static string Quote(string a) =>
         a.Length > 0 && a.All(c => char.IsAsciiLetterOrDigit(c) || "-_.:/=?,+@%".Contains(c)) ? a : $"'{a.Replace("'", "'\\''")}'";

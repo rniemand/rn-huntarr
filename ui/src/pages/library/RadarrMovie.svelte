@@ -14,6 +14,7 @@
   import QualityProfile from '../../components/QualityProfile.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
+  import MediaInfo from '../../components/MediaInfo.svelte';
   import EncodeAs from '../../components/EncodeAs.svelte';
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
@@ -99,6 +100,7 @@
   }
 
   // VENC-02: encode the movie to the video folder; VENC-05/06: download either file, delete the encoded one.
+  let info = $state<string | null>(null); // LIB-79: the file whose media info is open
   const fileUrl = $derived(`/api/instances/${id}/videofiles/${movie?.movie_file_id ?? 0}`);
   const encodeLabel: Record<string, string> = { queued: 'Queued to encode', running: 'Encoding', held: 'Encode held' };
   let encodingBusy = $state(false);
@@ -234,6 +236,8 @@
             <td class="muted nowrap">{gb(f.size)}</td>
             <td class="full">
               <div class="icon-row">
+                <IconButton labelled icon={icons.details} text="Media info" label={`Media info of ${f.name}`}
+                  onclick={() => (info = `${fileUrl}/info${encoded ? `?encoded=true&${versionQuery(f)}` : ''}`)} />
                 <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${f.name}`}
                   href={`${fileUrl}/download${encoded ? `?encoded=true&${versionQuery(f)}` : ''}`} />
                 {#if !encoded && encoding.radarr}
@@ -272,6 +276,8 @@
     </div>
   </form>
 </Modal>
+
+<MediaInfo bind:url={info} />
 
 <EncodeAs bind:open={encodingAs} title={movie?.title ?? 'the movie'} url={fileUrl} {taken} onqueued={load} />
 

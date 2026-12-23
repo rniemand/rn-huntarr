@@ -18,6 +18,36 @@ public sealed class VideoInfoTests
     [Fact]
     public void ParseVideoInfo_without_streams_gives_nulls() =>
         Assert.Equal((null, null, null), Ffmpeg.ParseVideoInfo("""{"streams":[]}"""));
+
+    [Fact]
+    public void ParseDetails_lists_every_track_but_not_the_cover() // LIB-79
+    {
+        const string json = """
+            {"streams":[
+              {"index":0,"codec_name":"hevc","profile":"Main 10","codec_type":"video","width":3840,"height":1608,"pix_fmt":"yuv420p10le","color_transfer":"smpte2084","avg_frame_rate":"24000/1001",
+                "side_data_list":[{"side_data_type":"DOVI configuration record","dv_bl_signal_compatibility_id":1}],"tags":{"BPS-eng":"15000000"}},
+              {"index":1,"codec_name":"eac3","codec_type":"audio","sample_rate":"48000","channels":6,"channel_layout":"5.1(side)","bit_rate":"640000","avg_frame_rate":"0/0",
+                "disposition":{"default":1},"tags":{"language":"eng","title":"Surround","BPS":"1"}},
+              {"index":2,"codec_name":"subrip","codec_type":"subtitle","disposition":{"forced":1},"tags":{"language":"fre"}},
+              {"index":3,"codec_name":"mjpeg","codec_type":"video","width":600,"height":900,"disposition":{"attached_pic":1}},
+              {"index":4,"codec_name":"ttf","codec_type":"attachment"}],
+             "format":{"format_long_name":"Matroska / WebM","duration":"7200.5","bit_rate":"16000000"}}
+            """;
+        var d = Ffmpeg.ParseDetails(json);
+        Assert.Equal(("Matroska / WebM", 7200.5, 16_000_000), (d.Container, d.Duration, d.BitRate));
+        Assert.Equal([
+            new("video", "hevc", "Main 10", null, null, false, false, false, false, 3840, 1608, 23.976, 10, "Dolby Vision, HDR10", 0, null, 0, 15_000_000),
+            new("audio", "eac3", null, "en", "Surround", true, false, false, false, 0, 0, 0, 0, "", 6, "5.1(side)", 48000, 640_000),
+            new("subtitle", "subrip", null, "fr", null, false, true, false, false, 0, 0, 0, 0, "", 0, null, 0, 0),
+        ], d.Tracks);
+    }
+
+    [Theory]
+    [InlineData("yuv420p", 8)]
+    [InlineData("p010le", 10)]
+    [InlineData("yuv422p12be", 12)]
+    public void ParseDetails_reads_the_bit_depth_from_the_pixel_format(string format, int depth) =>
+        Assert.Equal(depth, Ffmpeg.ParseDetails($$"""{"streams":[{"index":0,"codec_type":"video","pix_fmt":"{{format}}"}]}""").Tracks[0].BitDepth);
 }
 
 /// <summary>ENC-13: the encoding ETA.</summary>

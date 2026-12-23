@@ -1,11 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Subtitles;
 
 namespace RnHuntarr.Transcode;
 
 /// <summary>VENC-02: a Sonarr episode file or Radarr movie file: its show or movie, season (0 for a movie) and paths, as the *arr gives them.</summary>
 public sealed record VideoFile(int Id, int MediaId, int Season, string? Path);
+
+/// <summary>LIB-79: a video, audio or subtitle track, as the media info dialog shows it; 0, null or "" where the file doesn't say.
+/// Extra: a commentary or a description for the blind. Hdr: "HDR10", "HLG", "Dolby Vision" or two of them.</summary>
+public sealed record TrackDetails(string Type, string Codec, string? Profile, string? Language, string? Title, bool Default, bool Forced, bool Sdh, bool Extra,
+    int Width, int Height, double FrameRate, int BitDepth, string Hdr, int Channels, string? Layout, int SampleRate, long BitRate);
+/// <summary>LIB-79: a video file; Duration in seconds, BitRate in bits a second.</summary>
+public sealed record MediaDetails(string? Container, double Duration, long BitRate, List<TrackDetails> Tracks);
 
 /// <summary>VENC-02/05/06: queuing Sonarr and Radarr files to encode, and downloading or deleting a file's encoded copy.</summary>
 public static class VideoEndpoints
@@ -39,16 +47,36 @@ public static class VideoEndpoints
                 ArrClientFactory arr, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                if (await File(db, client, instance.App, fileId, ct) is not { Path: { } source }) return Results.NotFound();
-                if (!EncodePaths.VideoExtensions.Contains(Path.GetExtension(source))) // VENC-05: only video files, whatever the *arr says
-                    return Results.Json(new { error = "Not a video file." }, statusCode: StatusCodes.Status415UnsupportedMediaType);
-                var path = encoded == true ? Copy(paths, instance.App, source, version) : Path.GetFullPath(source);
-                if (path is null) return Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound);
-                if (!System.IO.File.Exists(path))
-                    return Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {NotFound(instance.App)}", UserAccess.FileGone) },
-                        statusCode: StatusCodes.Status404NotFound);
-                return TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
+                var (path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
+                return path is null ? error! : TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
                     Path.GetFileName(path), enableRangeProcessing: true);
+            }));
+
+        // LIB-79: what's in the original file or an encoded copy (as VENC-05's download), and the subtitle files beside it.
+        app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/info", (Guid id, int fileId, bool? encoded, string? version, HttpContext ctx, HuntarrDb db,
+                ArrClientFactory arr, EncodePaths paths, Ffmpeg ffmpeg, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
+            {
+                var (path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
+                if (path is null) return error!;
+                try
+                {
+                    return Results.Ok(new
+                    {
+                        Name = Path.GetFileName(path),
+                        Size = new FileInfo(path).Length,
+                        Details = await ffmpeg.Details(path, ct),
+                        SubtitleFiles = SubtitleFiles.For(path, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []).Select(f => new { Name = Path.GetFileName(f.File), f.Language, f.Forced, f.Sdh }),
+                    });
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    return Results.Json(new { error = "ffprobe isn't installed, so files can't be read. RnHuntarr's Docker image has it." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+                catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
+                {
+                    return Conflict(e.Message);
+                }
             }));
 
         // VENC-06: deletes a file's encoded copy, or with ?version= one of its versions (the original is untouched). The UI asks first.
@@ -129,6 +157,19 @@ public static class VideoEndpoints
                 .Select(f => new VideoFile(f.Id, seriesId, f.SeasonNumber, s.LocalPath(ArrApp.Sonarr, f.Path)));
             return await Enqueue(db, id, ArrApp.Sonarr, files, handBrake, encoder, paths, ct);
         });
+
+    /// <summary>VENC-05: where the original file or its encoded copy is, when it's there; else the answer that says why not.</summary>
+    private static async Task<(string? Path, IResult? Error)> OnDisk(HttpContext ctx, HuntarrDb db, ArrClient client, ArrApp app, int fileId, bool? encoded, string? version,
+        EncodePaths paths, CancellationToken ct)
+    {
+        if (await File(db, client, app, fileId, ct) is not { Path: { } source }) return (null, Results.NotFound());
+        if (!EncodePaths.VideoExtensions.Contains(Path.GetExtension(source))) // VENC-05: only video files, whatever the *arr says
+            return (null, Results.Json(new { error = "Not a video file." }, statusCode: StatusCodes.Status415UnsupportedMediaType));
+        var path = encoded == true ? Copy(paths, app, source, version) : Path.GetFullPath(source);
+        if (path is null) return (null, Results.Json(new { error = "This file has no encoded copy." }, statusCode: StatusCodes.Status404NotFound));
+        return System.IO.File.Exists(path) ? (path, null)
+            : (null, Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {NotFound(app)}", UserAccess.FileGone) }, statusCode: StatusCodes.Status404NotFound));
+    }
 
     /// <summary>VENC-18: a file's plain copy, or the version asked for, picked from those on disk: the request never makes a path.</summary>
     private static string? Copy(EncodePaths paths, ArrApp app, string? source, string? version) =>
