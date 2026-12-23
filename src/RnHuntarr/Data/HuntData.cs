@@ -12,7 +12,7 @@ public sealed class SearchedEntity
     /// <summary>The id part, e.g. "123" or "12_3" for a season.</summary>
     public string EntityKey { get; set; } = "";
     public DateTime LastSearchedAt { get; set; }
-    /// <summary>Since the item was last imported (STATE-09).</summary>
+    /// <summary>Since the item was last imported or its download failed (STATE-09).</summary>
     public int SearchCount { get; set; }
 }
 
@@ -50,6 +50,8 @@ public sealed class HistoryEntry
     public bool ResultTracked { get; set; }
     /// <summary>HIST-10: when the *arr grabbed a release after this search, and when it then imported the item.</summary>
     public DateTime? GrabbedAt { get; set; }
+    /// <summary>HIST-11: when that download failed; null again once another release is grabbed for it.</summary>
+    public DateTime? FailedAt { get; set; }
     public DateTime? ImportedAt { get; set; }
 }
 

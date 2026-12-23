@@ -137,7 +137,7 @@
   <label>
     <span class="small muted">Result</span>
     <select bind:value={result} onchange={refilter}>
-      <option value="">All</option><option value="imported">Imported</option><option value="grabbed">Grabbed</option>
+      <option value="">All</option><option value="imported">Imported</option><option value="grabbed">Grabbed</option><option value="failed">Failed</option>
       <option value="none">Nothing found</option><option value="waiting">Waiting</option>
     </select>
   </label>

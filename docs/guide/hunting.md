@@ -50,8 +50,8 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
   goes on at midnight. Needs [SABnzbd](downloads.md#sabnzbd) connected. Handy on a capped connection.
 - **Max download queue:** hunting waits while the queue is full.
 - **Search an item again after** (Settings → Search state): 168 hours by default. An item that searches keep not
-  finding waits longer each time: 2, 4, then at most 8 times as long, until it is imported. A season, show or artist is
-  searched again as soon as one of its items is due. You can also reset this memory for everything, one app or one instance.
+  finding waits longer each time: 2, 4, then at most 8 times as long, until it is imported or a download of it fails. A season, show or artist is
+  searched again as soon as one of its items is due. The Missing tab on Home shows when each item is next. You can also reset this memory for everything, one app or one instance.
 
 ## Scheduling
 
@@ -83,7 +83,8 @@ upgrade, age, or text. Entries are kept for 90 days unless you change that in Se
 | Result | Means |
 |---|---|
 | Imported | A release was found, downloaded and imported. |
-| Grabbed | A release went to the download client, but isn't imported yet. It stays like this if the download fails. |
+| Grabbed | A release went to the download client, but isn't imported yet. |
+| Failed | The download failed. If the app grabs another release soon after, it goes back to Grabbed. |
 | Waiting | Searched less than an hour ago, nothing grabbed so far. |
 | Nothing found | Nothing was grabbed within an hour. |
 

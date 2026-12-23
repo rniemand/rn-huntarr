@@ -648,6 +648,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("entity_key");
 
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("failed_at");
+
                     b.Property<DateTime?>("GrabbedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("grabbed_at");

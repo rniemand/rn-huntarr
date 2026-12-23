@@ -25,11 +25,16 @@ public static class UpgradeEndpoints
                 var items = await read(strategy, client, i, clock.GetUtcNow(), ct);
                 // MISS-03: the item's own key is recorded even when a season or artist search covered it.
                 Dictionary<string, int>? counts = null;
+                Dictionary<int, DateTime>? next = null;
                 if (list == "missing" && ItemType(i.App) is { } type)
-                    counts = await db.SearchedEntities.AsNoTracking().Where(s => s.InstanceId == i.Id && s.EntityType == type)
-                        .ToDictionaryAsync(s => s.EntityKey, s => s.SearchCount, ct);
+                {
+                    var rows = await db.SearchedEntities.AsNoTracking().Where(s => s.InstanceId == i.Id).ToListAsync(ct);
+                    counts = rows.Where(s => s.EntityType == type).ToDictionary(s => s.EntityKey, s => s.SearchCount);
+                    next = SearchWait.Next(rows, items, type, (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours);
+                }
                 return Results.Ok(items
-                    .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link, Searches = counts?.GetValueOrDefault(u.Id.ToString()) })
+                    .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link, Searches = counts?.GetValueOrDefault(u.Id.ToString()),
+                        NextSearch = next is not null && next.TryGetValue(u.Id, out var at) && at > default(DateTime) ? at : null })
                     .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 

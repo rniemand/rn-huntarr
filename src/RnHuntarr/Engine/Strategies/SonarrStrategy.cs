@@ -121,7 +121,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct))
             .Where(e => !instance.MonitoredOnly || Monitored(e))
-            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), MissingList.NotReleased(instance, e.AirDateUtc, now), Library(e))).ToList();
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), MissingList.NotReleased(instance, e.AirDateUtc, now), Library(e),
+                Group: instance.MissingMode switch { "season_packs" => SeasonKey(e.SeriesId, e.SeasonNumber), "shows" => $"series:{e.SeriesId}", _ => null })).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
@@ -215,8 +216,10 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 
     private static List<Season> Seasons(IEnumerable<Episode> episodes) =>
         episodes.GroupBy(e => (e.SeriesId, e.SeasonNumber))
-            .Select(g => new Season($"season:{g.Key.SeriesId}_{g.Key.SeasonNumber}", g.OrderBy(e => e.EpisodeNumber).ToList()))
+            .Select(g => new Season(SeasonKey(g.Key.SeriesId, g.Key.SeasonNumber), g.OrderBy(e => e.EpisodeNumber).ToList()))
             .ToList();
+
+    private static string SeasonKey(int series, int season) => $"season:{series}_{season}";
 
     private static bool Monitored(Episode e) => e.Monitored && e.Series?.Monitored != false;
 

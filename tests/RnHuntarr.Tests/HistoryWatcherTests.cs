@@ -218,13 +218,42 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
         Assert.Equal(3, HistoryUrls().Count);
     }
 
+    [Fact] // HIST-11
+    public async Task A_failed_download_shows_until_another_release_is_grabbed_or_imported()
+    {
+        var id = await Create("radarr");
+        await Look(0);
+        foreach (var movie in new[] { 1, 2, 3, 4 }) Searched(id, "radarr", $"movie:{movie}", 0);
+        string[] events =
+        [
+            Event("grabbed", 1, "\"movieId\": 1"), Event("downloadFailed", 90, "\"movieId\": 1"),
+            Event("grabbed", 1, "\"movieId\": 2"), Event("downloadFailed", 90, "\"movieId\": 2"), Event("grabbed", 91, "\"movieId\": 2"), // the *arr tries another
+            Event("grabbed", 1, "\"movieId\": 3"), Event("downloadFailed", 90, "\"movieId\": 3"), Event("downloadFolderImported", 95, "\"movieId\": 3"),
+            Event("downloadFailed", 90, "\"movieId\": 4"), // not this search's download
+        ];
+
+        for (var look = 0; look < 2; look++) // the same events again change nothing
+        {
+            await Look(100, events);
+            Assert.Equal(new()
+            {
+                ["movie:1 at 0"] = "failed", ["movie:2 at 0"] = "grabbed", ["movie:3 at 0"] = "imported", ["movie:4 at 0"] = "none",
+            }, await Results());
+        }
+        Assert.Equal(["movie:1 at 0"], (await Results("?result=failed")).Keys);
+        Assert.Equal(["movie:2 at 0"], (await Results("?result=grabbed")).Keys);
+
+        await Look(100, Event("downloadFailed", 250, "\"movieId\": 2")); // and that one fails too
+        Assert.Equal("failed", (await Results())["movie:2 at 0"]);
+    }
+
     [Fact] // STATE-09
-    public async Task An_import_starts_the_items_wait_over_but_not_one_from_before_the_last_search()
+    public async Task An_import_or_a_failed_download_starts_the_items_wait_over_but_not_one_from_before_the_last_search()
     {
         var id = await Create("sonarr");
         await Look(0);
         var db = Db();
-        foreach (var episode in new[] { "1", "2", "3" })
+        foreach (var episode in new[] { "1", "2", "3", "4" })
             db.SearchedEntities.Add(new SearchedEntity
             {
                 InstanceId = id, EntityType = "episode", EntityKey = episode, SearchCount = 5, LastSearchedAt = new DateTime(2026, 12, 16, 10, 10, 0, DateTimeKind.Utc),
@@ -232,9 +261,10 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
         db.SaveChanges();
 
         await Look(60, Event("downloadFolderImported", 20, "\"seriesId\": 1, \"episodeId\": 1"),
-            Event("downloadFolderImported", 5, "\"seriesId\": 1, \"episodeId\": 2"), Event("grabbed", 20, "\"seriesId\": 1, \"episodeId\": 3"));
+            Event("downloadFolderImported", 5, "\"seriesId\": 1, \"episodeId\": 2"), Event("grabbed", 20, "\"seriesId\": 1, \"episodeId\": 3"),
+            Event("downloadFailed", 20, "\"seriesId\": 1, \"episodeId\": 4"));
 
-        Assert.Equal([0, 5, 5], Db().SearchedEntities.OrderBy(s => s.EntityKey).Select(s => s.SearchCount));
+        Assert.Equal([0, 5, 5, 0], Db().SearchedEntities.OrderBy(s => s.EntityKey).Select(s => s.SearchCount));
     }
 
     [Fact] // STAT-07

@@ -25,7 +25,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null; searches?: number | null; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
+    quality?: string | null; searches?: number | null; next_search?: string | null; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -38,8 +38,9 @@
     try { return JSON.parse(localStorage.getItem(viewKey) ?? 'null') as { search?: unknown; sort?: unknown; desc?: unknown } | null; } catch { return null; }
   })();
   let search = $state(typeof savedView?.search === 'string' ? savedView.search : '');
-  type Column = 'name' | 'date' | 'quality' | 'searches';
-  let sort = $state<Column>(savedView?.sort === 'date' || savedView?.sort === 'quality' || savedView?.sort === 'searches' ? savedView.sort : 'name');
+  const columns = ['name', 'date', 'quality', 'searches', 'next'] as const;
+  type Column = (typeof columns)[number];
+  let sort = $state<Column>(columns.find((c) => c === savedView?.sort) ?? 'name');
   let desc = $state(savedView?.desc === true);
   $effect(() => localStorage.setItem(viewKey, JSON.stringify({ search, sort, desc })));
   // The page, kept in this browser per instance and list; a search or sort change starts again at 1.
@@ -56,10 +57,12 @@
     const q = search.trim().toLowerCase();
     const list = (items ?? []).filter((i) => !q || i.name.toLowerCase().includes(q));
     const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase()
-      : sort === 'searches' ? (i.searches ?? 0) : (i.date ?? ''));
+      : sort === 'searches' ? (i.searches ?? 0) : sort === 'next' ? (i.not_released ? '9' : waits(i) ? i.next_search! : '') : (i.date ?? ''));
     list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (desc ? -1 : 1));
     return list;
   });
+  // MISS-05: still waiting since its last search; otherwise the hunt may pick it in any cycle
+  const waits = (i: Item) => !!i.next_search && new Date(i.next_search).getTime() > Date.now();
   const showQuality = $derived(items?.some((i) => i.quality) ?? false);
   const showSearches = $derived(items?.some((i) => i.searches != null) ?? false);
   const showTracks = $derived(items?.some((i) => i.tracks) ?? false);
@@ -181,7 +184,9 @@
             {#if showTracks}<th class="num" title="Tracks downloaded / tracks on the album">Tracks</th>{/if}
             {#if showQuality}<th aria-sort={ariaSort('quality')}><button type="button" class="link" onclick={() => sortBy('quality')}>Quality</button></th>{/if}
             {#if showSearches}<th aria-sort={ariaSort('searches')} class="num"><button type="button" class="link" onclick={() => sortBy('searches')}
-              title="Times the hunt has searched for it since its last import; the more, the longer it waits for the next one (manual searches and a state reset aside)">Searches</button></th>{/if}
+              title="Times the hunt has searched for it since it was last imported or its download failed; the more, the longer it waits for the next one (manual searches and a state reset aside)">Searches</button></th>
+              <th aria-sort={ariaSort('next')}><button type="button" class="link" onclick={() => sortBy('next')}
+                title="The earliest the hunt searches for it again; it picks at random among the items that are due">Next search</button></th>{/if}
             <th></th>
           </tr>
         </thead>
@@ -198,7 +203,8 @@
               <td class="muted">{day(item.date)}</td>
               {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
-              {#if showSearches}<td class="muted num" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>{/if}
+              {#if showSearches}<td class="muted num" data-label="Searches" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>
+                <td class="muted" data-label="Next" title={waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{item.not_released ? '—' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
               <td class="row-action">
                 {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
                 {#if item.library}
@@ -255,7 +261,8 @@
   @media (max-width: 600px) {
     .upg tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
     .upg th, .upg td { border: none; }
-    .upg .name { flex: 1; }
+    .upg .name { flex: 1 1 75%; } /* the other columns go under it */
+    .upg td[data-label]::before { content: attr(data-label) ' '; }
     .upg .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }
   .item-name { word-break: break-word; }

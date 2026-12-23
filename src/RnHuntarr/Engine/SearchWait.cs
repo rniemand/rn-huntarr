@@ -15,6 +15,20 @@ public static class SearchWait
     public static TimeSpan Of(string entityType, int searchCount, int hours) => TimeSpan.FromHours(hours)
         * (!Items.Contains(entityType) ? 1 : searchCount switch { <= 1 => 1, 2 => 2, 3 => 4, _ => MaxFactor });
 
+    /// <summary>
+    /// MISS-05: when the missing hunt may next search each item (it picks at random among those due), for items it does search.
+    /// One searched with its group waits for the group and for the first of the group's items to be due.
+    /// </summary>
+    public static Dictionary<int, DateTime> Next(IEnumerable<SearchedEntity> rows, IEnumerable<UpgradeItem> items, string itemType, int hours)
+    {
+        var due = rows.ToDictionary(s => $"{s.EntityType}:{s.EntityKey}", s => s.LastSearchedAt + Of(s.EntityType, s.SearchCount, hours));
+        return items.Where(i => !i.NotReleased).GroupBy(i => i.Group ?? $"{itemType}:{i.Id}").SelectMany(g =>
+        {
+            var (group, first) = (due.GetValueOrDefault(g.Key), g.Min(i => due.GetValueOrDefault($"{itemType}:{i.Id}")));
+            return g.Select(i => (i.Id, Next: group > first ? group : first));
+        }).ToDictionary(i => i.Id, i => i.Next);
+    }
+
     /// <summary>The rows still waiting: <see cref="Of"/> as a query.</summary>
     public static IQueryable<SearchedEntity> Waiting(IQueryable<SearchedEntity> rows, int hours, DateTime now)
     {

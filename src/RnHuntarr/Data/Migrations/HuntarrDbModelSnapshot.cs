@@ -626,6 +626,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("entity_key");
 
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("failed_at");
+
                     b.Property<DateTime?>("GrabbedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("grabbed_at");

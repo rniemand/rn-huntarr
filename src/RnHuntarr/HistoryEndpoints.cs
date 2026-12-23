@@ -52,7 +52,7 @@ public static class HistoryEndpoints
                     names.GetValueOrDefault(h.InstanceId, "(unknown)"), h.App, h.Operation, h.ItemsInCommand, HowLongAgo(now - h.Timestamp),
                     h.LinkPath is { Length: > 0 } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null,
                     live.Contains(h.InstanceId) && LibraryPath(h) is { } library ? $"/{h.App}/{h.InstanceId}{library}" : null,
-                    SearchResults.Of(h, now), h.ImportedAt ?? h.GrabbedAt))
+                    SearchResults.Of(h, now), h.ImportedAt ?? h.FailedAt ?? h.GrabbedAt))
                 .ToList();
             return Results.Ok(new HistoryPageDto(entries, total, pages, current));
         });

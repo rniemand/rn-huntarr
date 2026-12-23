@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using RnHuntarr.Data;
+using RnHuntarr.Engine;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -78,6 +79,43 @@ public sealed class MissingTests : IAsyncLifetime
         var items = await List(id);
 
         Assert.Equal([(21, 3), (22, 0)], items.Select(i => (i!["id"]!.GetValue<int>(), i["searches"]!.GetValue<int>())));
+    }
+
+    [Theory] // MISS-05: waits are 168 h, times 4 after a third search; hours from now, null: never searched
+    [InlineData("episodes", 572, null)]
+    [InlineData("season_packs", 158, 158)] // the season's own wait: episode 24, never searched, is due sooner
+    [InlineData("shows", null, null)]      // the show itself was never searched
+    public async Task Missing_items_say_when_the_hunt_may_search_them_next(string mode, int? searched, int? never)
+    {
+        var id = await Create("sonarr", "http://sonarr:8989");
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json(SonarrMissing.Replace("2999-01-01", "2020-01-03")));
+        var now = DateTime.UtcNow;
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.Instances.Find(Guid.Parse(id))!.MissingMode = mode;
+            db.SearchedEntities.AddRange(
+                new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "episode", EntityKey = "21", LastSearchedAt = now.AddHours(-100), SearchCount = 3 },
+                new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "season", EntityKey = "1_1", LastSearchedAt = now.AddHours(-10), SearchCount = 3 });
+            await db.SaveChangesAsync();
+        }
+
+        var next = (await List(id)).ToDictionary(i => i!["id"]!.GetValue<int>(), i => i!["next_search"]?.GetValue<DateTime>().ToUniversalTime());
+
+        int? Hours(int item) => next[item] is { } at ? (int)Math.Round((at - now).TotalHours) : null;
+        Assert.Equal((searched, never), (Hours(21), Hours(22)));
+    }
+
+    [Fact] // MISS-05
+    public void A_group_is_due_with_the_first_of_its_items()
+    {
+        var at = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        SearchedEntity Row(string type, string key, int searches) => new() { EntityType = type, EntityKey = key, SearchCount = searches, LastSearchedAt = at };
+        UpgradeItem Album(int id, bool notReleased = false) => new(id, "", null, null, notReleased, Group: "artist:9");
+
+        var next = SearchWait.Next([Row("artist", "9", 5), Row("album", "1", 5), Row("album", "2", 2)], [Album(1), Album(2), Album(3, true)], "album", 24);
+
+        Assert.Equal(new() { [1] = at.AddHours(48), [2] = at.AddHours(48) }, next);
     }
 
     [Theory]

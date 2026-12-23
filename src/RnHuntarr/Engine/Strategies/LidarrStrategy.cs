@@ -59,7 +59,8 @@ public sealed class LidarrStrategy : IHuntStrategy
         (await Wanted(client, instance, "wanted/missing", ct))
             .Where(a => !instance.MonitoredOnly || Monitored(a))
             .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now), Library(a),
-                Tracks: a.Statistics is { TrackCount: > 0 } st ? $"{st.TrackFileCount} / {st.TrackCount}" : null)).ToList();
+                Tracks: a.Statistics is { TrackCount: > 0 } st ? $"{st.TrackFileCount} / {st.TrackCount}" : null,
+                Group: instance.MissingMode == "album" ? null : ArtistKey(a.ArtistId))).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>

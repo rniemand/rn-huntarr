@@ -14,7 +14,7 @@
     /** LIB-23: the item's page in the library browser; null for other apps, deleted instances and older episode/album rows. */
     library?: string | null;
     /** HIST-10: what the search led to, and when; null for rows from before results were kept. */
-    result: 'imported' | 'grabbed' | 'waiting' | 'none' | null;
+    result: 'imported' | 'failed' | 'grabbed' | 'waiting' | 'none' | null;
     result_at: string | null;
   }
   export interface HistoryPage { entries: HistoryEntry[]; total_entries: number; total_pages: number; current_page: number }
@@ -28,6 +28,7 @@
   const operations: Record<HistoryEntry['operation'], string> = { missing: 'Missing', upgrade: 'Upgrade' };
   const results = {
     imported: ['Imported', 'good', 'Found, downloaded and imported'],
+    failed: ['Failed', 'bad', 'A release was grabbed, but its download failed'],
     grabbed: ['Grabbed', 'warn', 'A release was sent to the download client; not imported yet'],
     waiting: ['Waiting', 'muted', 'Searched less than an hour ago; nothing grabbed yet'],
     none: ['Nothing found', 'muted', 'Nothing was grabbed within an hour of the search'],

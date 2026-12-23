@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
 
@@ -40,9 +41,11 @@ public interface IHuntStrategy
 /// <summary><paramref name="NotReleased"/> (MISS-01): not out yet (or no date), so the missing hunt skips it while skip_future is on.</summary>
 /// <summary><paramref name="Library"/> (LIB-23): the item's page in the library browser, after /{app}/{instance}.
 /// <paramref name="Quality"/> (UPG-04): the quality of the file on disk, where the app reports it (Sonarr and Radarr upgrades).
-/// <paramref name="Searches"/> (MISS-03): how many times the hunt has searched the item (STATE-01), on the Missing list.</summary>
+/// <paramref name="Searches"/> (MISS-03): how many times the hunt has searched the item (STATE-01), on the Missing list.
+/// <paramref name="NextSearch"/> (MISS-05): when the hunt may search it next; in the past, or null for never searched: now.
+/// <paramref name="Group"/>: the season, show or artist key the missing hunt searches it with, when it does.</summary>
 public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false, string? Library = null,
-    string? Quality = null, int? Searches = null, string? Tracks = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
+    string? Quality = null, int? Searches = null, string? Tracks = null, DateTime? NextSearch = null, [property: JsonIgnore] string? Group = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
 
 public static class MissingList
 {
