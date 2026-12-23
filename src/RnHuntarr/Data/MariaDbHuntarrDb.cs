@@ -24,6 +24,8 @@ public sealed class MariaDbHuntarrDb(DbContextOptions<MariaDbHuntarrDb> options)
         [(typeof(AppDefaults), nameof(Data.AppDefaults.App))] = 16,
         [(typeof(SearchedEntity), nameof(SearchedEntity.EntityType))] = 32,
         [(typeof(SearchedEntity), nameof(SearchedEntity.EntityKey))] = 255,
+        [(typeof(HuntSkip), nameof(HuntSkip.EntityType))] = 32,
+        [(typeof(HuntSkip), nameof(HuntSkip.EntityKey))] = 255,
         [(typeof(ArrCacheEntry), nameof(ArrCacheEntry.Key))] = 255, // "movie/42", "tracks/artist/7"
         [(typeof(HealthHidden), nameof(Data.HealthHidden.Key))] = 255, // a SHA-256 in hex: 64
         [(typeof(ProwlarrGrab), nameof(ProwlarrGrab.Title))] = 700, // release names

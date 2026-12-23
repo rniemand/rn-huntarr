@@ -106,6 +106,7 @@ public static class SettingsEndpoints
             if (Find(db, id) is not { } current) return Results.NotFound();
             // CFG-07 / STATE-08: soft delete keeps the row (and history) for history names; state, stats and caps go.
             db.SearchedEntities.Where(s => s.InstanceId == id).ExecuteDelete();
+            db.HuntSkips.Where(s => s.InstanceId == id).ExecuteDelete();
             db.Stats.Where(s => s.InstanceId == id).ExecuteDelete();
             db.HourlyCaps.Where(c => c.InstanceId == id).ExecuteDelete();
             current.DeletedAt = clock.GetUtcNow();

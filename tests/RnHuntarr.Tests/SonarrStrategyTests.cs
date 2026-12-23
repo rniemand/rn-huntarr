@@ -257,6 +257,48 @@ public sealed class SonarrStrategyTests : IDisposable
         Assert.Equal(9, db.SearchedEntities.Count()); // two season keys + seven episodes
     }
 
+    private static int IdOf(JsonObject e) => e["id"]!.GetValue<int>();
+
+    [Fact] // STATE-11
+    public async Task Skipped_episodes_are_not_searched()
+    {
+        var ids = _lists["wanted/missing"].Select(IdOf).ToList();
+        _h.Skip("episode", ids[0], 518);
+        await Missing();
+        await Upgrade();
+        Assert.Equal(ids.Skip(1).Order(), Assert.Single(Searches));
+    }
+
+    [Theory] // STATE-11: a SeasonSearch would take the skipped episode along, also one that has a file and so isn't listed
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Season_packs_search_a_season_with_a_skipped_episode_one_by_one(bool listed)
+    {
+        _h.Instance.MissingMode = "season_packs";
+        var season1 = _lists["wanted/missing"].Take(4).Select(IdOf).ToList();
+        var skip = listed ? season1[0] : 9999;
+        _h.Skip("episode", skip);
+        _h.Route = path => !path.StartsWith("episode?") ? Serve(path)
+            : Json(path.EndsWith("seasonNumber=1") ? $$"""[{"id":{{skip}},"seriesId":1,"seasonNumber":1}]""" : "[]");
+        var rest = season1.Where(i => i != skip).Order();
+
+        await Missing();
+        await Missing(); // all wait now
+
+        Assert.Equal([(1, 24)], Commands("SeasonSearch").Select(SeasonOf));
+        Assert.Equal(rest, Assert.Single(Commands("EpisodeSearch"))["episodeIds"]!.AsArray().Select(i => i!.GetValue<int>()).Order());
+    }
+
+    [Fact] // STATE-11
+    public async Task Season_packs_upgrade_leaves_a_skipped_episode_out()
+    {
+        _h.Instance.UpgradeMode = "season_packs";
+        _h.Skip("episode", 77);
+        _h.Route = path => path.StartsWith("episode?") ? Json("""[{"id":77,"seriesId":2,"seasonNumber":1}]""") : Serve(path);
+        await Upgrade();
+        Assert.Equal([[518]], Searches);
+    }
+
     [Fact] // STATE-09
     public async Task Season_packs_missing_skips_a_season_until_one_of_its_episodes_is_due()
     {

@@ -55,7 +55,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         var all = await hunt.Client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct);
         var now = hunt.Now;
         var episodes = all.Where(e => !hunt.Instance.MonitoredOnly || Monitored(e))
-            .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now);
+            .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now)
+            .Where(e => !hunt.IsSkipped(Key(e)));
         var seasons = hunt.Select(Seasons(episodes).Where(s => s.Episodes.Any(e => !hunt.IsRecent(Key(e)))), hunt.Instance.MissingCount, s => s.Key);
         foreach (var season in seasons)
         {
@@ -87,6 +88,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             var missing = (await hunt.Client.Get<List<Episode>>($"episode?seriesId={show.Id}", ct))
                 .Where(e => !e.HasFile && (!monitoredOnly || e.Monitored))
                 .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now)
+                .Where(e => !hunt.IsSkipped(Key(e)))
                 .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber)
                 .Select(e => e with { Series = show })
                 .ToList();
@@ -167,7 +169,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         return picked;
     }
 
-    private static async Task SearchBySeries(HuntContext hunt, HuntOperation op, List<Episode> picked, CancellationToken ct)
+    /// <summary>False when the cap is used up.</summary>
+    private static async Task<bool> SearchBySeries(HuntContext hunt, HuntOperation op, List<Episode> picked, CancellationToken ct)
     {
         foreach (var series in picked.GroupBy(e => e.SeriesId))
         {
@@ -176,14 +179,21 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             await SearchProfile.Apply(hunt, Profile(episodes[0].Series), ct);
             if (!await hunt.Search(op, command, episodes.Count, episodes.Select(Key).ToList(),
                     episodes.Select(e => new HistoryItem(Name(e), Key(e), Link(e.Series), Library(e))).ToList(), wait: true, ct))
-                return;
+                return false;
         }
+        return true;
     }
 
-    /// <summary>One SeasonSearch; records the season key and every episode, one history entry for the season.</summary>
+    /// <summary>
+    /// One SeasonSearch; records the season key and every episode, one history entry for the season. STATE-11: that would search a
+    /// skipped episode too, with a file or not, so a season with one has its other episodes, those due, searched one by one.
+    /// </summary>
     private static async Task<bool> SearchSeason(HuntContext hunt, HuntOperation op, Season season, string name, CancellationToken ct)
     {
         var first = season.Episodes[0];
+        if (hunt.HasSkips && (await hunt.Client.Get<List<Episode>>($"episode?seriesId={first.SeriesId}&seasonNumber={first.SeasonNumber}", ct))
+                .Any(e => e.SeasonNumber == first.SeasonNumber && hunt.IsSkipped(Key(e))))
+            return await SearchBySeries(hunt, op, season.Episodes.Where(e => !hunt.IsRecent(Key(e))).ToList(), ct);
         var command = new { name = "SeasonSearch", seriesId = first.SeriesId, seasonNumber = first.SeasonNumber };
         await SearchProfile.Apply(hunt, Profile(first.Series), ct);
         return await hunt.Search(op, command, season.Episodes.Count, [season.Key, .. season.Episodes.Select(Key)],

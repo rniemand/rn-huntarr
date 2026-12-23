@@ -707,6 +707,25 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("hourly_caps", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.HuntSkip", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("EntityType")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("EntityKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("entity_key");
+
+                    b.HasKey("InstanceId", "EntityType", "EntityKey");
+
+                    b.ToTable("hunt_skips", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Instance", b =>
                 {
                     b.Property<Guid>("Id")

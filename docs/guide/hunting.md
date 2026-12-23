@@ -52,7 +52,7 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 - **Search an item again after** (Settings → Search state): 168 hours by default. An item that searches keep not
   finding waits longer each time: 2, 4, then at most 8 times as long, until it is imported or a download of it fails.
   When three downloads in a row fail, the wait grows the same way, and the item is marked "Failed 3×" in the Missing and Upgrades tabs:
-  pick another release by hand, or ignore it. A season, show or artist is
+  pick another release by hand, or take it [out of hunting](#doing-it-by-hand). A season, show or artist is
   searched again as soon as one of its items is due. The Missing and Upgrades tabs on Home show when each item is next. You can also reset this memory for everything, one app or one instance.
 
 ## Scheduling
@@ -70,7 +70,11 @@ Times use the container's `TZ`. A History tab shows what ran.
 
 The [Home page](dashboard.md) has buttons to run a cycle now, pause and resume. **Pause all** at the top stops hunting for
 every app until you press **Resume all**, or a schedule resumes it. Its Missing and Upgrades tabs list
-everything the hunt will get to, where you can search for items yourself, pick a release, or ignore them.
+everything the hunt will get to, where you can search for items yourself, pick a release, or take them out of hunting:
+
+- **Don't search** (**Skip** on a phone) leaves an item alone but keeps it monitored, so the app can still pick it up by itself when a release appears.
+  It stays in the list, marked "Don't search"; the button beside it undoes it.
+- **Ignore** unmonitors it in the app, so nothing looks for it any more.
 
 ## Importing a folder
 

@@ -26,7 +26,7 @@ public sealed class LidarrStrategy : IHuntStrategy
 
         // Artist mode: the filters run per album with the artist key, so a recently searched artist drops out whole;
         // then artists are sampled (HUNT-28).
-        var eligible = hunt.Select(albums, int.MaxValue, a => ArtistKey(a.ArtistId), Monitored, a => a.ReleaseDate);
+        var eligible = hunt.Select(albums.Where(a => !hunt.IsSkipped(AlbumKey(a))), int.MaxValue, a => ArtistKey(a.ArtistId), Monitored, a => a.ReleaseDate);
         var artists = CandidateSelector.Select(eligible.GroupBy(a => a.ArtistId).ToList(), hunt.Instance.MissingCount, hunt.Random,
             g => g.Any(a => !hunt.IsRecent(AlbumKey(a)))); // STATE-09
         var first = true;
@@ -35,6 +35,12 @@ public sealed class LidarrStrategy : IHuntStrategy
             if (!first) await Task.Delay(ArtistGap, hunt.Clock, ct);
             first = false;
             var list = artist.ToList();
+            // STATE-11: an ArtistSearch would search a skipped album too, so then only the others, those due, are searched.
+            if (hunt.HasSkips && (await hunt.Client.Get<List<Album>>($"album?artistId={artist.Key}", ct)).Any(a => hunt.IsSkipped(AlbumKey(a))))
+            {
+                if (!await SearchAlbums(hunt, HuntOperation.Missing, list.Where(a => !hunt.IsRecent(AlbumKey(a))).ToList(), ct)) return;
+                continue;
+            }
             await SearchProfile.Apply(hunt, Profiles([list[0].Artist]), ct);
             var name = list[0].Artist?.ArtistName ?? $"Artist {artist.Key}";
             // STAT-01: hunted grows by the albums this search covers.
@@ -73,12 +79,12 @@ public sealed class LidarrStrategy : IHuntStrategy
 
     private static string Name(Album a) => $"{a.Artist?.ArtistName ?? $"Artist {a.ArtistId}"} - {a.Title}";
 
-    /// <summary>HUNT-LI-2/3: one AlbumSearch for the whole batch; stats and history per album (DEF-04).</summary>
-    private static async Task SearchAlbums(HuntContext hunt, HuntOperation op, List<Album> albums, CancellationToken ct)
+    /// <summary>HUNT-LI-2/3: one AlbumSearch for the whole batch; stats and history per album (DEF-04). False when the cap is used up.</summary>
+    private static async Task<bool> SearchAlbums(HuntContext hunt, HuntOperation op, List<Album> albums, CancellationToken ct)
     {
-        if (albums.Count == 0) return;
+        if (albums.Count == 0) return true;
         await SearchProfile.Apply(hunt, Profiles(albums.Select(a => a.Artist)), ct);
-        await hunt.Search(op, new { name = "AlbumSearch", albumIds = albums.Select(a => a.Id).ToArray() }, albums.Count,
+        return await hunt.Search(op, new { name = "AlbumSearch", albumIds = albums.Select(a => a.Id).ToArray() }, albums.Count,
             albums.Select(AlbumKey).ToList(),
             albums.Select(a => new HistoryItem(Name(a), AlbumKey(a), Link(a.Artist), Library(a))).ToList(),
             wait: false, ct);

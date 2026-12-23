@@ -68,6 +68,16 @@ public sealed class SonarrShowsTests : IDisposable
         Assert.Equal(total + 2, db.SearchedEntities.Count());
     }
 
+    [Fact] // STATE-11
+    public async Task A_skipped_episode_is_left_out_of_its_shows_search()
+    {
+        var skip = _episodes[1].First(e => !e!["hasFile"]!.GetValue<bool>() && e["monitored"]!.GetValue<bool>())!["id"]!.GetValue<int>();
+        _h.Skip("episode", skip);
+        await Missing();
+        Assert.Equal(12, SearchedSeries[1]);
+        Assert.DoesNotContain(skip, _h.Commands.SelectMany(c => c["episodeIds"]!.AsArray()).Select(i => i!.GetValue<int>()));
+    }
+
     [Fact]
     public async Task Stops_inspecting_once_missing_count_series_are_found()
     {

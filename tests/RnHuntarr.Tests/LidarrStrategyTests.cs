@@ -88,6 +88,22 @@ public sealed class LidarrStrategyTests : IDisposable
         Assert.Equal([1, 2], ArtistSearches.Order());
     }
 
+    [Theory] // STATE-11: an ArtistSearch would take the skipped album along, also one that isn't missing
+    [InlineData(2, new[] { 1, 3 })]
+    [InlineData(99, new[] { 1, 2, 3 })]
+    public async Task Artist_mode_searches_the_other_albums_of_an_artist_with_a_skipped_one(int skip, int[] searched)
+    {
+        _h.Skip("album", skip);
+        var serve = _h.Route;
+        _h.Route = path => path == "album?artistId=1" ? Json($$"""[{"id":{{skip}},"artistId":1}]""") : path == "album?artistId=2" ? Json("[]") : serve(path);
+
+        await Missing();
+        await Missing(); // all wait now
+
+        Assert.Equal(searched, AlbumSearch);
+        Assert.Equal(2, Assert.Single(_h.Commands, c => c["name"]!.GetValue<string>() == "ArtistSearch")["artistId"]!.GetValue<int>());
+    }
+
     [Fact] // STATE-09
     public async Task Artist_mode_skips_an_artist_until_one_of_its_albums_is_due()
     {

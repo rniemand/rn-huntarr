@@ -20,6 +20,14 @@ public sealed class SearchedEntity
     public DateTime? FailedAt { get; set; }
 }
 
+/// <summary>STATE-11: an episode, movie or album the hunts leave alone; keyed as <see cref="SearchedEntity"/>, but kept until undone.</summary>
+public sealed class HuntSkip
+{
+    public Guid InstanceId { get; set; }
+    public string EntityType { get; set; } = "";
+    public string EntityKey { get; set; } = "";
+}
+
 /// <summary>CAP-01: search commands and items sent per instance per clock hour.</summary>
 public sealed class HourlyCap
 {

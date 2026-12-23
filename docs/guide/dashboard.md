@@ -21,7 +21,7 @@ For **Sonarr, Radarr and Lidarr**:
 |---|---|
 | Queue | The app's downloads, why an import is stuck, and a way to fix or delete them. Deleting can also block a bad release and have the app find another. |
 | History | What was searched, and [what came of it](hunting.md#history). |
-| Missing, Upgrades | Everything the hunt will get to. Search, pick a release or ignore; tick several to do them together. Both show how often each was searched, and when it is next ("Off" if that hunt is set to 0 a cycle). |
+| Missing, Upgrades | Everything the hunt will get to. Search, pick a release, [don't search or ignore](hunting.md#doing-it-by-hand); tick several to do them together. Both show how often each was searched, and when it is next ("Off" if that hunt is set to 0 a cycle). |
 | Discover | [Suggestions](library.md#discover-and-add) based on your library. |
 | Search | [Find and add](library.md#discover-and-add) something new. |
 | Logs | The app's own log, live. |

@@ -61,6 +61,7 @@ export { default as skipAlbum } from 'bootstrap-icons/icons/vinyl.svg?url'; // S
 export { default as keep } from 'bootstrap-icons/icons/shield-check.svg?url'; // CLEAN-05
 export { default as cleanup } from 'bootstrap-icons/icons/recycle.svg?url'; // CLEAN-01
 export { default as ignore } from 'bootstrap-icons/icons/eye-slash.svg?url';
+export { default as skipHunt } from 'bootstrap-icons/icons/slash-circle.svg?url'; // STATE-11
 export { default as first } from 'bootstrap-icons/icons/chevron-double-left.svg?url';
 export { default as previous } from 'bootstrap-icons/icons/chevron-left.svg?url';
 export { default as next } from 'bootstrap-icons/icons/chevron-right.svg?url';

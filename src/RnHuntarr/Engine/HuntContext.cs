@@ -45,9 +45,10 @@ public interface IHuntStrategy
 /// <paramref name="NextSearch"/> (MISS-05): when the hunt may search it next; in the past, or null for never searched: now.
 /// <paramref name="Group"/>: the season, show or artist key the list's hunt searches it with, when it does.
 /// <paramref name="HuntOff"/>: the list's hunt searches 0 items a cycle, so none of them is ever next.
+/// <paramref name="Skipped"/> (STATE-11): the hunts leave it alone.
 /// <paramref name="Failing"/> (STATE-10): how many of its downloads failed in a row, once that is enough to list it as failing.</summary>
 public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false, string? Library = null,
-    string? Quality = null, int? Searches = null, string? Tracks = null, DateTime? NextSearch = null, bool HuntOff = false, int? Failing = null, [property: JsonIgnore] string? Group = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
+    string? Quality = null, int? Searches = null, string? Tracks = null, DateTime? NextSearch = null, bool HuntOff = false, int? Failing = null, bool Skipped = false, [property: JsonIgnore] string? Group = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
 
 public static class MissingList
 {
@@ -76,6 +77,7 @@ public sealed class HuntContext(
     Notify.NotifyRules? notify = null)
 {
     private HashSet<string>? _recent;
+    private HashSet<string>? _skipped;
     private bool _capStopLogged;
 
     public Instance Instance => instance;
@@ -122,8 +124,17 @@ public sealed class HuntContext(
         return _recent.Contains(key);
     }
 
+    private HashSet<string> Skips => _skipped ??= db.HuntSkips.Where(s => s.InstanceId == instance.Id)
+        .Select(s => s.EntityType + ":" + s.EntityKey).ToHashSet();
+
+    /// <summary>STATE-11: a search that covers a whole season or artist can only take in a skipped item when there is one.</summary>
+    public bool HasSkips => Skips.Count > 0;
+
+    /// <summary>STATE-11: the user doesn't want this item searched.</summary>
+    public bool IsSkipped(string key) => Skips.Contains(key);
+
     /// <summary>
-    /// HUNT-20/21/22/28: drops unmonitored (when monitored_only), future or undated (when skip_future, or
+    /// HUNT-20/21/22/28, STATE-11: drops skipped, unmonitored (when monitored_only), future or undated (when skip_future, or
     /// <paramref name="skipFuture"/> overrides it) and recently searched candidates, then samples <paramref name="count"/>.
     /// </summary>
     public List<T> Select<T>(IEnumerable<T> candidates, int count, Func<T, string> key,
@@ -134,7 +145,7 @@ public sealed class HuntContext(
         return CandidateSelector.Select(candidates, count, random, c =>
             (!instance.MonitoredOnly || monitored is null || monitored(c))
             && (!dropFuture || released!(c) is { } date && date <= now)
-            && !IsRecent(key(c)));
+            && !IsSkipped(key(c)) && !IsRecent(key(c)));
     }
 
     /// <summary>

@@ -52,6 +52,15 @@ public sealed class RadarrStrategyTests : IDisposable
 
     // --- missing (HUNT-RA-1) ---------------------------------------------------------------------------------------
 
+    [Fact] // STATE-11
+    public async Task Skipped_movies_are_not_searched()
+    {
+        _h.Skip("movie", 1, 2);
+        await Missing();
+        await Upgrade();
+        Assert.Equal([3], SearchedIds);
+    }
+
     [Fact]
     public async Task Missing_uses_wanted_missing_and_records_each_movie()
     {

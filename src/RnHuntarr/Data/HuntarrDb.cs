@@ -18,6 +18,7 @@ public class HuntarrDb : DbContext
     public DbSet<AppDefaults> AppDefaults => Set<AppDefaults>();
     public DbSet<Instance> Instances => Set<Instance>();
     public DbSet<SearchedEntity> SearchedEntities => Set<SearchedEntity>();
+    public DbSet<HuntSkip> HuntSkips => Set<HuntSkip>();
     public DbSet<HourlyCap> HourlyCaps => Set<HourlyCap>();
     public DbSet<HistoryEntry> History => Set<HistoryEntry>();
     public DbSet<InstanceStats> Stats => Set<InstanceStats>();
@@ -53,6 +54,7 @@ public class HuntarrDb : DbContext
         b.Entity<AppDefaults>().ToTable("app_defaults").HasKey(d => d.App);
         b.Entity<Instance>().ToTable("instances");
         b.Entity<SearchedEntity>().ToTable("searched_entities").HasKey(s => new { s.InstanceId, s.EntityType, s.EntityKey });
+        b.Entity<HuntSkip>().ToTable("hunt_skips").HasKey(s => new { s.InstanceId, s.EntityType, s.EntityKey });
         b.Entity<HourlyCap>().ToTable("hourly_caps").HasKey(c => new { c.InstanceId, c.HourStart });
         b.Entity<HistoryEntry>().ToTable("history");
         b.Entity<HistoryEntry>().HasIndex(h => h.Timestamp); // HIST-02 ordering, HIST-05 prune

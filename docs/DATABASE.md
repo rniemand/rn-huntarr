@@ -111,6 +111,8 @@ Applied only in `MariaDbHuntarrDb.OnModelCreating`:
 | `app_defaults` | `app` | 16 | PK (ArrApp as text) |
 | `searched_entities` | `entity_type` | 32 | PK part |
 | `searched_entities` | `entity_key` | 255 | PK part |
+| `hunt_skips` | `entity_type` | 32 | PK part |
+| `hunt_skips` | `entity_key` | 255 | PK part |
 | `arr_cache` | `key` | 255 | PK part |
 | `health_hidden` | `key` | 255 | PK part |
 | `prowlarr_grabs` | `title` | 700 | index |

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { get, post, message } from '../lib/api';
+  import { api, get, post, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
@@ -25,7 +25,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; failing?: number | null; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
+    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; failing?: number | null; skipped?: boolean; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -54,15 +54,17 @@
     .catch((e) => (error = message(e)));
 
   // STATE-10: failing is how many of the item's downloads failed in a row, null until that is a few
-  const failing = $derived((items ?? []).filter((i) => i.failing).length);
-  let onlyFailing = $state(false);
-  const filtering = $derived(onlyFailing && failing > 0);
+  const isFailing = (i: Item) => !!i.failing && !i.skipped;
+  const failing = $derived((items ?? []).filter(isFailing).length);
+  const skipped = $derived((items ?? []).filter((i) => i.skipped).length); // STATE-11
+  let only = $state<'failing' | 'skipped' | null>(null);
+  const filtering = $derived(only === 'failing' ? failing > 0 : only === 'skipped' && skipped > 0);
 
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    const list = (items ?? []).filter((i) => (!filtering || i.failing) && (!q || i.name.toLowerCase().includes(q)));
+    const list = (items ?? []).filter((i) => (!filtering || (only === 'failing' ? isFailing(i) : i.skipped)) && (!q || i.name.toLowerCase().includes(q)));
     const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase()
-      : sort === 'searches' ? (i.searches ?? 0) : sort === 'next' ? (i.not_released ? '9' : waits(i) ? i.next_search! : '') : (i.date ?? ''));
+      : sort === 'searches' ? (i.searches ?? 0) : sort === 'next' ? (i.skipped || i.not_released ? '9' : waits(i) ? i.next_search! : '') : (i.date ?? ''));
     list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (desc ? -1 : 1));
     return list;
   });
@@ -129,6 +131,30 @@
     }
   }
 
+  // STATE-11: the hunts leave these alone (or not any more); they stay listed and monitored.
+  async function setSkipped(rows: Item[], skip: boolean) {
+    busy = true;
+    try {
+      for (const item of rows) {
+        working[item.id] = 'Saving…';
+        try {
+          await api(skip ? 'PUT' : 'DELETE', `/api/instances/${id}/hunt-skips/${item.id}`);
+          item.skipped = skip;
+        } finally {
+          delete working[item.id];
+        }
+      }
+      const what = rows.length === 1 ? rows[0].name : plural(rows.length);
+      toast(skip ? `Hunts won't search for ${what}.` : `Hunts may search for ${what} again.`);
+      if (!skipped) only = null;
+      if (!skip) get<Item[]>(path).then((list) => (items = list), () => {}); // for when each is next
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      busy = false;
+    }
+  }
+
   // MISS-04: tick rows (shift-click ticks a range) to search or ignore them together. Searches run one after another.
   let picked = $state(new Set<number>());
   let lastPick: number | null = null;
@@ -164,7 +190,13 @@
   {#if failing}
     <p class="small warning">
       {failing === 1 ? '1 item keeps' : `${failing.toLocaleString()} items keep`} failing to download, so the hunt tries {failing === 1 ? 'it' : 'them'} less often. Pick another release by hand, or ignore {failing === 1 ? 'it' : 'them'}.
-      <button type="button" class="link" aria-pressed={filtering} onclick={() => { onlyFailing = !filtering; page = 1; }}>{filtering ? 'Show all' : 'Show only failing'}</button>
+      <button type="button" class="link" aria-pressed={filtering && only === 'failing'} onclick={() => { only = only === 'failing' ? null : 'failing'; page = 1; }}>{only === 'failing' ? 'Show all' : 'Show only failing'}</button>
+    </p>
+  {/if}
+  {#if skipped}
+    <p class="small muted">
+      {plural(skipped)} the hunt doesn't search, as you asked.
+      <button type="button" class="link" aria-pressed={filtering && only === 'skipped'} onclick={() => { only = only === 'skipped' ? null : 'skipped'; page = 1; }}>{only === 'skipped' ? 'Show all' : 'Show only these'}</button>
     </p>
   {/if}
   {#if pickedItems.length || batch.progress}
@@ -176,6 +208,12 @@
       {:else}
         <strong class="small">{pickedItems.length} selected</strong>
         <IconButton plain icon={icons.search} text="Search" label={`Search for the selected ${words.what}s, one after another`} disabled={busy} onclick={searchPicked} />
+        {#if pickedItems.every((i) => i.skipped)}
+          <IconButton plain icon={icons.reset} text="Unskip" label="Let the hunts search for the selected items again" disabled={busy} onclick={() => setSkipped(pickedItems, false)} />
+        {:else}
+          <IconButton plain icon={icons.skipHunt} text="Skip" label={`Don't search for the selected items: the hunts leave them alone, and they stay monitored in ${appTitles[app]}`} disabled={busy}
+            onclick={() => setSkipped(pickedItems.filter((i) => !i.skipped), true)} />
+        {/if}
         <IconButton plain icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore} the selected ${words.what}s: unmonitor them in ${appTitles[app]}`} disabled={busy}
           onclick={() => { ignoreError = ''; ignoring = pickedItems; }} />
         <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
@@ -210,13 +248,14 @@
                   <a href={item.link} target="_blank" rel="noopener noreferrer" title={`Open in ${instance.name}`}>{item.name}</a>
                 {:else}{item.name}{/if}
                 {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
-                {#if item.failing}<span class="badge warn nr" title={`The last ${item.failing} searches that found a release ended in a failed download`}>Failed {item.failing}×</span>{/if}
+                {#if item.skipped}<span class="badge muted nr" title="You asked the hunts not to search for this">Don't search</span>{/if}
+                {#if isFailing(item)}<span class="badge warn nr" title={`The last ${item.failing} searches that found a release ended in a failed download`}>Failed {item.failing}×</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
               {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
               {#if showSearches}<td class="muted num" data-label="Searches" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>
-                <td class="muted" data-label="Next" title={item.hunt_off ? `${list === 'upgrades' ? 'Upgrades' : 'Missing'} per cycle is 0, so the hunt doesn't search these` : waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{item.not_released ? '—' : item.hunt_off ? 'Off' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
+                <td class="muted" data-label="Next" title={item.skipped ? 'You asked the hunts not to search for this' : item.hunt_off ? `${list === 'upgrades' ? 'Upgrades' : 'Missing'} per cycle is 0, so the hunt doesn't search these` : waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{item.skipped ? 'Never' : item.not_released ? '—' : item.hunt_off ? 'Off' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
               <td class="row-action">
                 {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
                 {#if item.library}
@@ -226,6 +265,12 @@
                   busy={working[item.id] === 'Searching…'} disabled={item.id in working} onclick={() => searchNow(item)} />
                 <IconButton icon={icons.releases} text="Pick" label="Manual search: pick the release" disabled={item.id in working}
                   onclick={() => (picking = { url: `/api/instances/${id}/${kind[app]}/${item.id}/releases`, title: item.name, what: item.name })} />
+                {#if item.skipped}
+                  <IconButton icon={icons.reset} text="Unskip" label="Let the hunts search for this again" busy={working[item.id] === 'Saving…'} disabled={busy || item.id in working} onclick={() => setSkipped([item], false)} />
+                {:else}
+                  <IconButton icon={icons.skipHunt} text="Skip" label={`Don't search this: the hunts leave it alone, and it stays monitored in ${appTitles[app]}`}
+                    busy={working[item.id] === 'Saving…'} disabled={busy || item.id in working} onclick={() => setSkipped([item], true)} />
+                {/if}
                 <IconButton icon={icons.ignore} tone="danger" text="Ignore" label={`${words.ignore}: unmonitor in ${appTitles[app]}`}
                   disabled={busy || item.id in working} onclick={() => { ignoreError = ''; ignoring = [item]; }} />
               </td>
@@ -275,6 +320,7 @@
     .upg th, .upg td { border: none; }
     .upg .name { flex: 1 1 75%; } /* the other columns go under it */
     .upg td[data-label]::before { content: attr(data-label) ' '; }
+    .upg .name, .upg .row-action { min-width: 0; white-space: normal; }
     .upg .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }
   .item-name { word-break: break-word; }

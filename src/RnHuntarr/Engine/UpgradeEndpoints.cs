@@ -13,6 +13,28 @@ public static class UpgradeEndpoints
         // tens of thousands of cutoff-unmet items make it slow.
         MapList(app, "upgrades", (s, c, i, now, ct) => s.Upgrades(c, i, now, ct), "upgraded (UPG-02)");
         MapList(app, "missing", (s, c, i, now, ct) => s.Missing(c, i, now, ct), "searched as missing (MISS-02)");
+
+        // STATE-11: "Don't search this" and its undo; both lists share it, and the *arr isn't told.
+        app.MapPut("/api/instances/{id:guid}/hunt-skips/{itemId:int}", (Guid id, int itemId, HuntarrDb db, ILoggerFactory logs) =>
+            Skip(id, itemId, true, db, logs));
+        app.MapDelete("/api/instances/{id:guid}/hunt-skips/{itemId:int}", (Guid id, int itemId, HuntarrDb db, ILoggerFactory logs) =>
+            Skip(id, itemId, false, db, logs));
+    }
+
+    private static IResult Skip(Guid id, int itemId, bool skip, HuntarrDb db, ILoggerFactory logs)
+    {
+        if (db.Instances.AsNoTracking().SingleOrDefault(i => i.Id == id && i.DeletedAt == null) is not { } instance || ItemType(instance.App) is not { } type)
+            return Results.NotFound();
+        var key = itemId.ToString();
+        var row = db.HuntSkips.Find(id, type, key);
+        if (skip == (row is not null)) return Results.NoContent();
+        if (row is null) db.HuntSkips.Add(new() { InstanceId = id, EntityType = type, EntityKey = key });
+        else db.HuntSkips.Remove(row);
+        db.SaveChanges();
+        var log = logs.CreateLogger("RnHuntarr.Upgrades");
+        using (log.BeginAppScope(instance.App.ToString().ToLowerInvariant(), instance.Name))
+            log.LogInformation(skip ? "Hunts no longer search {Type} {Id}" : "Hunts may search {Type} {Id} again", type, itemId);
+        return Results.NoContent();
     }
 
     private static void MapList(IEndpointRouteBuilder app, string list,
@@ -29,10 +51,12 @@ public static class UpgradeEndpoints
                 Dictionary<int, DateTime>? next = null;
                 if (ItemType(i.App) is { } type)
                 {
+                    var skipped = (await db.HuntSkips.Where(s => s.InstanceId == i.Id && s.EntityType == type).Select(s => s.EntityKey).ToListAsync(ct)).ToHashSet();
+                    items = items.Select(u => u with { Skipped = skipped.Contains(u.Id.ToString()) }).ToList(); // STATE-11
                     var rows = await db.SearchedEntities.AsNoTracking().Where(s => s.InstanceId == i.Id).ToListAsync(ct);
                     counts = rows.Where(s => s.EntityType == type).ToDictionary(s => s.EntityKey, s => s.SearchCount);
                     failing = rows.Where(s => s.EntityType == type && s.FailedCount >= SearchWait.Failing).ToDictionary(s => s.EntityKey, s => s.FailedCount);
-                    next = SearchWait.Next(rows, items, type, (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours);
+                    next = SearchWait.Next(rows, items.Where(u => !u.Skipped), type, (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours);
                 }
                 return Results.Ok(items
                     .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link, Searches = counts?.GetValueOrDefault(u.Id.ToString()),

@@ -61,6 +61,14 @@ public sealed class HuntHarness : IDisposable
 
     public HuntContext Hunt(Random? random = null) => new(Db(), Instance, General, Client(), Clock, random ?? new Random(1), Log);
 
+    /// <summary>STATE-11: "Don't search this" on an item.</summary>
+    public void Skip(string type, params int[] ids)
+    {
+        var db = Db();
+        db.HuntSkips.AddRange(ids.Select(i => new HuntSkip { InstanceId = Instance.Id, EntityType = type, EntityKey = i.ToString() }));
+        db.SaveChanges();
+    }
+
     /// <summary>Bodies of the commands POSTed so far.</summary>
     public List<JsonObject> Commands =>
         Arr.Requests.Where(r => r.Method == HttpMethod.Post && r.Url.EndsWith("/command")).Select(r => JsonNode.Parse(r.Body!)!.AsObject()).ToList();

@@ -133,6 +133,26 @@ public sealed class MissingTests : IAsyncLifetime
         Assert.Equal(new() { [1] = at.AddHours(48), [2] = at.AddHours(48) }, next);
     }
 
+    [Fact] // STATE-11
+    public async Task An_item_can_be_skipped_and_searched_again()
+    {
+        var id = await Create("sonarr", "http://sonarr:8989");
+        async Task<List<bool>> Skipped() => (await List(id)).Select(i => i!["skipped"]!.GetValue<bool>()).ToList();
+        async Task<HttpStatusCode> Send(HttpMethod method, string instance)
+        {
+            using var res = await _http.SendAsync(new HttpRequestMessage(method, $"/api/instances/{instance}/hunt-skips/21"));
+            return res.StatusCode;
+        }
+
+        foreach (var (method, skipped) in new[] { (HttpMethod.Put, true), (HttpMethod.Put, true), (HttpMethod.Delete, false), (HttpMethod.Delete, false) })
+        {
+            Assert.Equal(HttpStatusCode.NoContent, await Send(method, id));
+            Assert.Equal([skipped, false], await Skipped());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, await Send(HttpMethod.Put, Guid.NewGuid().ToString()));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Method != HttpMethod.Get); // it stays monitored
+    }
+
     [Theory]
     [InlineData("radarr", "http://radarr:7878", new[] { 2, 3 })]
     [InlineData("lidarr", "http://lidarr:8686", new[] { 1, 2, 3, 4, 5, 6, 7, 8 })]
