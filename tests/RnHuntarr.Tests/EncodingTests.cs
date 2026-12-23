@@ -54,6 +54,7 @@ public sealed class EncodingTests : IAsyncLifetime
     private readonly string _backup = Directory.CreateTempSubdirectory("rnh-backup-").FullName;
     private readonly TestApp _app;
     private readonly HttpClient _http;
+    private const string Band = """{"id": 2, "artistName": "Band", "monitored": true, "statistics": {"trackFileCount": 6}}""";
     private string _trackFiles = "[]"; // what Lidarr's trackfile?albumId=20 answers
 
     public EncodingTests()
@@ -67,7 +68,8 @@ public sealed class EncodingTests : IAsyncLifetime
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
             "trackfile?albumId=20" or "trackfile?artistId=2" => Json(_trackFiles),
-            "artist" => Json("""[{"id": 2, "artistName": "Band", "monitored": true, "statistics": {"trackFileCount": 6}}]"""),
+            "artist" => Json($"[{Band}]"),
+            "artist/2" => Json(Band), // asked when the history says the artist changed; a 404 would mean it was deleted
             _ when path.StartsWith("trackfile/", StringComparison.Ordinal) =>
                 Json(JsonNode.Parse(_trackFiles)!.AsArray().First(f => $"trackfile/{f!["id"]}" == path)!.ToJsonString()),
             "track?albumId=20" => Json(JsonSerializer.Serialize(Enumerable.Range(1, 6).Select(i =>
