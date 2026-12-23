@@ -12,7 +12,7 @@ public sealed partial class LrcLib(IHttpClientFactory factory, TimeProvider cloc
 {
     public const string Api = "https://lrclib.net/api/";
     /// <summary>LRCLIB requires an app's name, version and project page.</summary>
-    private static readonly string UserAgent = $"rn-huntarr/{SystemEndpoints.Version.Split('+')[0]} (https://github.com/rniemand/rn-huntarr)";
+    internal static readonly string UserAgent = $"rn-huntarr/{SystemEndpoints.Version.Split('+')[0]} (https://github.com/rniemand/rn-huntarr)";
 
     /// <summary>LRCLIB asks for one request at a time; holding this also keeps two lookups from storing the same track.</summary>
     public SemaphoreSlim Turn { get; } = new(1, 1);

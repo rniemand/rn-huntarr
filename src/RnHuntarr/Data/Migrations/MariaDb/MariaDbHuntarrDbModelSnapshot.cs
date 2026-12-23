@@ -344,6 +344,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("auth_mode");
 
+                    b.Property<bool>("CheckForUpdates")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("check_for_updates");
+
                     b.Property<int>("CommandWaitAttempts")
                         .HasColumnType("int")
                         .HasColumnName("command_wait_attempts");

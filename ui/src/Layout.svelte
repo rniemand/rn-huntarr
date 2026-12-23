@@ -46,6 +46,11 @@
     .then((info) => (version = info.version.split('+')[0]))
     .catch(() => {});
 
+  // UPD-01: the server asks Docker Hub at most once a day
+  let newer = $state<string | null>(null);
+  const updatePoll = poller(async () => (newer = (await get<{ version: string | null }>('/api/system/new-version')).version), 3600_000);
+  $effect(() => (admin ? updatePoll.start() : undefined));
+
   const apps = [
     ['/apps/sonarr', 'Sonarr', tv],
     ['/apps/radarr', 'Radarr', film],
@@ -239,6 +244,10 @@
     {/each}
     <div class="footer">
       {#if admin}<LoadWidget />{/if}<!-- SYS-01 -->
+      {#if newer}<!-- UPD-01 -->
+        <div class="project-links"><a class="update" href="https://github.com/rniemand/rn-huntarr/blob/main/docs/guide/installation.md#updating-and-backups" target="_blank" rel="noopener noreferrer"
+          title={`You have v${version}. Opens how to update`}><span class="icon" aria-hidden="true" style:mask-image={`url("${download}")`}></span>v{newer} is out</a></div>
+      {/if}
       <!-- UI-10: project links, opened in a new tab. -->
       <div class="project-links">
         {#if admin}

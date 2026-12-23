@@ -30,6 +30,8 @@ public static class SystemEndpoints
                 database.Engine); // DB-12
         });
 
+        app.MapGet("/api/system/new-version", (NewVersion check, RnHuntarr.Data.HuntarrDb db, CancellationToken ct) => check.Get(db, ct)); // UPD-01
+
         app.MapGet("/api/system/backup", Backup.Download); // OPS-08
         app.MapPost("/api/system/restore", (HttpContext ctx, RnHuntarr.Data.DatabaseConfig database, AppPaths paths, TimeProvider clock, IHostApplicationLifetime lifetime,
                 ILoggerFactory logs) => Backup.Restore(null, ctx, database, paths, clock, lifetime, logs)) // OPS-10: the zip is the body; a database can be over Kestrel's 30 MB

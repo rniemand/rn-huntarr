@@ -34,6 +34,8 @@ public sealed class GeneralSettings : IValidatableObject
     public bool HealthNotices { get; set; }
     /// <summary>DISK-02: warn when a root folder's disk has less than this many GB free; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DiskSpaceLowGb { get; set; } = 50;
+    /// <summary>UPD-01: ask Docker Hub once a day whether a newer RnHuntarr is out.</summary>
+    public bool CheckForUpdates { get; set; } = true;
     /// <summary>NOTIFY-06: RnHuntarr's own address as the user reaches it, for links in notifications; empty: no links.</summary>
     [StringLength(500, ErrorMessage = "At most {1} characters.")]
     public string PublicUrl { get; set => field = Instance.NormalizeUrl(value); } = "";

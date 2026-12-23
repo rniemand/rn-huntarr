@@ -13,6 +13,7 @@ export interface General {
   debug_mode: boolean;
   health_notices: boolean;
   disk_space_low_gb: number;
+  check_for_updates: boolean;
   public_url: string;
   notify_offline_minutes: number;
   weekly_summary_day: number;
@@ -55,6 +56,8 @@ export const system: Field<Key>[] = [
     help: 'Also list the apps\' notices (such as "a new version is available") with their errors and warnings on Home.' },
   { key: 'disk_space_low_gb', label: 'Low disk space (GB)', type: 'int', min: 0, max: 100000,
     help: 'Warn when the disk of a Sonarr, Radarr or Lidarr root folder has less than this free. 0 turns the warning off.' },
+  { key: 'check_for_updates', label: 'Check for new versions', type: 'bool',
+    help: 'Ask Docker Hub once a day whether a newer RnHuntarr is out, and say so in the side panel. It sends only RnHuntarr\'s name and version.' },
 ];
 export const stateful: Field<Key>[] = [
   { key: 'research_after_hours', label: 'Search an item again after (hours)', type: 'int', min: 1, max: 8760,

@@ -327,6 +327,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("auth_mode");
 
+                    b.Property<bool>("CheckForUpdates")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("check_for_updates");
+
                     b.Property<int>("CommandWaitAttempts")
                         .HasColumnType("INTEGER")
                         .HasColumnName("command_wait_attempts");

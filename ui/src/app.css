@@ -235,6 +235,7 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar .project-links a { grid-column: 1; }
 .sidebar .project-links a { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0 0.3rem 0.6rem; white-space: nowrap; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .project-links a:hover { color: var(--text); } }
+.sidebar .project-links a.update { color: var(--accent); } /* UPD-01 */
 .sidebar .theme { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; font-weight: 400; min-height: 0; padding: 0.3rem 0.6rem; background: none; border: none; color: var(--muted); font-size: 0.85rem; text-align: left; }
 @media not ((hover: none) and (pointer: coarse)) { .sidebar .theme:hover { color: var(--text); background: var(--panel-2); } }
 .sidebar .user { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
