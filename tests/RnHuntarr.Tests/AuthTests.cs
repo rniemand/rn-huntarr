@@ -156,14 +156,14 @@ public sealed class AuthTests : IAsyncLifetime
     {
         var jar = new CookieContainer();
         string dir;
-        await using (var first = new TestApp { KeepConfigDir = true })
+        await using (var first = new TestApp { KeepConfigDir = true, MakesOwnKey = true })
         {
             dir = first.ConfigDir;
             Assert.Equal(HttpStatusCode.OK, (await first.Api(jar: jar).GetAsync("/api/status")).StatusCode);
         }
         Assert.NotEmpty(Directory.GetFiles(Path.Combine(dir, "data-protection"), "key-*.xml")); // SEC-01: generated and kept
 
-        await using var second = new TestApp(configDir: dir); // same CONFIG_DIR, a new process' worth of services
+        await using var second = new TestApp(configDir: dir) { MakesOwnKey = true }; // same CONFIG_DIR, a new process' worth of services
         Assert.Equal(HttpStatusCode.OK, (await second.Api(signIn: false, jar: jar).GetAsync("/api/status")).StatusCode); // SEC-03
     }
 

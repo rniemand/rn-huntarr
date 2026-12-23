@@ -51,13 +51,16 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
 
    A test fails if either is missing. To run the tests on MariaDB too (needs Docker), set `RNH_MARIADB=1` and
    `RNH_TEST_DB=mariadb`.
-6. **Check it all passes** before you open the pull request:
+6. **Check it all passes** before you open the pull request. `./scripts/check.ps1` (PowerShell) runs all of this, side by
+   side where it can:
 
    ```sh
+   cd ui && npm run build && npm test && cd ..  # the build runs svelte-check, which must be clean too
    dotnet build          # must have no warnings
    dotnet test
-   cd ui && npm run build  # runs svelte-check, which must be clean too
    ```
+
+   While you work, run only what you're changing: `dotnet test --filter "FullyQualifiedName~MediaTests"`.
 
 7. **Check UI changes in a browser**, on a desktop width and a phone width. UI styles live in `ui/src/app.css`;
    reuse the shared controls and components (`Tabs`, `Modal`, `IconButton`, …) rather than styling a page on

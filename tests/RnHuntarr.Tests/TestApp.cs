@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -30,6 +31,8 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
 
     /// <summary>Leave CONFIG_DIR on disposal, so a second TestApp can start on it (a restart).</summary>
     public bool KeepConfigDir { get; set; }
+    /// <summary>The app makes its own data-protection key, as in production, instead of getting the run's shared one.</summary>
+    public bool MakesOwnKey { get; init; }
     public FakeArr Arr { get; } = new(clock);
 
     /// <summary>
@@ -57,6 +60,19 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         return path;
     });
 
+    /// <summary>One data-protection key for the whole run: each app would otherwise make its own as it starts.</summary>
+    private static readonly Lazy<(string Name, byte[] Xml)> Key = new(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("rnh-key-");
+        var services = new ServiceCollection();
+        services.AddDataProtection().PersistKeysToFileSystem(dir);
+        using (var provider = services.BuildServiceProvider()) provider.GetRequiredService<IDataProtectionProvider>().CreateProtector("tests").Protect([1]);
+        var file = dir.GetFiles().Single();
+        var key = (file.Name, File.ReadAllBytes(file.FullName));
+        dir.Delete(recursive: true);
+        return key;
+    });
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
@@ -66,6 +82,8 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
             Directory.CreateDirectory(ConfigDir);
             File.Copy(MigratedSqlite.Value, file); // startup then has no migration to apply
         }
+        var keys = Directory.CreateDirectory(Path.Combine(ConfigDir, "data-protection"));
+        if (!MakesOwnKey && keys.GetFiles().Length == 0) File.WriteAllBytes(Path.Combine(keys.FullName, Key.Value.Name), Key.Value.Xml);
         builder.UseSetting("HEALTH_BACKGROUND", "false"); // the health loop's calls would land among each test's own requests
         builder.UseSetting("SABNZBD_SPEED_BACKGROUND", "false"); // likewise
         builder.UseSetting("SONGS_BACKGROUND", "false"); // likewise
@@ -82,7 +100,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
             if (settings?.GetValueOrDefault("webroot") is { } webRoot)
                 (ctx.HostingEnvironment.WebRootPath, ctx.HostingEnvironment.WebRootFileProvider) = (webRoot, new PhysicalFileProvider(webRoot));
             s.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(Clients));
-            if (clock is not null) s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock ?? (TimeProvider)new ShortSecond()));
             // on real time, a new instance's loop starts as late as it may: its calls would land among the test's own requests
             if ((jitterMs ?? (clock is null ? () => 30_000 : null)) is { } jitter) s.Replace(ServiceDescriptor.Singleton<Random>(new TestRandom(jitter)));
             configureServices?.Invoke(s);
@@ -113,6 +131,16 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         catch (IOException) { } // a file still open after a failed stop: a temp folder is left behind
         if (!KeepConfigDir && UsesMariaDb) await MariaDb.Drop(Database);
     }
+}
+
+/// <summary>
+/// Real time, except that a wait of exactly one second takes 10 ms: that is how long the app waits before asking an *arr whether
+/// its command has finished, which every test that starts a search would otherwise sit through. Repeating timers keep their pace.
+/// </summary>
+public sealed class ShortSecond : TimeProvider
+{
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        base.CreateTimer(callback, state, dueTime == TimeSpan.FromSeconds(1) && period == Timeout.InfiniteTimeSpan ? TimeSpan.FromMilliseconds(10) : dueTime, period);
 }
 
 /// <summary>A Random whose <c>Next(min, max)</c> comes from a function (which may throw), clamped to the range.</summary>

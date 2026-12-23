@@ -72,7 +72,8 @@ public sealed class DatabaseConfig
             WaitForServer(m, TimeSpan.FromSeconds(60), log);
             EnsureDatabase(m);
         }
-        db.Database.Migrate();
+        // Migrate() takes a lock in the database and compares the whole model even when there is nothing to do; the tests do the comparing.
+        if (db.Database.GetPendingMigrations().Any()) db.Database.Migrate();
         log.LogInformation("Using {Database}", Describe());
         if (!IsMariaDb || !File.Exists(SqlitePath)) return;
         if (SqliteImport.IsEmpty(db)) SqliteImport.Copy(SqlitePath, db, log);

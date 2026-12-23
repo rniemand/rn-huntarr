@@ -43,13 +43,15 @@ public sealed class NotifyRulesTests : IAsyncLifetime
 
     private List<JsonNode> Sent() => [.. _app.Arr.Requests.Where(r => r.Url == Hook).Select(r => JsonNode.Parse(r.Body!)!)];
 
+    private static readonly TimeSpan Step = TimeSpan.FromMinutes(1);
+
     /// <summary>Lets queued work start its timers, then moves the fake clock.</summary>
     private async Task Pass(TimeSpan time)
     {
-        for (var step = TimeSpan.Zero; step < time; step += TimeSpan.FromSeconds(10))
+        for (var left = time; left > TimeSpan.Zero; left -= Step)
         {
             await Task.Delay(20);
-            _clock.Advance(TimeSpan.FromSeconds(10));
+            _clock.Advance(left < Step ? left : Step);
         }
         await Task.Delay(100);
     }
