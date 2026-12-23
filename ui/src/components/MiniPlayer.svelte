@@ -37,6 +37,11 @@
   // PLAY-16: the volume and Add to playlist open small panels over the player, so they take no room until wanted.
   let pop = $state<'volume' | 'playlist' | 'more' | null>(null);
   let note = $state<{ ok: boolean; text: string } | null>(null);
+  $effect(() => {
+    if (!note?.ok) return; // a failure stays until the next action
+    const timer = setTimeout(() => (note = null), 5000);
+    return () => clearTimeout(timer);
+  });
   function toggle(which: 'volume' | 'playlist' | 'more') {
     pop = pop === which ? null : which;
     note = null;
