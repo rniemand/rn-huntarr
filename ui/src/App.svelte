@@ -44,9 +44,7 @@
     SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
     SonarrShow: () => import('./pages/library/SonarrShow.svelte'),
     SonarrSeason: () => import('./pages/library/SonarrSeason.svelte'),
-    SonarrCalendar: () => import('./pages/library/SonarrCalendar.svelte'),
-    RadarrCalendar: () => import('./pages/library/RadarrCalendar.svelte'),
-    LidarrCalendar: () => import('./pages/library/LidarrCalendar.svelte'),
+    Calendar: () => import('./pages/Calendar.svelte'),
     RadarrMovies: () => import('./pages/library/RadarrMovies.svelte'),
     RadarrMovie: () => import('./pages/library/RadarrMovie.svelte'),
     LidarrArtists: () => import('./pages/library/LidarrArtists.svelte'),
@@ -177,7 +175,7 @@
       {/key}
     {:else if calendarMatch}
       {#key route.path}
-        {#if calendarMatch[1] === 'sonarr'}{@render page(lazy.SonarrCalendar, { id: calendarMatch[2] })}{:else if calendarMatch[1] === 'radarr'}{@render page(lazy.RadarrCalendar, { id: calendarMatch[2] })}{:else}{@render page(lazy.LidarrCalendar, { id: calendarMatch[2] })}{/if}
+        {@render page(lazy.Calendar, { app: calendarMatch[1], id: calendarMatch[2] })}
       {/key}
     {:else if libraryMatch}
       {@const [, app, id, a, b] = libraryMatch}
@@ -218,6 +216,8 @@
       {#key route.path}{@render page(lazy.MediaMovie, { id: mediaMatch[1], movieId: mediaMatch[2] })}{/key}
     {:else if route.path === '/encoder'}
       {@render page(lazy.Encoder)}
+    {:else if route.path === '/calendar'}
+      {@render page(lazy.Calendar)}
     {:else if route.path === '/cleanup'}
       {@render page(lazy.Cleanup)}
     {:else if route.path === '/performance'}

@@ -60,7 +60,10 @@ aren't suggested at all.
 
 ## Release calendars
 
-Each library has a month calendar of what's coming out, and what you already have.
+**Calendar** in the side panel shows what's coming out, and what you already have, month by month from Sonarr, Radarr and Lidarr
+together. Tick **Shows**, **Movies** or **Music** to choose what you see. Click anything to open its page.
+
+Each library also has a calendar of its own.
 
 ## Discover and add
 

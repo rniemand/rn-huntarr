@@ -6,7 +6,7 @@
   import { mySongs } from './lib/playlists.svelte';
   import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup, calendar } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -85,6 +85,7 @@
   const links = $derived(!admin ? [...myMedia, songs, ['/user', 'Account', user]] : [
     songs,
     ...myMedia,
+    ...(mediaPath ? [['/calendar', 'Calendar', calendar]] : []), // LIB-67
     ...(mediaPath === '/media' ? [['/cleanup', 'Clean up', cleanup]] : []), // CLEAN-01
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
   ]);

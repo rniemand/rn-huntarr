@@ -1,7 +1,7 @@
 <script lang="ts">
   import { get, message } from '../lib/api';
   import { navigate, openView } from '../lib/router.svelte';
-  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, encoder, cleanup, search as searchIcon } from '../lib/icons';
+  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, encoder, cleanup, calendar, search as searchIcon } from '../lib/icons';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { findSettings } from '../lib/settingsFields';
   import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
@@ -54,7 +54,7 @@
     ['/', 'Home', home, 'dashboard queue'], ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
     ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'],
     ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/encoder', 'Encoder', encoder, 'encoding compress'],
-    ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
+    ['/calendar', 'Calendar', calendar, 'releases upcoming airing schedule'], ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
     ['/history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
     ['/settings', 'Settings', settings, 'options preferences'], ['/performance', 'Performance', settings, 'cpu memory load'],
     ['/apps/sonarr', 'Sonarr settings', tv, 'instances app'], ['/apps/radarr', 'Radarr settings', film, 'instances app'], ['/apps/lidarr', 'Lidarr settings', music, 'instances app'],

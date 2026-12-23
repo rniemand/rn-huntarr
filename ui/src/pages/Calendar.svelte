@@ -1,30 +1,28 @@
 <script module lang="ts">
-  import type { Tone } from '../lib/library';
-
   const months: Record<string, Date> = {}; // per instance, kept while the app is open, so coming back from an item keeps the month
-
-  /** One thing on the calendar: an episode airing, or a movie or album release. `day` is the local day it falls on. */
-  export interface CalendarEntry { key: string; day: Date; title: string; sub?: string; meta: string; tone: Tone; href: string; tip: string; monitored: boolean }
 </script>
 
 <script lang="ts">
-  import LoadError from './LoadError.svelte';
   import { untrack } from 'svelte';
-  import { message } from '../lib/api';
+  import { get, message } from '../lib/api';
+  import { byDay, releases, type CalendarEntry, type Source } from '../lib/calendar';
   import { instanceName } from '../lib/library';
   import { visible } from '../lib/libraryPrefs.svelte';
+  import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { tip } from '../lib/tooltip';
   import * as icons from '../lib/icons';
-  import IconButton from './IconButton.svelte';
-  import UnmonitoredToggle from './UnmonitoredToggle.svelte';
+  import IconButton from '../components/IconButton.svelte';
+  import LoadError from '../components/LoadError.svelte';
+  import UnmonitoredToggle from '../components/UnmonitoredToggle.svelte';
 
   // LIB-22/23/24: a month of an instance's releases, Monday-first weeks in the browser's time zone; each entry links to its item.
-  // load gets the query (start=&end=) for the grid's range, a day wider each side so date-only releases near the edges are not lost.
-  let { id, app, load }: { id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; load: (query: string) => Promise<CalendarEntry[]> } = $props();
+  // LIB-67: without an instance, of every enabled one together.
+  let { id, app }: { id?: string; app?: AppName } = $props();
+  const what = $derived(app ? `${appTitles[app]} releases` : 'Releases');
   const firstOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
-  let month = $state(untrack(() => months[id]) ?? firstOf(new Date()));
+  let month = $state(untrack(() => months[id ?? 'all']) ?? firstOf(new Date()));
   $effect(() => {
-    months[id] = month;
+    months[id ?? 'all'] = month;
   });
   const shift = (n: number) => (month = new Date(month.getFullYear(), month.getMonth() + n, 1));
 
@@ -41,45 +39,72 @@
   });
 
   let name = $state('');
-  let entries = $state<CalendarEntry[] | null>(null);
-  let error = $state('');
+  let sources = $state.raw<Source[] | null>(null);
+  let entries = $state.raw<CalendarEntry[]>([]);
+  let waiting = $state(0); // for so many sources
+  let errors = $state<string[]>([]);
   $effect(() => {
-    instanceName(id, app).then((n) => (name = n)).catch(() => {});
+    if (id && app) {
+      sources = [{ id, app, name: '' }];
+      instanceName(id, appTitles[app]).then((n) => (name = n)).catch(() => {});
+    } else {
+      get<InstanceStatus[]>('/api/status').then((all) => {
+        const on = all.filter((i) => i.enabled);
+        sources = on.map((i) => ({ id: i.instance_id, app: i.app, name: on.filter((x) => x.app === i.app).length > 1 ? i.name : '' }));
+      }).catch((e) => (errors = [message(e)]));
+    }
   });
   $effect(() => {
+    if (!sources) return;
+    // a day wider each side, so date-only releases near the edges are not lost
     const start = new Date(days[0]);
     start.setDate(start.getDate() - 1);
     const end = new Date(days[days.length - 1]);
     end.setDate(end.getDate() + 2);
     let stale = false; // a later month was asked for before this one came back
-    error = '';
-    entries = null;
-    load(`start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)
-      .then((e) => !stale && (entries = e))
-      .catch((e) => !stale && (error = message(e)));
+    [errors, entries, waiting] = [[], [], sources.length];
+    for (const source of sources) {
+      releases(source, `start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)
+        .then((e) => { if (!stale) entries = [...entries, ...e]; })
+        .catch((e) => { if (!stale) errors.push(id ? message(e) : `${source.name || appTitles[source.app]}: ${message(e)}`); })
+        .finally(() => { if (!stale) waiting--; });
+    }
     return () => (stale = true);
   });
 
-  const byDay = $derived.by(() => {
-    const map = new Map<string, CalendarEntry[]>();
-    for (const e of visible(entries ?? [])) {
-      const key = e.day.toDateString();
-      map.set(key, [...(map.get(key) ?? []), e]);
-    }
-    return map;
-  });
-  const shownCount = $derived(days.reduce((n, d) => n + (byDay.get(d.toDateString())?.length ?? 0), 0));
+  // LIB-67: which apps are shown, kept in this browser; only offered when there is more than one
+  const kinds: [AppName, string, string, string][] = [['sonarr', 'Shows', 'Show', icons.tv], ['radarr', 'Movies', 'Movie', icons.film], ['lidarr', 'Music', 'Album', icons.music]];
+  const hiddenKey = 'rn-huntarr.calendar.hidden';
+  let hidden = $state((localStorage.getItem(hiddenKey) ?? '').split(',').filter(Boolean));
+  const offered = $derived(id ? [] : kinds.filter(([a]) => sources?.some((s) => s.app === a)));
+  const isHidden = (a: AppName) => offered.length > 1 && hidden.includes(a);
+  function show(a: AppName, on: boolean) {
+    hidden = on ? hidden.filter((h) => h !== a) : [...hidden, a];
+    localStorage.setItem(hiddenKey, hidden.join(','));
+  }
+
+  const listed = $derived(byDay(visible(entries).filter((e) => !isHidden(e.app))));
+  const shownCount = $derived(days.reduce((n, d) => n + (listed.get(d.toDateString())?.length ?? 0), 0));
 
   const today = new Date().toDateString();
   const weekdays = $derived(days.slice(0, 7).map((d) => d.toLocaleDateString(undefined, { weekday: 'short' })));
 </script>
 
-<nav class="crumbs small" aria-label="Breadcrumbs">
-  <a href={`/${app.toLowerCase()}/${id}`}>{app} library</a><span class="sep muted" aria-hidden="true">›</span><span aria-current="page">Calendar</span>
-</nav>
+{#if app}
+  <nav class="crumbs small" aria-label="Breadcrumbs">
+    <a href={`/${app}/${id}`}>{appTitles[app]} library</a><span class="sep muted" aria-hidden="true">›</span><span aria-current="page">Calendar</span>
+  </nav>
+{/if}
 <div class="page-head">
-  <h1>{app} calendar{#if name} <span class="muted">· {name}</span>{/if}</h1>
+  <h1>{app ? `${appTitles[app]} calendar` : 'Calendar'}{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
+    {#if offered.length > 1}
+      <div class="kinds" role="group" aria-label="What to show">
+        {#each offered as [a, label] (a)}
+          <label class="check small"><input type="checkbox" checked={!isHidden(a)} onchange={(e) => show(a, e.currentTarget.checked)} /> {label}</label>
+        {/each}
+      </div>
+    {/if}
     <UnmonitoredToggle />
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
@@ -91,14 +116,15 @@
 
 <h2 class="month">
   {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-  {#if entries === null && !error}<span class="muted small">Loading…</span>{/if}
+  {#if waiting || (!sources && !errors.length)}<span class="muted small">Loading…</span>{/if}
 </h2>
-{#if error}<LoadError text={error} />{/if}
+{#each errors as text (text)}<LoadError {text} />{/each}
+{#if sources && !sources.length}<p class="muted">Connect <a href="/apps/sonarr">Sonarr</a>, <a href="/apps/radarr">Radarr</a> or <a href="/apps/lidarr">Lidarr</a> to see what's coming out.</p>{/if}
 
-<div class="grid" role="list" aria-label={`${app} releases in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}>
+<div class="grid" role="list" aria-label={`${what} in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}>
   {#each weekdays as w (w)}<div class="weekday muted small" aria-hidden="true">{w}</div>{/each}
   {#each days as d (d.getTime())}
-    {@const list = byDay.get(d.toDateString()) ?? []}
+    {@const list = listed.get(d.toDateString()) ?? []}
     <div class="day" role="listitem" class:out={d.getMonth() !== month.getMonth()} class:today={d.toDateString() === today} class:empty={!list.length}>
       <div class="date small">
         <span class="wd">{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
@@ -106,14 +132,14 @@
       </div>
       {#each list as e (e.key)}
         <a class="ep {e.tone}" href={e.href} use:tip={e.tip}>
-          <span class="show">{e.title}{#if e.sub}<span class="sub muted">{e.sub}</span>{/if}</span>
+          <span class="show">{#if !app}{@const [, , kind, icon] = kinds.find(([a]) => a === e.app)!}<span class="kind" role="img" aria-label={kind} style:mask-image={`url("${icon}")`}></span>{/if}{e.title}{#if e.sub}<span class="sub muted">{e.sub}</span>{/if}</span>
           <span class="meta muted">{e.meta}</span>
         </a>
       {/each}
     </div>
   {/each}
 </div>
-{#if entries && !shownCount}<!-- UI-34 -->
+{#if sources?.length && !waiting && !errors.length && !shownCount}<!-- UI-34 -->
   <p class="muted">Nothing this month. <button type="button" class="link" onclick={() => shift(1)}>Next month</button></p>
 {/if}
 
@@ -121,6 +147,8 @@
   .crumbs { margin-bottom: 0.75rem; }
   .sep { margin: 0 0.4rem; }
   .nav { display: flex; align-items: center; gap: 0.4rem; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
+  .kind { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.3rem; vertical-align: -0.08rem; background: var(--muted); mask: no-repeat center / contain; }
   .month { display: flex; align-items: baseline; gap: 0.75rem; margin: 0 0 0.75rem; font-size: 1.15rem; }
   .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--border); gap: 1px; }
   .weekday { background: var(--panel-2); padding: 0.3rem 0.5rem; text-align: center; }
