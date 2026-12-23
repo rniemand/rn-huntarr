@@ -18,6 +18,9 @@ public static class SabnzbdEndpoints
     /// <summary><paramref name="Labels"/>: each label in the whole queue once; null when SABnzbd couldn't be read.</summary>
     public sealed record QueueLabelsResult(bool Online, string? Error, List<string>? Labels);
 
+    /// <summary><paramref name="Remaining"/>: bytes, paused downloads included; null when SABnzbd couldn't be read.</summary>
+    public sealed record QueueSizeResult(bool Online, string? Error, long? Remaining);
+
     public sealed record StatsResult(bool Online, string? Error, SabnzbdStats? Stats);
 
     public sealed record HistoryResult(bool Online, string? Error, SabnzbdHistoryPage? History);
@@ -113,10 +116,11 @@ public static class SabnzbdEndpoints
             }
         });
 
-        g.MapGet("/instances/{id:guid}/queue", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, HuntarrDb db, IHttpClientFactory http, TimeProvider clock,
+        g.MapGet("/instances/{id:guid}/queue", async (Guid id, int? page, [FromQuery(Name = "page_size")] int? pageSize, string? search, HuntarrDb db, IHttpClientFactory http, TimeProvider clock,
             SabnzbdSpeedHistory speeds, CancellationToken ct) =>
         {
-            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(page ?? 1, HistoryEndpoints.ClampPageSize(pageSize), ct), ct);
+            if (search?.Length > 200) return Results.ValidationProblem(new Dictionary<string, string[]> { ["search"] = ["Too long."] }); // SAB-21
+            var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(page ?? 1, HistoryEndpoints.ClampPageSize(pageSize), ct, search), ct);
             if (!found) return Results.NotFound();
             return Results.Ok(new QueueResult(online, error, value, speeds.Viewed(id, value, db.GeneralSettings.Single().SabnzbdQueueRefresh)));
         });
@@ -126,6 +130,13 @@ public static class SabnzbdEndpoints
         {
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(1, 0, ct), ct); // limit 0: all of it
             return found ? Results.Ok(new QueueLabelsResult(online, error, value?.Items.SelectMany(i => i.Labels).Distinct().ToList())) : Results.NotFound();
+        });
+
+        // SAB-22
+        g.MapGet("/instances/{id:guid}/queue-size", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (found, online, error, value) = await Read(id, db, http, clock, async c => new QueueSizeResult(true, null, await c.GetRemaining(ct)), ct);
+            return found ? Results.Ok(value ?? new QueueSizeResult(online, error, null)) : Results.NotFound();
         });
 
         g.MapGet("/instances/{id:guid}/stats", async (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
@@ -220,6 +231,12 @@ public static class SabnzbdEndpoints
             SetPaused(id, true, itemId, db, http, clock, logs, ct));
         g.MapPost("/instances/{id:guid}/queue/{itemId}/resume", (Guid id, string itemId, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             SetPaused(id, false, itemId, db, http, clock, logs, ct));
+
+        // SAB-20: every download in the queue, each by itself
+        g.MapPost("/instances/{id:guid}/queue/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Act(id, db, http, clock, logs, (c, ct) => c.SetAllPaused(true, ct), "paused every download in the queue", ct));
+        g.MapPost("/instances/{id:guid}/queue/resume", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Act(id, db, http, clock, logs, (c, ct) => c.SetAllPaused(false, ct), "resumed every download in the queue", ct));
     }
 
     /// <summary>One read from a saved instance; failures become a message instead of an error response.</summary>

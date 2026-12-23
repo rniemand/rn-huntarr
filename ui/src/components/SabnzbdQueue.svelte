@@ -30,20 +30,39 @@
   let page = $state(1);
   let start = $state(0); // the whole-queue position of the first row shown
 
+  // SAB-21: search the whole queue by name; kept in this browser, so it outlasts each queue read, a tab change and a reload.
+  const searchKey = 'rn-huntarr.home.sab-queue-search';
+  let searchText = $state(localStorage.getItem(searchKey) ?? '');
+  let search = untrack(() => searchText.trim()); // what the reads ask for: follows the box once typing stops
+  let shownSearch = $state(''); // what the rows shown were searched by
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  function searchChanged() {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      search = searchText.trim();
+      localStorage.setItem(searchKey, search);
+      page = 1;
+      picked = new Set();
+      refresh();
+    }, 300);
+  }
+
   let latest = 0; // a slow answer for another page must not replace a newer one
   async function refresh(): Promise<void> {
     const mine = ++latest;
     const from = (page - 1) * pageSize;
+    const term = search;
     try {
-      const r = await get<SabQueueResult>(`/api/sabnzbd/instances/${instance.id}/queue?page=${page}&page_size=${pageSize}`);
+      const r = await get<SabQueueResult>(`/api/sabnzbd/instances/${instance.id}/queue?page=${page}&page_size=${pageSize}${term ? `&search=${encodeURIComponent(term)}` : ''}`);
       if (mine !== latest) return;
       // The queue shrank past this page: show its last page instead.
       if (r.queue && r.queue.items.length === 0 && page > 1) {
-        page = Math.max(1, Math.min(page - 1, Math.ceil(r.queue.total_items / pageSize)));
+        page = Math.max(1, Math.min(page - 1, Math.ceil(r.queue.matching_items / pageSize)));
         return refresh();
       }
       result = r;
       start = from;
+      shownSearch = term;
     } catch (e) {
       if (mine === latest) result = { online: false, error: message(e), queue: null, speeds: [] };
     }
@@ -54,9 +73,14 @@
   let stats = $state<SabStats | null>(null);
   let historyCount = $state(0);
   let historyFailed = $state(false); // turns the History count red
+  // SAB-22: what's left to download in the whole queue, paused downloads included; also read again after a delete.
+  let remaining = $state<number | null>(null);
+  const refreshRemaining = () => get<{ remaining: number | null }>(`/api/sabnzbd/instances/${instance.id}/queue-size`)
+    .then((r) => { if (r.remaining !== null) remaining = r.remaining; }).catch(() => {});
   async function refreshStats() {
     // In parallel: one slow call doesn't hold up the others.
     await Promise.all([
+      refreshRemaining(),
       get<SabStatsResult>(`/api/sabnzbd/instances/${instance.id}/stats`).then((r) => { if (r.stats) stats = r.stats; }).catch(() => {}),
       // SAB-10: the History tab's count; page 1 is enough, it carries the total.
       get<SabHistoryResult>(`/api/sabnzbd/instances/${instance.id}/history?page=1&page_size=10`)
@@ -146,9 +170,10 @@
   // confirms it. `position` counts the whole queue, as SABnzbd's do; a place on another page shows at this page's edge until then.
   async function move(item: SabItem, position: number) {
     if (!queue) return;
+    // SAB-21: among search results the rows' places in the queue aren't known; the next read shows the outcome.
     const items = queue.items.filter((i) => i.id !== item.id);
     items.splice(Math.max(0, position - start), 0, item);
-    if (result?.queue) result = { ...result, queue: { ...result.queue, items } };
+    if (result?.queue && !shownSearch) result = { ...result, queue: { ...result.queue, items } };
     await run(() => post(`/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(item.id)}/move?position=${position}`));
   }
   let dragging = $state<SabItem | null>(null);
@@ -193,6 +218,7 @@
         deleting = deleting.filter((i) => i.id !== item.id); // what failed stays, to try again
       }
       deleting = null;
+      void refreshRemaining();
       await refresh();
     } catch (e) {
       deleteError = message(e);
@@ -212,6 +238,10 @@
     for (const i of pickedItems.filter((i) => (i.status === 'Paused') !== paused))
       await post(`/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(i.id)}/${paused ? 'pause' : 'resume'}`);
   });
+  // SAB-20: every download in the queue, on all pages, each by itself.
+  const setAllPaused = (paused: boolean) => run(() => post(`/api/sabnzbd/instances/${instance.id}/queue/${paused ? 'pause' : 'resume'}`));
+  /** Whether that would change nothing; only known when the whole queue is on this page. */
+  const allAre = (paused: boolean) => !!queue && queue.items.length === queue.total_items && queue.items.every((i) => (i.status === 'Paused') === paused);
   // SAB-12: the labels SABnzbd puts on a job; the ones that stop it (or will fail it) in red.
   const labelTone = (l: string) => (isBadLabel(l) ? 'bad' : 'warn');
   const labelTip: Record<string, string> = {
@@ -222,6 +252,7 @@
   };
 
   const queue = $derived(result?.queue ?? null);
+  const latestSpeed = $derived(queue ? result?.speeds.at(-1)?.kb ?? null : null); // SAB-19: in the folded card's heading
   // HOME-07: the Status tile, SABnzbd's own word for the queue (Idle, Downloading…)
   const queueState = $derived(!result ? { text: '—', tone: 'quiet' }
     : !result.online || !queue ? { text: 'Offline', tone: 'bad' }
@@ -247,13 +278,14 @@
     {#each periods as [key, label, tone] (key)}
       <div class={tone}><dt><button type="button" onclick={() => (tab = 'history')}>{label}</button></dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
     {/each}
+    <div class="upcoming" title="Left to download in the whole queue, paused downloads included"><dt><button type="button" onclick={() => (tab = 'queue')}>Remaining</button></dt><dd>{remaining === null ? '—' : bytes(remaining)}</dd></div>
     <div class="upgrades" title="Categories set up in SABnzbd"><dt><button type="button" onclick={() => (tab = 'categories')}>Categories</button></dt><dd>{categoryCount ?? '—'}</dd></div>
     <div class={queueState.tone} title="What SABnzbd's queue is doing"><dt><button type="button" onclick={() => (tab = 'servers')}>Status</button></dt><dd>{queueState.text}</dd></div>
   </dl>
 </div>
 <section class="card app-card speed-card" class:collapsed={speedCollapsed}>
   <header>
-    <h2><button type="button" class="fold" aria-expanded={!speedCollapsed} onclick={toggleSpeed}><span class="chev" aria-hidden="true"></span>Download speed</button></h2>
+    <h2><button type="button" class="fold" aria-expanded={!speedCollapsed} onclick={toggleSpeed}><span class="chev" aria-hidden="true"></span>Download speed{#if speedCollapsed && latestSpeed !== null}<span class="now">{speed(latestSpeed)}</span>{/if}</button></h2>
     {#if !speedCollapsed}
     <label class="inline small">Refresh every
       <select value={String(seconds)} onchange={setSpeed}>
@@ -303,8 +335,13 @@
 
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
-    {#if queue.total_items > 1}
+    {#if queue.total_items > 1 || searchText}
       <div class="sort-bar">
+        <input type="search" class="small" placeholder="Search names" aria-label="Search the queue" maxlength="200" bind:value={searchText} oninput={searchChanged} />
+        {#if shownSearch}<span class="muted small" role="status">{queue.matching_items} of {queue.total_items}</span>{/if}
+        <span class="spacer"></span>
+        <IconButton labelled icon={icons.pause} text="Pause all" label="Pause every download in the queue, on all pages, so you can resume them a few at a time" disabled={busy || allAre(true)} onclick={() => setAllPaused(true)} />
+        <IconButton labelled icon={icons.play} text="Resume all" label="Resume every paused download in the queue, on all pages" disabled={busy || allAre(false)} onclick={() => setAllPaused(false)} />
         <select aria-label="Sort the queue" onchange={sortQueue} disabled={busy}>
           <option value="" disabled selected>Sort queue…</option>
           {#each sorts as [value, text] (value)}<option {value}>{text}</option>{/each}
@@ -312,7 +349,7 @@
       </div>
     {/if}
     {#if queue.items.length === 0}
-      <p class="muted small">The queue is empty.</p>
+      <p class="muted small">{shownSearch && queue.total_items ? 'No downloads match the search.' : 'The queue is empty.'}</p>
     {:else}
       {#if pickedItems.length}
         <div class="bulk" role="toolbar" aria-label="Selected downloads">
@@ -333,13 +370,13 @@
           <tbody>
             {#each queue.items as item, index (item.id)}
               <!-- SAB-14: rows drag to a new place; Top and Bottom do the same from the keyboard and on phones -->
-              <tr draggable={!busy} class:drop-target={over === item.id && dragging?.id !== item.id} class:dragged={dragging?.id === item.id}
+              <tr draggable={!busy && !shownSearch} class:drop-target={over === item.id && dragging?.id !== item.id} class:dragged={dragging?.id === item.id}
                 ondragstart={(e) => { dragging = item; e.dataTransfer?.setData('text/plain', item.id); }}
                 ondragover={(e) => { if (dragging) { e.preventDefault(); over = item.id; } }}
                 ondragleave={() => { if (over === item.id) over = null; }}
                 ondrop={(e) => { e.preventDefault(); drop(item); }}
                 ondragend={() => { dragging = null; over = null; }}>
-                <td class="act grip" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.grip}")`}></span></td>
+                <td class="act grip" aria-hidden="true">{#if !shownSearch}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
                 <td class="act lead"><input type="checkbox" checked={picked.has(item.id)} onclick={(e) => pick(item, e)} aria-label={`Select ${item.name}`} /></td>
                 <td class="name primary">{item.name}</td>
                 <td>
@@ -364,8 +401,8 @@
                   {:else}
                     <IconButton icon={icons.pause} label="Pause this download" disabled={busy} onclick={() => setPaused(true, item.id)} />
                   {/if}
-                  <IconButton icon={icons.moveTop} label="Move this download to the top" disabled={busy || start + index === 0} onclick={() => move(item, 0)} />
-                  <IconButton icon={icons.moveBottom} label="Move this download to the bottom" disabled={busy || start + index === queue.total_items - 1}
+                  <IconButton icon={icons.moveTop} label="Move this download to the top" disabled={busy || (!shownSearch && start + index === 0)} onclick={() => move(item, 0)} />
+                  <IconButton icon={icons.moveBottom} label="Move this download to the bottom" disabled={busy || (!shownSearch && start + index === queue.total_items - 1)}
                     onclick={() => move(item, queue!.total_items - 1)} />
                   <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
                     onclick={() => { deleteError = ''; deleting = [item]; }} />
@@ -375,8 +412,8 @@
           </tbody>
         </table>
       </div>
-      {#if queue.total_items > sizes[0]}
-        <Pager {page} pages={Math.ceil(queue.total_items / pageSize)} onpage={(p) => { page = p; picked = new Set(); refresh(); }}>
+      {#if queue.matching_items > sizes[0]}
+        <Pager {page} pages={Math.ceil(queue.matching_items / pageSize)} onpage={(p) => { page = p; picked = new Set(); refresh(); }}>
           <span class="spacer"></span>
           <label class="inline small">Per page
             <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); refresh(); }}>
@@ -418,6 +455,7 @@
   .speed-card.collapsed header { margin-bottom: 0; }
   .speed-card h2 { flex: 1; }
   .fold { display: flex; align-items: center; justify-content: flex-start; gap: 0.6rem; width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .now { color: var(--muted); font-size: 0.875rem; font-weight: 400; font-variant-numeric: tabular-nums; }
   .fold:hover { background: none; }
   .chev { flex: none; width: 0.5rem; height: 0.5rem; margin-left: 0.15rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0;
     transform: translateY(-2px) rotate(45deg); transition: transform var(--ease); }

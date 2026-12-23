@@ -10,8 +10,9 @@ namespace RnHuntarr.Sabnzbd;
 /// <summary>SABnzbd refused the request: a 401/403, or <c>{"status": false, "error": …}</c> from older versions.</summary>
 public sealed class SabnzbdException(string message) : Exception(message);
 
+/// <summary><paramref name="TotalItems"/> is the whole queue; <paramref name="MatchingItems"/> (SAB-21) those the search matched, on all pages (all of them without one).</summary>
 public sealed record SabnzbdQueue(
-    string Status, bool Paused, double KbPerSec, string SizeLeft, string TimeLeft, int TotalItems, string? Version,
+    string Status, bool Paused, double KbPerSec, string SizeLeft, string TimeLeft, int TotalItems, int MatchingItems, string? Version,
     List<SabnzbdItem> Items);
 
 /// <summary>SAB-07: bytes downloaded today, this week, this month and ever (SABnzbd's <c>server_stats</c>); SAB-13: the same per news server.</summary>
@@ -57,10 +58,14 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         new(http.CreateClient(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified),
             apiUrl, apiKey, TimeSpan.FromSeconds(general.ApiTimeout), clock);
 
-    /// <summary>SAB-16: one page of the queue (<paramref name="page"/> is 1-based); the totals cover the whole queue.</summary>
-    public async Task<SabnzbdQueue> GetQueue(int page, int pageSize, CancellationToken ct)
+    /// <summary>SAB-16: one page of the queue (<paramref name="page"/> is 1-based); the totals cover the whole queue.
+    /// SAB-21: with <paramref name="search"/>, only the jobs whose name has each of its words. That reads the whole queue: SABnzbd's own
+    /// search takes "the office" literally, so it misses The.Office, and it counts neither the whole queue nor the ETAs right.</summary>
+    public async Task<SabnzbdQueue> GetQueue(int page, int pageSize, CancellationToken ct, string? search = null)
     {
-        var q = (await Call($"mode=queue&start={(Math.Max(1, page) - 1L) * pageSize}&limit={pageSize}", ct)).GetProperty("queue");
+        var words = (search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var skip = (Math.Max(1, page) - 1L) * pageSize;
+        var q = (await Call(words.Length > 0 ? "mode=queue&start=0&limit=0" : $"mode=queue&start={skip}&limit={pageSize}", ct)).GetProperty("queue");
         var items = q.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
             ? slots.EnumerateArray().Select(s => new SabnzbdItem(
                 Str(s, "nzo_id"), Str(s, "filename"), Str(s, "status"), (int)Math.Round(Num(s, "percentage")),
@@ -68,11 +73,26 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
                 s.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Array
                     ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : [])).ToList()
             : [];
+        // noofslots_total leaves out paused items (SABnzbd 5.1), so take the largest count we're given.
+        var total = (int)Math.Max(items.Count, Math.Max(Num(q, "noofslots"), Num(q, "noofslots_total")));
+        var matching = total;
+        if (words.Length > 0)
+        {
+            items = items.Where(i => words.All(w => i.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+            matching = items.Count;
+            items = items.Skip((int)Math.Min(skip, int.MaxValue)).Take(pageSize).ToList();
+        }
         return new(Str(q, "status"), q.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True,
             Num(q, "kbpersec"), Str(q, "sizeleft"), Str(q, "timeleft"),
-            // noofslots_total leaves out paused items (SABnzbd 5.1), so take the largest count we're given.
-            (int)Math.Max(items.Count, Math.Max(Num(q, "noofslots"), Num(q, "noofslots_total"))),
-            NullIfEmpty(Str(q, "version")), items);
+            total, matching, NullIfEmpty(Str(q, "version")), items);
+    }
+
+    /// <summary>SAB-22: the bytes left to download in the whole queue. Added up here, as SABnzbd's own total leaves out paused jobs.</summary>
+    public async Task<long> GetRemaining(CancellationToken ct)
+    {
+        var q = (await Call("mode=queue&start=0&limit=0", ct)).GetProperty("queue"); // limit 0: all of it
+        return q.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
+            ? (long)(slots.EnumerateArray().Sum(s => Num(s, "mbleft")) * 1024 * 1024) : 0;
     }
 
     public async Task<SabnzbdStats> GetStats(CancellationToken ct)
@@ -126,6 +146,20 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         var result = await Call(query, ct);
         if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
             throw new SabnzbdException($"SABnzbd did not {verb} {(itemId is null ? "the queue" : "the item")}.");
+    }
+
+    /// <summary>SAB-20: pauses or resumes every download by itself (the queue's own pause is left alone), so some can then be
+    /// resumed while the rest wait. In batches, to keep the URLs short.</summary>
+    public async Task SetAllPaused(bool paused, CancellationToken ct)
+    {
+        var verb = paused ? "pause" : "resume";
+        var ids = (await GetQueue(1, 0, ct)).Items.Where(i => (i.Status == "Paused") != paused).Select(i => i.Id); // limit 0: all of it
+        foreach (var batch in ids.Chunk(50))
+        {
+            var result = await Call($"mode=queue&name={verb}&value={string.Join(',', batch.Select(Uri.EscapeDataString))}", ct);
+            if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+                throw new SabnzbdException($"SABnzbd did not {verb} all the downloads.");
+        }
     }
 
     /// <summary>IMPORT-04: each category with the folder its finished downloads land in, as SABnzbd sees it

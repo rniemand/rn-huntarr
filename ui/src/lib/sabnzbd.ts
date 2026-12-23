@@ -28,7 +28,8 @@ export interface SabQueue {
   kb_per_sec: number;
   size_left: string;
   time_left: string;
-  total_items: number;
+  total_items: number; // the whole queue
+  matching_items: number; // SAB-21: those the search matched, on all pages
   version: string | null;
   items: SabItem[];
 }

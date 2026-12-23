@@ -9,7 +9,9 @@ All three are optional. Connect them under **Apps** in the side panel; each then
 ![SABnzbd on Home](../images/sabnzbd.png)
 
 - **Queue:** live, with speed and time left. Pause, resume, reorder, sort or delete downloads, one or several at once.
-- **Speed graph** of the last 5 minutes, and totals for today, this week and this month.
+- **Search** the whole queue by name.
+- **Pause all / Resume all:** pause every download, then resume a few at a time to spread a long queue over several days.
+- **Speed graph** of the last 5 minutes, and totals for today, this week, this month and what's left in the queue.
 - **History** with filters, and why something failed.
 - **Categories:** add, change and remove SABnzbd's own categories.
 - **Servers:** what each news server delivered, over 7 days to a year.

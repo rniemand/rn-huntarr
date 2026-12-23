@@ -328,6 +328,70 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal($"http://sab:8080/api?{query}&output=json&apikey={Key}", Assert.Single(_app.Arr.Requests).Url);
     }
 
+    [Fact] // SAB-22
+    public async Task The_remaining_queue_size_counts_paused_downloads()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""
+            {"queue": {"mbleft": "1.50", "slots": [{"nzo_id": "a", "status": "Downloading", "mbleft": "1.50"}, {"nzo_id": "b", "status": "Paused", "mbleft": "2048.00"}] } }
+            """));
+        var size = await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{id}/queue-size");
+        Assert.Equal((true, 2049L * 1024 * 1024 + 512 * 1024), (size!["online"]!.GetValue<bool>(), size["remaining"]!.GetValue<long>()));
+        Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=0&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("", HttpStatusCode.InternalServerError));
+        size = await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{id}/queue-size");
+        Assert.False(size!["online"]!.GetValue<bool>());
+        Assert.Null(size["remaining"]);
+    }
+
+    [Fact] // SAB-21
+    public async Task The_queue_can_be_searched_by_words_across_its_pages()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""
+            {"queue": {"status": "Downloading", "noofslots": 4, "noofslots_total": 3, "slots": [
+              {"nzo_id": "a", "filename": "The.Office.S01E01"}, {"nzo_id": "b", "filename": "Some.Office"},
+              {"nzo_id": "c", "filename": "the office s01e02"}, {"nzo_id": "d", "filename": "The_Office_S02E01"}] } }
+            """));
+        async Task<(string Ids, int Matching, int Total)> Find(string query)
+        {
+            var q = (await _http.GetFromJsonAsync<JsonObject>($"/api/sabnzbd/instances/{id}/queue?{query}"))!["queue"]!;
+            return (string.Join(',', q["items"]!.AsArray().Select(i => i!["id"])), q["matching_items"]!.GetValue<int>(), q["total_items"]!.GetValue<int>());
+        }
+        Assert.Equal(("a,c,d", 3, 4), await Find("search=OFFICE%20the"));
+        Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=0&output=json&apikey={Key}", _app.Arr.Requests[^1].Url); // all of it
+        Assert.Equal(("", 3, 4), await Find("search=the%20office&page=2&page_size=10")); // one page of matches
+        Assert.Equal(("", 0, 4), await Find("search=nothing"));
+        Assert.Equal(("a,b,c,d", 4, 4), await Find("search=%20"));
+        var many = string.Join(',', Enumerable.Range(0, 24).Select(n => $$"""{"nzo_id": "n{{n}}", "filename": "{{(n % 2 == 0 ? "Even" : "Odd")}}.{{n}}"}"""));
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json($$"""{"queue": {"noofslots": 24, "slots": [{{many}}] } }"""));
+        Assert.Equal(("n21,n23", 12, 24), await Find("search=odd&page=2&page_size=10"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue?search={new string('x', 201)}")).Status);
+    }
+
+    [Theory] // SAB-20
+    [InlineData("pause", "Downloading", "Paused")]
+    [InlineData("resume", "Paused", "Queued")]
+    public async Task Every_download_can_be_paused_or_resumed_by_itself(string action, string from, string skipped)
+    {
+        var id = await Create();
+        var slots = Enumerable.Range(0, 60).Select(n => $$"""{"nzo_id": "n{{n}}", "status": "{{from}}"}""").Append($$"""{"nzo_id": "skip", "status": "{{skipped}}"}""");
+        var ok = "true";
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("name=") ? $$"""{"status": {{ok}} }"""
+            : $$"""{"queue": {"slots": [{{string.Join(',', slots)}}] } }"""));
+        var path = $"/api/sabnzbd/instances/{id}/queue/{action}";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, path)).Status);
+        string Batch(int start, int count) =>
+            $"http://sab:8080/api?mode=queue&name={action}&value={string.Join(',', Enumerable.Range(start, count).Select(n => $"n{n}"))}&output=json&apikey={Key}";
+        Assert.Equal([$"http://sab:8080/api?mode=queue&start=0&limit=0&output=json&apikey={Key}", Batch(0, 50), Batch(50, 10)], _app.Arr.Requests.Select(r => r.Url));
+
+        ok = "false";
+        var (status, body) = await Send(HttpMethod.Post, path);
+        Assert.Equal((HttpStatusCode.BadGateway, $"SABnzbd did not {action} all the downloads."), (status, body["error"]!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task A_refused_pause_is_a_502_with_the_reason()
     {
