@@ -94,3 +94,5 @@ upgrade, age, or text. Entries are kept for 90 days unless you change that in Se
 
 Searches from before RnHuntarr kept results show a dash. **Home** shows the share of the last 30 days' searches that ended in an
 import, under Hunted and Upgrade searches.
+
+**Clear** deletes what the page lists. With a search or filter on, only the entries that match go.

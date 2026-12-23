@@ -200,6 +200,49 @@ public sealed class HistoryApiTests : IAsyncLifetime
         Assert.Empty(Names(await Get()));
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.DeleteAsync("/api/history?app=bogus")).StatusCode);
     }
+
+    [Theory] // HIST-12
+    [InlineData("search=HEAT")]
+    [InlineData("search=4k")] // an instance's name
+    [InlineData("operation=upgrade")]
+    [InlineData("since=2026-12-09T09:30:00Z")]
+    [InlineData("result=failed")]
+    [InlineData("app=radarr&operation=missing&search=e")]
+    [InlineData("operation=bogus")]
+    public async Task Delete_clears_exactly_what_the_same_filters_list(string filters)
+    {
+        var films = await Create("radarr", "Films");
+        var uhd = await Create("radarr", "Films 4K");
+        var tv = await Create("sonarr", "TV");
+        Add(films, "radarr", "Heat", "movie:1", TimeSpan.FromHours(1));
+        Add(films, "radarr", "Dune", "movie:2", TimeSpan.FromHours(2), "upgrade");
+        Add(uhd, "radarr", "Alien", "movie:3", TimeSpan.FromHours(3));
+        Add(tv, "sonarr", "Severance", "episode:4", TimeSpan.FromHours(4));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            var alien = db.History.Single(h => h.EntityKey == "movie:3");
+            (alien.ResultTracked, alien.GrabbedAt, alien.FailedAt) = (true, Now, Now);
+            db.SaveChanges();
+        }
+        var (all, listed) = (Names(await Get()), Names(await Get("?" + filters)));
+        Assert.True(listed.Count < all.Count);
+
+        var cleared = await (await _http.DeleteAsync("/api/history?" + filters)).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(listed.Count, cleared.GetProperty("deleted").GetInt32());
+        Assert.Equal(all.Except(listed), Names(await Get()));
+    }
+
+    [Fact] // HIST-12: never "clear everything" because a filter couldn't be read
+    public async Task Delete_with_an_unreadable_filter_clears_nothing()
+    {
+        Add(await Create("radarr", "Films"), "radarr", "Heat", "movie:1", TimeSpan.FromHours(1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.DeleteAsync("/api/history?since=yesterday")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.DeleteAsync("/api/history?instance_id=films")).StatusCode);
+        Assert.Single(Names(await Get()));
+    }
 }
 
 public sealed class HistoryPruneTests : IDisposable

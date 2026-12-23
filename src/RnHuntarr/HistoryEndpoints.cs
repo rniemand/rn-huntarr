@@ -23,24 +23,14 @@ public static class HistoryEndpoints
         app.MapGet("/api/history", (HuntarrDb db, TimeProvider clock, string? app, [FromQuery(Name = "instance_id")] Guid? instanceId, string? search, int? page,
             [FromQuery(Name = "page_size")] int? pageSize, string? operation, DateTimeOffset? since, string? result) =>
         {
-            if (Filter(db, app, instanceId) is not { } query) return Results.ValidationProblem(UnknownApp);
-            if (!string.IsNullOrEmpty(operation)) query = query.Where(h => h.Operation == operation); // HIST-09
-            if (since?.UtcDateTime is { } from) query = query.Where(h => h.Timestamp >= from);
             var now = clock.GetUtcNow().UtcDateTime;
-            if (!string.IsNullOrEmpty(result)) query = SearchResults.Where(query, result, now); // HIST-10
+            var instances = db.Instances.AsNoTracking().ToList();
+            var names = Names(instances);
+            if (Filter(db, names, now, app, instanceId, search, operation, since, result) is not { } query) return Results.ValidationProblem(UnknownApp);
 
-            // CFG-05/07: names are joined at read time, so renames show up and deleted instances are marked.
-            var instances = db.Instances.AsNoTracking().Select(i => new { i.Id, i.Name, i.DeletedAt, i.ApiUrl }).ToList();
-            var names = instances.ToDictionary(i => i.Id, i => i.DeletedAt is null ? i.Name : $"{i.Name} (deleted)");
             // HIST-07: the stored path on the instance's current URL, so a changed URL still links.
             var urls = instances.Where(i => i.DeletedAt is null && i.ApiUrl.Length > 0).ToDictionary(i => i.Id, i => i.ApiUrl);
             var live = instances.Where(i => i.DeletedAt is null).Select(i => i.Id).ToHashSet();
-            if (search?.Trim().ToLowerInvariant() is { Length: > 0 } s)
-            {
-                var byName = names.Where(n => n.Value.Contains(s, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
-                // shortcut: SQLite lower() folds ASCII only, so "É" won't match "é" in names; fine until someone asks.
-                query = query.Where(h => h.DisplayName.ToLower().Contains(s) || h.EntityKey.ToLower().Contains(s) || byName.Contains(h.InstanceId));
-            }
 
             var size = ClampPageSize(pageSize);
             var total = query.Count();
@@ -57,8 +47,9 @@ public static class HistoryEndpoints
             return Results.Ok(new HistoryPageDto(entries, total, pages, current));
         });
 
-        app.MapDelete("/api/history", async (HuntarrDb db, string? app, [FromQuery(Name = "instance_id")] Guid? instanceId) =>
-            Filter(db, app, instanceId) is { } query
+        app.MapDelete("/api/history", async (HuntarrDb db, TimeProvider clock, string? app, [FromQuery(Name = "instance_id")] Guid? instanceId,
+                string? search, string? operation, DateTimeOffset? since, string? result) =>
+            Filter(db, Names(db.Instances.AsNoTracking()), clock.GetUtcNow().UtcDateTime, app, instanceId, search, operation, since, result) is { } query
                 ? Results.Ok(new { deleted = await query.ExecuteDeleteAsync() })
                 : Results.ValidationProblem(UnknownApp));
     }
@@ -80,8 +71,16 @@ public static class HistoryEndpoints
 
     private static readonly Dictionary<string, string[]> UnknownApp = new() { ["app"] = ["Unknown app."] };
 
-    /// <summary>No app = all; otherwise a supported app. Null when the app is unknown.</summary>
-    private static IQueryable<HistoryEntry>? Filter(HuntarrDb db, string? app, Guid? instanceId)
+    /// <summary>CFG-05/07: names are joined at read time, so renames show up and deleted instances are marked.</summary>
+    private static Dictionary<Guid, string> Names(IEnumerable<Instance> instances) =>
+        instances.ToDictionary(i => i.Id, i => i.DeletedAt is null ? i.Name : $"{i.Name} (deleted)");
+
+    /// <summary>
+    /// The entries that match every filter given, for the list and for Clear alike (HIST-12), so what is cleared is what was listed.
+    /// No app = all; otherwise a supported app. Null when the app is unknown.
+    /// </summary>
+    private static IQueryable<HistoryEntry>? Filter(HuntarrDb db, Dictionary<Guid, string> names, DateTime now, string? app, Guid? instanceId,
+        string? search, string? operation, DateTimeOffset? since, string? result)
     {
         var query = db.History.AsNoTracking();
         if (!string.IsNullOrEmpty(app))
@@ -90,7 +89,17 @@ public static class HistoryEndpoints
             if (SettingsEndpoints.ParseApp(name) is null) return null;
             query = query.Where(h => h.App == name);
         }
-        return instanceId is { } id ? query.Where(h => h.InstanceId == id) : query;
+        if (instanceId is { } id) query = query.Where(h => h.InstanceId == id);
+        if (!string.IsNullOrEmpty(operation)) query = query.Where(h => h.Operation == operation); // HIST-09
+        if (since?.UtcDateTime is { } from) query = query.Where(h => h.Timestamp >= from);
+        if (!string.IsNullOrEmpty(result)) query = SearchResults.Where(query, result, now); // HIST-10
+        if (search?.Trim().ToLowerInvariant() is { Length: > 0 } s)
+        {
+            var byName = names.Where(n => n.Value.Contains(s, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
+            // shortcut: SQLite lower() folds ASCII only, so "É" won't match "é" in names; fine until someone asks.
+            query = query.Where(h => h.DisplayName.ToLower().Contains(s) || h.EntityKey.ToLower().Contains(s) || byName.Contains(h.InstanceId));
+        }
+        return query;
     }
 
     /// <summary>HIST-02: the largest allowed size not above the request (at least 10); default 20.</summary>

@@ -37,30 +37,29 @@
     refilter();
   }
 
-  function query(withPaging: boolean): string {
+  function query(): URLSearchParams {
     const q = new URLSearchParams();
     if (app !== 'all') q.set('app', app);
-    if (withPaging) {
-      if (search.trim()) q.set('search', search.trim());
-      if (operation) q.set('operation', operation);
-      if (result) q.set('result', result);
-      if (instance) q.set('instance_id', instance);
-      if (days) q.set('since', new Date(Date.now() - days * 86_400_000).toISOString());
-      q.set('page', String(pageNo));
-      q.set('page_size', String(pageSize));
-    }
-    const s = q.toString();
-    return s ? `?${s}` : '';
+    if (search.trim()) q.set('search', search.trim());
+    if (operation) q.set('operation', operation);
+    if (result) q.set('result', result);
+    if (instance) q.set('instance_id', instance);
+    if (days) q.set('since', new Date(Date.now() - days * 86_400_000).toISOString());
+    return q;
   }
+  // HIST-12: the filters of the list on screen. Clear uses these, not the fields, which may have changed since.
+  let listed = $state({ query: '', filtered: false });
 
   let request = 0;
   async function load() {
     const mine = ++request;
     loading = true;
     try {
-      const page = await get<Page>(`/api/history${query(true)}`);
+      const [q, narrowed] = [query().toString(), filtered];
+      const page = await get<Page>(`/api/history?${q}&page=${pageNo}&page_size=${pageSize}`);
       if (mine !== request) return; // a newer request is on its way
       data = page;
+      listed = { query: q, filtered: narrowed };
       pageNo = page.current_page; // the server clamps
       error = '';
     } catch (e) {
@@ -99,13 +98,13 @@
   }
 
   let clearing = $state(false); // MOB-27: asked in the app's Modal (UI-06)
-  const scope = $derived(app !== 'all' ? `all ${apps.find(([v]) => v === app)![1]} history` : 'all history');
+  const appName = $derived(app !== 'all' ? `${apps.find(([v]) => v === app)![1]} ` : '');
 
   async function clear(e: SubmitEvent) {
     e.preventDefault();
     clearing = false;
     try {
-      const r = await api<{ deleted: number }>('DELETE', `/api/history${query(false)}`);
+      const r = await api<{ deleted: number }>('DELETE', `/api/history?${listed.query}`);
       toast(`Cleared ${r.deleted} ${r.deleted === 1 ? 'entry' : 'entries'}.`);
     } catch (e) {
       toast(message(e), false);
@@ -117,7 +116,7 @@
 
 <div class="page-head">
   <h1>History</h1>
-  <button class="danger" onclick={() => (clearing = true)} disabled={!data || (data.total_entries === 0 && !filtered)}>Clear</button>
+  <button class="danger" onclick={() => (clearing = true)} disabled={!data || loading || data.total_entries === 0}>{listed.filtered ? 'Clear these' : 'Clear'}</button>
 </div>
 
 <Tabs tabs={apps} bind:active={app} label="History by app" />
@@ -189,7 +188,11 @@
 
 <Modal bind:open={clearing} title="Clear history">
   <form onsubmit={clear}>
-    <p>Clear {scope}{filtered ? ', not only the entries that match the filters' : ''}? This cannot be undone.</p>
+    {#if listed.filtered}
+      <p>Clear the {data?.total_entries === 1 ? '1' : data?.total_entries.toLocaleString()} {appName}{data?.total_entries === 1 ? 'entry that matches' : 'entries that match'} the filters? The rest is kept. This cannot be undone.</p>
+    {:else}
+      <p>Clear all {appName}history? This cannot be undone.</p>
+    {/if}
     <div class="actions">
       <button type="button" onclick={() => (clearing = false)}>Cancel</button>
       <button class="danger">Clear</button>
