@@ -129,6 +129,7 @@ app.MapStatsEndpoints();
 app.MapLogEndpoints();
 app.MapArrLogEndpoints();
 app.MapArrQueueEndpoints();
+app.MapManualImportEndpoints();
 app.MapLibraryEndpoints();
 app.MapLikeEndpoints();
 app.MapSongEndpoints();

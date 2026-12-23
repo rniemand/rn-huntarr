@@ -7,6 +7,7 @@
   import { appTitles, type InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
+  import FixImport from './FixImport.svelte';
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
 
@@ -17,6 +18,7 @@
   interface Item {
     id: number; title: string; status: string | null; state: string | null; tracked_status: string | null; messages: string[];
     size: number; size_left: number; time_left: string | null; download_client: string | null; protocol: string | null;
+    known: boolean; download_id: string | null; // HOME-13
   }
   let queue = $state<{ total: number; items: Item[] } | null>(null);
   let error = $state('');
@@ -61,6 +63,14 @@
     }
   }
 
+  // HOME-13: downloaded, but the *arr couldn't import it
+  const stuck = (i: Item) => !!i.download_id && i.status === 'completed' && i.state !== 'importing' && (i.tracked_status === 'warning' || i.tracked_status === 'error');
+  let fixing = $state<{ title: string; download_id: string } | null>(null);
+  function fixed() {
+    fixing = null;
+    void load();
+  }
+
   // "importBlocked" → "Import blocked"
   const words = (s: string | null) => (s ? s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c) => ` ${c.toLowerCase()}`) : '');
   const tone = (i: Item) => (i.tracked_status === 'error' ? 'bad' : i.tracked_status === 'warning' ? 'warn' : 'muted');
@@ -99,11 +109,12 @@
               {i.title}
               {#each i.messages as m, n (n)}<span class="qmsg" class:error={i.tracked_status === 'error'} class:warn={i.tracked_status === 'warning'}>{m}</span>{/each}
             </td>
-            <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span></td>
+            <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span>{#if !i.known}{' '}<span class="badge muted" title={`${arr} can't match it to anything in its library`}>Not matched</span>{/if}</td>
             <td data-label="Progress" class="muted">{done(i)}% of {bytes(i.size)}</td>
             <td data-label="Left" class="muted">{i.time_left ?? '—'}</td>
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
             <td class="row-action">
+              {#if stuck(i)}<IconButton icon={icons.importFolder} text="Fix import" label="Fix import: see the files and import them" onclick={() => (fixing = { title: i.title, download_id: i.download_id! })} />{/if}
               <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
                 onclick={() => { deleteError = ''; then = 'nothing'; deleting = i; }} />
             </td>
@@ -135,6 +146,10 @@
       <button class="danger" disabled={busy}>{busy ? 'Deleting…' : then === 'nothing' ? 'Delete' : 'Delete and block'}</button>
     </div>
   </form>
+</Modal>
+
+<Modal bind:open={() => fixing !== null, (v) => { if (!v) fixed(); }} title="Fix import" wide>
+  {#if fixing}<FixImport {instance} download={fixing} close={fixed} />{/if}
 </Modal>
 
 <style>

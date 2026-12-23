@@ -18,12 +18,16 @@ For **Sonarr, Radarr and Lidarr**:
 
 | Tab | Shows |
 |---|---|
-| Queue | The app's downloads, why an import is stuck, and a way to delete them. Deleting can also block a bad release and have the app find another. |
+| Queue | The app's downloads, why an import is stuck, and a way to fix or delete them. Deleting can also block a bad release and have the app find another. |
 | History | What was searched. |
 | Missing, Upgrades | Everything the hunt will get to. Search, pick a release or ignore; tick several to do them together. |
 | Discover | [Suggestions](library.md#discover-and-add) based on your library. |
 | Search | [Find and add](library.md#discover-and-add) something new. |
 | Logs | The app's own log, live. |
+
+When a download finished but wasn't imported, press **Fix import** beside it in the Queue tab. You see its files, what the app takes
+each for and why it wouldn't import them. Tick the ones you want; if the match is wrong or missing, choose the right show, episodes,
+movie or album from your library, or the right quality. Then press **Import**. In Lidarr you choose the album, and Lidarr matches the tracks.
 
 [SABnzbd, Prowlarr and Profilarr](downloads.md) have their own tiles once connected. With several instances of an app, Home
 shows the one marked **primary** on the app's page.
