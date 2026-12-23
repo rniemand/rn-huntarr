@@ -9,7 +9,7 @@ versions** of what's below your quality cutoff, a few items at a time so your in
 
 Every instance runs its own cycle:
 
-1. Pick a few missing items at random, and a few that can be upgraded.
+1. Pick a few missing items, and a few that can be upgraded: at random, or the [newest first](#settings-for-each-instance).
 2. Ask the app to search for them.
 3. Wait (15 minutes by default), then start again.
 
@@ -31,6 +31,7 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 | Max download queue | general setting | Skip a cycle while the download queue holds this many items. -1 turns it off. |
 | Monitored only | on | Only search what's monitored. |
 | Skip future releases | on | Skip what isn't released yet or has no release date. |
+| Newest first | off | Search the latest releases first instead of a random pick. With a big backlog, old items can take long to get a turn. |
 | Missing / Upgrade mode | per app | See below. |
 | Quality profile for searches | each item's own | Move an item to this profile before searching for it. It stays on it. |
 | Only search tagged | everything | Hunt only shows, movies or artists with this tag in the app. |

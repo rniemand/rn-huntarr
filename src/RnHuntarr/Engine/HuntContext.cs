@@ -57,15 +57,16 @@ public static class MissingList
     public static bool NotReleased(Instance instance, DateTimeOffset? date, DateTimeOffset now) => instance.SkipFuture && !(date <= now);
 }
 
-/// <summary>HUNT-20/28: filter first, then sample at random.</summary>
+/// <summary>HUNT-20/28: filter first, then sample at random; HUNT-30: or take the latest by <c>newest</c>, those without a date last.</summary>
 public static class CandidateSelector
 {
-    public static List<T> Select<T>(IEnumerable<T> candidates, int count, Random random, Func<T, bool> eligible)
+    public static List<T> Select<T>(IEnumerable<T> candidates, int count, Random random, Func<T, bool> eligible,
+        Func<T, DateTimeOffset?>? newest = null)
     {
         if (count <= 0) return [];
         var pool = candidates.Where(eligible).ToArray();
         random.Shuffle(pool);
-        return pool.Take(count).ToList();
+        return (newest is null ? pool.AsEnumerable() : pool.OrderByDescending(newest)).Take(count).ToList(); // a stable sort: ties stay random
     }
 }
 
@@ -136,7 +137,8 @@ public sealed class HuntContext(
 
     /// <summary>
     /// HUNT-20/21/22/28, STATE-11: drops skipped, unmonitored (when monitored_only), future or undated (when skip_future, or
-    /// <paramref name="skipFuture"/> overrides it) and recently searched candidates, then samples <paramref name="count"/>.
+    /// <paramref name="skipFuture"/> overrides it) and recently searched candidates, then samples <paramref name="count"/>;
+    /// HUNT-30: the latest <paramref name="released"/> with newest_first.
     /// </summary>
     public List<T> Select<T>(IEnumerable<T> candidates, int count, Func<T, string> key,
         Func<T, bool>? monitored = null, Func<T, DateTimeOffset?>? released = null, bool? skipFuture = null)
@@ -146,7 +148,16 @@ public sealed class HuntContext(
         return CandidateSelector.Select(candidates, count, random, c =>
             (!instance.MonitoredOnly || monitored is null || monitored(c))
             && (!dropFuture || released!(c) is { } date && date <= now)
-            && !IsSkipped(key(c)) && !IsRecent(key(c)));
+            && !IsSkipped(key(c)) && !IsRecent(key(c)), instance.NewestFirst && released is not null ? Newest : null);
+
+        DateTimeOffset? Newest(T c) => released(c) is { } date && date <= now ? date : null; // not out yet: after all that are
+    }
+
+    /// <summary>HUNT-30: the latest release date among a season's, show's or artist's items that are due, not those still waiting.</summary>
+    public DateTimeOffset? LatestDue<T>(IEnumerable<T> items, Func<T, string> key, Func<T, DateTimeOffset?> released)
+    {
+        var now = Now;
+        return items.Where(i => released(i) <= now && !IsSkipped(key(i)) && !IsRecent(key(i))).Max(released);
     }
 
     /// <summary>

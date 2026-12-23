@@ -12,6 +12,7 @@ export interface SearchSettings {
   missing_count: number;
   upgrade_count: number;
   skip_future: boolean;
+  newest_first: boolean; // HUNT-30
   max_download_queue_size: number | null;
   missing_mode: string | null;
   upgrade_mode: string | null;
@@ -85,12 +86,14 @@ export function searchFields(app: AppName): Field[] {
       help: 'Only search items that are monitored (and whose series, artist or author is monitored).' },
     { key: 'skip_future', label: 'Skip future releases', type: 'bool',
       help: 'Skip items that are not released yet or have no release date.' },
+    { key: 'newest_first', label: 'Newest first', type: 'bool',
+      help: 'Search the latest releases first, missing items and upgrades alike. Off: a random pick, so old and new get the same chance.' },
   );
   return fields;
 }
 
 export const searchKeys: (keyof SearchSettings)[] = [
-  'sleep_duration', 'hourly_cap', 'monitored_only', 'missing_count', 'upgrade_count', 'skip_future',
+  'sleep_duration', 'hourly_cap', 'monitored_only', 'missing_count', 'upgrade_count', 'skip_future', 'newest_first',
   'max_download_queue_size', 'missing_mode', 'upgrade_mode', 'release_type',
 ];
 

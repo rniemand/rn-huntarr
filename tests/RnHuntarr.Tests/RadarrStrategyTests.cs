@@ -67,6 +67,29 @@ public sealed class RadarrStrategyTests : IDisposable
         Assert.Equal(searched, SearchedIds);
     }
 
+    [Theory] // HUNT-30
+    [InlineData("2001-01-01", "2002-01-01", 3)]
+    [InlineData("2002-01-01", "2001-01-01", 2)]
+    public async Task Newest_first_searches_the_latest_release(string pulpFiction, string inception, int searched)
+    {
+        EditMovie("wanted/missing", 2, m => m["physicalRelease"] = pulpFiction + "T00:00:00Z");
+        EditMovie("wanted/missing", 3, m => m["physicalRelease"] = inception + "T00:00:00Z");
+        (_h.Instance.NewestFirst, _h.Instance.MissingCount) = (true, 1);
+        await Missing();
+        Assert.Equal([searched], SearchedIds);
+    }
+
+    [Theory] // the date orders upgrades, but never leaves one out
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Upgrades_without_a_release_date_are_searched(bool newestFirst)
+    {
+        EditMovie("wanted/cutoff", 1, m => m.Remove("physicalRelease"));
+        _h.Instance.NewestFirst = newestFirst;
+        await Upgrade();
+        Assert.Equal([1], SearchedIds);
+    }
+
     [Fact] // STATE-11
     public async Task Skipped_movies_are_not_searched()
     {

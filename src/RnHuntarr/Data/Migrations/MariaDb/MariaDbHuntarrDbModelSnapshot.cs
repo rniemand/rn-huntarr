@@ -47,6 +47,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("monitored_only");
 
+                    b.Property<bool>("NewestFirst")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("newest_first");
+
                     b.Property<string>("ReleaseType")
                         .HasColumnType("longtext")
                         .HasColumnName("release_type");
@@ -821,6 +825,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
                         .HasColumnName("name");
+
+                    b.Property<bool>("NewestFirst")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("newest_first");
 
                     b.Property<int?>("OnlyTagId")
                         .HasColumnType("int")

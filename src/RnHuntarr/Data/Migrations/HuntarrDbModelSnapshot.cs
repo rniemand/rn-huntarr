@@ -43,6 +43,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("monitored_only");
 
+                    b.Property<bool>("NewestFirst")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("newest_first");
+
                     b.Property<string>("ReleaseType")
                         .HasColumnType("TEXT")
                         .HasColumnName("release_type");
@@ -791,6 +795,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
+
+                    b.Property<bool>("NewestFirst")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("newest_first");
 
                     b.Property<int?>("OnlyTagId")
                         .HasColumnType("INTEGER")

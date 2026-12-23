@@ -26,7 +26,8 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
 
     public async Task HuntUpgrade(HuntContext hunt, CancellationToken ct)
     {
-        var picked = hunt.Select((await CutoffUnmet(hunt.Client, hunt.Instance, ct)).Where(m => hunt.Instance.AllowsTags(m.Tags)), hunt.Instance.UpgradeCount, Key, m => m.Monitored);
+        var picked = hunt.Select((await CutoffUnmet(hunt.Client, hunt.Instance, ct)).Where(m => hunt.Instance.AllowsTags(m.Tags)), hunt.Instance.UpgradeCount, Key, m => m.Monitored,
+            m => ReleaseDate(m, hunt.Instance.ReleaseType), skipFuture: false); // the date only orders them (HUNT-30)
         await Search(hunt, HuntOperation.Upgrade, picked, ct);
     }
 

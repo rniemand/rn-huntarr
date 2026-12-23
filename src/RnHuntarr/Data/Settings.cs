@@ -159,6 +159,8 @@ public abstract class SearchSettings : IValidatableObject
     [Range(0, 100, ErrorMessage = GeneralSettings.RangeMsg)] public int MissingCount { get; set; } = 1;
     [Range(0, 100, ErrorMessage = GeneralSettings.RangeMsg)] public int UpgradeCount { get; set; }
     public bool SkipFuture { get; set; } = true;
+    /// <summary>HUNT-30: search the latest releases first instead of a random pick.</summary>
+    public bool NewestFirst { get; set; }
     [Range(-1, int.MaxValue, ErrorMessage = GeneralSettings.MinMsg)] public int? MaxDownloadQueueSize { get; set; }
 
     // App-specific (§5.1); null for apps that don't have the key. The first allowed value is the default.

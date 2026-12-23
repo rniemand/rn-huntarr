@@ -1,0 +1,40 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace RnHuntarr.Data.Migrations
+{
+    /// <inheritdoc />
+    public partial class NewestFirst : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.AddColumn<bool>(
+                name: "newest_first",
+                table: "instances",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "newest_first",
+                table: "app_defaults",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: false);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropColumn(
+                name: "newest_first",
+                table: "instances");
+
+            migrationBuilder.DropColumn(
+                name: "newest_first",
+                table: "app_defaults");
+        }
+    }
+}

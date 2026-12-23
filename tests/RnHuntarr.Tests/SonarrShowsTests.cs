@@ -79,6 +79,30 @@ public sealed class SonarrShowsTests : IDisposable
         Assert.Equal(1, EpisodeCalls);
     }
 
+    [Theory] // HUNT-30
+    [InlineData("2026-12-01", "2026-11-01", 1)]
+    [InlineData("2026-11-01", "2026-12-01", 2)]
+    public async Task Newest_first_starts_with_the_show_whose_missing_episode_aired_last(string first, string second, int searched)
+    {
+        // 60 shows with nothing missing, more than a cycle inspects, must not get in the way.
+        for (var id = 100; id < 160; id++)
+        {
+            var show = _series[0]!.DeepClone();
+            show["id"] = id;
+            _series.Add(show);
+        }
+        var serve = _h.Route;
+        _h.Route = path => !path.StartsWith("wanted/missing") ? serve!(path) : Json($$"""
+            {"page":1,"pageSize":1000,"totalRecords":2,"records":[
+              {"id":9001,"seriesId":1,"seasonNumber":1,"episodeNumber":1,"monitored":true,"airDateUtc":"{{first}}T00:00:00Z"},
+              {"id":9002,"seriesId":2,"seasonNumber":1,"episodeNumber":1,"monitored":true,"airDateUtc":"{{second}}T00:00:00Z"}]}
+            """);
+        (_h.Instance.NewestFirst, _h.Instance.MissingCount) = (true, 1);
+        await Missing();
+        Assert.Equal([searched], SearchedSeries.Keys);
+        Assert.Equal(1, EpisodeCalls);
+    }
+
     [Fact] // STATE-11
     public async Task A_skipped_episode_is_left_out_of_its_shows_search()
     {

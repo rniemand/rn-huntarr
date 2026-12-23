@@ -287,6 +287,38 @@ public sealed class SonarrStrategyTests : IDisposable
         Assert.Equal([[1201]], Searches);
     }
 
+    [Fact] // HUNT-30
+    public async Task Newest_first_searches_the_latest_aired_episodes_that_are_due()
+    {
+        Generate(1500, _ => true);
+        var list = _lists["wanted/missing"];
+        foreach (var e in list) e["airDateUtc"] = "2020-01-01T00:00:00Z";
+        list[1200]["airDateUtc"] = "2026-12-01T00:00:00Z";
+        list[700]["airDateUtc"] = "2026-11-01T00:00:00Z";
+        list[3]["airDateUtc"] = "2027-01-01T00:00:00Z"; // not aired: after the others, though skip_future is off
+        list[4]["airDateUtc"] = null;
+        (_h.Instance.NewestFirst, _h.Instance.SkipFuture, _h.Instance.MissingCount) = (true, false, 1);
+        await Missing();
+        await Missing();
+        Assert.Equal([1201, 701], _h.Commands.Select(c => c["episodeIds"]![0]!.GetValue<int>()));
+    }
+
+    [Theory] // HUNT-30: a season goes by its latest episode that is due
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public async Task Newest_first_picks_the_season_with_the_latest_due_episode(bool latestSkipped, int season)
+    {
+        Generate(4, _ => true);
+        var list = _lists["wanted/missing"];
+        foreach (var (e, number, aired) in new[] { (list[0], 1, "2020-01-01"), (list[1], 1, "2024-01-01"), (list[2], 2, "2019-01-01"), (list[3], 2, "2025-01-01") })
+            (e["seasonNumber"], e["airDateUtc"]) = (number, aired + "T00:00:00Z");
+        (_h.Instance.NewestFirst, _h.Instance.MissingMode, _h.Instance.MissingCount) = (true, "season_packs", 1);
+        if (latestSkipped) _h.Skip("episode", 4);
+        _h.Route = path => path.StartsWith("episode?") ? Json("[]") : Serve(path);
+        await Missing();
+        Assert.Equal(season, Assert.Single(_h.Commands)["seasonNumber"]!.GetValue<int>());
+    }
+
     private static int IdOf(JsonObject e) => e["id"]!.GetValue<int>();
 
     [Fact] // STATE-11

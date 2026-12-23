@@ -101,6 +101,20 @@ public sealed class LidarrStrategyTests : IDisposable
         else Assert.Equal([1, 2, 3], AlbumSearch);
     }
 
+    [Theory] // HUNT-30: album 2 (artist 1) or 6 (artist 2) came out last
+    [InlineData("artist", 2, 1)]
+    [InlineData("artist", 6, 2)]
+    [InlineData("album", 2, 2)]
+    [InlineData("album", 6, 6)]
+    public async Task Newest_first_searches_the_latest_release(string mode, int latest, int searched)
+    {
+        EditAlbums(_ => true, a => a["releaseDate"] = "2000-01-01T00:00:00Z");
+        EditAlbums(Id(latest), a => a["releaseDate"] = "2026-01-01T00:00:00Z");
+        (_h.Instance.NewestFirst, _h.Instance.MissingMode, _h.Instance.MissingCount) = (true, mode, 1);
+        await Missing();
+        Assert.Equal([searched], mode == "artist" ? ArtistSearches : AlbumSearch);
+    }
+
     [Theory] // STATE-11: an ArtistSearch would take the skipped album along, also one that isn't missing
     [InlineData(2, new[] { 1, 3 })]
     [InlineData(99, new[] { 1, 2, 3 })]

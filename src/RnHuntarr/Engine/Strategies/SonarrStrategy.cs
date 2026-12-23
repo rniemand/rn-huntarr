@@ -57,7 +57,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         var episodes = all.Where(e => !hunt.Instance.MonitoredOnly || Monitored(e))
             .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now)
             .Where(e => !hunt.IsSkipped(Key(e)) && hunt.Instance.AllowsTags(e.Series?.Tags));
-        var seasons = hunt.Select(Seasons(episodes).Where(s => s.Episodes.Any(e => !hunt.IsRecent(Key(e)))), hunt.Instance.MissingCount, s => s.Key);
+        var seasons = hunt.Select(Seasons(episodes).Where(s => s.Episodes.Any(e => !hunt.IsRecent(Key(e)))), hunt.Instance.MissingCount, s => s.Key,
+            released: s => hunt.LatestDue(s.Episodes, Key, e => e.AirDateUtc), skipFuture: false);
         foreach (var season in seasons)
         {
             var first = season.Episodes[0];
@@ -69,7 +70,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     /// <summary>
     /// HUNT-SN-3: monitored series not searched recently, shuffled; inspects at most <see cref="MaxShowsInspected"/>
     /// of them (one <c>episode?seriesId=</c> call each) until missing_count series with missing episodes are found, then
-    /// searches all of a series' missing episodes in one <c>EpisodeSearch</c>.
+    /// searches all of a series' missing episodes in one <c>EpisodeSearch</c>. HUNT-30: with newest_first, the shows whose due
+    /// missing episodes aired last come first; going by that list also keeps shows with nothing to search from using up the inspections.
     /// </summary>
     private static async Task ShowsMissing(HuntContext hunt, CancellationToken ct)
     {
@@ -79,6 +81,13 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
             .Where(s => (!monitoredOnly || s.Monitored) && hunt.Instance.AllowsTags(s.Tags) && !hunt.IsRecent(SeriesKey(s)))
             .ToArray();
         hunt.Random.Shuffle(series);
+        if (hunt.Instance.NewestFirst)
+        {
+            var latest = (await hunt.Client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct))
+                .Where(e => !monitoredOnly || Monitored(e))
+                .GroupBy(e => e.SeriesId).ToDictionary(g => g.Key, g => hunt.LatestDue(g, Key, e => e.AirDateUtc));
+            series = [.. series.OrderByDescending(s => latest.GetValueOrDefault(s.Id))];
+        }
 
         var now = hunt.Now;
         var found = 0;
@@ -138,7 +147,8 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     private static async Task SeasonPacksUpgrade(HuntContext hunt, CancellationToken ct)
     {
         var sample = await SamplePages(hunt, "wanted/cutoff", 10 * hunt.Instance.UpgradeCount, true, ct);
-        var seasons = hunt.Select(Seasons(sample), hunt.Instance.UpgradeCount, s => s.Key);
+        var seasons = hunt.Select(Seasons(sample), hunt.Instance.UpgradeCount, s => s.Key,
+            released: s => hunt.LatestDue(s.Episodes, Key, e => e.AirDateUtc), skipFuture: false);
         foreach (var season in seasons)
         {
             var first = season.Episodes[0];
@@ -149,13 +159,13 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 
     /// <summary>
     /// Fetches random pages (up to <see cref="MaxPages"/>) until <paramref name="count"/> eligible episodes are found
-    /// (HUNT-28), and returns a random sample of them. HUNT-29: with a tag setting it reads the whole list, as a few random
-    /// pages could miss a rare tag cycle after cycle.
+    /// (HUNT-28), and returns a random sample of them. HUNT-29/30: with a tag setting or newest_first it reads the whole list, as
+    /// a few random pages could miss a rare tag cycle after cycle, or the latest episodes.
     /// </summary>
     private static async Task<List<Episode>> SamplePages(HuntContext hunt, string path, int count, bool? skipFuture, CancellationToken ct)
     {
         var url = path + "?includeSeries=true";
-        if (hunt.Instance is { OnlyTagId: not null } or { SkipTagId: not null })
+        if (hunt.Instance is { OnlyTagId: not null } or { SkipTagId: not null } or { NewestFirst: true })
             return hunt.Select((await hunt.Client.GetAllPages<Episode>(url, AllPageSize, ct)).Where(e => hunt.Instance.AllowsTags(e.Series?.Tags)),
                 count, Key, Monitored, e => e.AirDateUtc, skipFuture);
         var total = (await hunt.Client.GetPage<Episode>(url, 1, 1, ct)).TotalRecords;

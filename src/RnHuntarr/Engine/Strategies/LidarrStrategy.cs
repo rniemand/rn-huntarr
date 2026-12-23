@@ -28,7 +28,8 @@ public sealed class LidarrStrategy : IHuntStrategy
         // then artists are sampled (HUNT-28).
         var eligible = hunt.Select(albums.Where(a => !hunt.IsSkipped(AlbumKey(a))), int.MaxValue, a => ArtistKey(a.ArtistId), Monitored, a => a.ReleaseDate);
         var artists = CandidateSelector.Select(eligible.GroupBy(a => a.ArtistId).ToList(), hunt.Instance.MissingCount, hunt.Random,
-            g => g.Any(a => !hunt.IsRecent(AlbumKey(a)))); // STATE-09
+            g => g.Any(a => !hunt.IsRecent(AlbumKey(a))), // STATE-09
+            hunt.Instance.NewestFirst ? g => hunt.LatestDue(g, AlbumKey, a => a.ReleaseDate) : null);
         var first = true;
         foreach (var artist in artists)
         {
@@ -52,7 +53,8 @@ public sealed class LidarrStrategy : IHuntStrategy
 
     public async Task HuntUpgrade(HuntContext hunt, CancellationToken ct) =>
         await SearchAlbums(hunt, HuntOperation.Upgrade,
-            hunt.Select(await Wanted(hunt, "wanted/cutoff", ct), hunt.Instance.UpgradeCount, AlbumKey, Monitored), ct);
+            hunt.Select(await Wanted(hunt, "wanted/cutoff", ct), hunt.Instance.UpgradeCount, AlbumKey, Monitored,
+                a => a.ReleaseDate, skipFuture: false), ct); // the date only orders them (HUNT-30)
 
     /// <summary>UPG-01: the albums <see cref="HuntUpgrade"/> chooses from.</summary>
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
