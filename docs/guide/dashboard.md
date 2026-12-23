@@ -17,7 +17,7 @@ For **Sonarr, Radarr and Lidarr**:
 
 | Tab | Shows |
 |---|---|
-| Queue | The app's downloads, why an import is stuck, and a way to delete them. |
+| Queue | The app's downloads, why an import is stuck, and a way to delete them. Deleting can also block a bad release and have the app find another. |
 | History | What was searched. |
 | Missing, Upgrades | Everything the hunt will get to. Search, pick a release or ignore; tick several to do them together. |
 | Discover | [Suggestions](library.md#discover-and-add) based on your library. |

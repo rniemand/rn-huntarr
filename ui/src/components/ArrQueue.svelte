@@ -4,7 +4,8 @@
   import { poller } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
-  import type { InstanceStatus } from '../lib/settings';
+  import { appTitles, type InstanceStatus } from '../lib/settings';
+  import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
@@ -26,7 +27,19 @@
   poll.run();
   $effect(() => poll.start());
 
-  // Delete one download, from the *arr's queue and its download client, after a confirmation modal.
+  // Delete one download, from the *arr's queue and its download client, after a confirmation modal. HOME-12: the release can be
+  // blocked too, and another searched for.
+  const arr = untrack(() => appTitles[instance.app]);
+  type Then = 'nothing' | 'block' | 'search';
+  let then = $state<Then>('nothing');
+  // Still waiting in the *arr, so never sent to the download client: blocking one doesn't start a search there.
+  const waiting = (i: Item | null) => i?.status === 'delay' || i?.status === 'downloadClientUnavailable';
+  const searching: Record<string, string> = {
+    yes: `${arr} is searching for another.`,
+    unless_picked: `${arr} is searching for another, unless you picked this one by hand (its "Redownload Failed from Interactive Search" setting is off).`,
+    no: `${arr} isn't searching for another: its "Redownload Failed" setting is off (Settings → Download Clients).`,
+    unknown: `Check in ${arr} that it is searching for another.`,
+  };
   let deleting = $state<Item | null>(null);
   let deleteError = $state('');
   let busy = $state(false);
@@ -36,13 +49,15 @@
     busy = true;
     deleteError = '';
     try {
-      await api('DELETE', `${url}/${deleting.id}`);
+      const query = { nothing: '', block: '?block=true', search: '?block=true&search=true' }[then];
+      const done = await api<{ search: string } | undefined>('DELETE', `${url}/${deleting.id}${query}`);
       deleting = null;
-      await load();
+      if (then !== 'nothing') toast(`Deleted and blocked. ${done ? searching[done.search] ?? '' : ''}`.trim());
     } catch (e) {
       deleteError = message(e);
     } finally {
       busy = false;
+      void load(); // after a failure too: the *arr may have removed it before it failed to block it
     }
   }
 
@@ -90,7 +105,7 @@
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
             <td class="row-action">
               <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
-                onclick={() => { deleteError = ''; deleting = i; }} />
+                onclick={() => { deleteError = ''; then = 'nothing'; deleting = i; }} />
             </td>
           </tr>
         {/each}
@@ -106,15 +121,26 @@
   <form onsubmit={confirmDelete}>
     <p>Delete <strong class="qtitle">{deleting?.title}</strong> from {instance.name}'s queue?</p>
     <p class="muted small">It is removed from {deleting?.download_client ?? 'the download client'} too, with its downloaded files. This can't be undone.</p>
+    <fieldset class="then">
+      <legend class="small">Then</legend>
+      <label class="choice"><input type="radio" bind:group={then} value="nothing" /><span>Nothing<span class="muted small">{arr} may download the same release again.</span></span></label>
+      <label class="choice"><input type="radio" bind:group={then} value="block" /><span>Block this release<span class="muted small">{arr} won't download it again.</span></span></label>
+      {#if !waiting(deleting)}
+        <label class="choice"><input type="radio" bind:group={then} value="search" /><span>Block it and find another<span class="muted small">{arr} searches for a different release.</span></span></label>
+      {/if}
+    </fieldset>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>Delete</button>
+      <button class="danger" disabled={busy}>{busy ? 'Deleting…' : then === 'nothing' ? 'Delete' : 'Delete and block'}</button>
     </div>
   </form>
 </Modal>
 
 <style>
+  .then { gap: 0.5rem; margin-block: 0.75rem; }
+  .then legend { padding: 0; margin-bottom: 0.4rem; color: var(--muted); }
+  .then label > span > span { display: block; }
   .qhead { margin: 0.75rem 0 0.25rem; }
   .aqueue { max-height: 18rem; overflow: auto; }
   .aqueue td { vertical-align: baseline; } /* every column on the title's line, above a stuck item's messages */

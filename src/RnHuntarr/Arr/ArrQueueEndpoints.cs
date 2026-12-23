@@ -12,6 +12,10 @@ public sealed record ArrQueueItem(int Id, string Title, string? Status, string? 
 /// <summary><paramref name="Total"/> is the whole queue; <paramref name="Items"/> its first <see cref="ArrQueueEndpoints.PageSize"/>.</summary>
 public sealed record ArrQueueResult(int Total, List<ArrQueueItem> Items);
 
+/// <summary>HOME-12: whether the *arr looks for another release after one is blocked: <c>yes</c>, <c>no</c> (its Redownload Failed setting is off),
+/// <c>unless_picked</c> (not for a release picked by hand) or <c>unknown</c> (its settings couldn't be read).</summary>
+public sealed record QueueBlocked(string Search);
+
 /// <summary>QUEUE-01: an instance's download queue (<c>/api/{v}/queue</c>), listed and deleted from, for the Home card's Overview tab.</summary>
 public static class ArrQueueEndpoints
 {
@@ -22,17 +26,28 @@ public static class ArrQueueEndpoints
         string? TrackedDownloadStatus, string? TrackedDownloadState, List<Message>? StatusMessages, string? ErrorMessage,
         string? Protocol, string? DownloadClient);
 
+    // Absent in versions from before the setting for interactive searches.
+    private sealed record DownloadClientConfig(bool AutoRedownloadFailed, bool AutoRedownloadFailedFromInteractiveSearch = true);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static void MapArrQueueEndpoints(this IEndpointRouteBuilder app)
     {
-        // Removes the download from its client too, with its files. Not blocklisted, so the *arr may grab the release again.
-        app.MapDelete("/api/instances/{id:guid}/arr-queue/{itemId:int}", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        // Removes the download from its client too, with its files. HOME-12: block puts the release on the *arr's blocklist, so it isn't
+        // grabbed again, and search leaves the *arr to look for another, which it does by itself for a failed download.
+        app.MapDelete("/api/instances/{id:guid}/arr-queue/{itemId:int}", (Guid id, int itemId, bool? block, bool? search, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, _) =>
             {
-                try { await client.Delete($"queue/{itemId}?removeFromClient=true&blocklist=false", ct); }
-                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // already gone, e.g. just imported
-                return Results.NoContent();
+                var options = block == true ? $"blocklist=true&skipRedownload={(search == true ? "false" : "true")}" : "blocklist=false";
+                try { await client.Delete($"queue/{itemId}?removeFromClient=true&{options}", ct); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // already gone, e.g. just imported; then nothing was blocked, which the person asked for
+                    return block == true
+                        ? Results.Json(new { error = "This download has already left the queue, so it wasn't blocked." }, statusCode: StatusCodes.Status409Conflict)
+                        : Results.NoContent();
+                }
+                return block == true && search == true ? Results.Ok(new QueueBlocked(await Searches(client, ct))) : Results.NoContent();
             }));
 
         app.MapGet("/api/instances/{id:guid}/arr-queue", async (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
@@ -56,6 +71,19 @@ public static class ArrQueueEndpoints
                 return Results.Json(new { error = ArrErrors.Describe(e, i.App) }, statusCode: StatusCodes.Status502BadGateway);
             }
         });
+    }
+
+    private static async Task<string> Searches(ArrClient client, CancellationToken ct)
+    {
+        try
+        {
+            var config = await client.Get<DownloadClientConfig>("config/downloadclient", ct);
+            return !config.AutoRedownloadFailed ? "no" : config.AutoRedownloadFailedFromInteractiveSearch ? "yes" : "unless_picked";
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) // the download is gone and blocked by now, so this is no failure
+        {
+            return "unknown";
+        }
     }
 
     /// <summary>The *arr's reasons, flattened: its error, then each status message (a title, e.g. the file, and its lines).</summary>

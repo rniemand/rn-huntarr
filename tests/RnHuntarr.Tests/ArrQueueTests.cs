@@ -90,6 +90,35 @@ public sealed class ArrQueueTests : IAsyncLifetime
             && r.Url == "http://lidarr:8686/api/v1/queue/7?removeFromClient=true&blocklist=false");
     }
 
+    [Theory] // HOME-12
+    [InlineData("?block=true", "true", null, null)]
+    [InlineData("?block=true&search=true", "false", """{"autoRedownloadFailed": true, "autoRedownloadFailedFromInteractiveSearch": true}""", "yes")]
+    [InlineData("?block=true&search=true", "false", """{"autoRedownloadFailed": true}""", "yes")]
+    [InlineData("?block=true&search=true", "false", """{"autoRedownloadFailed": true, "autoRedownloadFailedFromInteractiveSearch": false}""", "unless_picked")]
+    [InlineData("?block=true&search=true", "false", """{"autoRedownloadFailed": false, "autoRedownloadFailedFromInteractiveSearch": true}""", "no")]
+    [InlineData("?block=true&search=true", "false", null, "unknown")] // its settings can't be read
+    public async Task Blocks_the_release_and_says_whether_another_is_searched_for(string query, string skip, string? config, string? search)
+    {
+        var id = await Create("sonarr", new { api_url = "http://sonarr:8989", api_key = Key });
+        _app.Arr.Respond = (path, _) => Task.FromResult(path.StartsWith("queue/7") ? Status(HttpStatusCode.OK)
+            : path == "config/downloadclient" && config is not null ? Json(config) : Status(HttpStatusCode.NotFound));
+
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/arr-queue/7{query}");
+
+        Assert.Equal(search is null ? HttpStatusCode.NoContent : HttpStatusCode.OK, res.StatusCode);
+        if (search is not null) Assert.Equal(search, (string)JsonNode.Parse(await res.Content.ReadAsStringAsync())!["search"]!);
+        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Delete
+            && r.Url == $"http://sonarr:8989/api/v3/queue/7?removeFromClient=true&blocklist=true&skipRedownload={skip}");
+    }
+
+    [Fact] // HOME-12
+    public async Task An_item_that_already_left_the_queue_is_not_reported_as_blocked()
+    {
+        var id = await Create("radarr", new { api_url = "http://radarr:7878", api_key = Key });
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/arr-queue/7?block=true");
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+    }
+
     [Fact]
     public async Task Missing_connection_unknown_instance_and_arr_errors_are_reported()
     {
