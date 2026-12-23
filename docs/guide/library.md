@@ -85,6 +85,15 @@ and adds it.
 For a show, the **Download** menu says how much to get: all seasons, season 1 only, the pilot only, the latest season and new ones,
 new episodes only, or nothing yet. With season 1 or the pilot only, seasons announced later aren't downloaded either.
 
+## Movie collections
+
+The **Collections** tab of a Radarr library shows the film series your movies belong to, and which films you're missing. Add one with the
+quality profile and folder chosen at the top, **Ignore** it for good, or use **Add all missing**. Films that aren't out yet don't count as
+missing.
+
+Tick **Add new films automatically** and Radarr adds what's missing, and later films once they're out, by itself. It uses the
+quality profile and folder that Radarr has for that collection.
+
 ## Missing subtitles
 
 The **Missing Subs** tab of Sonarr and Radarr lists files without subtitles in your language, inside the file or beside it.

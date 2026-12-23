@@ -108,9 +108,10 @@ public sealed class RadarrCacheTests : IAsyncLifetime
         { "PUT", "movies/1/quality-profile", ["movies", "movie/1", "calendar/x"] }, // LIB-66
         { "PUT", "movies/edit", ["movies", "movie/1", "movie/2", "calendar/x"] }, // LIB-68
         { "DELETE", "movies/1/file", ["movies", "movie/1", "calendar/x"] },
-        { "DELETE", "movies/2", ["movies", "movie/2", "discover", "calendar/x"] },
-        { "POST", "discover/603/add", ["movies", "discover", "calendar/x"] },
-        { "POST", "discover/603/ignore", ["discover"] },
+        { "DELETE", "movies/2", ["movies", "movie/2", "discover", "collections", "calendar/x"] },
+        { "POST", "discover/603/add", ["movies", "discover", "collections", "calendar/x"] },
+        { "POST", "discover/603/ignore", ["discover", "collections"] },
+        { "PUT", "collections/5/monitored", ["collections"] }, // LIB-69
         { "POST", "upgrades/1/ignore", ["movies", "movie/1", "calendar/x"] },
         { "POST", "missing/2/ignore", ["movies", "movie/2", "calendar/x"] },
     };
@@ -121,7 +122,7 @@ public sealed class RadarrCacheTests : IAsyncLifetime
         var id = await Create();
         var instance = await Db().Instances.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(id));
         var cache = _app.Services.GetRequiredService<ArrCache>();
-        string[] keys = ["movies", "movie/1", "movie/2", "calendar/x", "discover", "other"];
+        string[] keys = ["movies", "movie/1", "movie/2", "calendar/x", "discover", "collections", "other"];
         foreach (var key in keys) await cache.Get(instance, key, false, _ => Task.FromResult(0), CancellationToken.None);
 
         using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/instances/{id}/{path}")

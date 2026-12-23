@@ -87,6 +87,45 @@ public sealed class DiscoverTests : IAsyncLifetime
         Assert.Equal(2, _app.Arr.Requests.Count(r => r.Method == HttpMethod.Post));
     }
 
+    [Fact] // LIB-69
+    public async Task Collections_show_what_is_owned_missing_ignored_and_not_out()
+    {
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "collection" => Task.FromResult(Json("""
+                [{"id": 5, "title": "Zed Collection", "tmdbId": 50, "monitored": false, "rootFolderPath": "/kids", "qualityProfileId": 4, "searchOnAdd": true, "movies": [
+                    {"tmdbId": 14, "title": "Zed 4", "year": 0, "status": "announced"},
+                    {"tmdbId": 13, "title": "Zed 3", "year": 2010, "status": "released"},
+                    {"tmdbId": 12, "title": "Zed 2", "year": 2005, "status": "inCinemas", "images": [{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/z.jpg"}]},
+                    {"tmdbId": 11, "title": "Zed", "year": 2000, "status": "released"}]},
+                 {"id": 6, "title": "Empty", "movies": []},
+                 {"id": 7, "title": "alpha Collection", "monitored": true, "movies": [{"tmdbId": 11, "title": "Zed", "year": 2000, "status": "released"}]}]
+                """)),
+            "movie" => Task.FromResult(Json("""[{"id": 1, "title": "Zed", "year": 2000, "tmdbId": 11, "hasFile": true, "monitored": true}]""")),
+            "exclusions" => Task.FromResult(Json("""[{"id": 1, "tmdbId": 13}, {"id": 2, "tmdbId": 11}]""")),
+            "collection/5" => Task.FromResult(Json("""{"id": 5, "title": "Zed Collection", "monitored": false, "qualityProfileId": 4, "tags": [2]}""")),
+            _ => old(path, ct),
+        };
+        var id = await Create("radarr");
+        var body = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/collections"))!;
+        var collections = body["collections"]!.AsArray();
+        Assert.Equal(["alpha Collection", "Zed Collection"], collections.Select(c => c!["title"]!.GetValue<string>()));
+        var movies = collections[1]!["movies"]!.AsArray();
+        Assert.Equal([("Zed", 1, true, false), ("Zed 2", 0, true, false), ("Zed 3", 0, true, true), ("Zed 4", 0, false, false)], // an excluded movie that's in the library isn't ignored
+            movies.Select(m => (m!["title"]!.GetValue<string>(), (int?)m["movie_id"] ?? 0, (bool)m["out"]!, (bool)m["ignored"]!)));
+        Assert.True((bool)movies[0]!["has_file"]!);
+        Assert.Equal("https://image.tmdb.org/t/p/w92/z.jpg", movies[1]!["poster"]!.GetValue<string>());
+        Assert.Equal(("/kids", 4, true), (collections[1]!["root_folder"]!.GetValue<string>(), (int)collections[1]!["quality_profile_id"]!, (bool)collections[1]!["search_on_add"]!));
+        Assert.Equal(["/movies", "/kids"], body["root_folders"]!.AsArray().Select(p => p!.GetValue<string>()));
+
+        using var res = await _http.PutAsJsonAsync($"/api/instances/{id}/collections/5/monitored", new { monitored = true });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var put = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"id": 5, "title": "Zed Collection", "monitored": true, "qualityProfileId": 4, "tags": [2]}"""), JsonNode.Parse(put.Body!)), put.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/collections")).StatusCode);
+    }
+
     [Fact] // DISC-03
     public async Task Ignore_adds_an_import_list_exclusion()
     {

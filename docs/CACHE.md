@@ -121,6 +121,7 @@ into existing `$state` rather than re-mounting.
 | `GET albums/{b}/tracks` | `tracks/{b}` (tracks and track files together) | `track?albumId`, `trackfile?albumId` | size/bitrate/quality join |
 | `GET artists/{a}/tracks` | `tracks/artist/{a}` | `track?artistId` | — |
 | `GET calendar` | `calendar/{start}/{end}` | `calendar?…` | — (pruned after 2 days unread; month grids repeat) |
+| `GET collections` (LIB-69) | `collections` (with the exclusions, profiles and folders), `movies` | `collection`, `exclusions`, `qualityprofile`, `rootfolder`, `movie` | which movies are in the library |
 | `GET discover`, `artist-discover`, `series-discover` | `discover` | *arr lists + TMDB/ListenBrainz | — ; fresh window **1 h** for these (replaces the two `shortcut:` comments about rate limits) |
 
 Not cached: `shuffle` (may later read `artists` + `tracks/artist/{a}` from the cache), `likes/tracks` and saved queues
@@ -147,7 +148,8 @@ rows; never guess.
 | Episode search `POST episodes/{e}/search` | nothing (no library change until import → §7) |
 | Movie monitored `PUT movies/{m}/monitored` | `movie/{m}`, `movies` |
 | Delete movie file `DELETE movies/{m}/file` | `movie/{m}`, `movies`, `calendar/*` |
-| Delete movie `DELETE movies/{m}` | `movies`, `movie/{m}`, `calendar/*`, `discover`, S |
+| Delete movie `DELETE movies/{m}` | `movies`, `movie/{m}`, `calendar/*`, `discover`, `collections`, S |
+| Collection monitored `PUT collections/{c}/monitored` | `collections` |
 | Movie search `POST movies/{m}/search` | nothing |
 | Artist monitored `PUT artists/{a}/monitored` | `artist/{a}`, `artists`, `albums/{a}`, `calendar/*` |
 | Artist quality profile `PUT artists/{a}/quality-profile` | `artist/{a}`, `artists`, `albums/{a}`, `calendar/*` |
@@ -156,8 +158,8 @@ rows; never guess.
 | Delete album files `DELETE albums/{b}/files` | `tracks/{b}`, `trackfiles/artist/{a}`, `albums/{a}`, `artist/{a}`, `artists`, `tracks/artist/{a}`, `calendar/*` |
 | Album search `POST albums/{b}/search` | nothing |
 | Grab release `POST releases` | nothing (queue only; import → §7) |
-| Discover or Search add (movie / show / artist) | `movies` / `series` / `artists`, `discover`, `calendar/*`, S |
-| Discover ignore (movie / show / artist) | `discover` |
+| Discover or Search add (movie / show / artist) | `movies` / `series` / `artists`, `discover`, `calendar/*`, S; for a movie `collections` too |
+| Discover ignore (movie / show / artist) | `discover`; for a movie `collections` too |
 
 ### Through RnHuntarr — elsewhere
 

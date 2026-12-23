@@ -84,7 +84,8 @@ public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Statu
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null, string? Certification = null,
     List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null, // MEDIA-09
-    int QualityProfileId = 0); // LIB-66
+    int QualityProfileId = 0, // LIB-66
+    int TmdbId = 0); // LIB-69
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
@@ -125,6 +126,17 @@ public sealed partial record DiscoverMovie(int TmdbId, string Title, int Year, s
 public sealed record RadarrProfile(int Id, string Name);
 public sealed record RadarrRootFolder(string Path);
 public sealed record Discover(List<DiscoverMovie> Movies, List<RadarrProfile> Profiles, List<string> RootFolders);
+/// <summary>LIB-69: a Radarr collection as Radarr lists it, with every movie in it whether it's in the library or not.</summary>
+public sealed record RadarrCollectionIn(int Id, string Title, string? Overview, bool Monitored, string? RootFolderPath, int QualityProfileId,
+    bool SearchOnAdd, List<RadarrCollectionMovieIn>? Movies);
+public sealed record RadarrCollectionMovieIn(int TmdbId, string Title, int Year, string? Status, List<RemoteImage>? Images);
+public sealed record RadarrExclusionIn(int TmdbId);
+public sealed record RadarrCollectionsIn(List<RadarrCollectionIn> Collections, List<int> Excluded, List<RadarrProfile> Profiles, List<string> RootFolders);
+/// <summary>LIB-69: MovieId: in the library. Out: in cinemas or released.</summary>
+public sealed record CollectionMovie(int TmdbId, string Title, int Year, bool Out, bool Ignored, string Link, string? Poster, int? MovieId, bool HasFile, bool Monitored);
+public sealed record MovieCollection(int Id, string Title, string? Overview, bool Monitored, string? RootFolder, int QualityProfileId, bool SearchOnAdd,
+    List<CollectionMovie> Movies);
+public sealed record MovieCollections(List<MovieCollection> Collections, List<RadarrProfile> Profiles, List<string> RootFolders);
 /// <summary>Monitor (SDISC-04): which of a show's episodes to download; all when it isn't given. Shows only.</summary>
 public sealed record DiscoverAdd(int? QualityProfileId, string? RootFolder, string? Monitor = null);
 
@@ -807,6 +819,43 @@ public static partial class LibraryEndpoints
                 return Results.NoContent();
             }));
 
+        // LIB-69: Radarr's collections (film series). What's in the library comes from the movie list, so an added or deleted movie shows at once.
+        app.MapGet("/api/instances/{id:guid}/collections", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var library = cache.Get(instance, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+                var found = cache.Get(instance, "collections", refresh == true, async t =>
+                {
+                    var collections = client.Get<List<RadarrCollectionIn>>("collection", t);
+                    var excluded = client.Get<List<RadarrExclusionIn>>("exclusions", t);
+                    var profiles = client.Get<List<RadarrProfile>>("qualityprofile", t);
+                    var folders = client.Get<List<RadarrRootFolder>>("rootfolder", t);
+                    await Task.WhenAll(collections, excluded, profiles, folders);
+                    return new RadarrCollectionsIn(collections.Result, excluded.Result.Select(e => e.TmdbId).ToList(), profiles.Result,
+                        folders.Result.Select(f => f.Path).ToList());
+                }, ct);
+                await Task.WhenAll(library, found);
+                ArrCache.Describe(response, library.Result, found.Result);
+                var (all, owned) = (found.Result.Value, library.Result.Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId).ToDictionary(m => m.TmdbId));
+                var ignored = all.Excluded.ToHashSet();
+                return Results.Ok(new MovieCollections(all.Collections.Where(c => c.Movies is { Count: > 0 })
+                    .OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase)
+                    .Select(c => new MovieCollection(c.Id, c.Title, c.Overview, c.Monitored, c.RootFolderPath, c.QualityProfileId, c.SearchOnAdd,
+                        c.Movies!.Where(m => m.TmdbId > 0).OrderBy(m => m.Year == 0 ? int.MaxValue : m.Year).Select(m =>
+                        {
+                            var mine = owned.GetValueOrDefault(m.TmdbId);
+                            return new CollectionMovie(m.TmdbId, m.Title, m.Year, m.Status is "inCinemas" or "released",
+                                mine is null && ignored.Contains(m.TmdbId), $"https://www.themoviedb.org/movie/{m.TmdbId}",
+                                DiscoverMovie.PosterOf(m.Images), mine?.Id, mine?.HasFile ?? false, mine?.Monitored ?? false);
+                        }).ToList())).ToList(), all.Profiles, all.RootFolders));
+            }));
+
+        // LIB-69: a monitored collection: Radarr adds its missing movies, and new ones when they come out, within a day.
+        app.MapPut("/api/instances/{id:guid}/collections/{collectionId:int}/monitored", (Guid id, int collectionId, MonitoredBody body, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Radarr, id, $"collection/{collectionId}", body, db, arr, ct,
+                changed: _ => cache.Invalidate(id, "collections")));
+
         // DISC-01: Radarr's Discover list (its import lists plus TMDB recommendations, trending and popular), without the
         // movies already in Radarr or excluded, plus the quality profiles and root folders to add one with.
         // CACHE-01: the Discover lists are cached for an hour (DiscoverFor), since they lean on outside services.
@@ -851,7 +900,7 @@ public static partial class LibraryEndpoints
                 try { await client.Post("movie", movie, ct); }
                 finally
                 {
-                    await cache.Invalidate(id, "movies", "discover"); // CACHE-04
+                    await cache.Invalidate(id, "movies", "discover", "collections"); // CACHE-04
                     await cache.InvalidatePrefix(id, "calendar/");
                 }
                 return Results.NoContent();
@@ -865,7 +914,7 @@ public static partial class LibraryEndpoints
             {
                 var movie = await client.Get<RadarrDiscoverIn>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
                 try { await client.Post("exclusions", new { tmdbId, movieTitle = movie.Title, movieYear = movie.Year }, ct); }
-                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
+                finally { await cache.Invalidate(id, "discover", "collections"); } // CACHE-04
                 return Results.NoContent();
             }));
 
@@ -1413,7 +1462,7 @@ public static partial class LibraryEndpoints
     /// left the library, so Discover may offer it again.</summary>
     internal static async Task MovieChanged(ArrCache cache, Guid id, int movieId, bool gone = false)
     {
-        await cache.Invalidate(id, gone ? ["movies", $"movie/{movieId}", "discover"] : ["movies", $"movie/{movieId}"]);
+        await cache.Invalidate(id, gone ? ["movies", $"movie/{movieId}", "discover", "collections"] : ["movies", $"movie/{movieId}"]);
         await cache.InvalidatePrefix(id, "calendar/");
     }
 
