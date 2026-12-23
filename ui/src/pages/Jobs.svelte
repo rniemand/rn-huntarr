@@ -72,6 +72,11 @@
   const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored', held: 'Held' };
   const labelOf = (j: EncodeJob) => (!isRemoval(j) ? label[j.status] : j.status === 'running' ? `Removing ${j.format}` : j.status === 'done' ? 'Done' : label[j.status]);
 
+  // ENC-29: what kind of job it is, at a glance.
+  const typeOf = (j: EncodeJob): [icon: string, name: string] =>
+    j.format === 'subtitles' ? [icons.subtitles, 'Subtitles'] : j.format === 'audio' ? [icons.volume, 'Audio']
+      : j.app === 'lidarr' ? [icons.music, 'Music'] : j.app === 'sonarr' ? [icons.tv, 'Episode'] : [icons.film, 'Movie'];
+
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
   const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
   const waitingIndex = (j: EncodeJob) => (activePage - 1) * queueSize + (queue?.active.indexOf(j) ?? 0) - (queue?.running ?? 0);
@@ -171,11 +176,12 @@
     {:else}
       <div class="table-wrap">
         <table class="small stack">
-          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
+          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>Type</th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
           <tbody>
             {#each queue.active as j (j.id)}
               {@const waiting = j.status !== 'running'}
               {@const index = waiting ? waitingIndex(j) : -1}
+              {@const [typeIcon, type] = typeOf(j)}
               <!-- VENC-08: waiting rows drag to a new place; the buttons do the same from the keyboard and on phones. -->
               <tr draggable={waiting && !busy} class:drop-target={over === j.id && dragging?.id !== j.id} class:dragged={dragging?.id === j.id}
                 ondragstart={(e) => { dragging = j; e.dataTransfer?.setData('text/plain', String(j.id)); }}
@@ -184,6 +190,7 @@
                 ondrop={(e) => { e.preventDefault(); if (waiting) drop(j); }}
                 ondragend={() => { dragging = null; over = null; }}>
                 <td class="act grip" aria-hidden="true">{#if waiting}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
+                <td><span class="badge type"><span class="icon" aria-hidden="true" style:mask-image={`url("${typeIcon}")`}></span>{type}</span></td>
                 <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.source_path)}</a>{@render command(j)}</td>
                 <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
                 <td data-label="Job">{jobLabel(j)}</td>
@@ -337,6 +344,8 @@
     white-space: pre-wrap; word-break: break-all; user-select: all; }
   .progress { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 9rem; }
   .progress .bar { flex: 1; margin: 0; }
+  .type { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+  .type .icon { width: 0.8rem; height: 0.8rem; }
   .grip { cursor: grab; color: var(--muted); }
   tr[draggable='true'] { cursor: grab; }
   .filter { flex: 1 1 16rem; min-width: 0; max-width: 32rem; }
