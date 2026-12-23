@@ -58,6 +58,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         var (status, message) = backup
             ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock)
             : Apply(db, schedule.Action, schedule.Target);
+        if (backup && status == "error") services.GetRequiredService<Notify.NotifyRules>().BackupFailed(message); // before the save below: a full disk fails that too
         db.ScheduleRuns.Add(new ScheduleRun
         {
             Timestamp = clock.GetUtcNow().UtcDateTime, ScheduleId = schedule.Id, Action = schedule.Action, Target = schedule.Target,

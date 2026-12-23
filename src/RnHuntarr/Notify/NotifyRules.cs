@@ -81,6 +81,11 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
             $"/?app={app}&{app}={(items.All(i => i.Upgrade) ? "upgrades" : "missing")}", new(instance.Id, app, instance.Name)));
     }
 
+    // ---- backups
+
+    /// <summary>NOTIFY-16: a scheduled backup failed. A warning, so quiet hours hold it: backups run at night.</summary>
+    public void BackupFailed(string message) => Fire(() => Raise(NotifyEvents.BackupFailed, NotifyLevel.Warning, "Scheduled backup failed", message, "/scheduling"));
+
     // ---- sign-in
 
     /// <summary>NOTIFY-05: the 5th failure from one address within 15 minutes, then at most once an hour per address.</summary>

@@ -17,6 +17,7 @@ export const events: [string, string, string][] = [
   ['download_limit', 'Daily download limit', 'Hunting stopped for the day because SABnzbd reached the limit.'],
   ['app_offline', 'App offline', 'An app has been unreachable for the offline delay; and when it is back.'],
   ['health_issue', 'Health issue', 'An app reports an error or warning that is still there at the next check; and when it clears.'],
+  ['backup_failed', 'Backup failed', 'A scheduled backup of RnHuntarr could not be saved.'],
   ['sign_in_failed', 'Failed sign-ins', '5 failed sign-ins from one address within 15 minutes; at most once an hour per address.'],
   ['hunt_command_failed', 'Search failed', 'A search command failed or timed out. Noisy with slow indexers, so off for new targets.'],
 ];

@@ -87,7 +87,8 @@ to go back: **Settings → General → Download backup**. It holds your apps' AP
 For automatic backups, add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
 `./config/backups`, and the last 7 are kept. To have them on another disk, mount a folder at `/config/backups`; use one of its own,
 as RnHuntarr takes ownership of everything in it. A backup
-is missed if RnHuntarr isn't running at that time; the page's History tab shows whether each one worked.
+is missed if RnHuntarr isn't running at that time; the page's History tab shows whether each one worked. To be told when one
+fails, tick **Backup failed** on a [notification target](dashboard.md#notifications).
 
 To restore one, on this install or a new one: **Settings → General → Restore backup**. It replaces all of RnHuntarr's data, so
 you may have to sign in with the backup's password. RnHuntarr stops to do it, and Docker starts it again with the

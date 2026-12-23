@@ -94,6 +94,27 @@ public sealed class BackupTests
         finally { dir.Delete(recursive: true); }
     }
 
+    [Fact] // NOTIFY-16
+    public async Task A_failed_scheduled_backup_is_sent_to_notification_targets()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero));
+        await using var app = new TestApp(clock: clock, settings: Sqlite);
+        var http = app.Api();
+        (await http.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = "https://hooks.example/in" })).EnsureSuccessStatusCode();
+        (await http.PostAsJsonAsync("/api/schedules", new { hour = 3, minute = 0, action = "backup", target = "global" })).EnsureSuccessStatusCode();
+        File.WriteAllText(Path.Combine(app.ConfigDir, "backups"), ""); // a file where the folder goes
+
+        using var scheduler = new Scheduler(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Scheduler>.Instance);
+        await scheduler.Tick();
+
+        List<string> Sent() => [.. app.Arr.Requests.Where(r => r.Url == "https://hooks.example/in").Select(r => r.Body!)];
+        for (var until = DateTime.UtcNow.AddSeconds(10); Sent().Count == 0 && DateTime.UtcNow < until;) await Task.Delay(20);
+        var m = System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(Sent()))!;
+        Assert.Equal(("backup_failed", "warning"), (m["event"]!.GetValue<string>(), m["level"]!.GetValue<string>()));
+        Assert.StartsWith("The backup failed: ", m["body"]!.GetValue<string>());
+    }
+
     private static async Task<(HttpStatusCode Status, string Body)> Restore(HttpClient http, byte[] zip)
     {
         using var response = await http.PostAsync("/api/system/restore", new ByteArrayContent(zip));

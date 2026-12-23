@@ -51,7 +51,7 @@ as "a new version is available" are left out unless you turn them on in Settings
   more through your own Apprise API server.
 
 Each picks what it hears about: new episodes and movies, items that keep failing, encodes failed or finished, the daily download limit, an app down for a while, new health
-issues, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
+issues, scheduled backups that fail, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
 errors. Set **Public URL** to have messages link back to RnHuntarr.
 
 - **Ready to watch** says when new episodes or movies have arrived. A season is one message, sent a few minutes after
