@@ -183,27 +183,71 @@ public sealed class MediaScanner : BackgroundService
             foreach (var (file, path) in folder)
             {
                 // Not there now, perhaps only a disk that isn't mounted: what is known of it stays.
-                if (names is null || new FileInfo(path) is not { Exists: true } info) 
+                if (names is null || new FileInfo(path) is not { Exists: true } info)
                 {
                     if (between is not null) Status = Status with { Unseen = Status.Unseen + 1 }; // a pass counts them
                     continue;
                 }
-                var beside = JsonSerializer.Serialize(SubtitleFiles.For(path, names), Json);
-                var row = rows.GetValueOrDefault(file.Id);
-                if (row is not null && Same(row, info))
-                {
-                    if (row.SubtitleFiles != beside)
-                        await Use(db => db.MediaFiles.Where(f => f.InstanceId == instance.Id && f.FileId == file.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.SubtitleFiles, beside), ct));
-                    continue;
-                }
-                try { await ReadFile(instance.Id, new(file.Id, media, file.Season, path), info, beside, ct); }
-                catch (EncodeException) { } // recorded
+                if (!await Look(instance.Id, new(file.Id, media, file.Season, path), rows.GetValueOrDefault(file.Id), info, names, ct)) continue;
                 read++;
                 await Task.Delay(Pause, _clock, ct);
                 if (between is not null) await between();
             }
         }
         return read;
+    }
+
+    /// <summary>Makes a file's entry true: read again if it changed (true), else only its subtitle files.</summary>
+    private async Task<bool> Look(Guid instance, VideoFile file, MediaFile? row, FileInfo info, List<string> names, CancellationToken ct)
+    {
+        var beside = SubtitleFiles.For(file.Path!, names);
+        if (row is null || !Same(row, info))
+        {
+            try { await ReadFile(instance, file, info, JsonSerializer.Serialize(beside, Json), ct); }
+            catch (EncodeException) { } // recorded
+            return true;
+        }
+        if (row.SubtitleFiles != JsonSerializer.Serialize(beside, Json)) await PutBeside(instance, file.Id, beside, ct);
+        return false;
+    }
+
+    /// <summary>SCAN-03: a file RnHuntarr itself just changed, or put a subtitle beside: its entry is true when this returns.</summary>
+    public async Task Rescan(Guid instance, VideoFile file)
+    {
+        if (!Enabled) return;
+        try
+        {
+            file = file with { Path = Path.GetFullPath(file.Path!) };
+            var row = await Use(db => db.MediaFiles.AsNoTracking().SingleOrDefaultAsync(f => f.InstanceId == instance && f.FileId == file.Id));
+            if (SubtitleFiles.In(Path.GetDirectoryName(file.Path!)!) is { } names && new FileInfo(file.Path!) is { Exists: true } info)
+                await Look(instance, file, row, info, names, CancellationToken.None);
+        }
+        catch (Exception e) { _log.LogWarning("Couldn't scan {Path} again: {Error}", file.Path, e.Message); } // what was done to it is done all the same
+    }
+
+    /// <summary>SCAN-06: what the subtitle and audio lists need of a file. Audio leaves out what only a commentary or description is in, which is in Extra.
+    /// Audio and Subtitles are null when ffprobe couldn't read it.</summary>
+    public sealed record Known(int FileId, int MediaId, long Size, string? Audio, string? Subtitles, List<string> Extra, List<SubtitleFiles.Local> Beside);
+
+    /// <summary>SCAN-06: every known file of an instance; none while the scan is off, as nothing would keep them true.</summary>
+    public async Task<Dictionary<int, Known>> All(Guid instance, CancellationToken ct)
+    {
+        if (!Enabled) return [];
+        var rows = await Use(db => db.MediaFiles.Where(f => f.InstanceId == instance).Select(f => new
+        {
+            f.FileId, f.MediaId, f.Size, f.AudioLanguages, f.SubtitleLanguages, f.SubtitleFiles, Read = f.Error == null,
+            Details = f.Details!.Contains("\"extra\":true") ? f.Details : null, // few have one, and the details are most of the table
+        }).ToListAsync(ct));
+        return rows.ToDictionary(f => f.FileId, f => new Known(f.FileId, f.MediaId, f.Size, f.Read ? f.AudioLanguages : null, f.Read ? f.SubtitleLanguages : null,
+            f.Details is null ? [] : [.. JsonSerializer.Deserialize<MediaDetails>(f.Details, Json)!.Tracks.Where(t => t is { Type: "audio", Extra: true, Language: not null }).Select(t => t.Language!).Distinct()],
+            f.SubtitleFiles == "[]" ? [] : JsonSerializer.Deserialize<List<SubtitleFiles.Local>>(f.SubtitleFiles, Json)!));
+    }
+
+    /// <summary>The subtitle files found beside a known file.</summary>
+    public Task PutBeside(Guid instance, int file, List<SubtitleFiles.Local> beside, CancellationToken ct)
+    {
+        var json = JsonSerializer.Serialize(beside, Json);
+        return Use(db => db.MediaFiles.Where(f => f.InstanceId == instance && f.FileId == file).ExecuteUpdateAsync(s => s.SetProperty(f => f.SubtitleFiles, json), ct));
     }
 
     /// <summary>SCAN-04: a file's media info, from the table when it's still true, else from the file (and then recorded). Throws as <see cref="Ffmpeg.Details"/>.</summary>

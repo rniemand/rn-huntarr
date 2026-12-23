@@ -121,7 +121,7 @@ public partial class Ffmpeg(IConfiguration config)
             [.. probe.Streams.Zip(streams).Where(x => x.First is { Picture: false, Type: "video" or "audio" or "subtitle" }).Select(x =>
             {
                 var (s, e) = x;
-                return new TrackDetails(s.Type, s.Codec, Text(e, "profile"), Subtitles.SubtitleFiles.Code(s.Language), s.Title, s.Default, s.Forced, s.Sdh, s.Extra,
+                return new TrackDetails(s.Type, s.Codec, Text(e, "profile"), Subtitles.SubtitleFiles.Named(s.Language), s.Title, s.Default, s.Forced, s.Sdh, s.Extra,
                     s.Width, s.Height, Rate(Text(e, "avg_frame_rate")), s.PixelFormat is { } p && BitDepth().Match(p) is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : s.PixelFormat is null ? 0 : 8,
                     string.Join(", ", new[] { s.DolbyVision is null ? null : "Dolby Vision", s.Transfer switch { "smpte2084" => "HDR10", "arib-std-b67" => "HLG", _ => null } }.OfType<string>()),
                     (int)Number(Text(e, "channels")), Text(e, "channel_layout"), (int)Number(Text(e, "sample_rate")),

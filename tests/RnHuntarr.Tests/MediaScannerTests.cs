@@ -171,6 +171,72 @@ public sealed class MediaScannerTests : IAsyncLifetime
         Assert.Equal([(_sonarr, 7), (_radarr, 1)], _touched);
     }
 
+    [Fact] // SCAN-06
+    public async Task The_subtitle_and_audio_lists_read_the_table()
+    {
+        await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)), settings: new() { ["MEDIA_SCAN_BACKGROUND"] = "true" });
+        var http = app.Api();
+        Dictionary<int, string> movies = new()
+        {
+            [1] = Write("L1/L1.mkv", "ja,en"), [2] = Write("L2/L2.mkv", "ja,en*"), [3] = Write("L3/L3.mkv", "en,ja*"), [4] = Write("L4/L4.mkv", "broken"),
+        };
+        long Size(string path) => new FileInfo(path).Length;
+        var (quiet, listed) = (Write("Quiet/a.mkv", "en"), Write("Listed/b.mkv", "en,ja"));
+        object Media() => new { audioLanguages = "ger", subtitles = "eng" }; // the *arr is wrong about all of them
+        app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "movie" => Json(JsonSerializer.Serialize(movies.Select(m => new { id = m.Key, title = $"L{m.Key}", hasFile = true, movieFile = new { id = m.Key * 10, movieId = m.Key, path = m.Value, size = 999, mediaInfo = Media() } }))),
+            "series" => Json(JsonSerializer.Serialize(new (int Id, string File)[] { (7, quiet), (8, listed) }.Select(s => new { id = s.Id, title = $"S{s.Id}", statistics = new { episodeFileCount = 1, sizeOnDisk = Size(s.File) } }))),
+            "episodefile?seriesId=7" => Json(JsonSerializer.Serialize(new[] { new { id = 70, seriesId = 7, seasonNumber = 1, path = quiet, size = Size(quiet), mediaInfo = Media() } })),
+            "episodefile?seriesId=8" => Json(JsonSerializer.Serialize(new[] { new { id = 80, seriesId = 8, seasonNumber = 1, path = listed, size = Size(listed), mediaInfo = Media() } })),
+            "episode?seriesId=7" => Json("""[{"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "title": "Quiet", "hasFile": true, "episodeFileId": 70}]"""),
+            "episode?seriesId=8" => Json("""[{"id": 2, "seriesId": 8, "seasonNumber": 1, "episodeNumber": 4, "title": "Listed", "hasFile": true, "episodeFileId": 80}]"""),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        async Task<string> Add(string kind)
+        {
+            using var res = await http.PostAsync($"/api/apps/{kind}/instances", JsonContent.Create(new { api_url = $"http://{kind}:1", api_key = "0123456789abcdef0123456789abcdef" }));
+            return $"/api/instances/{JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]}";
+        }
+        var (radarr, sonarr) = (await Add("radarr"), await Add("sonarr"));
+        async Task<JsonNode> List(string url, string more = "refresh=true&changed=true") => (await http.GetFromJsonAsync<JsonNode>($"{url}{(url.Contains('?') ? '&' : '?')}{more}"))!;
+        async Task<string> Titles(string url, string more = "refresh=true&changed=true") => string.Join(' ', (await List(url, more))["files"]!.AsArray().Select(f => $"{f!["title"]}:{string.Join('+', f["remove"]?.AsArray() ?? [])}"));
+
+        Assert.Equal("", await Titles($"{radarr}/non-english-audio")); // not scanned yet: as the *arr says
+        Assert.Equal("", await Titles($"{radarr}/missing-subtitles?language=en"));
+        var scanner = app.Services.GetRequiredService<MediaScanner>();
+        scanner.Pause = TimeSpan.Zero;
+        await scanner.Pass(CancellationToken.None);
+
+        Assert.Equal("L1:ja L3:ja", await Titles($"{radarr}/non-english-audio")); // L2's English is a commentary, L3's Japanese one still goes; L4 can't be read
+        Assert.Equal("L1:fr L2:fr L3:fr", await Titles($"{radarr}/non-english-subtitles"));
+        Assert.Equal("L1: L2: L3:", await Titles($"{radarr}/missing-subtitles?language=en"));
+
+        // Episodes are read only of the show that's listed; both count as checked.
+        var asked = app.Arr.Requests.Count(r => r.Url.Contains("episode?seriesId=7"));
+        var report = await List($"{sonarr}/non-english-audio");
+        Assert.Equal((2, "S8", 4), ((int)report["checked"]!, (string)report["files"]!.AsArray().Single()!["title"]!, (int)report["files"]![0]!["episodes"]![0]!));
+        Assert.Equal(asked, app.Arr.Requests.Count(r => r.Url.Contains("episode?seriesId=7")));
+
+        // A subtitle something else put there: found by Reload, and kept.
+        Write("L1/L1.en.srt", "x");
+        Assert.Equal("L1: L2: L3:", await Titles($"{radarr}/missing-subtitles?language=en"));
+        Assert.Equal("L2: L3:", await Titles($"{radarr}/missing-subtitles?language=en", "refresh=true"));
+        Assert.Equal("L2: L3:", await Titles($"{radarr}/missing-subtitles?language=en"));
+
+        // RnHuntarr's own changes are in it at once.
+        Write("L2/L2.en.srt", "x");
+        await scanner.Rescan(Guid.Parse(radarr[^36..]), new(20, 2, 0, movies[2]));
+        Assert.Equal("L3:", await Titles($"{radarr}/missing-subtitles?language=en"));
+        Write("L1/L1.mkv", "en");
+        await scanner.Rescan(Guid.Parse(radarr[^36..]), new(10, 1, 0, movies[1]));
+        Assert.Equal("L3:ja", await Titles($"{radarr}/non-english-audio"));
+    }
+
+    [Theory] // a language without a two-letter code stays what the file calls it
+    [InlineData("FIL", "fil"), InlineData("pt-BR", "pt"), InlineData("und", null), InlineData(null, null)]
+    public void Languages_are_named(string? language, string? named) => Assert.Equal(named, Subtitles.SubtitleFiles.Named(language));
+
     [Fact]
     public async Task Media_info_comes_from_the_table_while_the_file_is_the_same()
     {

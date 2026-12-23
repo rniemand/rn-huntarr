@@ -34,6 +34,9 @@ public static partial class SubtitleFiles
     /// <summary>A language's two-letter code from any way of writing it: "en", "eng", "en-US" or "English"; null when it's none.</summary>
     public static string? Code(string? language) => Codes.GetValueOrDefault((language ?? "").Trim().ToLowerInvariant().Split('-', '_')[0]);
 
+    /// <summary>The same, or the file's own word for a language that has no such code ("fil"); null when it says nothing.</summary>
+    public static string? Named(string? language) => Code(language) ?? (Foreign(language) ? language!.Trim().ToLowerInvariant() : null);
+
     /// <summary>The languages in an *arr's media info: "eng/fre" or "English / French".</summary>
     public static List<string> All(string? list) => [.. (list ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(l => Code(l) ?? l.ToLowerInvariant()).Distinct()];

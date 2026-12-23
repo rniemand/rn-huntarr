@@ -8,7 +8,7 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Subtitles;
 
 /// <summary>SUBS-08/09/12: removes the non-English subtitles in and beside a video file, or its non-English audio, for a job of the queue (<see cref="Encoder"/>).</summary>
-public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths paths, ArrClientFactory arr, Plex.PlexArt plex, ILogger<TrackRemover> log)
+public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths paths, ArrClientFactory arr, Plex.PlexArt plex, Media.MediaScanner scanner, ILogger<TrackRemover> log)
 {
     /// <summary>Where the list of files with non-English <paramref name="kind"/> is kept.</summary>
     public static string ListKey(string kind) => $"{kind}/non-en";
@@ -32,12 +32,13 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         }
         (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, new FileInfo(job.SourcePath).Length, $"{removed} non-English {(audio ? "audio track" : "subtitle")}{(removed == 1 ? "" : "s")} removed.");
         log.LogInformation("{Path}: {Result}", job.SourcePath, job.Message);
-        cache.FileChanged(job.InstanceId, job.ArtistId); // SCAN-03: also when the *arr can't be told
+        VideoFile video = new(job.TrackFileId, job.ArtistId, job.AlbumId, job.SourcePath);
+        await scanner.Rescan(job.InstanceId, video); // before the list is made again
         var list = ListKey(job.Format);
         if ((await cache.Values<MissingSubtitles>(job.InstanceId, [list], CancellationToken.None)).GetValueOrDefault(list) is { } last)
             await cache.Put(job.InstanceId, list, last with { Files = [.. last.Files.Where(f => f.FileId != job.TrackFileId)] });
         if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == job.InstanceId && i.DeletedAt == null, CancellationToken.None) is { HasApiKey: true, ApiUrl.Length: > 0 } instance)
-            _ = Task.Run(() => Tell(arr.Create(instance, settings), instance, new(job.TrackFileId, job.ArtistId, job.AlbumId, job.SourcePath)), CancellationToken.None); // the next file needn't wait for the *arr
+            _ = Task.Run(() => Tell(arr.Create(instance, settings), instance, video), CancellationToken.None); // the next file needn't wait for the *arr
     }
 
     private async Task<int> Remove(HuntarrDb db, EncodeJob job, bool audio, Action<double> progress, CancellationToken ct)
