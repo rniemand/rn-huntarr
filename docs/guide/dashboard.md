@@ -31,7 +31,7 @@ each for and why it wouldn't import them. Tick the ones you want; if the match i
 movie or album from your library, or the right quality. Then press **Import**. In Lidarr you choose the album, and Lidarr matches the tracks.
 
 [SABnzbd, Prowlarr and Profilarr](downloads.md) have their own tiles once connected. With several instances of an app, Home
-shows the one marked **primary** on the app's page.
+shows the one marked **primary** on the app's page; pick another by its name at the top of the card.
 
 When something is wrong, a **Needs attention** row at the top links to it: an app that's offline, a health warning, a failed
 download or a failed encode.

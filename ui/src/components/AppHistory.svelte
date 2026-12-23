@@ -1,12 +1,13 @@
 <script lang="ts">
   import { get, message } from '../lib/api';
-  import { appTitles, type AppName } from '../lib/settings';
+  import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import HistoryTable, { type HistoryPage } from './HistoryTable.svelte';
   import Pager from './Pager.svelte';
 
   // STAT-06: the History tab of a Home app card. Mounted only while the tab is open, so it loads on first view
   // and again each time the tab is reopened.
-  let { app }: { app: AppName } = $props();
+  // instance (HOME-15): only its searches; left out, the whole app's.
+  let { app, instance }: { app: AppName; instance?: InstanceStatus } = $props();
 
   let data = $state<HistoryPage | null>(null);
   let error = $state('');
@@ -15,7 +16,7 @@
   async function load(page: number) {
     loading = true;
     try {
-      data = await get<HistoryPage>(`/api/history?app=${app}&page=${page}&page_size=10`);
+      data = await get<HistoryPage>(`/api/history?app=${app}${instance ? `&instance_id=${instance.instance_id}` : ''}&page=${page}&page_size=10`);
       error = '';
     } catch (e) {
       error = message(e);
@@ -31,7 +32,7 @@
 {:else if !data}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if data.total_entries === 0}
-  <p class="muted small">No {appTitles[app]} history yet. Searches show up here once a cycle has run.</p>
+  <p class="muted small">No {instance?.name ?? appTitles[app]} history yet. Searches show up here once a cycle has run.</p>
 {:else}
   <div class="table-wrap" class:busy={loading}><HistoryTable entries={data.entries} /></div>
   <Pager page={data.current_page} pages={data.total_pages} onpage={load} disabled={loading}>

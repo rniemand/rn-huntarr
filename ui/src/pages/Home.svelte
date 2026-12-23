@@ -30,7 +30,7 @@
   import { poller, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
 
-  // STAT-03/04, CAP-04, RESET-02, SCHED-05: one tab per app (HOME-03), showing its primary instance; refreshed every 30 s.
+  // STAT-03/04, CAP-04, RESET-02, SCHED-05: one tab per app (HOME-03), showing one instance (HOME-15); refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
   // STAT-07: the last 30 days' searches with a known result, and how many ended in an import
   interface Results { missing: number; missing_imported: number; upgrades: number; upgrades_imported: number }
@@ -276,8 +276,15 @@
   }
 
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
-  // HOME-01: each app shows only its primary instance (the first one if none is marked yet).
+  // HOME-01: the primary instance (the first one if none is marked yet).
   const primary = (app: AppName) => byApp[app].find((r) => r.primary) ?? byApp[app][0];
+  // HOME-15: the instance each app shows: the one picked in this browser while it exists, else the primary.
+  const instancesKey = 'rn-huntarr.home.instances';
+  let chosen = $state<Partial<Record<AppName, string>>>((() => {
+    try { return JSON.parse(localStorage.getItem(instancesKey) ?? '{}') ?? {}; } catch { return {}; }
+  })());
+  const current = (app: AppName) => byApp[app].find((r) => r.instance_id === chosen[app]) ?? primary(app);
+  const choose = (app: AppName, id: string) => { chosen[app] = id; localStorage.setItem(instancesKey, JSON.stringify(chosen)); };
 
   const homeTabs = $derived(cards.flatMap((c): HomeTab<Card>[] => {
     const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : appTitles[c], icon: cardIcons[c] };
@@ -287,7 +294,7 @@
       const s = c === 'profilarr' ? profilarr : prowlarr;
       return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline', href: s.api_url }] : [];
     }
-    const i = primary(c);
+    const i = current(c);
     if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
     const [status, tone] = connection(i);
     const worst = library[i.instance_id]?.queue_problem;
@@ -317,7 +324,7 @@
     };
     for (const i of statuses ?? []) {
       const name = i.name === appTitles[i.app] ? i.name : `${appTitles[i.app]} · ${i.name}`;
-      const open = primary(i.app) === i ? show(i.app, 'overview') : () => navigate(`/apps/${i.app}`); // Home shows the primary only
+      const open = () => { choose(i.app, i.instance_id); show(i.app, 'overview')(); };
       const queue = library[i.instance_id]?.queue_problem;
       if (connection(i)[0] === 'Offline') out.push({ key: i.instance_id, tone: 'bad', text: `${name} is offline`, open });
       else if (queue) out.push({ key: i.instance_id, tone: queue === 'error' ? 'bad' : 'warn', text: `${name}: downloads with ${queue}s`, open });
@@ -481,7 +488,7 @@
     {/if}
   {:else}
     {@const app = shown}
-    {@const i = primary(app)}
+    {@const i = current(app)}
     {#if i}
       {@const lib = library[i.instance_id]}
       {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
@@ -516,7 +523,11 @@
         {#if i}
           {@const [label, tone] = connection(i)}
           <h2><a href={`/apps/${app}`}>{appTitles[app]}</a></h2>
-          {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
+          {#if byApp[app].length > 1}
+            <select class="instance small" aria-label={`${appTitles[app]} instance`} bind:value={() => i.instance_id, (id) => choose(app, id)}>
+              {#each byApp[app] as x (x.instance_id)}<option value={x.instance_id}>{x.name}</option>{/each}
+            </select>
+          {:else if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
           <span class="badge {tone}">{label}</span>
           <HealthBadge id={i.instance_id} />
           <span class="spacer"></span>
@@ -585,7 +596,9 @@
             {#key i.instance_id}<ArrQueue instance={i} />{/key}
           </div>
         {:else if cardTab[app] === 'history'}
-          <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}><AppHistory {app} /></div>
+          <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}>
+            {#key i.instance_id}<AppHistory {app} instance={byApp[app].length > 1 ? i : undefined} />{/key}
+          </div>
         {:else if cardTab[app] === 'missing'}
           <div role="tabpanel" id={`${app}-panel-missing`} aria-labelledby={`${app}-tab-missing`}>
             {#key i.instance_id}<ArrWanted {app} instance={i} list="missing" />{/key}
@@ -603,7 +616,7 @@
             {#key i.instance_id}<ArrLookup {app} instance={i} />{/key}
           </div>
         {:else if cardTab[app] === 'logs'}
-          <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}><ArrLogs {app} instances={[i]} /></div>
+          <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}>{#key i.instance_id}<ArrLogs {app} instances={[i]} />{/key}</div>
         {/if}
       {/if}
     </section>
@@ -623,6 +636,7 @@
 </Modal>
 
 <style>
+  .instance { width: auto; max-width: 100%; min-height: 0; padding-block: 0.15rem; }
   /* HOME-14: the hour's searches on one line, then the last cycle and the disks, so the list starts high on the page */
   .hour { display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; align-items: center; gap: 0 0.75rem; }
   .hour .split-caption { margin: 0; }
