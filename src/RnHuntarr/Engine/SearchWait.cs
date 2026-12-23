@@ -16,7 +16,7 @@ public static class SearchWait
         * (!Items.Contains(entityType) ? 1 : searchCount switch { <= 1 => 1, 2 => 2, 3 => 4, _ => MaxFactor });
 
     /// <summary>
-    /// MISS-05: when the missing hunt may next search each item (it picks at random among those due), for items it does search.
+    /// MISS-05: when the list's hunt (missing or upgrade) may next search each item (it picks at random among those due), for items it does search.
     /// One searched with its group waits for the group and for the first of the group's items to be due.
     /// </summary>
     public static Dictionary<int, DateTime> Next(IEnumerable<SearchedEntity> rows, IEnumerable<UpgradeItem> items, string itemType, int hours)

@@ -26,7 +26,7 @@ public static class UpgradeEndpoints
                 // MISS-03: the item's own key is recorded even when a season or artist search covered it.
                 Dictionary<string, int>? counts = null;
                 Dictionary<int, DateTime>? next = null;
-                if (list == "missing" && ItemType(i.App) is { } type)
+                if (ItemType(i.App) is { } type)
                 {
                     var rows = await db.SearchedEntities.AsNoTracking().Where(s => s.InstanceId == i.Id).ToListAsync(ct);
                     counts = rows.Where(s => s.EntityType == type).ToDictionary(s => s.EntityKey, s => s.SearchCount);
@@ -34,7 +34,8 @@ public static class UpgradeEndpoints
                 }
                 return Results.Ok(items
                     .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link, Searches = counts?.GetValueOrDefault(u.Id.ToString()),
-                        NextSearch = next is not null && next.TryGetValue(u.Id, out var at) && at > default(DateTime) ? at : null })
+                        NextSearch = next is not null && next.TryGetValue(u.Id, out var at) && at > default(DateTime) ? at : null,
+                        HuntOff = (list == "missing" ? i.MissingCount : i.UpgradeCount) == 0 })
                     .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList());
             }));
 

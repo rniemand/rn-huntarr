@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using RnHuntarr.Data;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -61,6 +63,33 @@ public sealed class UpgradeTests : IAsyncLifetime
         Assert.Equal("HDTV-720p", items[1]!["quality"]!.GetValue<string>()); // UPG-04
         Assert.Null(items[0]!["quality"]);
         Assert.Contains(_app.Arr.Requests, r => r.Url.Contains("includeEpisodeFile=true"));
+    }
+
+    [Theory] // UPG-05: waits are 168 h, times 4 after a third search; hours from now
+    [InlineData("episodes", 1, 572)]
+    [InlineData("season_packs", 1, 572)] // the season was searched, but its only episode here isn't due before
+    [InlineData("season_packs", 0, 572)]
+    public async Task Items_say_how_often_and_when_next_the_upgrade_hunt_searches_them(string mode, int perCycle, int hours)
+    {
+        var id = await Create("sonarr", "http://sonarr:8989");
+        var now = DateTime.UtcNow;
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            var instance = db.Instances.Find(Guid.Parse(id))!;
+            (instance.MissingMode, instance.UpgradeMode, instance.UpgradeCount) = ("shows", mode, perCycle);
+            db.SearchedEntities.AddRange(
+                new SearchedEntity { InstanceId = instance.Id, EntityType = "episode", EntityKey = "11", LastSearchedAt = now.AddHours(-100), SearchCount = 3 },
+                new SearchedEntity { InstanceId = instance.Id, EntityType = "season", EntityKey = "3_2", LastSearchedAt = now.AddHours(-10), SearchCount = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        var items = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/upgrades"))!.AsArray().ToDictionary(i => i!["id"]!.GetValue<int>(), i => i!);
+
+        int? Hours(int item) => items[item]["next_search"] is { } at ? (int)Math.Round((at.GetValue<DateTime>().ToUniversalTime() - now).TotalHours) : null;
+        Assert.Equal((3, 0), (items[11]["searches"]!.GetValue<int>(), items[14]["searches"]!.GetValue<int>()));
+        Assert.Equal((hours, mode == "season_packs" ? 158 : null), (Hours(11), Hours(14))); // 14: only its season was searched
+        Assert.All(items.Values, i => Assert.Equal(perCycle == 0, i["hunt_off"]!.GetValue<bool>()));
     }
 
     [Theory]

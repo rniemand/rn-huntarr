@@ -51,7 +51,7 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 - **Max download queue:** hunting waits while the queue is full.
 - **Search an item again after** (Settings → Search state): 168 hours by default. An item that searches keep not
   finding waits longer each time: 2, 4, then at most 8 times as long, until it is imported or a download of it fails. A season, show or artist is
-  searched again as soon as one of its items is due. The Missing tab on Home shows when each item is next. You can also reset this memory for everything, one app or one instance.
+  searched again as soon as one of its items is due. The Missing and Upgrades tabs on Home show when each item is next. You can also reset this memory for everything, one app or one instance.
 
 ## Scheduling
 

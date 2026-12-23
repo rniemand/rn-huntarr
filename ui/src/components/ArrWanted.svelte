@@ -25,7 +25,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null; searches?: number | null; next_search?: string | null; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
+    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -204,7 +204,7 @@
               {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
               {#if showSearches}<td class="muted num" data-label="Searches" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>
-                <td class="muted" data-label="Next" title={waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{item.not_released ? '—' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
+                <td class="muted" data-label="Next" title={item.hunt_off ? `${list === 'upgrades' ? 'Upgrades' : 'Missing'} per cycle is 0, so the hunt doesn't search these` : waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{item.not_released ? '—' : item.hunt_off ? 'Off' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
               <td class="row-action">
                 {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
                 {#if item.library}
