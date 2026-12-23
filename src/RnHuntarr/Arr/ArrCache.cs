@@ -293,7 +293,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         {
             if (!InvalidatedSince(instanceId, key, started))
             {
-                await Store(instanceId, key, json, at);
+                await Store(new(instanceId, key, json, at, started));
                 if (list) _changed.TryRemove((instanceId, key), out _);
             }
         }
@@ -303,15 +303,77 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
 
     /// <summary>Keeps something RnHuntarr worked out from the *arr's answers, as an entry of its own.</summary>
     public Task Put<T>(Guid instanceId, string key, T value) =>
-        Store(instanceId, key, JsonSerializer.Serialize(value, Json), clock.GetUtcNow().UtcDateTime);
+        Store(new(instanceId, key, JsonSerializer.Serialize(value, Json), clock.GetUtcNow().UtcDateTime, long.MaxValue));
 
-    private Task Store(Guid instanceId, string key, string json, DateTime at) => Write(async db =>
+    /// <summary>An answer to store; <paramref name="Started"/>: the invalidation number when its fetch began.</summary>
+    private sealed record Answer(Guid InstanceId, string Key, string Json, DateTime At, long Started)
     {
-        var row = await db.ArrCache.FindAsync(instanceId, key);
-        if (row is null) db.ArrCache.Add(row = new ArrCacheEntry { InstanceId = instanceId, Key = key });
-        (row.Json, row.Shape, row.FetchedAt, row.Invalid, row.ReadAt) = (json, Shape, at, false, at);
-        return await db.SaveChangesAsync();
+        public TaskCompletionSource Stored { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private readonly ConcurrentQueue<Answer> _toStore = new();
+    // SQLite takes one writer at a time; MariaDB does several faster than one after the other.
+    private readonly Lazy<SemaphoreSlim> _storing = new(() =>
+    {
+        using var scope = scopes.CreateScope();
+        return new(scope.ServiceProvider.GetRequiredService<HuntarrDb>().Database.IsSqlite() ? 1 : 6);
     });
+    private const int StoredAtOnce = 25;
+
+    /// <summary>CACHE-16: stores an answer, together with any others waiting for their turn. A tab that reads every show stores hundreds, several at once: a
+    /// transaction for each, all wanting the same lock, took longer than asking the *arr.</summary>
+    private async Task Store(Answer answer)
+    {
+        _toStore.Enqueue(answer);
+        await _storing.Value.WaitAsync();
+        try
+        {
+            while (!answer.Stored.Task.IsCompleted) // whoever had the lock before may have stored it already
+            {
+                var batch = new List<Answer>();
+                while (batch.Count < StoredAtOnce && _toStore.TryDequeue(out var next)) batch.Add(next);
+                if (batch.Count == 0) break; // another writer has it
+                try
+                {
+                    await StoreAll(batch);
+                    foreach (var a in batch) a.Stored.SetResult();
+                }
+                catch (Exception) when (batch.Count > 1)
+                {
+                    // One that can't be stored mustn't take the others along.
+                    foreach (var a in batch)
+                        try { await StoreAll([a]); a.Stored.SetResult(); }
+                        catch (Exception e) { a.Stored.SetException(e); }
+                }
+                catch (Exception e) { batch[0].Stored.SetException(e); }
+            }
+        }
+        finally { _storing.Value.Release(); }
+        await answer.Stored.Task;
+    }
+
+    private async Task StoreAll(List<Answer> answers)
+    {
+        // Rule 1: not what was invalidated while it waited; and of two answers for one key, the newer.
+        var current = answers.Where(a => !InvalidatedSince(a.InstanceId, a.Key, a.Started)).GroupBy(a => (a.InstanceId, a.Key)).Select(g => g.Last()).ToList();
+        await Write(async db =>
+        {
+            await using var all = current.Count > 1 ? await db.Database.BeginTransactionAsync() : null;
+            foreach (var a in current)
+            {
+                // Looked up first: an update that finds no row would send all of a new answer for nothing.
+                var row = db.ArrCache.Where(e => e.InstanceId == a.InstanceId && e.Key == a.Key);
+                if (!await row.AnyAsync() || await row.ExecuteUpdateAsync(u => u.SetProperty(e => e.Json, a.Json)
+                        .SetProperty(e => e.Shape, Shape).SetProperty(e => e.FetchedAt, a.At).SetProperty(e => e.Invalid, false).SetProperty(e => e.ReadAt, a.At)) == 0)
+                    db.ArrCache.Add(new() { InstanceId = a.InstanceId, Key = a.Key, Json = a.Json, Shape = Shape, FetchedAt = a.At, ReadAt = a.At });
+            }
+            var added = await db.SaveChangesAsync();
+            if (all is not null) await all.CommitAsync();
+            return added;
+        });
+        // An invalidation during the write may have come too early to find these rows.
+        foreach (var a in current.Where(a => InvalidatedSince(a.InstanceId, a.Key, a.Started)))
+            await Write(db => db.ArrCache.Where(e => e.InstanceId == a.InstanceId && e.Key == a.Key).ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
+    }
 
     private async Task<bool> Valid(Guid instanceId, string key)
     {

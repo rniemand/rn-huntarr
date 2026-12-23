@@ -47,6 +47,7 @@ Two rules decide every design choice below:
 | CACHE-13 | A whole-library list (`series`, `movies`, `artists`, `albums`) invalidated by a few known shows, movies or artists is patched: those are read again and put in the stored list, which keeps its age. Rule 1 holds, as what changed is read live. |
 | CACHE-14 | Reads that take a call per artist or show skip, on the UI's second ask, those whose file count and size are as when last read (kept as `trackfiles/stats` and `episodes/stats`), for at most a day. |
 | CACHE-15 | A background job loads the whole-library lists and Lidarr's track files ahead. |
+| CACHE-16 | Answers waiting to be stored are written together, up to 25 in one transaction. One invalidated while it waits or is written isn't served (rule 1). |
 
 ## 4. Design
 

@@ -69,6 +69,26 @@ public sealed class ArrCacheTests : IAsyncLifetime
         Assert.Equal(CacheState.Fresh, (await Get("movie/1")).State);
     }
 
+    [Fact] // CACHE-16
+    public async Task Answers_stored_at_the_same_time_are_all_kept()
+    {
+        await Get("episodes/3", fetch: Answer("old"));
+        var go = new TaskCompletionSource();
+        Task<CacheResult<List<string>>> Read(int i) => Get($"episodes/{i}", refresh: true, fetch: async _ => { await go.Task; return [$"{i}"]; });
+        var reads = Enumerable.Range(1, 60).Select(Read).ToList();
+        var late = Read(61);
+        await _cache.Invalidate(_radarr.Id, "episodes/61"); // while it's being read
+        go.SetResult();
+        await Task.WhenAll([.. reads, late]);
+
+        for (var i = 1; i <= 60; i++)
+        {
+            var read = await Get($"episodes/{i}", fetch: Answer("again"));
+            Assert.Equal((CacheState.Fresh, $"{i}"), (read.State, read.Value.Single()));
+        }
+        Assert.Equal("again", (await Get("episodes/61", fetch: Answer("again"))).Value.Single());
+    }
+
     [Fact]
     public async Task Prefix_invalidates_every_matching_key()
     {

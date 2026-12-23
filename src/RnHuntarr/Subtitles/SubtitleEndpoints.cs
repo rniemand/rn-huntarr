@@ -31,24 +31,35 @@ public static class SubtitleEndpoints
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 if (SubtitleFiles.Code(language) is not { } wanted) return UnknownLanguage();
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var items = instance.App == ArrApp.Sonarr ? await Episodes(client, instance, cache, refresh == true, ct) : await Movies(client, instance, cache, refresh == true, ct);
-                var files = items.Where(i => i.Path is not null).Select(i => (Item: i, Path: s.LocalPath(instance.App, i.Path)!)).ToList();
-                // a season's files share a folder: each is listed once, some at a time (a network share is slow)
-                var folders = files.Select(f => Path.GetDirectoryName(f.Path) ?? "").Distinct().AsParallel().WithDegreeOfParallelism(8)
-                    .ToDictionary(d => d, SubtitleFiles.In);
-                var missing = new List<MissingSubtitle>();
-                var unseen = 0;
-                foreach (var (i, path) in files)
+                // A show or a movie folder at a time, keeping only what misses subtitles: a big library's episodes don't all fit in a small container.
+                var missing = new ConcurrentBag<MissingSubtitle>();
+                var languages = new ConcurrentDictionary<string, List<string>>(); // most files have the same few: one list each
+                List<string> Codes(string? list) => languages.GetOrAdd(list ?? "", SubtitleFiles.All);
+                int seen = 0, unseen = 0;
+                void Check(IEnumerable<Item> items)
                 {
-                    var names = folders[Path.GetDirectoryName(path) ?? ""];
-                    if (names is null) unseen++;
-                    var local = SubtitleFiles.For(path, names ?? []);
-                    var embedded = i.Media is null ? null : SubtitleFiles.All(i.Media.Subtitles);
-                    if (embedded?.Contains(wanted) == true || local.Any(l => l.Language == wanted && !l.Forced)) continue;
-                    missing.Add(new(i.FileId, i.MediaId, i.Title, i.Year, i.Season, i.Episodes, i.EpisodeTitle, Path.GetFileName(path), i.Size,
-                        SubtitleFiles.All(i.Media?.AudioLanguages), embedded, [.. local.Where(l => !l.Forced).Select(l => l.Language ?? "").Distinct()]));
+                    // a season's files share a folder: it's listed once
+                    foreach (var folder in items.Where(i => i.Path is not null).Select(i => (Item: i, Path: s.LocalPath(instance.App, i.Path)!)).GroupBy(f => Path.GetDirectoryName(f.Path) ?? ""))
+                    {
+                        var names = SubtitleFiles.In(folder.Key);
+                        foreach (var (i, path) in folder)
+                        {
+                            Interlocked.Increment(ref seen);
+                            if (names is null) Interlocked.Increment(ref unseen);
+                            var local = SubtitleFiles.For(path, names ?? []);
+                            var embedded = i.Media is null ? null : Codes(i.Media.Subtitles);
+                            if (embedded?.Contains(wanted) == true || local.Any(l => l.Language == wanted && !l.Forced)) continue;
+                            missing.Add(new(i.FileId, i.MediaId, i.Title, i.Year, i.Season, i.Episodes, i.EpisodeTitle, Path.GetFileName(path), i.Size,
+                                Codes(i.Media?.AudioLanguages), embedded, [.. local.Where(l => !l.Forced).Select(l => l.Language ?? "").Distinct()]));
+                        }
+                    }
                 }
-                return Results.Ok(new MissingSubtitles(files.Count, unseen, unseen > 0 ? VideoEndpoints.NotFound(instance.App) : null, s.HasOpenSubtitlesApiKey,
+                if (instance.App == ArrApp.Sonarr) await Episodes(client, instance, cache, refresh == true, Check, ct);
+                else
+                    // some folders at a time: a network share is slow
+                    Parallel.ForEach((await Movies(client, instance, cache, refresh == true, ct)).GroupBy(m => Path.GetDirectoryName(m.Path) ?? ""),
+                        new ParallelOptions { MaxDegreeOfParallelism = Folders, CancellationToken = ct }, Check);
+                return Results.Ok(new MissingSubtitles(seen, unseen, unseen > 0 ? VideoEndpoints.NotFound(instance.App) : null, s.HasOpenSubtitlesApiKey,
                     [.. missing.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Season).ThenBy(m => m.Episodes.FirstOrDefault())]));
             }));
 
@@ -114,21 +125,36 @@ public static class SubtitleEndpoints
         [.. (await LibraryEndpoints.AllMovies(cache, instance, client, refresh, ct)).Value.Where(m => m.MovieFile is not null)
             .Select(m => new Item(m.MovieFile!.Id, m.Id, m.Title, m.Year, 0, [], null, m.MovieFile.Path, m.MovieFile.Size, m.MovieFile.MediaInfo))];
 
-    /// <summary>Every episode file. Sonarr lists them per show only, so that's a call per show the first time, a few at once.</summary>
-    private static async Task<List<Item>> Episodes(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct)
+    private const int Folders = 8;
+
+    /// <summary>Hands every show's episode files to <paramref name="use"/>, some shows at once. Sonarr lists them per show only, so that's two calls per
+    /// show the first time, for a few shows at once.</summary>
+    private static async Task Episodes(ArrClient client, Instance instance, ArrCache cache, bool refresh, Action<IEnumerable<Item>> use, CancellationToken ct)
     {
-        var shows = (await LibraryEndpoints.AllSeries(cache, instance, client, refresh, ct)).Value;
-        var items = new ConcurrentBag<Item>();
-        await Parallel.ForEachAsync(shows.Where(s => s.Statistics is null or { EpisodeFileCount: > 0 }), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (show, token) =>
+        var shows = (await LibraryEndpoints.AllSeries(cache, instance, client, refresh, ct)).Value.Where(s => s.Statistics is null or { EpisodeFileCount: > 0 }).ToList();
+        var stored = refresh ? [] : await cache.States(instance.Id, "episodes/", ct);
+        var known = shows.Where(s => stored.ContainsKey($"episodes/{s.Id}")).ToList();
+        var ask = new ConcurrentBag<SonarrSeries>(shows.Except(known));
+        await Parallel.ForEachAsync(known.Chunk(25), new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct }, async (some, token) =>
         {
-            var read = (await LibraryEndpoints.Episodes(cache, instance, client, show.Id, refresh, token)).Value;
+            var reads = await cache.Values<SonarrEpisodesIn>(instance.Id, [.. some.Select(s => $"episodes/{s.Id}")], token);
+            Parallel.ForEach(some, new ParallelOptions { MaxDegreeOfParallelism = Folders / 2, CancellationToken = token }, show =>
+            {
+                if (reads.TryGetValue($"episodes/{show.Id}", out var read)) Use(show, read);
+                else ask.Add(show); // changed just now, or unreadable
+            });
+        });
+        await Parallel.ForEachAsync(ask, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (show, token) =>
+            Use(show, (await LibraryEndpoints.Episodes(cache, instance, client, show.Id, refresh, token)).Value));
+
+        void Use(SonarrSeries show, SonarrEpisodesIn read)
+        {
             var held = read.Episodes.Where(e => e.HasFile).ToLookup(e => e.EpisodeFileId);
-            foreach (var f in read.Files)
+            use(read.Files.Select(f =>
             {
                 var episodes = held[f.Id].OrderBy(e => e.EpisodeNumber).ToList();
-                items.Add(new(f.Id, show.Id, show.Title, show.Year, f.SeasonNumber, [.. episodes.Select(e => e.EpisodeNumber)], episodes.FirstOrDefault()?.Title, f.Path, f.Size, f.MediaInfo));
-            }
-        });
-        return [.. items];
+                return new Item(f.Id, show.Id, show.Title, show.Year, f.SeasonNumber, [.. episodes.Select(e => e.EpisodeNumber)], episodes.FirstOrDefault()?.Title, f.Path, f.Size, f.MediaInfo);
+            }));
+        }
     }
 }
