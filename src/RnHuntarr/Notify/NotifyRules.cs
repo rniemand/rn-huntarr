@@ -67,6 +67,20 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
         NotifyLevel.Warning, $"{instance.Name}: a search {outcome}", items, "/history",
         new(instance.Id, instance.App.ToString().ToLowerInvariant(), instance.Name)));
 
+    /// <summary>NOTIFY-15: one message for what one look at an instance's history found. A season pack fails for each of its episodes.</summary>
+    public void ItemsKeepFailing(Instance instance, IReadOnlyCollection<Engine.FailingItem> items)
+    {
+        if (items.Count == 0) return;
+        var names = items.Select(i => i.Name).Distinct().ToList();
+        var lines = names.Take(Listed).ToList();
+        if (names.Count > Listed) lines.Add($"and {names.Count - Listed} more");
+        lines.Add($"The last {Engine.SearchWait.Failing} downloads failed. Pick another release by hand, or take {(names.Count == 1 ? "it" : "them")} out of hunting.");
+        var app = instance.App.ToString().ToLowerInvariant();
+        Fire(() => Raise(NotifyEvents.ItemFailing, NotifyLevel.Warning,
+            $"{instance.Name}: {(names.Count == 1 ? "1 item keeps" : $"{names.Count} items keep")} failing to download", string.Join("\n", lines),
+            $"/?app={app}&{app}={(items.All(i => i.Upgrade) ? "upgrades" : "missing")}", new(instance.Id, app, instance.Name)));
+    }
+
     // ---- sign-in
 
     /// <summary>NOTIFY-05: the 5th failure from one address within 15 minutes, then at most once an hour per address.</summary>

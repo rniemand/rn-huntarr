@@ -8,7 +8,7 @@ namespace RnHuntarr.Arr;
 
 /// <summary>One *arr history record: only the ids of its own app are set.</summary>
 public sealed record HistoryEvent(string? EventType = null, DateTimeOffset Date = default, int SeriesId = 0, int EpisodeId = 0, int MovieId = 0,
-    int AlbumId = 0, int ArtistId = 0, HistoryEpisode? Episode = null);
+    int AlbumId = 0, int ArtistId = 0, HistoryEpisode? Episode = null, string? SourceTitle = null);
 /// <summary>HIST-10: Sonarr's <c>includeEpisode</c>, for the season.</summary>
 public sealed record HistoryEpisode(int SeasonNumber);
 
@@ -17,7 +17,7 @@ public sealed record HistoryEpisode(int SeasonNumber);
 /// invalidates the cache entries of whatever was imported, deleted or renamed outside RnHuntarr. The same events feed
 /// auto-encode (ENC-06, VENC-12), the "ready to watch" notifications (NOTIFY-12) and the results of searches (HIST-10), so the *arr is asked once.
 /// </summary>
-public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, EncodeWatcher encode, MediaNotices notices, TimeProvider clock,
+public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, EncodeWatcher encode, MediaNotices notices, NotifyRules notify, TimeProvider clock,
     ILogger<HistoryWatcher> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -87,11 +87,11 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
                 if (!_resultsCaughtUp.Contains(instance.Id))
                 {
                     if (await SearchResults.AnyOpen(db, instance.Id, ct))
-                        await SearchResults.Record(db, instance, await Since(client, instance, now - CatchUp, ct), ct);
+                        notify.ItemsKeepFailing(instance, await SearchResults.Record(db, instance, await Since(client, instance, now - CatchUp, ct), ct));
                     _resultsCaughtUp.Add(instance.Id);
                 }
                 var events = await Since(client, instance, since, ct);
-                await SearchResults.Record(db, instance, events, ct);
+                notify.ItemsKeepFailing(instance, await SearchResults.Record(db, instance, events, ct)); // NOTIFY-15
                 notices.Handle(instance, events, now);
                 await Invalidate(instance, client, events);
                 await encode.Handle(db, client, instance, settings, events, since, now, ct);

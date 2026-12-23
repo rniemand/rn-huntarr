@@ -7,6 +7,9 @@ namespace RnHuntarr.Engine;
 /// <summary>STAT-07: how many searches of the last 30 days have a known result, and how many of those ended in an import.</summary>
 public sealed record SearchResultsDto(int Missing, int MissingImported, int Upgrades, int UpgradesImported);
 
+/// <summary>NOTIFY-15: an item whose downloads just became <see cref="SearchWait.Failing"/> in a row, and whether an upgrade search found the last.</summary>
+public sealed record FailingItem(string Name, bool Upgrade);
+
 /// <summary>
 /// HIST-10: what came of each search, from the *arr's own history: a release grabbed soon after it, then that item's import.
 /// </summary>
@@ -67,7 +70,8 @@ public static class SearchResults
         db.History.AnyAsync(h => h.InstanceId == instanceId && h.ResultTracked && h.ImportedAt == null, ct);
 
     /// <summary>Notes the grabs, failed downloads and imports among <paramref name="events"/> on the searches they belong to. Safe to repeat.</summary>
-    public static async Task Record(HuntarrDb db, Instance instance, IEnumerable<HistoryEvent> events, CancellationToken ct)
+    /// <returns>The items that keep failing from now on (NOTIFY-15), each told once until it is imported.</returns>
+    public static async Task<List<FailingItem>> Record(HuntarrDb db, Instance instance, IEnumerable<HistoryEvent> events, CancellationToken ct)
     {
         var relevant = events.Where(e => e.EventType is { } t && (t is "grabbed" or Failed || Imports.Contains(t)))
             .Select(e => (Event: e, Keys: Keys(instance.App, e))).Where(e => e.Keys.Length > 0).OrderBy(e => e.Event.Date).ToList();
@@ -77,6 +81,7 @@ public static class SearchResults
                 .Where(h => h.InstanceId == instance.Id && h.ResultTracked && keys.Contains(h.EntityKey)).ToListAsync(ct));
         var byKey = searches.OrderByDescending(h => h.Timestamp).ThenByDescending(h => h.Id).ToLookup(h => h.EntityKey);
 
+        var failing = new List<FailingItem>();
         // STATE-09: found after all, even if the download failed, so the item's wait starts from the bottom again, unless its
         // downloads keep failing (STATE-10)
         foreach (var item in relevant.Where(e => e.Event.EventType != "grabbed").GroupBy(e => e.Keys[0]))
@@ -93,9 +98,16 @@ public static class SearchResults
                 if (e.EventType != Failed) (failures, failedAt) = (0, null);
                 else if (failedAt is null || failedAt < searchedAt) (failures, failedAt) = (failures + 1, at);
             }
-            if (found && (row.SearchCount, row.FailedCount, row.FailedAt) != (0, failures, failedAt))
-                await rows.Where(s => s.LastSearchedAt == searchedAt).ExecuteUpdateAsync(s => s // not if it was searched again meanwhile
-                    .SetProperty(x => x.SearchCount, 0).SetProperty(x => x.FailedCount, failures).SetProperty(x => x.FailedAt, failedAt), ct);
+            if (found && (row.SearchCount, row.FailedCount, row.FailedAt) != (0, failures, failedAt)
+                && await rows.Where(s => s.LastSearchedAt == searchedAt).ExecuteUpdateAsync(s => s // not if it was searched again meanwhile
+                    .SetProperty(x => x.SearchCount, 0).SetProperty(x => x.FailedCount, failures).SetProperty(x => x.FailedAt, failedAt), ct) > 0
+                && row.FailedCount < SearchWait.Failing && failures >= SearchWait.Failing)
+            {
+                // The item's own search, or else its season's, show's or artist's; with the history cleared, the release that failed.
+                var last = item.Last();
+                var search = last.Keys.SelectMany(k => byKey[k]).FirstOrDefault();
+                failing.Add(new(search?.DisplayName ?? last.Event.SourceTitle ?? item.Key, search?.Operation == "upgrade"));
+            }
         }
 
         foreach (var (e, keys) in relevant)
@@ -127,6 +139,7 @@ public static class SearchResults
                 }
             }
         }
+        return failing;
     }
 
     /// <summary>The history keys a search for this item may have been written under: its own first, or its season's, show's or artist's.</summary>

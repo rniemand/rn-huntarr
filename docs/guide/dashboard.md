@@ -49,7 +49,7 @@ as "a new version is available" are left out unless you turn them on in Settings
 - **Discord**, **ntfy**, any **Webhook** (JSON), or **Apprise**, which reaches Telegram, Pushover, Slack, email and 100+
   more through your own Apprise API server.
 
-Each picks what it hears about: new episodes and movies, encodes failed or finished, the daily download limit, an app down for a while, new health
+Each picks what it hears about: new episodes and movies, items that keep failing, encodes failed or finished, the daily download limit, an app down for a while, new health
 issues, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
 errors. Set **Public URL** to have messages link back to RnHuntarr.
 
@@ -59,7 +59,10 @@ errors. Set **Public URL** to have messages link back to RnHuntarr.
   another day and hour under **All targets**. It ends with what the hunts did: how many searches, how many led to an
   import, and which downloads failed. With nothing new and nothing searched, there is no message. It's off until you tick it.
 
-Targets you already had get neither until you tick them. If Sonarr or Radarr already send you "imported" messages
+- **Keeps failing** names an episode, movie or album once three downloads of it in a row have failed, so you can pick another
+  release by hand. You hear about it once, until it is imported.
+
+Targets you already had get none of these until you tick them. If Sonarr or Radarr already send you "imported" messages
 (their Settings → Connect), turn those off or leave **Ready to watch** unticked, or you'll hear everything twice.
 
 ## Logs

@@ -273,11 +273,12 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
     {
         var id = await Create("radarr");
         var at = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var told = new List<FailingItem>(); // NOTIFY-15
         async Task<(int, int)> Look(params (string Type, int Hour)[] events)
         {
             var db = Db();
-            await SearchResults.Record(db, await db.Instances.SingleAsync(i => i.Id == id),
-                events.Select(e => new HistoryEvent(e.Type, new DateTimeOffset(at.AddHours(e.Hour)), MovieId: 7)), CancellationToken.None);
+            told = await SearchResults.Record(db, await db.Instances.SingleAsync(i => i.Id == id),
+                events.Select(e => new HistoryEvent(e.Type, new DateTimeOffset(at.AddHours(e.Hour)), MovieId: 7, SourceTitle: "Heat.1995-GRP")), CancellationToken.None);
             var row = await Db().SearchedEntities.SingleAsync();
             return (row.SearchCount, row.FailedCount);
         }
@@ -298,6 +299,46 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
         Search(30);
         Assert.Equal((0, 0), await Look(("downloadFailed", 31), ("downloadFolderImported", 32)));
         Assert.Equal((0, 1), await Look(("downloadFolderImported", 32), ("downloadFailed", 33)));
+
+        Search(40);
+        Assert.Equal((0, 2), await Look(("downloadFailed", 41)));
+        Assert.Empty(told);
+        Search(50);
+        Assert.Equal((0, 3), await Look(("downloadFailed", 51)));
+        Assert.Equal([new("Heat.1995-GRP", false)], told); // the third in a row; no history entry to name it by
+        await Look(("downloadFailed", 51));
+        Assert.Empty(told);
+        Search(60);
+        Assert.Equal((0, 4), await Look(("downloadFailed", 61)));
+        Assert.Empty(told);
+    }
+
+    [Fact] // NOTIFY-15
+    public async Task Items_that_keep_failing_are_sent_as_one_message_named_by_their_searches()
+    {
+        using (var res = await _http.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = "https://hooks.example/in" }))
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        using (var res = await _http.PutAsJsonAsync("/api/settings/general", new { public_url = "https://rn.example" }))
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var id = await Create("sonarr");
+        await Look(0);
+        var db = Db();
+        foreach (var episode in new[] { "1", "2", "3" }) // two of one season pack, one searched by itself
+            db.SearchedEntities.Add(new() { InstanceId = id, EntityType = "episode", EntityKey = episode, FailedCount = 2, SearchCount = 1, LastSearchedAt = _clock.GetUtcNow().UtcDateTime });
+        foreach (var (key, name) in new[] { ("season:9_1", "Firefly - Season 1"), ("episode:3", "Sherlock - S01E01") })
+            db.History.Add(new() { InstanceId = id, App = "sonarr", Operation = "upgrade", EntityKey = key, DisplayName = name, Timestamp = _clock.GetUtcNow().UtcDateTime, ResultTracked = true });
+        db.SaveChanges();
+
+        string Fields(int episode) => $"\"seriesId\": 9, \"episodeId\": {episode}, \"episode\": {{\"seasonNumber\": 1}}";
+        await Look(60, Event("downloadFailed", 20, Fields(1)), Event("downloadFailed", 20, Fields(2)), Event("downloadFailed", 21, Fields(3)));
+
+        List<JsonNode> Sent() => [.. _app.Arr.Requests.Where(r => r.Url == "https://hooks.example/in").Select(r => JsonNode.Parse(r.Body!)!)];
+        for (var until = DateTime.UtcNow.AddSeconds(10); Sent().Count == 0 && DateTime.UtcNow < until;) await Task.Delay(20);
+        var m = Assert.Single(Sent());
+        Assert.Equal(("item_failing", "warning"), (m["event"]!.GetValue<string>(), m["level"]!.GetValue<string>()));
+        Assert.EndsWith(": 2 items keep failing to download", m["title"]!.GetValue<string>());
+        Assert.StartsWith("Firefly - Season 1\nSherlock - S01E01\nThe last 3 downloads failed.", m["body"]!.GetValue<string>());
+        Assert.Equal("https://rn.example/?app=sonarr&sonarr=upgrades", m["link"]!.GetValue<string>());
     }
 
     [Fact] // STAT-07
