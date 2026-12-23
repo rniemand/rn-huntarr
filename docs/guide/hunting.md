@@ -65,7 +65,8 @@ Times use the container's `TZ`. A History tab shows what ran.
 
 ## Doing it by hand
 
-The [Home page](dashboard.md) has buttons to run a cycle now, pause and resume. Its Missing and Upgrades tabs list
+The [Home page](dashboard.md) has buttons to run a cycle now, pause and resume. **Pause all** at the top stops hunting for
+every app until you press **Resume all**, or a schedule resumes it. Its Missing and Upgrades tabs list
 everything the hunt will get to, where you can search for items yourself, pick a release, or ignore them.
 
 ## Importing a folder

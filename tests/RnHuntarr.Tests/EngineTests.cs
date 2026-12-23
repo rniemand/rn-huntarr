@@ -178,6 +178,25 @@ public sealed class EngineTests : IAsyncLifetime
         await Until(() => Probes == 2, "resumed loop runs its overdue cycle");
     }
 
+    [Fact] // HOME-16
+    public async Task Pausing_all_hunting_stops_every_instance_until_resumed()
+    {
+        var a = await CreateAndRunFirstCycle();
+        var off = await Create(new { api_url = "http://off:8989", api_key = Key, enabled = false });
+        async Task<List<(Guid, bool Paused, bool Enabled)>> Flags() => (await _http.GetFromJsonAsync<JsonArray>("/api/status"))!
+            .Select(i => (i!["instance_id"]!.GetValue<Guid>(), i["paused"]!.GetValue<bool>(), i["enabled"]!.GetValue<bool>())).ToList();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("/api/hunting/pause")).StatusCode);
+        Assert.Equal(new HashSet<(Guid, bool, bool)> { (a, true, true), (off, true, false) }, (await Flags()).ToHashSet());
+        _clock.Advance(TimeSpan.FromSeconds(900));
+        await Until(() => StatusOf(a) is { State: LoopState.Idle, NextCycleAt: null }, "idle at the pause gate");
+        Assert.Equal(1, Probes);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("/api/hunting/resume")).StatusCode);
+        await Until(() => Probes == 2, "resumed loop runs its overdue cycle");
+        Assert.Equal(new HashSet<(Guid, bool, bool)> { (a, false, true), (off, false, false) }, (await Flags()).ToHashSet()); // SCHED-05: still disabled
+    }
+
     [Fact]
     public async Task Offline_instance_is_reported_and_retried_next_cycle()
     {

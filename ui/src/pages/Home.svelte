@@ -221,6 +221,17 @@
     act(() => post(`/api/instances/${i.instance_id}/import`), `${i.name} is importing from ${i.import_path}.`);
   const resume = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/resume`), `Resumed ${i.name}.`);
 
+  // HOME-16: pause while any enabled instance hunts, else resume them all
+  const hunters = $derived((statuses ?? []).filter((i) => i.enabled));
+  const allPaused = $derived(hunters.every((i) => i.paused));
+  let pausing = $state(false);
+  async function pauseAll() {
+    const [path, done] = allPaused ? ['resume', 'Resumed all hunting.'] : ['pause', 'Paused all hunting. A cycle that is running finishes first.'];
+    pausing = true;
+    await act(() => post(`/api/hunting/${path}`), done);
+    pausing = false;
+  }
+
   // MOB-27: asked in the app's Modal (UI-06); { i } is one instance, {} is all.
   let resetting = $state<{ i?: InstanceStatus } | null>(null);
   const resetWhat = $derived(resetting?.i ? `${resetting.i.name} counters` : 'all counters');
@@ -348,6 +359,10 @@
   <h1>Home</h1>
   <div class="tools">
     <button class="link small" onclick={() => (resetting = {})}>Reset all counters</button>
+    {#if hunters.length}
+      <IconButton labelled icon={allPaused ? icons.play : icons.pause} tone={allPaused ? 'primary' : ''} text={allPaused ? 'Resume all' : 'Pause all'}
+        label={allPaused ? 'Resume hunting for every app' : 'Pause hunting for every app'} busy={pausing} onclick={pauseAll} />
+    {/if}
   </div>
 </div>
 

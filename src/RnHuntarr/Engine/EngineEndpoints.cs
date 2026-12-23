@@ -43,6 +43,10 @@ public static class EngineEndpoints
 
         app.MapPost("/api/instances/{id:guid}/pause", (Guid id, HuntarrDb db, SettingsChanged changed) => SetPaused(id, true, db, changed));
         app.MapPost("/api/instances/{id:guid}/resume", (Guid id, HuntarrDb db, SettingsChanged changed) => SetPaused(id, false, db, changed));
+
+        // HOME-16: every instance, disabled ones too, as a schedule for everything does
+        app.MapPost("/api/hunting/pause", (HuntarrDb db, SettingsChanged changed) => SetAllPaused(true, db, changed));
+        app.MapPost("/api/hunting/resume", (HuntarrDb db, SettingsChanged changed) => SetAllPaused(false, db, changed));
     }
 
     private static IQueryable<Instance> Live(HuntarrDb db) => db.Instances.Where(i => i.DeletedAt == null);
@@ -73,6 +77,13 @@ public static class EngineEndpoints
         {
             return Results.Json(new { error = ArrErrors.Describe(e, i.App) }, statusCode: StatusCodes.Status502BadGateway);
         }
+    }
+
+    private static IResult SetAllPaused(bool paused, HuntarrDb db, SettingsChanged changed)
+    {
+        Live(db).ExecuteUpdate(s => s.SetProperty(i => i.Paused, paused));
+        changed.Publish();
+        return Results.NoContent();
     }
 
     private static IResult SetPaused(Guid id, bool paused, HuntarrDb db, SettingsChanged changed)
