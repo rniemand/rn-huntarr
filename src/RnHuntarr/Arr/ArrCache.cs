@@ -68,7 +68,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
     /// <summary>CACHE-13: with more changed items than this, the whole list is read again.</summary>
     public const int MaxChanged = 25;
     private const string PatchFlight = "#changed";
-    private static readonly string[] PatchedKeys = ["artists", "albums"]; // read with GetList
+    private static readonly string[] PatchedKeys = ["series", "movies", "artists", "albums"]; // read with GetList
 
     /// <summary>
     /// The entry for <paramref name="key"/>: from the cache when valid and <paramref name="refresh"/> is false, else from

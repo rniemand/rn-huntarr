@@ -73,6 +73,41 @@ public sealed class SonarrCacheTests : IAsyncLifetime
         Assert.NotEmpty(episodes); // episodes and files come back from one cached row
     }
 
+    [Fact] // CACHE-13
+    public async Task After_a_change_only_that_show_is_read_again_for_the_whole_list()
+    {
+        var id = await Create();
+        var before = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/series"))!.AsArray();
+        var inner = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "series/1" ? Task.FromResult(Json("""{"id": 1, "title": "Renamed", "monitored": false}""")) : inner(path, ct);
+        using (var res = await _http.PutAsJsonAsync($"/api/instances/{id}/series/1/monitored", new { monitored = false })) Assert.True(res.IsSuccessStatusCode);
+
+        var after = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/series"))!.AsArray();
+        Assert.Equal(before.Count, after.Count);
+        Assert.Equal("Renamed", after.Single(s => (int)s!["id"]! == 1)!["title"]!.GetValue<string>());
+        Assert.Equal(1, Reads("series")); // the whole list wasn't asked for again
+
+        // Deleted: gone from the list.
+        _app.Arr.Respond = (path, ct) => path == "series/1" ? Task.FromResult(Status(HttpStatusCode.NotFound)) : inner(path, ct);
+        await _app.Services.GetRequiredService<ArrCache>().Invalidate(Guid.Parse(id), [1], ["series"], ["series/1"]);
+        Assert.DoesNotContain(JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/series"))!.AsArray(), s => (int)s!["id"]! == 1);
+        Assert.Equal(1, Reads("series"));
+
+        // Which show isn't known: the whole list.
+        await _app.Services.GetRequiredService<ArrCache>().Invalidate(Guid.Parse(id), "series");
+        await State($"/api/instances/{id}/series");
+        Assert.Equal(2, Reads("series"));
+    }
+
+    [Fact] // CACHE-15
+    public async Task The_shows_are_loaded_ahead()
+    {
+        var id = await Create();
+        await ActivatorUtilities.CreateInstance<LibraryWarmer>(_app.Services).Check(CancellationToken.None);
+        Assert.Equal("fresh", await State($"/api/instances/{id}/series"));
+        Assert.Equal(1, Reads("series"));
+    }
+
     public static TheoryData<string, string, string[]> Writes => new()
     {
         { "PUT", "series/1/monitored", ["series", "series/1"] },

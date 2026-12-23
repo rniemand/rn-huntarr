@@ -108,7 +108,6 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
         var client = arr.Create(i, general);
         var url = i.ApiUrl.TrimEnd('/');
         // The library pages' own cache entries, so search and pages share one copy (and a stale one is still good enough to search).
-        async Task<T> Cached<T>(string key, string path) => (await cache.Get(i, key, false, t => client.Get<T>(path, t), ct)).Value;
         string? Link(string page, string? key) => key is { Length: > 0 } ? $"{url}/{page}/{Uri.EscapeDataString(key)}" : null;
         SearchEntry Entry(int itemId, SearchHit h) => new(h, itemId, h.Title.ToLowerInvariant(), h.Subtitle?.ToLowerInvariant());
         SearchHit Hit(string kind, string title, string? subtitle, string path, string? link, List<ArrImage>? images, string type, bool playable) =>
@@ -121,7 +120,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
             switch (i.App)
             {
                 case ArrApp.Sonarr:
-                    var series = await Cached<List<SonarrSeries>>("series", "series");
+                    var series = (await LibraryEndpoints.AllSeries(cache, i, client, false, ct)).Value;
                     if (!deep)
                         foreach (var s in series) hits.Add(Entry(s.Id, Hit("Show", s.Title, s.Year > 0 ? s.Year.ToString() : null, $"/{s.Id}", Link("series", s.TitleSlug), s.Images, "poster", s.Statistics?.EpisodeFileCount > 0)));
                     else
@@ -136,7 +135,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                     break;
                 case ArrApp.Radarr:
                     if (!deep)
-                        foreach (var m in await Cached<List<RadarrMovieIn>>("movies", "movie"))
+                        foreach (var m in (await LibraryEndpoints.AllMovies(cache, i, client, false, ct)).Value)
                             hits.Add(Entry(m.Id, Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster", m.HasFile)));
                     break;
                 case ArrApp.Lidarr:

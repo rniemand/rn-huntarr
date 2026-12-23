@@ -92,7 +92,7 @@
   // LIB-56: the encoded episodes, read when their tab opens.
   let encoded = $state<EncodedShow[] | null>(null);
   let encodedError = $state('');
-  const tree = new Cached<EncodedShow[]>(() => `/api/instances/${id}/encoded-episodes`, (e) => { encoded = e; encodedError = ''; });
+  const tree = new Cached<EncodedShow[]>(() => `/api/instances/${id}/encoded-episodes`, (e) => { encoded = e; encodedError = ''; }, true);
   const loadTree = (refresh = false) => tree.load(refresh).catch((e) => (encoded ? toast(message(e), false) : (encodedError = message(e))));
   $effect(() => {
     if (tab === 'encoded') untrack(() => loadTree());

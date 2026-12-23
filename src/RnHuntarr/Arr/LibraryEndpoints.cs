@@ -258,7 +258,7 @@ public static partial class LibraryEndpoints
                 ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
-                var cached = await cache.Get(instance, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+                var cached = await AllSeries(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
                 return Results.Ok(cached.Value.OrderByTitle(s => s.Title).ToList());
             }));
@@ -295,7 +295,7 @@ public static partial class LibraryEndpoints
 
         // LIB-56: every episode with an encoded copy, by show and season. Sonarr lists episodes per show only, so only the shows
         // with something in their encoded folder are read, a few at a time.
-        app.MapGet("/api/instances/{id:guid}/encoded-episodes", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+        app.MapGet("/api/instances/{id:guid}/encoded-episodes", (Guid id, bool? refresh, bool? changed, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
@@ -303,15 +303,27 @@ public static partial class LibraryEndpoints
                 var copies = paths.EncodedCopies(ArrApp.Sonarr);
                 string? Base(string? path) => paths.VideoBase(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, path));
                 // A made-up file's folder: VideoBase drops what looks like an extension, and a show's folder can have a dot ("Mr. Robot").
+                var folders = new HashSet<string>(copies.Comparer); // every folder with a copy somewhere below it
+                foreach (var copy in copies)
+                    for (var d = Path.GetDirectoryName(copy); d is not null && folders.Add(d); d = Path.GetDirectoryName(d)) { }
                 bool HasCopies(SonarrSeries show) => !string.IsNullOrEmpty(show.Path) && Path.GetDirectoryName(Base(show.Path.TrimEnd('/', '\\') + "/x")) is { } dir
-                    && copies.Any(c => c.StartsWith(dir + Path.DirectorySeparatorChar, copies.Comparer.Equals("a", "A") ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-                var list = await cache.Get(instance, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
-                var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { list };
+                    && folders.Contains(dir);
+                // CACHE-14: with changed, only the shows whose files changed since their episodes were read, or that were read over a day ago.
+                const string prefix = "episodes/", statsKey = "episodes/stats";
+                var list = await AllSeries(cache, instance, client, refresh == true, ct);
+                var stored = refresh == true && changed == true ? await cache.States(instance.Id, prefix, ct) : [];
+                var known = (await cache.Values<Dictionary<int, FileStats>>(instance.Id, [statsKey], ct)).GetValueOrDefault(statsKey) ?? [];
+                var stats = new System.Collections.Concurrent.ConcurrentDictionary<int, FileStats>(known);
+                // Only where each came from: the results themselves would keep every show's episodes in memory.
+                var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { new CacheInfo(list.State, list.Age, list.Error) };
                 var shows = new System.Collections.Concurrent.ConcurrentBag<EncodedShow>();
                 await Parallel.ForEachAsync(list.Value.Where(HasCopies), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (show, token) =>
                 {
-                    var read = await Episodes(cache, instance, client, show.Id, refresh == true, token);
-                    reads.Add(read);
+                    var now = new FileStats(show.Statistics?.EpisodeFileCount ?? 0, show.Statistics?.SizeOnDisk ?? 0);
+                    var current = stored.GetValueOrDefault(prefix + show.Id) is { } state && state.Age < FilesReadAgain && known.GetValueOrDefault(show.Id) == now;
+                    var read = await Episodes(cache, instance, client, show.Id, refresh == true && !current, token);
+                    if (!current || read.State is CacheState.Live or CacheState.Offline) reads.Add(new CacheInfo(read.State, read.Age, read.Error));
+                    if (read.State == CacheState.Live) stats[show.Id] = now;
                     var files = read.Value.Files.Where(f => Base(f.Path) is { } b && copies.Contains(b))
                         .Select(f => (f.Id, Copy: paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path))))
                         .Where(f => f.Copy is not null).ToDictionary(f => f.Id, f => new FileInfo(f.Copy!));
@@ -322,6 +334,7 @@ public static partial class LibraryEndpoints
                         .ToList();
                     if (seasons.Count > 0) shows.Add(new(show.Id, show.Title, seasons));
                 });
+                if (stats.Count != known.Count || stats.Any(x => known.GetValueOrDefault(x.Key) != x.Value)) await cache.Put(instance.Id, statsKey, stats.ToDictionary());
                 ArrCache.Describe(response, [.. reads]);
                 return Results.Ok(shows.OrderByTitle(x => x.Title).ToList());
             }));
@@ -369,7 +382,7 @@ public static partial class LibraryEndpoints
                 ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var cached = await cache.Get(instance, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+                var cached = await AllMovies(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
                 var movies = cached.Value;
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
@@ -666,12 +679,12 @@ public static partial class LibraryEndpoints
         // LIB-68: several at once, with the *arr's own editor, which sets only the fields it's sent. The caches are those of the single changes above.
         app.MapPut("/api/instances/{id:guid}/series/edit", (Guid id, EditBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
                 CancellationToken ct) => EditSeveral(ArrApp.Sonarr, id, "series/editor", "seriesIds", body, db, arr, ct,
-                ids => cache.Invalidate(id, ["series", .. ids.Select(s => $"series/{s}")])));
+                ids => cache.Invalidate(id, ids, ["series"], [.. ids.Select(s => $"series/{s}")])));
 
         app.MapPut("/api/instances/{id:guid}/movies/edit", (Guid id, EditBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
                 CancellationToken ct) => EditSeveral(ArrApp.Radarr, id, "movie/editor", "movieIds", body, db, arr, ct, async ids =>
                 {
-                    await cache.Invalidate(id, ["movies", .. ids.Select(m => $"movie/{m}")]);
+                    await cache.Invalidate(id, ids, ["movies"], [.. ids.Select(m => $"movie/{m}")]);
                     await cache.InvalidatePrefix(id, "calendar/");
                 }));
 
@@ -817,7 +830,7 @@ public static partial class LibraryEndpoints
                 ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var library = cache.Get(instance, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+                var library = AllMovies(cache, instance, client, refresh == true, ct);
                 var found = cache.Get(instance, "collections", refresh == true, async t =>
                 {
                     var collections = client.Get<List<RadarrCollectionIn>>("collection", t);
@@ -1132,15 +1145,31 @@ public static partial class LibraryEndpoints
         });
     }
 
+    /// <summary>Every show in the library.</summary>
+    internal static Task<CacheResult<List<SonarrSeries>>> AllSeries(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
+        cache.GetList(instance, "series", refresh, t => client.Get<List<SonarrSeries>>("series", t), async (list, changed) =>
+            [.. list.Where(s => !changed.Contains(s.Id)), .. await Again(changed, id => cache.Get(instance, $"series/{id}", false,
+                t => client.Get<SonarrSeries>($"series/{id}", t), CancellationToken.None))], ct);
+
+    /// <summary>Every movie in the library.</summary>
+    internal static Task<CacheResult<List<RadarrMovieIn>>> AllMovies(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
+        cache.GetList(instance, "movies", refresh, t => client.Get<List<RadarrMovieIn>>("movie", t), async (list, changed) =>
+            [.. list.Where(m => !changed.Contains(m.Id)), .. await Again(changed, id => cache.Get(instance, $"movie/{id}", false,
+                t => client.Get<RadarrMovieIn>($"movie/{id}", t), CancellationToken.None))], ct);
+
+    /// <summary>CACHE-13: the changed items as the *arr has them now, without those it no longer has.</summary>
+    private static async Task<List<T>> Again<T>(IEnumerable<int> changed, Func<int, Task<CacheResult<T>>> read)
+    {
+        var again = new List<T>();
+        foreach (var id in changed)
+            try { again.Add(Live(await read(id))); }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // deleted
+        return again;
+    }
+
     internal static Task<CacheResult<List<LidarrArtist>>> Artists(ArrCache cache, Instance instance, ArrClient client, bool refresh,
         CancellationToken ct) => cache.GetList(instance, "artists", refresh, t => client.Get<List<LidarrArtist>>("artist", t), async (list, changed) =>
-        {
-            var again = new List<LidarrArtist>();
-            foreach (var id in changed)
-                try { again.Add(Live(await Artist(cache, instance, client, id, false, CancellationToken.None))); }
-                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // deleted
-            return [.. list.Where(a => !changed.Contains(a.Id)), .. again];
-        }, ct);
+            [.. list.Where(a => !changed.Contains(a.Id)), .. await Again(changed, id => Artist(cache, instance, client, id, false, CancellationToken.None))], ct);
 
     /// <summary>LIB-37: every album in the library.</summary>
     internal static Task<CacheResult<List<LidarrAlbum>>> AllAlbums(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
@@ -1153,10 +1182,10 @@ public static partial class LibraryEndpoints
             return [.. list.Where(a => !changed.Contains(a.ArtistId)), .. again];
         }, ct);
 
-    /// <summary>CACHE-13: a list is only patched with what Lidarr says now, not with what it said before the change.</summary>
+    /// <summary>CACHE-13: a list is only patched with what the *arr says now, not with what it said before the change.</summary>
     private static T Live<T>(CacheResult<T> read) => read.State != CacheState.Offline ? read.Value : throw new TimeoutException(read.Error);
 
-    /// <summary>CACHE-14: an artist's file count and size when its track files were last read.</summary>
+    /// <summary>CACHE-14: an artist's or a show's file count and size when its files were last read.</summary>
     private sealed record FileStats(int Count, long Size);
     private static readonly TimeSpan FilesReadAgain = TimeSpan.FromDays(1);
 
@@ -1509,10 +1538,10 @@ public static partial class LibraryEndpoints
             await cache.InvalidatePrefix(id, "calendar/");
             return;
         }
-        List<string> keys = ["series", $"series/{seriesId}"];
+        List<string> keys = [$"series/{seriesId}"];
         if (episodes || gone) keys.AddRange([$"episodes/{seriesId}", "imports"]);
         if (gone) keys.Add("discover");
-        await cache.Invalidate(id, [.. keys]);
+        await cache.Invalidate(id, [seriesId], ["series"], [.. keys]);
         if (episodes || gone) await cache.InvalidatePrefix(id, "calendar/");
     }
 
@@ -1529,7 +1558,8 @@ public static partial class LibraryEndpoints
     /// left the library, so Discover may offer it again.</summary>
     internal static async Task MovieChanged(ArrCache cache, Guid id, int movieId, bool gone = false)
     {
-        await cache.Invalidate(id, gone ? ["movies", $"movie/{movieId}", "discover", "collections"] : ["movies", $"movie/{movieId}"]);
+        if (movieId <= 0) await cache.Invalidate(id, "movies"); // Radarr didn't say which
+        else await cache.Invalidate(id, [movieId], ["movies"], gone ? [$"movie/{movieId}", "discover", "collections"] : [$"movie/{movieId}"]);
         await cache.InvalidatePrefix(id, "calendar/");
     }
 

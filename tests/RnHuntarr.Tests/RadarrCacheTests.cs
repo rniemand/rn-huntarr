@@ -89,6 +89,29 @@ public sealed class RadarrCacheTests : IAsyncLifetime
         Assert.Equal(1, MovieReads("/api/v3/movie/1"));
     }
 
+    [Fact] // CACHE-13, 15
+    public async Task After_a_change_only_that_movie_is_read_again_for_the_whole_list()
+    {
+        var id = await Create();
+        await ActivatorUtilities.CreateInstance<LibraryWarmer>(_app.Services).Check(CancellationToken.None); // loaded ahead
+        var before = (await Read($"/api/instances/{id}/movies")).Body.AsArray();
+        var inner = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path is "movie/1" or "movie/2" ? Task.FromResult(Json($$"""{"id": {{path[6..]}}, "title": "Renamed {{path[6..]}}"}""")) : inner(path, ct);
+        using (var res = await _http.PutAsJsonAsync($"/api/instances/{id}/movies/1/monitored", new { monitored = false })) Assert.True(res.IsSuccessStatusCode);
+        using (var res = await _http.PutAsJsonAsync($"/api/instances/{id}/movies/edit", new { ids = new[] { 2 }, monitored = false })) Assert.True(res.IsSuccessStatusCode);
+
+        var after = (await Read($"/api/instances/{id}/movies")).Body.AsArray();
+        Assert.Equal(before.Count, after.Count);
+        Assert.Equal(["Renamed 1", "Renamed 2"], after.Where(m => (int)m!["id"]! <= 2).Select(m => m!["title"]!.GetValue<string>()).Order());
+        Assert.Equal(1, MovieReads());
+
+        // The patched list keeps its age, so the page still asks for all of it afterwards.
+        _clock.Advance(ArrCache.FreshFor + TimeSpan.FromSeconds(1));
+        using (var res = await _http.PutAsJsonAsync($"/api/instances/{id}/movies/1/monitored", new { monitored = true })) Assert.True(res.IsSuccessStatusCode);
+        Assert.Equal("stale", (await Read($"/api/instances/{id}/movies")).State);
+        Assert.Equal(1, MovieReads());
+    }
+
     [Fact]
     public async Task Unreachable_radarr_serves_the_cached_list_with_the_error()
     {

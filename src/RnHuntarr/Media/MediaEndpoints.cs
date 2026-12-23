@@ -323,9 +323,9 @@ public static class MediaEndpoints
         .Where(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).Select(i => (ArrApp?)i.App).SingleOrDefaultAsync(ct);
 
     internal static Task<CacheResult<List<SonarrSeries>>> Series(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
-        cache.Get(i, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
+        LibraryEndpoints.AllSeries(cache, i, client, refresh == true, ct);
     internal static Task<CacheResult<List<RadarrMovieIn>>> Films(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
-        cache.Get(i, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
+        LibraryEndpoints.AllMovies(cache, i, client, refresh == true, ct);
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
     {

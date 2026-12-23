@@ -222,6 +222,27 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         async Task<string> Tree() => await _http.GetStringAsync($"/api/instances/{id}/encoded-episodes");
         Assert.Equal("""[{"id":7,"title":"Mr. Show","seasons":[{"season_number":1,"episodes":[{"id":101,"episode_number":1,"title":null,"episode_file_id":11,"name":"Show - S01E01.mp4","size":18}]}]}]""", await Tree());
 
+        // CACHE-14: the second ask reads the episodes only of shows whose files changed; Reload reads them all.
+        int EpisodeReads() => _app.Arr.Requests.Count(r => r.Url.EndsWith("/episode?seriesId=7"));
+        async Task<string> Again(string query)
+        {
+            using var res = await _http.GetAsync($"/api/instances/{id}/encoded-episodes?refresh=true{query}");
+            Assert.Equal("live", res.Headers.GetValues("X-Cache").Single());
+            return await res.Content.ReadAsStringAsync();
+        }
+        var tree = await Again("");
+        var reads = EpisodeReads();
+        Assert.Equal(tree, await Again("&changed=true"));
+        Assert.Equal(reads, EpisodeReads());
+        var before = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "series" ? Task.FromResult(Json(JsonSerializer.Serialize(new[] { new { id = 7, title = "Mr. Show",
+            path = Path.Combine(_media, "tv/Mr. Show"), statistics = new { episodeFileCount = 9, sizeOnDisk = 5 } } }))) : before(path, ct);
+        Assert.Equal(tree, await Again("&changed=true"));
+        Assert.Equal(reads + 1, EpisodeReads());
+        Assert.Equal(tree, await Again("&changed=true"));
+        Assert.Equal(reads + 1, EpisodeReads());
+        _app.Arr.Respond = before;
+
         // VENC-06: delete the encoded copy, never the original.
         using (var del = await _http.DeleteAsync($"/api/instances/{id}/videofiles/11/encoded"))
             Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);

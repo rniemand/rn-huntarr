@@ -271,7 +271,7 @@ public sealed class SettingsApiTests : IAsyncLifetime
             db.SearchedEntities.Add(new() { InstanceId = i, EntityType = "episode", EntityKey = "1", LastSearchedAt = DateTime.UtcNow, SearchCount = 1 });
             db.Stats.Add(new() { InstanceId = i, Hunted = 3 });
             db.HourlyCaps.Add(new() { InstanceId = i, HourStart = new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc), Commands = 1 });
-            db.History.Add(new() { InstanceId = i, DisplayName = "x", EntityKey = "episode:1", App = "sonarr", Operation = "missing" });
+            db.History.Add(new() { InstanceId = i, DisplayName = "x", EntityKey = "episode:1", App = "sonarr", Operation = "missing", Timestamp = DateTime.UtcNow }); // or the daily prune may take it
         }
         db.SaveChanges();
 

@@ -111,13 +111,13 @@ public static class SubtitleEndpoints
     private static IResult UnknownLanguage() => Results.ValidationProblem(new Dictionary<string, string[]> { ["language"] = ["Unknown language."] });
 
     private static async Task<List<Item>> Movies(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct) =>
-        [.. (await cache.Get(instance, "movies", refresh, t => client.Get<List<RadarrMovieIn>>("movie", t), ct)).Value.Where(m => m.MovieFile is not null)
+        [.. (await LibraryEndpoints.AllMovies(cache, instance, client, refresh, ct)).Value.Where(m => m.MovieFile is not null)
             .Select(m => new Item(m.MovieFile!.Id, m.Id, m.Title, m.Year, 0, [], null, m.MovieFile.Path, m.MovieFile.Size, m.MovieFile.MediaInfo))];
 
     /// <summary>Every episode file. Sonarr lists them per show only, so that's a call per show the first time, a few at once.</summary>
     private static async Task<List<Item>> Episodes(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct)
     {
-        var shows = (await cache.Get(instance, "series", refresh, t => client.Get<List<SonarrSeries>>("series", t), ct)).Value;
+        var shows = (await LibraryEndpoints.AllSeries(cache, instance, client, refresh, ct)).Value;
         var items = new ConcurrentBag<Item>();
         await Parallel.ForEachAsync(shows.Where(s => s.Statistics is null or { EpisodeFileCount: > 0 }), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (show, token) =>
         {
