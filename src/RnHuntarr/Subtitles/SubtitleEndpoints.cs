@@ -23,49 +23,24 @@ public static class SubtitleEndpoints
 
     public static void MapSubtitleEndpoints(this IEndpointRouteBuilder app)
     {
-        // The *arrs' answers come from the cache, which imports and deletions refresh (CACHE-05); the folders are read each time.
-        app.MapGet("/api/instances/{id:guid}/missing-subtitles", (Guid id, string? language, bool? refresh, HuntarrDb db, ArrClientFactory arr,
+        // The *arrs' answers come from the cache, which imports and deletions refresh (CACHE-05).
+        app.MapGet("/api/instances/{id:guid}/missing-subtitles", (Guid id, string? language, bool? refresh, bool? changed, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 if (SubtitleFiles.Code(language) is not { } wanted) return UnknownLanguage();
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                // A show or a movie folder at a time, keeping only what misses subtitles: a big library's episodes don't all fit in a small container.
-                var missing = new ConcurrentBag<MissingSubtitle>();
-                var languages = new ConcurrentDictionary<string, List<string>>(); // most files have the same few: one list each
-                List<string> Codes(string? list) => languages.GetOrAdd(list ?? "", SubtitleFiles.All);
-                int seen = 0, unseen = 0;
-                void Check(IEnumerable<Item> items)
-                {
-                    // a season's files share a folder: it's listed once
-                    foreach (var folder in items.Where(i => i.Path is not null).Select(i => (Item: i, Path: s.LocalPath(instance.App, i.Path)!)).GroupBy(f => Path.GetDirectoryName(f.Path) ?? ""))
-                    {
-                        var names = SubtitleFiles.In(folder.Key);
-                        foreach (var (i, path) in folder)
-                        {
-                            Interlocked.Increment(ref seen);
-                            if (names is null) Interlocked.Increment(ref unseen);
-                            var local = SubtitleFiles.For(path, names ?? []);
-                            var embedded = i.Media is null ? null : Codes(i.Media.Subtitles);
-                            if (embedded?.Contains(wanted) == true || local.Any(l => l.Language == wanted && !l.Forced)) continue;
-                            missing.Add(new(i.FileId, i.MediaId, i.Title, i.Year, i.Season, i.Episodes, i.EpisodeTitle, Path.GetFileName(path), i.Size,
-                                Codes(i.Media?.AudioLanguages), embedded, [.. local.Where(l => !l.Forced).Select(l => l.Language ?? "").Distinct()]));
-                        }
-                    }
-                }
-                if (instance.App == ArrApp.Sonarr) await Episodes(client, instance, cache, refresh == true, Check, ct);
-                else
-                    // some folders at a time: a network share is slow
-                    Parallel.ForEach((await Movies(client, instance, cache, refresh == true, ct)).GroupBy(m => Path.GetDirectoryName(m.Path) ?? ""),
-                        new ParallelOptions { MaxDegreeOfParallelism = Folders, CancellationToken = ct }, Check);
-                return Results.Ok(new MissingSubtitles(seen, unseen, unseen > 0 ? VideoEndpoints.NotFound(instance.App) : null, s.HasOpenSubtitlesApiKey,
-                    [.. missing.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Season).ThenBy(m => m.Episodes.FirstOrDefault())]));
+                // SUBS-05: the last list at once, always stale, so the UI has it checked again (CACHE-14): that finds subtitles added since.
+                var read = await cache.Get(instance, Key(wanted), refresh == true, t => Check(client, instance, cache, s, wanted, refresh == true && changed != true, t), ct,
+                    freshFor: TimeSpan.Zero);
+                read.Describe(response);
+                return Results.Ok(read.Value with { OpenSubtitles = s.HasOpenSubtitlesApiKey });
             }));
 
         // SUBS-02/03: finds a subtitle and saves it beside the video. 404: no source has one. Errors say whether to stop fetching others.
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles", (Guid id, int fileId, string? language, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
-                SubtitleSources sources, ILogger<SubtitleSources> log, CancellationToken ct) =>
+                ArrCache cache, SubtitleSources sources, ILogger<SubtitleSources> log, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
@@ -103,6 +78,8 @@ public static class SubtitleEndpoints
                     if (found is null) return Results.Json(new { error = "No subtitle found." }, statusCode: StatusCodes.Status404NotFound);
                     var name = await SubtitleFiles.Save(path, wanted, found.HearingImpaired, found.Text, ct);
                     log.LogInformation("Saved {Name} from {Source} ({Match} match)", name, found.Source, found.Match);
+                    if ((await cache.Values<MissingSubtitles>(id, [Key(wanted)], ct)).GetValueOrDefault(Key(wanted)) is { } last) // SUBS-05: off the list
+                        await cache.Put(id, Key(wanted), last with { Files = [.. last.Files.Where(f => f.FileId != fileId)] });
                     return Results.Ok(new { Name = name, found.Source, found.Match });
                 }
                 catch (SubtitleException e)
@@ -120,6 +97,43 @@ public static class SubtitleEndpoints
 
     private static IResult Error(string error, bool stop) => Results.Json(new { error, stop }, statusCode: StatusCodes.Status409Conflict);
     private static IResult UnknownLanguage() => Results.ValidationProblem(new Dictionary<string, string[]> { ["language"] = ["Unknown language."] });
+
+    private static string Key(string language) => $"subtitles/{language}";
+
+    /// <summary>SUBS-01: goes through the library's files and their folders.</summary>
+    private static async Task<MissingSubtitles> Check(ArrClient client, Instance instance, ArrCache cache, GeneralSettings s, string wanted, bool refresh, CancellationToken ct)
+    {
+        // A show or a movie folder at a time, keeping only what misses subtitles: a big library's episodes don't all fit in a small container.
+        var missing = new ConcurrentBag<MissingSubtitle>();
+        var languages = new ConcurrentDictionary<string, List<string>>(); // most files have the same few: one list each
+        List<string> Codes(string? list) => languages.GetOrAdd(list ?? "", SubtitleFiles.All);
+        int seen = 0, unseen = 0;
+        void Look(IEnumerable<Item> items)
+        {
+            // a season's files share a folder: it's listed once
+            foreach (var folder in items.Where(i => i.Path is not null).Select(i => (Item: i, Path: s.LocalPath(instance.App, i.Path)!)).GroupBy(f => Path.GetDirectoryName(f.Path) ?? ""))
+            {
+                var names = SubtitleFiles.In(folder.Key);
+                foreach (var (i, path) in folder)
+                {
+                    Interlocked.Increment(ref seen);
+                    if (names is null) Interlocked.Increment(ref unseen);
+                    var local = SubtitleFiles.For(path, names ?? []);
+                    var embedded = i.Media is null ? null : Codes(i.Media.Subtitles);
+                    if (embedded?.Contains(wanted) == true || local.Any(l => l.Language == wanted && !l.Forced)) continue;
+                    missing.Add(new(i.FileId, i.MediaId, i.Title, i.Year, i.Season, i.Episodes, i.EpisodeTitle, Path.GetFileName(path), i.Size,
+                        Codes(i.Media?.AudioLanguages), embedded, [.. local.Where(l => !l.Forced).Select(l => l.Language ?? "").Distinct()]));
+                }
+            }
+        }
+        if (instance.App == ArrApp.Sonarr) await Episodes(client, instance, cache, refresh, Look, ct);
+        else
+            // some folders at a time: a network share is slow
+            Parallel.ForEach((await Movies(client, instance, cache, refresh, ct)).GroupBy(m => Path.GetDirectoryName(m.Path) ?? ""),
+                new ParallelOptions { MaxDegreeOfParallelism = Folders, CancellationToken = ct }, Look);
+        return new(seen, unseen, unseen > 0 ? VideoEndpoints.NotFound(instance.App) : null, s.HasOpenSubtitlesApiKey,
+            [.. missing.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Season).ThenBy(m => m.Episodes.FirstOrDefault())]);
+    }
 
     private static async Task<List<Item>> Movies(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct) =>
         [.. (await LibraryEndpoints.AllMovies(cache, instance, client, refresh, ct)).Value.Where(m => m.MovieFile is not null)

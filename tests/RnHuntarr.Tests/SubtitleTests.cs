@@ -85,8 +85,8 @@ public sealed class SubtitleTests : IAsyncLifetime
         return $"/api/instances/{JsonNode.Parse(await res.Content.ReadAsStringAsync())!["id"]}";
     }
 
-    private async Task<JsonNode> Missing(string instance, string language = "en") =>
-        JsonNode.Parse(await _http.GetStringAsync($"{instance}/missing-subtitles?language={language}"))!;
+    private async Task<JsonNode> Missing(string instance, string language = "en", string more = "") =>
+        JsonNode.Parse(await _http.GetStringAsync($"{instance}/missing-subtitles?language={language}{more}"))!;
 
     private async Task<(HttpStatusCode Status, JsonNode Body)> Fetch(string instance, int file)
     {
@@ -112,6 +112,24 @@ public sealed class SubtitleTests : IAsyncLifetime
         Assert.Equal("[1]|[2,3]", string.Join('|', episodes.Select(e => e!["episodes"]!.ToJsonString())));
     }
 
+    [Fact] // SUBS-05
+    public async Task The_last_list_shows_at_once_and_is_checked_again()
+    {
+        var radarr = await Instance("radarr");
+        async Task<string> Titles(string more = "") => string.Join(',', (await Missing(radarr, "en", more))["files"]!.AsArray().Select(f => f!["title"]!.GetValue<string>()));
+        Assert.Equal("Bare,Elsewhere,Forced", await Titles());
+
+        Write("Bare/Bare.en.srt"); // by something else than RnHuntarr
+        using (var last = await _http.GetAsync($"{radarr}/missing-subtitles?language=en")) Assert.Equal("stale", last.Headers.GetValues("X-Cache").Single());
+        Assert.Equal("Bare,Elsewhere,Forced", await Titles());
+        Assert.Equal("Elsewhere,Forced", await Titles("&refresh=true&changed=true"));
+        Assert.Equal("Elsewhere,Forced", await Titles());
+        int Reads() => _app.Arr.Requests.Count(r => r.Url.EndsWith("/movie"));
+        Assert.Equal(1, Reads()); // the folders only
+        await Titles("&refresh=true"); // the reload button
+        Assert.Equal(2, Reads());
+    }
+
     [Fact] // SUBS-02/03
     public async Task An_episode_gets_the_subtitle_of_its_release_from_gestdown()
     {
@@ -126,6 +144,7 @@ public sealed class SubtitleTests : IAsyncLifetime
             "/subtitles/download/ours" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.Latin1.GetBytes(Srt.Replace("Hello", "Café"))) },
             _ => null,
         };
+        await Missing(sonarr); // SUBS-05: the fetched one leaves the kept list
         var (status, body) = await Fetch(sonarr, 11);
         Assert.Equal((HttpStatusCode.OK, "release"), (status, body["match"]!.GetValue<string>()));
         Assert.Contains("Café", File.ReadAllText(Path.Combine(_media, "Show/S1/Show - S01E01.en.srt"))); // written as UTF-8

@@ -97,7 +97,8 @@ quality profile and folder that Radarr has for that collection.
 ## Missing subtitles
 
 The **Missing Subs** tab of Sonarr and Radarr lists files without subtitles in your language, inside the file or beside it.
-Fetch them one by one or all at once.
+Fetch them one by one or all at once. The first look at a language goes through every folder and can take a while; after that the last
+list shows at once and is checked again while you look at it.
 
 - **TV** subtitles come from [Gestdown](https://www.gestdown.info) (free, no key).
 - **Movies**, and TV that Gestdown doesn't have, come from [OpenSubtitles.com](https://www.opensubtitles.com). You need a

@@ -4,7 +4,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { get, message } from '../lib/api';
+  import { getCached, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { matches } from '../lib/library';
   import { fetchSubtitles, job, label, languageKey, languageName, languages, savedLanguage, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
@@ -36,8 +36,10 @@
     const mine = ++request;
     loading = true;
     try {
-      const r = await get<MissingReport>(`/api/instances/${id}/missing-subtitles?language=${language}${refresh ? '&refresh=true' : ''}`);
-      if (mine === request) [report, error] = [r, ''];
+      // SUBS-05: the last list, then checked again
+      await getCached<MissingReport>(`/api/instances/${id}/missing-subtitles?language=${language}`, (r) => {
+        if (mine === request) [report, error] = [r, ''];
+      }, refresh, true);
     } catch (e) {
       if (mine !== request) return;
       if (report) toast(message(e), false);
@@ -133,7 +135,7 @@
     </div>
   {/if}
 
-  <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} without {languageName(language)} subtitles · {report.checked} checked</p>
+  <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} without {languageName(language)} subtitles · {report.checked} checked{loading ? ' · checking again…' : ''}</p>
   {#if shown.length}
     <div class="table-wrap">
       <table class="small stack">

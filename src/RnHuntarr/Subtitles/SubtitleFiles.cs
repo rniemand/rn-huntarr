@@ -43,9 +43,12 @@ public static partial class SubtitleFiles
     {
         try
         {
-            if (!Directory.Exists(folder)) return null;
-            return [.. new[] { folder }.Concat(Directory.EnumerateDirectories(folder).Where(d => Folders.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)))
-                .SelectMany(Directory.EnumerateFiles).Where(f => Extensions.Contains(Path.GetExtension(f)))];
+            if (folder == "") return null;
+            // listed once: over a network share each look takes a while
+            var all = new DirectoryInfo(folder).EnumerateFileSystemInfos().ToList();
+            return [.. all.OfType<FileInfo>().Select(f => f.FullName)
+                .Concat(all.OfType<DirectoryInfo>().Where(d => Folders.Contains(d.Name, StringComparer.OrdinalIgnoreCase)).SelectMany(d => Directory.EnumerateFiles(d.FullName)))
+                .Where(f => Extensions.Contains(Path.GetExtension(f)))];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
