@@ -86,7 +86,7 @@ import it. Type the folder, or pick one of SABnzbd's categories to fill it in.
 
 ## History
 
-**Configuration → History** lists every item searched, with a link to it in its app. Filter by app, instance, missing or
+**Home → History** lists every item searched, with a link to it in its app. Filter by app, instance, missing or
 upgrade, age, or text. Entries are kept for 90 days unless you change that in Settings.
 
 **Result** says what came of each search:

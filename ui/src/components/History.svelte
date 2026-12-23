@@ -1,14 +1,15 @@
 <script lang="ts">
-  import LoadError from '../components/LoadError.svelte';
+  import LoadError from './LoadError.svelte';
   import { untrack } from 'svelte';
   import { api, get, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import { appTitles, type InstanceStatus } from '../lib/settings';
-  import Tabs from '../components/Tabs.svelte';
-  import Pager from '../components/Pager.svelte';
-  import Modal from '../components/Modal.svelte';
-  import HistoryTable, { type HistoryPage as Page } from '../components/HistoryTable.svelte';
+  import Tabs from './Tabs.svelte';
+  import Pager from './Pager.svelte';
+  import Modal from './Modal.svelte';
+  import HistoryTable, { type HistoryPage as Page } from './HistoryTable.svelte';
 
+  // HOME-17: Home's History tab.
   // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history. HIST-06: one tab per app.
   const apps = [['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr']] as const;
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
@@ -114,13 +115,13 @@
   }
 </script>
 
-<div class="page-head">
-  <h1>History</h1>
+<div class="card app-card tab-card"><Tabs tabs={apps} bind:active={app} label="History by app" /></div>
+
+<section class="card app-card">
+<header>
+  <h2>History</h2>
   <button class="danger" onclick={() => (clearing = true)} disabled={!data || loading || data.total_entries === 0}>{listed.filtered ? 'Clear these' : 'Clear'}</button>
-</div>
-
-<Tabs tabs={apps} bind:active={app} label="History by app" />
-
+</header>
 <div role="tabpanel" id={`panel-${app}`} aria-labelledby={`tab-${app}`}>
 <div class="history-controls">
   <label class="grow">
@@ -171,13 +172,13 @@
 {:else if data.total_entries === 0}
   <!-- UI-34: an empty list says what to do next -->
   {#if filtered}
-    <p class="muted card">No history matches these filters. <button type="button" class="link" onclick={showAll}>Clear the filters</button></p>
+    <p class="muted">No history matches these filters. <button type="button" class="link" onclick={showAll}>Clear the filters</button></p>
   {:else}
-    <p class="muted card">No {app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run:
-      start one from <a href="/">Home</a>, or set when cycles run in <a href="/scheduling">Scheduling</a>.</p>
+    <p class="muted">No {app === 'all' ? '' : `${apps.find(([v]) => v === app)![1]} `}history yet. Searches show up here once a cycle has run:
+      start one from an app's tab above, or set when cycles run in <a href="/scheduling">Scheduling</a>.</p>
   {/if}
 {:else}
-  <div class="table-wrap card" class:busy={loading}>
+  <div class="table-wrap" class:busy={loading}>
     <HistoryTable entries={data.entries} />
   </div>
   <Pager page={data.current_page} pages={data.total_pages} onpage={go} disabled={loading}>
@@ -185,6 +186,7 @@
   </Pager>
 {/if}
 </div>
+</section>
 
 <Modal bind:open={clearing} title="Clear history">
   <form onsubmit={clear}>
@@ -203,7 +205,6 @@
 <style>
   .history-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 1rem; }
   .history-controls .grow { flex: 1; min-width: 14rem; }
-  .table-wrap { padding: 0; }
+  header { justify-content: space-between; }
   .table-wrap.busy { opacity: 0.6; }
-  @media (max-width: 600px) { .table-wrap { padding: 0.4rem 1rem; } } /* stacked rows (MOB-10) have no padding of their own */
 </style>

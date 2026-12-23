@@ -15,7 +15,7 @@
   import Lyrics from './Lyrics.svelte';
   import { loadPlaying, playingLyrics, replaceLyrics, searchingLyrics } from '../lib/lyrics.svelte';
   import { session } from '../lib/session.svelte';
-  import { route, navigate } from '../lib/router.svelte';
+  import { route, openView } from '../lib/router.svelte';
   import { mySongs } from '../lib/playlists.svelte';
   import { mount, unmount, untrack } from 'svelte';
   import MiniPlayer, { miniHeight, type MiniControls } from './MiniPlayer.svelte';
@@ -303,7 +303,7 @@
     ['/ or Ctrl+Space', 'Search'], admin ? ['G then H, M, E, Y, L or S', 'Go to Home, My Songs, Encoder, History, Logs or Settings'] : ['G then H or M', 'Go to My Media or My Songs'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
   ];
   const goKeys: Record<string, () => string> = { h: () => '/', m: () => mySongs.path,
-    ...(admin && { e: () => '/encoder', y: () => '/history', l: () => '/logs', s: () => '/settings' }) };
+    ...(admin && { e: () => '/encoder', y: () => '/?app=history', l: () => '/logs', s: () => '/settings' }) };
   let goAt = 0;
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
@@ -314,7 +314,7 @@
     if (Date.now() - goAt < 1500) {
       goAt = 0;
       const to = goKeys[k]?.();
-      if (to) return void (e.preventDefault(), navigate(to));
+      if (to) return void (e.preventDefault(), openView(to));
     } else if (k === 'g') return void (goAt = Date.now());
     if (k === '?') return void ((showKeys = true), e.preventDefault());
     const song = track;

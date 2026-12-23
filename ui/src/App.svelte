@@ -21,7 +21,6 @@
     Home: () => import('./pages/Home.svelte'),
     AppPage: () => import('./pages/AppPage.svelte'),
     Logs: () => import('./pages/Logs.svelte'),
-    History: () => import('./pages/History.svelte'),
     Settings: () => import('./pages/Settings.svelte'),
     Watch: () => import('./pages/Watch.svelte'),
     User: () => import('./pages/User.svelte'),
@@ -226,8 +225,6 @@
       {@render page(lazy.Scheduling)}
     {:else if route.path === '/settings'}
       {@render page(lazy.Settings)}
-    {:else if route.path === '/history'}
-      {@render page(lazy.History)}
     {:else if route.path === '/logs'}
       {@render page(lazy.Logs)}
     {:else if pages[route.path]}

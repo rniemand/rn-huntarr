@@ -4,6 +4,9 @@ import { anyDirty, clearAll } from './dirty.svelte';
 import { session } from './session.svelte';
 import { userPath } from './userPaths';
 
+// HOME-17: History was a page of its own; old bookmarks and notifications still link to it
+if (location.pathname === '/history') history.replaceState(history.state, '', `/?app=history${location.search.replace('?', '&')}`);
+
 export const route = $state({ path: location.pathname });
 
 // UI-36: each history entry remembers how far down its page was scrolled; Back and Forward go back there (once the page

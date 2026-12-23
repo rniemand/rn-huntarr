@@ -6,7 +6,7 @@
   import { mySongs } from './lib/playlists.svelte';
   import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup, calendar, add } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup, calendar, add } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -106,7 +106,6 @@
     ['/settings', 'Settings', settings],
     ['/logs', 'Logs', logs],
     ['/scheduling', 'Scheduling', scheduling],
-    ['/history', 'History', history],
     ...(session.mode === 'login' ? [['/users', 'Users', users]] : []), // USERS-12
     ...(session.mode === 'login' ? [['/user', 'Account', user]] : []), // UI-21: only with a sign-in
   ]);

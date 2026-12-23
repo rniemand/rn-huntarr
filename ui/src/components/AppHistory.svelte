@@ -7,7 +7,8 @@
   // STAT-06: the History tab of a Home app card. Mounted only while the tab is open, so it loads on first view
   // and again each time the tab is reopened.
   // instance (HOME-15): only its searches; left out, the whole app's.
-  let { app, instance }: { app: AppName; instance?: InstanceStatus } = $props();
+  // onall: opens Home's History tab (HOME-17)
+  let { app, instance, onall }: { app: AppName; instance?: InstanceStatus; onall: () => void } = $props();
 
   let data = $state<HistoryPage | null>(null);
   let error = $state('');
@@ -37,7 +38,7 @@
   <div class="table-wrap" class:busy={loading}><HistoryTable entries={data.entries} /></div>
   <Pager page={data.current_page} pages={data.total_pages} onpage={load} disabled={loading}>
     <span class="spacer"></span>
-    <a href="/history">All history</a>
+    <button type="button" class="link" onclick={onall}>All history</button>
   </Pager>
 {/if}
 

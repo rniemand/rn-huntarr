@@ -55,7 +55,7 @@
     ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'],
     ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/encoder', 'Encoder', encoder, 'encoding compress'],
     ['/calendar', 'Calendar', calendar, 'releases upcoming airing schedule'], ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
-    ['/history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
+    ['/?app=history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
     ['/settings', 'Settings', settings, 'options preferences'], ['/performance', 'Performance', settings, 'cpu memory load'],
     ['/apps/sonarr', 'Sonarr settings', tv, 'instances app'], ['/apps/radarr', 'Radarr settings', film, 'instances app'], ['/apps/lidarr', 'Lidarr settings', music, 'instances app'],
     ['/apps/sabnzbd', 'SABnzbd settings', settings, 'instances app downloads'], ['/apps/prowlarr', 'Prowlarr settings', settings, 'app indexers'],

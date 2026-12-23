@@ -11,6 +11,7 @@
   import HomeTabs, { type HomeTab } from '../components/HomeTabs.svelte';
   import Modal from '../components/Modal.svelte';
   import AppHistory from '../components/AppHistory.svelte';
+  import History from '../components/History.svelte';
   import ArrLogs from '../components/ArrLogs.svelte';
   import ArrWanted from '../components/ArrWanted.svelte';
   import MediaDiscover from '../components/MediaDiscover.svelte';
@@ -48,10 +49,11 @@
 
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
 
-  // HOME-03: one tab per app, in a fixed order; SABnzbd, Profilarr and Prowlarr only once configured. The open tab is kept in this browser.
-  type Card = AppName | 'sabnzbd' | 'profilarr' | 'prowlarr';
-  const cards: Card[] = ['sabnzbd', 'lidarr', 'sonarr', 'radarr', 'profilarr', 'prowlarr'];
-  const cardIcons: Record<Card, string> = { sabnzbd: icons.download, lidarr: icons.music, sonarr: icons.tv, radarr: icons.film, profilarr: icons.sliders, prowlarr: icons.binoculars };
+  // HOME-03: one tab per app, in a fixed order; SABnzbd, Profilarr and Prowlarr only once configured, then every
+  // app's History (HOME-17). The open tab is kept in this browser.
+  type Card = AppName | 'sabnzbd' | 'profilarr' | 'prowlarr' | 'history';
+  const cards: Card[] = ['sabnzbd', 'lidarr', 'sonarr', 'radarr', 'profilarr', 'prowlarr', 'history'];
+  const cardIcons: Record<Card, string> = { sabnzbd: icons.download, lidarr: icons.music, sonarr: icons.tv, radarr: icons.film, profilarr: icons.sliders, prowlarr: icons.binoculars, history: icons.history };
   const tabKey = 'rn-huntarr.home.tab';
   // HOME-08: the open app is in the address (`?app=`), which wins over the one last open in this browser
   let tab = $state<Card>(cards.find((c) => c === urlParam('app')) ?? cards.find((c) => c === localStorage.getItem(tabKey)) ?? 'sabnzbd');
@@ -298,13 +300,14 @@
   const choose = (app: AppName, id: string) => { chosen[app] = id; localStorage.setItem(instancesKey, JSON.stringify(chosen)); };
 
   const homeTabs = $derived(cards.flatMap((c): HomeTab<Card>[] => {
-    const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : appTitles[c], icon: cardIcons[c] };
+    const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : c === 'history' ? 'History' : appTitles[c], icon: cardIcons[c] };
     if (c === 'sabnzbd') return sabPrimary ? [{ ...base, href: sabPrimary.api_url,
       problem: sabLabels.length ? { tone: 'bad', text: `Download queue: ${sabLabels.join(', ').toLowerCase()}` } : null }] : [];
     if (c === 'profilarr' || c === 'prowlarr') {
       const s = c === 'profilarr' ? profilarr : prowlarr;
       return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline', href: s.api_url }] : [];
     }
+    if (c === 'history') return [base];
     const i = current(c);
     if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
     const [status, tone] = connection(i);
@@ -313,7 +316,7 @@
     return [{ ...base, problem, missing: library[i.instance_id]?.missing ?? 0, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
   }));
   // the saved tab, or the first connected app while it isn't there (yet)
-  const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : (homeTabs.find((t) => !t.dim) ?? homeTabs[0])?.id);
+  const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : (homeTabs.find((t) => !t.dim && t.id !== 'history') ?? homeTabs[0])?.id);
   const pick = (t: Card) => { tab = t; localStorage.setItem(tabKey, t); };
   // HOME-08: not while the wanted app may still load: the first tile standing in for it is not what a shared link means
   $effect(() => { if (shown && (shown === tab || (statuses && sabRead && profilarr && prowlarr))) setUrlParam('app', shown); });
@@ -404,10 +407,12 @@
       {/each}
     </section>
   {/if}
-  {#if shown && !nothing}
+  {#if shown && (!nothing || shown === 'history')}
   <HomeTabs tabs={homeTabs} bind:active={() => shown, pick} />
   <div role="tabpanel" id={`home-panel-${shown}`} aria-labelledby={`home-tab-${shown}`}>
-  {#if shown === 'sabnzbd'}
+  {#if shown === 'history'}
+    <History />
+  {:else if shown === 'sabnzbd'}
     {#if sabPrimary}{#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} />{/key}{/if}
   {:else if shown === 'profilarr'}
     {#if profilarr?.configured}
@@ -612,7 +617,7 @@
           </div>
         {:else if cardTab[app] === 'history'}
           <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}>
-            {#key i.instance_id}<AppHistory {app} instance={byApp[app].length > 1 ? i : undefined} />{/key}
+            {#key i.instance_id}<AppHistory {app} instance={byApp[app].length > 1 ? i : undefined} onall={() => pick('history')} />{/key}
           </div>
         {:else if cardTab[app] === 'missing'}
           <div role="tabpanel" id={`${app}-panel-missing`} aria-labelledby={`${app}-tab-missing`}>
