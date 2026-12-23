@@ -27,7 +27,8 @@ public sealed class LidarrStrategy : IHuntStrategy
         // Artist mode: the filters run per album with the artist key, so a recently searched artist drops out whole;
         // then artists are sampled (HUNT-28).
         var eligible = hunt.Select(albums, int.MaxValue, a => ArtistKey(a.ArtistId), Monitored, a => a.ReleaseDate);
-        var artists = CandidateSelector.Select(eligible.GroupBy(a => a.ArtistId).ToList(), hunt.Instance.MissingCount, hunt.Random, _ => true);
+        var artists = CandidateSelector.Select(eligible.GroupBy(a => a.ArtistId).ToList(), hunt.Instance.MissingCount, hunt.Random,
+            g => g.Any(a => !hunt.IsRecent(AlbumKey(a)))); // STATE-09
         var first = true;
         foreach (var artist in artists)
         {

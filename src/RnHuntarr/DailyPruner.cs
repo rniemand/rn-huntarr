@@ -10,7 +10,7 @@ namespace RnHuntarr;
 public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock, ILogger<DailyPruner> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
-    public static readonly TimeSpan MinStateAge = TimeSpan.FromDays(30);
+    public static readonly TimeSpan StateGrace = TimeSpan.FromDays(30);
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -42,12 +42,11 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
         return await db.History.Where(h => h.Timestamp < cutoff).ExecuteDeleteAsync(ct);
     }
 
-    /// <summary>STATE-07: rows older than max(research_after_hours, 30 days).</summary>
+    /// <summary>STATE-07: rows past the longest wait and 30 days more: pruned sooner, a hopeless item would start from the bottom again.</summary>
     public static async Task<int> PruneState(HuntarrDb db, TimeProvider clock, CancellationToken ct = default)
     {
         var hours = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours;
-        var age = TimeSpan.FromHours(hours) > MinStateAge ? TimeSpan.FromHours(hours) : MinStateAge;
-        var cutoff = (clock.GetUtcNow() - age).UtcDateTime;
+        var cutoff = (clock.GetUtcNow() - TimeSpan.FromHours(hours) * Engine.SearchWait.MaxFactor - StateGrace).UtcDateTime;
         return await db.SearchedEntities.Where(s => s.LastSearchedAt < cutoff).ExecuteDeleteAsync(ct);
     }
 }

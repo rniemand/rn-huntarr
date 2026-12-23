@@ -15,20 +15,17 @@ public static class StateEndpoints
         app.MapGet("/api/state/summary", (HuntarrDb db, TimeProvider clock) =>
         {
             var hours = db.GeneralSettings.AsNoTracking().Single().ResearchAfterHours;
-            var cutoff = (clock.GetUtcNow() - TimeSpan.FromHours(hours)).UtcDateTime;
-            var counts = db.SearchedEntities.AsNoTracking().GroupBy(s => s.InstanceId).Select(g => new
-            {
-                g.Key,
-                Tracked = g.Count(),
-                InCooldown = g.Count(s => s.LastSearchedAt > cutoff),
-                OldestCooling = g.Where(s => s.LastSearchedAt > cutoff).Min(s => (DateTime?)s.LastSearchedAt),
-            }).ToDictionary(c => c.Key);
+            var tracked = db.SearchedEntities.GroupBy(s => s.InstanceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionary(g => g.Key, g => g.Count);
+            // Rows of one type and count wait equally long, so the oldest of each is the next one due.
+            var waiting = SearchWait.Waiting(db.SearchedEntities, hours, clock.GetUtcNow().UtcDateTime)
+                .GroupBy(s => new { s.InstanceId, s.EntityType, s.SearchCount })
+                .Select(g => new { g.Key, Count = g.Count(), Oldest = g.Min(s => s.LastSearchedAt) }).AsEnumerable()
+                .ToLookup(g => g.Key.InstanceId, g => (g.Count,
+                    Due: DateTime.SpecifyKind(g.Oldest, DateTimeKind.Utc) + SearchWait.Of(g.Key.EntityType, g.Key.SearchCount, hours)));
             var instances = db.Instances.AsNoTracking().Where(i => i.DeletedAt == null).AsEnumerable()
                 .Where(i => ArrApps.Supported.Contains(i.App)).OrderBy(i => i.App).ThenBy(i => i.Name)
-                .Select(i => counts.TryGetValue(i.Id, out var c)
-                    ? new StateInstanceDto(i.Id, i.App, i.Name, c.Tracked, c.InCooldown,
-                        c.OldestCooling is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc).AddHours(hours) : null)
-                    : new StateInstanceDto(i.Id, i.App, i.Name, 0, 0, null))
+                .Select(i => new StateInstanceDto(i.Id, i.App, i.Name, tracked.GetValueOrDefault(i.Id),
+                    waiting[i.Id].Sum(w => w.Count), waiting[i.Id].Min(w => (DateTime?)w.Due)))
                 .ToList();
             return new StateSummaryDto(hours, instances);
         });

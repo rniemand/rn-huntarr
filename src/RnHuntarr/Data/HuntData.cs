@@ -12,6 +12,7 @@ public sealed class SearchedEntity
     /// <summary>The id part, e.g. "123" or "12_3" for a season.</summary>
     public string EntityKey { get; set; } = "";
     public DateTime LastSearchedAt { get; set; }
+    /// <summary>Since the item was last imported (STATE-09).</summary>
     public int SearchCount { get; set; }
 }
 

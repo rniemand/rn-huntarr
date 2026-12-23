@@ -181,7 +181,7 @@
             {#if showTracks}<th class="num" title="Tracks downloaded / tracks on the album">Tracks</th>{/if}
             {#if showQuality}<th aria-sort={ariaSort('quality')}><button type="button" class="link" onclick={() => sortBy('quality')}>Quality</button></th>{/if}
             {#if showSearches}<th aria-sort={ariaSort('searches')} class="num"><button type="button" class="link" onclick={() => sortBy('searches')}
-              title="Times the hunt has searched for it (manual searches and a state reset aside)">Searches</button></th>{/if}
+              title="Times the hunt has searched for it since its last import; the more, the longer it waits for the next one (manual searches and a state reset aside)">Searches</button></th>{/if}
             <th></th>
           </tr>
         </thead>

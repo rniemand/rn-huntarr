@@ -257,6 +257,22 @@ public sealed class SonarrStrategyTests : IDisposable
         Assert.Equal(9, db.SearchedEntities.Count()); // two season keys + seven episodes
     }
 
+    [Fact] // STATE-09
+    public async Task Season_packs_missing_skips_a_season_until_one_of_its_episodes_is_due()
+    {
+        _h.Instance.MissingMode = "season_packs";
+        await Missing();
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing(); // the second search: they wait twice as long now
+        Assert.Equal(4, Commands("SeasonSearch").Count);
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing();
+        Assert.Equal(4, Commands("SeasonSearch").Count);
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing();
+        Assert.Equal(6, Commands("SeasonSearch").Count);
+    }
+
     [Fact]
     public async Task Season_packs_missing_samples_missing_count_seasons()
     {

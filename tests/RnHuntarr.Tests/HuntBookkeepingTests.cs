@@ -189,6 +189,23 @@ public sealed class HuntBookkeepingTests : IDisposable
         Assert.True(Hunt().IsRecent("episode:7"));
     }
 
+    [Fact] // STATE-09
+    public async Task The_wait_doubles_with_each_search_up_to_eight_times_but_not_for_groups()
+    {
+        _general.ResearchAfterHours = 24;
+        foreach (var factor in new[] { 1, 2, 4, 8, 8 })
+        {
+            Hunt().RecordCommand(HuntOperation.Missing, 1, ["episode:7", "season:1_1"], []);
+            _clock.Advance(TimeSpan.FromHours(24) - TimeSpan.FromSeconds(1));
+            Assert.True(Hunt().IsRecent("season:1_1"));
+            _clock.Advance(TimeSpan.FromHours(24 * (factor - 1)));
+            Assert.Equal(factor == 1, Hunt().IsRecent("season:1_1")); // a group waits once
+            Assert.True(Hunt().IsRecent("episode:7"));
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.False(Hunt().IsRecent("episode:7"));
+        }
+    }
+
     [Fact]
     public async Task Items_searched_this_cycle_are_recent_for_the_rest_of_it()
     {

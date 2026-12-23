@@ -111,6 +111,24 @@ public sealed class SonarrShowsTests : IDisposable
         Assert.Contains(1, SearchedSeries.Keys); // cooldown over
     }
 
+    [Fact] // STATE-09
+    public async Task A_series_whose_missing_episodes_all_still_wait_is_skipped()
+    {
+        await Missing();
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing(); // the second search: they wait twice as long now
+        var searches = _h.Commands.Count;
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing();
+        Assert.Equal(searches, _h.Commands.Count);
+
+        var db = _h.Db();
+        db.SearchedEntities.Remove(db.SearchedEntities.First(s => s.EntityType == "episode")); // as if it had just aired
+        db.SaveChanges();
+        await Missing();
+        Assert.Equal(searches + 1, _h.Commands.Count);
+    }
+
     [Fact]
     public async Task Unmonitored_series_are_skipped_when_monitored_only()
     {

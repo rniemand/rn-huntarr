@@ -10,7 +10,7 @@ to one. Settings for a feature are on its own page:
 
 | Setting | Default | What it does |
 |---|---|---|
-| Search an item again after | `168` hours | How long an item is left alone after it was searched. |
+| Search an item again after | `168` hours | How long an item is left alone after it was searched. [Up to 8 times longer](hunting.md#limits) if searches keep finding nothing. |
 | Daily download limit | `0` GB (off) | Stop hunting for the day once SABnzbd has downloaded this much. |
 | Max download queue | `-1` (off) | Used by instances that don't set their own. |
 | Keep history for | `90` days | How long the search history is kept. |

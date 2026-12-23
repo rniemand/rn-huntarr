@@ -82,6 +82,27 @@ public sealed class StateApiTests : IAsyncLifetime
         Assert.Equal((0, "Lidarr"), (summary[idle].GetProperty("tracked").GetInt32(), summary[idle].GetProperty("name").GetString()));
     }
 
+    [Fact] // STATE-09
+    public async Task Summary_knows_that_hopeless_items_wait_longer()
+    {
+        var sonarr = await Create("sonarr", "Sonarr");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            void Add(string type, string key, int searches, int hoursAgo) => db.SearchedEntities.Add(new SearchedEntity
+                { InstanceId = sonarr, EntityType = type, EntityKey = key, SearchCount = searches, LastSearchedAt = Now.AddHours(-hoursAgo) });
+            Add("episode", "1", 2, 300);   // waits 336 h: due in 36
+            Add("episode", "2", 9, 1300);  // waits 1344 h: due in 44
+            Add("season", "3_1", 9, 300);  // a group waits 168 h: due
+            Add("episode", "4", 1, 100);   // due in 68
+            db.SaveChanges();
+        }
+
+        var row = (await Summary())[sonarr];
+        Assert.Equal((4, 3), (row.GetProperty("tracked").GetInt32(), row.GetProperty("in_cooldown").GetInt32()));
+        Assert.Equal(Now.AddHours(36), row.GetProperty("next_eligible_at").GetDateTime().ToUniversalTime());
+    }
+
     [Fact]
     public async Task Reset_clears_one_instance_one_app_or_everything()
     {
@@ -128,14 +149,14 @@ public sealed class StatePruneTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     [Theory]
-    [InlineData(168, new[] { "fresh", "29 days" })]                   // floor of 30 days
-    [InlineData(24 * 60, new[] { "fresh", "29 days", "45 days" })]    // a longer cool-down keeps more
-    public async Task Prune_drops_rows_older_than_the_cooldown_or_30_days(int hours, string[] kept)
+    [InlineData(168, new[] { "fresh", "85 days" })]              // the longest wait (56 days) and 30 more
+    [InlineData(24 * 14, new[] { "fresh", "85 days", "87 days" })] // a longer wait keeps more
+    public async Task Prune_drops_rows_30_days_after_the_longest_wait(int hours, string[] kept)
     {
         var db = _h.Db();
         db.GeneralSettings.Single().ResearchAfterHours = hours;
         var now = _h.Clock.GetUtcNow().UtcDateTime;
-        foreach (var (key, days) in new[] { ("fresh", 1), ("29 days", 29), ("45 days", 45), ("90 days", 90) })
+        foreach (var (key, days) in new[] { ("fresh", 1), ("85 days", 85), ("87 days", 87), ("150 days", 150) })
             db.SearchedEntities.Add(new SearchedEntity { InstanceId = _h.Instance.Id, EntityType = "episode", EntityKey = key, LastSearchedAt = now.AddDays(-days) });
         db.SaveChanges();
 

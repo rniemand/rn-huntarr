@@ -106,13 +106,12 @@ public sealed class HuntContext(
     /// <summary>CAP-02: checked before hunting and before every command.</summary>
     public bool CanSendCommand() => CommandsThisHour() < CapLimit;
 
-    /// <summary>STATE-02: searched less than research_after_hours ago. Keys look like "episode:123".</summary>
+    /// <summary>STATE-02: searched too recently to search again (<see cref="SearchWait"/>). Keys look like "episode:123".</summary>
     public bool IsRecent(string key)
     {
         if (_recent is null)
         {
-            var cutoff = (clock.GetUtcNow() - TimeSpan.FromHours(general.ResearchAfterHours)).UtcDateTime;
-            _recent = db.SearchedEntities.Where(s => s.InstanceId == instance.Id && s.LastSearchedAt > cutoff)
+            _recent = SearchWait.Waiting(db.SearchedEntities.Where(s => s.InstanceId == instance.Id), general.ResearchAfterHours, clock.GetUtcNow().UtcDateTime)
                 .Select(s => s.EntityType + ":" + s.EntityKey).ToHashSet();
         }
         return _recent.Contains(key);

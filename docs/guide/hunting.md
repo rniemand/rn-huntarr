@@ -49,8 +49,9 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 - **Daily download limit** (Settings → General): hunting stops for the day once SABnzbd has downloaded this many GB, and
   goes on at midnight. Needs [SABnzbd](downloads.md#sabnzbd) connected. Handy on a capped connection.
 - **Max download queue:** hunting waits while the queue is full.
-- **Search an item again after** (Settings → Search state): 168 hours by default. You can also reset this memory for
-  everything, one app or one instance.
+- **Search an item again after** (Settings → Search state): 168 hours by default. An item that searches keep not
+  finding waits longer each time: 2, 4, then at most 8 times as long, until it is imported. A season, show or artist is
+  searched again as soon as one of its items is due. You can also reset this memory for everything, one app or one instance.
 
 ## Scheduling
 

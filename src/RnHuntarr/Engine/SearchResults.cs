@@ -67,12 +67,20 @@ public static class SearchResults
     public static async Task Record(HuntarrDb db, Instance instance, IEnumerable<HistoryEvent> events, CancellationToken ct)
     {
         var relevant = events.Where(e => e.EventType is { } t && (t == "grabbed" || Imports.Contains(t)))
-            .Select(e => (Event: e, Keys: Keys(instance.App, e))).OrderBy(e => e.Event.Date).ToList();
+            .Select(e => (Event: e, Keys: Keys(instance.App, e))).Where(e => e.Keys.Length > 0).OrderBy(e => e.Event.Date).ToList();
         var searches = new List<HistoryEntry>();
         foreach (var keys in relevant.SelectMany(e => e.Keys).Distinct().Chunk(KeyBatch))
             searches.AddRange(await db.History.AsNoTracking()
                 .Where(h => h.InstanceId == instance.Id && h.ResultTracked && keys.Contains(h.EntityKey)).ToListAsync(ct));
         var byKey = searches.OrderByDescending(h => h.Timestamp).ThenByDescending(h => h.Id).ToLookup(h => h.EntityKey);
+
+        // STATE-09: found after all, so the item's wait starts from the bottom again
+        foreach (var item in relevant.Where(e => e.Event.EventType != "grabbed").GroupBy(e => e.Keys[0]))
+        {
+            var (type, id, at) = (item.Key.Split(':')[0], item.Key.Split(':')[1], item.Max(e => e.Event.Date).UtcDateTime);
+            await db.SearchedEntities.Where(s => s.InstanceId == instance.Id && s.EntityType == type && s.EntityKey == id && s.LastSearchedAt <= at)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SearchCount, 0), ct);
+        }
 
         foreach (var (e, keys) in relevant)
         {
@@ -96,7 +104,7 @@ public static class SearchResults
         }
     }
 
-    /// <summary>The history keys a search for this item may have been written under: its own, or its season's, show's or artist's.</summary>
+    /// <summary>The history keys a search for this item may have been written under: its own first, or its season's, show's or artist's.</summary>
     private static string[] Keys(ArrApp app, HistoryEvent e) => app switch
     {
         ArrApp.Sonarr => [$"episode:{e.EpisodeId}", $"series:{e.SeriesId}", .. e.Episode is { } ep ? new[] { $"season:{e.SeriesId}_{ep.SeasonNumber}" } : []],

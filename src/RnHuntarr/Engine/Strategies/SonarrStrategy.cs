@@ -48,7 +48,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 
     /// <summary>
     /// HUNT-SN-2: all of wanted/missing, monitored and (when skip_future) aired episodes only, grouped into seasons; a
-    /// season with no aired missing episode is left out (DEF-09). Samples missing_count seasons not searched recently.
+    /// season with no aired missing episode is left out (DEF-09), and so is one whose episodes all still wait (STATE-09). Samples missing_count seasons not searched recently.
     /// </summary>
     private static async Task SeasonPacksMissing(HuntContext hunt, CancellationToken ct)
     {
@@ -56,7 +56,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         var now = hunt.Now;
         var episodes = all.Where(e => !hunt.Instance.MonitoredOnly || Monitored(e))
             .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now);
-        var seasons = hunt.Select(Seasons(episodes), hunt.Instance.MissingCount, s => s.Key);
+        var seasons = hunt.Select(Seasons(episodes).Where(s => s.Episodes.Any(e => !hunt.IsRecent(Key(e)))), hunt.Instance.MissingCount, s => s.Key);
         foreach (var season in seasons)
         {
             var first = season.Episodes[0];
@@ -90,7 +90,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
                 .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber)
                 .Select(e => e with { Series = show })
                 .ToList();
-            if (missing.Count == 0) continue;
+            if (missing.All(e => hunt.IsRecent(Key(e)))) continue; // none missing, or all still wait (STATE-09)
             found++;
 
             var command = new { name = "EpisodeSearch", episodeIds = missing.Select(e => e.Id).ToArray() };

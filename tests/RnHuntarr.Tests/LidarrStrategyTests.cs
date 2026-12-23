@@ -88,6 +88,19 @@ public sealed class LidarrStrategyTests : IDisposable
         Assert.Equal([1, 2], ArtistSearches.Order());
     }
 
+    [Fact] // STATE-09
+    public async Task Artist_mode_skips_an_artist_until_one_of_its_albums_is_due()
+    {
+        _h.Instance.MissingCount = 5;
+        await Missing();
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing(); // the second search: they wait twice as long now
+        Assert.Equal([1, 1, 2, 2], ArtistSearches.Order());
+        _h.Clock.Advance(TimeSpan.FromHours(_h.General.ResearchAfterHours));
+        await Missing();
+        Assert.Equal(4, ArtistSearches.Count);
+    }
+
     [Fact]
     public async Task Artist_mode_drops_unmonitored_artists_unless_monitored_only_is_off()
     {

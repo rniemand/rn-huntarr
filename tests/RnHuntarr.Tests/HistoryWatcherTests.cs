@@ -218,6 +218,25 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
         Assert.Equal(3, HistoryUrls().Count);
     }
 
+    [Fact] // STATE-09
+    public async Task An_import_starts_the_items_wait_over_but_not_one_from_before_the_last_search()
+    {
+        var id = await Create("sonarr");
+        await Look(0);
+        var db = Db();
+        foreach (var episode in new[] { "1", "2", "3" })
+            db.SearchedEntities.Add(new SearchedEntity
+            {
+                InstanceId = id, EntityType = "episode", EntityKey = episode, SearchCount = 5, LastSearchedAt = new DateTime(2026, 12, 16, 10, 10, 0, DateTimeKind.Utc),
+            });
+        db.SaveChanges();
+
+        await Look(60, Event("downloadFolderImported", 20, "\"seriesId\": 1, \"episodeId\": 1"),
+            Event("downloadFolderImported", 5, "\"seriesId\": 1, \"episodeId\": 2"), Event("grabbed", 20, "\"seriesId\": 1, \"episodeId\": 3"));
+
+        Assert.Equal([0, 5, 5], Db().SearchedEntities.OrderBy(s => s.EntityKey).Select(s => s.SearchCount));
+    }
+
     [Fact] // STAT-07
     public async Task Stats_tell_how_many_searches_ended_in_an_import()
     {

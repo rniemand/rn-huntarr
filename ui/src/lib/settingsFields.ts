@@ -58,7 +58,7 @@ export const system: Field<Key>[] = [
 ];
 export const stateful: Field<Key>[] = [
   { key: 'research_after_hours', label: 'Search an item again after (hours)', type: 'int', min: 1, max: 8760,
-    help: 'After an item is searched, it is skipped for this many hours (1 to 8760). Changes apply to every item at once.' },
+    help: 'After an item is searched, it is skipped for this many hours (1 to 8760). If searches keep finding nothing, it waits 2, 4, then 8 times as long, until it is imported. Changes apply to every item at once.' },
 ];
 export const security: Field<Key>[] = [
   { key: 'auth_mode', label: 'Sign-in', type: 'select',
