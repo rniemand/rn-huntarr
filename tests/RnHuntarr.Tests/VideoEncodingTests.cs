@@ -293,7 +293,9 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     [Fact]
     public async Task Parallel_video_encoders_work_past_a_long_file()
     {
-        using (var many = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_parallel = 5 }))) // VENC-17: 1–4
+        using (var most = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_parallel = 8 }))) // VENC-17: 1–8
+            Assert.Equal(HttpStatusCode.OK, most.StatusCode);
+        using (var many = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { video_parallel = 9 })))
         {
             Assert.Equal(HttpStatusCode.BadRequest, many.StatusCode);
             Assert.Contains("video_parallel", await many.Content.ReadAsStringAsync());

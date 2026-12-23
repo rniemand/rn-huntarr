@@ -229,9 +229,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// <summary>NOTIFY-04: since the lanes of one kind last ran dry, for encode_finished; under its own lock.</summary>
     private sealed class Tally { public int Encoded, Failed; public long Saved; }
 
-    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 4).</summary>
+    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 8).</summary>
     private readonly Lane[] _audio = Kind([ArrApp.Lidarr], 14);
-    private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 4);
+    private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 8);
     private static Lane[] Kind(ArrApp[] apps, int n) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i))]; }
     private Lane[] Lanes => [.. _audio, .. _video];
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
