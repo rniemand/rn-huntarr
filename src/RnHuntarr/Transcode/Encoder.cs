@@ -202,7 +202,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         public readonly int Index = index;
         public readonly SemaphoreSlim Wake = new(0);
         public readonly Lock Gate = new();
-        /// <summary>VENC-21: it has a file to encode but not the memory for it.</summary>
+        /// <summary>VENC-21: it has a file to encode but not the memory or threads for it.</summary>
         public volatile bool Waiting;
         private CancellationTokenSource? _current;
         private long _jobId;
@@ -259,8 +259,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         elapsed < TimeSpan.FromSeconds(3) || now - from < 0.01 || now >= 1 ? null
             : (int)Math.Ceiling(elapsed.TotalSeconds * (1 - now) / (now - from));
 
-    /// <summary>VENC-21: another video could be encoding, but there isn't enough free memory.</summary>
-    public bool LowMemory => _video.Any(l => l.Waiting);
+    /// <summary>VENC-21/22: another file could be encoding, but there isn't enough free memory, or there are too few threads left.</summary>
+    public bool LowMemory => Lanes.Any(l => l.Waiting);
 
     /// <summary>In memory: a restart resumes the queue.</summary>
     public bool Paused { get; private set; }
@@ -514,6 +514,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        log.LogInformation("Encoding goes by {Limits}", memory.Describe()); // VENC-22
         VideoFolders();
         using (var scope = scopes.CreateScope())
         {
@@ -561,8 +562,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var video = !lane.Apps.Contains(ArrApp.Lidarr);
         EncodeJob? job;
         var (entered, claimed) = (false, false);
-        // VENC-21: one video lane at a time picks a file, so a lane is only short of memory for a file no other lane is taking.
-        if (video) await _pick.WaitAsync(ct);
+        // VENC-21: one lane at a time picks a file, so a lane is only short of memory for a file no other lane is taking.
+        await _pick.WaitAsync(ct);
         try
         {
             job = apps.Count > 0 && !Paused
@@ -571,9 +572,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                 : null;
             if (job is not null)
             {
-                if (video && !(entered = memory.Enter(lane.Index, job.SourcePath, job.Quality))) // looked at again in 30 s, or when an encode finishes
+                if (!(entered = memory.Enter(lane.Index, job.SourcePath, video ? job.Quality : null))) // looked at again in 30 s, or when an encode finishes
                 {
-                    if (!LowMemory) log.LogInformation("Not enough free memory to encode another video now; the next one waits");
+                    if (!LowMemory) log.LogInformation("Not enough free memory or threads to encode another file now, so the next one waits: {Free}", memory.Describe());
                     lane.Waiting = true;
                     return false;
                 }
@@ -586,8 +587,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
         finally
         {
-            if (entered && !claimed) memory.Leave(lane.Index);
-            if (video) _pick.Release();
+            if (entered && !claimed) memory.Leave(lane.Index, video);
+            _pick.Release();
         }
         if (job is null)
         {
@@ -612,12 +613,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         }
         finally
         {
-            if (video)
-            {
-                memory.Leave(lane.Index);
-                foreach (var other in _video)
-                    if (other.Waiting && other.Wake.CurrentCount == 0) other.Wake.Release();
-            }
+            memory.Leave(lane.Index, video);
+            foreach (var other in Lanes)
+                if (other.Waiting && other.Wake.CurrentCount == 0) other.Wake.Release();
         }
     }
 

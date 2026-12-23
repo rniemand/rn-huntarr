@@ -137,7 +137,7 @@ export const videoTracks: Field<Key>[] = [
     help: 'Stop and discard an encode once it is no smaller than the original (the file is marked Skipped, and isn\'t queued again with the same preset).' },
   // VENC-17
   { key: 'video_parallel', label: 'Parallel video encoders', type: 'int', min: 1, max: 8,
-    help: 'How many Sonarr and Radarr files are encoded at the same time (1–8). HandBrake already uses every CPU core for one file, so more mostly helps with a GPU preset. Each takes 1 to 5 GB of memory: another one only starts while enough is free.' },
+    help: 'How many Sonarr and Radarr files are encoded at the same time (1–8). HandBrake already uses every CPU core for one file, so more mostly helps with a GPU preset. Each takes 1 to 5 GB of memory and about 10 threads per CPU core: another one only starts while enough is free.' },
 ];
 
 export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads]; // checked before a save

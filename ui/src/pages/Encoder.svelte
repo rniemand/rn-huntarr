@@ -175,7 +175,7 @@
       </div>
     </div>
     {#if queue.paused}<p class="muted small">Paused: the file encoding now finishes, the rest wait until you resume.</p>
-    {:else if queue.low_memory}<p class="muted small">There isn't enough free memory to encode another video at the same time, so the next one waits.</p>{/if}
+    {:else if queue.low_memory}<p class="muted small">There isn't enough free memory, or there are too few threads left, to encode another file at the same time. The next one waits.</p>{/if}
     {#if queue.active.length === 0}
       <p class="muted small">Nothing to encode. Queue an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}.</p>
     {:else}

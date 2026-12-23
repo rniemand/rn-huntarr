@@ -15,7 +15,7 @@ export interface EncodeJob {
 export interface EncodeQueue {
   enabled: boolean; sonarr: boolean; radarr: boolean; held: number; format: string; paused: boolean; queued: number; running: number; finished: number; active: EncodeJob[]; recent: EncodeJob[];
   progress: number | null; // ENC-10: the file encoding now, 0–1
-  low_memory: boolean; // VENC-21: the next video waits for free memory
+  low_memory: boolean; // VENC-21/22: the next file waits for free memory or threads
 }
 
 /** Reads the queue (limit 0: counts only) and keeps the sidebar's copy current. */

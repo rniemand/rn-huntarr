@@ -61,6 +61,9 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     {
         public long? Bytes { get; set; }
         protected override long? Free() => Bytes;
+        public int? ThreadsLeft { get; set; }
+        protected override int? FreeThreads() => ThreadsLeft;
+        protected override int Cores => 16;
     }
 
     // Bigger than any encode the fake writes, so VENC-11 keeps the copies.
@@ -322,10 +325,10 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         await Until(q => q["running"]!.GetValue<int>() == 0);
     }
 
-    [Fact] // VENC-21
-    public async Task Another_video_waits_for_free_memory()
+    [Theory, InlineData(false), InlineData(true)] // VENC-21, 22
+    public async Task Another_video_waits_for_free_memory_and_threads(bool threads)
     {
-        _memory.Bytes = 100;
+        if (threads) _memory.ThreadsLeft = 100; else _memory.Bytes = 100;
         var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_parallel = 2 });
         await Post($"/api/instances/{id}/series/7/seasons/2/encode"); // "slow": started although memory is short, as nothing else encodes
         await Until(q => q["running"]!.GetValue<int>() == 1 && !q["low_memory"]!.GetValue<bool>());
@@ -333,7 +336,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         await Until(q => q["low_memory"]!.GetValue<bool>());
         Assert.Single(_handBrake.Runs);
 
-        _memory.Bytes = 64L << 30;
+        (_memory.Bytes, _memory.ThreadsLeft) = (64L << 30, 5000);
         await Post("/api/encoding/resume", HttpStatusCode.NoContent); // looks again at once
         await Until(q => q["queued"]!.GetValue<int>() == 0 && q["running"]!.GetValue<int>() == 1 && !q["low_memory"]!.GetValue<bool>());
         await Post("/api/encoding/cancel");
@@ -349,11 +352,19 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.Null(EncodeMemory.Left("max\n", "5\n", "", "inactive_file"));
         Assert.Equal(60, EncodeMemory.Left("100\n", "70\n", "anon 40\ninactive_file 30\n", "inactive_file"));
 
+        Assert.Equal(20, EncodeMemory.CoresOf("Name:\tdotnet\nCpus_allowed:\tf,0000ffff\nCpus_allowed_list:\t0-15,32-35\n"));
+        Assert.Null(EncodeMemory.CoresOf(""));
+
         // Just started encodes count in full: 4.5 GB is enough for a second one, not for a third at the same moment.
         var memory = new FakeMemory { Bytes = gb * 9 / 2 };
         Assert.Equal((true, true, false), (memory.Enter(1, "a", "x"), memory.Enter(2, "b", "x"), memory.Enter(3, "c", "x")));
-        memory.Leave(1);
+        memory.Leave(1, video: true);
         Assert.True(memory.Enter(3, "c", "x"));
+
+        // VENC-22: on 16 cores a video is 174 threads and 128 stay free: 500 are enough for a second one, not a third; the first song always starts.
+        var threads = new FakeMemory { ThreadsLeft = 500 };
+        Assert.Equal((true, true, false), (threads.Enter(1, "a", "x"), threads.Enter(2, "b", "x"), threads.Enter(3, "c", "x")));
+        Assert.Equal((true, false), (threads.Enter(1, "a.flac", null), threads.Enter(2, "b.flac", null)));
     }
 
     [Fact]
