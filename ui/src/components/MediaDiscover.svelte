@@ -15,7 +15,8 @@
   const [arr, kind, route] = untrack(() => app) === 'sonarr' ? ['Sonarr', 'show', 'series-discover'] : ['Radarr', 'movie', 'discover'];
 
   interface Movie { tmdb_id: number; title: string; year: number; overview: string | null; genres: string[] | null;
-    recommended?: boolean; trending?: boolean; popular?: boolean; similar_to?: string[]; link: string; poster: string | null }
+    recommended?: boolean; trending?: boolean; popular?: boolean; similar_to?: string[]; link: string; poster: string | null;
+    certification?: string | null } // DISC-05: Radarr only
   interface Profile { id: number; name: string }
   const PAGE_SIZE = 10;
 
@@ -112,7 +113,7 @@
   {:else}
     <div class="table-wrap">
       <table class="small disc">
-        <thead><tr><th>{kind === 'show' ? 'Show' : 'Movie'}</th><th>Genres</th><th></th></tr></thead>
+        <thead><tr><th>{kind === 'show' ? 'Show' : 'Movie'}</th>{#if kind === 'movie'}<th class="rating">Age rating</th>{/if}<th>Genres</th><th></th></tr></thead>
         <tbody>
           {#each pageItems as m (m.tmdb_id)}
             <tr aria-busy={m.tmdb_id in working}>
@@ -129,6 +130,7 @@
                   </div>
                 </div>
               </td>
+              {#if kind === 'movie'}<td class="muted rating" class:unrated={!m.certification}>{m.certification ?? '—'}</td>{/if}
               <td class="muted">{m.genres?.slice(0, 3).join(', ') || '—'}</td>
               <td class="row-action">
                 {#if working[m.tmdb_id]}<span class="spinner" role="status" aria-label={`${working[m.tmdb_id]} ${name(m)}`}></span>{/if}
@@ -160,6 +162,7 @@
   .movie { display: flex; gap: 0.6rem; align-items: flex-start; }
   .movie img, .noposter { flex: none; width: 46px; aspect-ratio: 2 / 3; border-radius: 3px; background: var(--border); object-fit: cover; }
   .overview { margin: 0.15rem 0 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .rating { white-space: nowrap; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
   /* MOB-05: on narrow screens the actions go on their own line */
@@ -167,7 +170,8 @@
     .disc thead { display: none; }
     .disc tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
     .disc td { border: none; }
-    .disc .name { flex: 1; }
+    .disc .name { flex: 1 0 100%; }
+    .disc .unrated { display: none; }
     .disc .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }
 </style>

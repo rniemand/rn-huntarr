@@ -19,7 +19,7 @@ public sealed class DiscoverTests : IAsyncLifetime
         _http = _app.Api();
         _app.Arr.Respond = (path, _) => Task.FromResult(
             path == "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true" ? Json("""
-                [{"tmdbId": 949, "title": "Heat", "year": 1995, "overview": "A heist.", "genres": ["Crime"], "isRecommendation": true,
+                [{"tmdbId": 949, "title": "Heat", "year": 1995, "overview": "A heist.", "certification": "R", "genres": ["Crime"], "isRecommendation": true,
                   "isTrending": false, "isPopular": true, "isExcluded": false, "isExisting": false,
                   "images": [{"coverType": "fanart", "remoteUrl": "https://image.tmdb.org/t/p/original/f.jpg"},
                              {"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/p-1.jpg"}]},
@@ -57,6 +57,8 @@ public sealed class DiscoverTests : IAsyncLifetime
         Assert.Equal(949, movie["tmdb_id"]!.GetValue<int>());
         Assert.Equal("https://image.tmdb.org/t/p/w92/p-1.jpg", movie["poster"]!.GetValue<string>());
         Assert.Null(movies[1]!["poster"]); // DISC-04: only TMDB posters
+        Assert.Equal("R", movie["certification"]!.GetValue<string>()); // DISC-05
+        Assert.Null(movies[1]!["certification"]);
         Assert.True(movie["recommended"]!.GetValue<bool>());
         Assert.Equal("https://www.themoviedb.org/movie/949", movie["link"]!.GetValue<string>());
         Assert.Equal(["Any", "HD-1080p"], body["profiles"]!.AsArray().Select(p => p!["name"]!.GetValue<string>()));
