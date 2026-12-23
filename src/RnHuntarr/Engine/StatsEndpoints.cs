@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -14,9 +15,9 @@ public sealed record StatsDto(Dictionary<string, AppStatsDto> Apps);
 
 public sealed record StatsResetRequest(string? App, Guid? InstanceId);
 
-/// <summary>STAT-05: counts read live from the *arr; a count is null when this version has no endpoint for it.
+/// <summary>STAT-05: counts read live from the *arr; a count is null when it couldn't be read or this version has no endpoint for it.
 /// <paramref name="QueueProblem"/> (HOME-05): "error", "warning" or null.</summary>
-public sealed record LibraryCountsDto(int? Missing, int? CutoffUnmet, int? Upcoming, int UpcomingDays, int Queue, string? QueueProblem);
+public sealed record LibraryCountsDto(int? Missing, int? CutoffUnmet, int? Upcoming, int UpcomingDays, int? Queue, string? QueueProblem);
 
 public sealed record LibraryStatsDto(Guid InstanceId, bool Online, string? Error, LibraryCountsDto? Counts);
 
@@ -83,19 +84,31 @@ public static class StatsEndpoints
         var client = arr.Create(i, general);
         var days = i.App == ArrApp.Sonarr ? 7 : 30; // films and albums come out far less often than episodes
         var now = clock.GetUtcNow().UtcDateTime;
-        try
+        var failures = new ConcurrentQueue<Exception>();
+        var missing = Read(Total(client, "wanted/missing", ct));
+        var cutoff = Read(Total(client, "wanted/cutoff", ct));
+        var upcoming = Read(Count(client, $"calendar?start={now:yyyy-MM-ddTHH:mm:ssZ}&end={now.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}", ct));
+        var queue = Read(QueueSize());
+        var problem = Read(QueueProblem(client, ct));
+        await Task.WhenAll(missing, cutoff, upcoming, queue, problem);
+        var error = failures.TryPeek(out var first) ? ArrErrors.Describe(first, i.App) : null;
+        return failures.Count == 5 ? new(i.Id, false, error, null)
+            : new(i.Id, true, error, new(missing.Result, cutoff.Result, upcoming.Result, days, queue.Result, problem.Result));
+
+        async Task<int?> QueueSize() => await client.GetQueueSize(ct);
+
+        // One that fails leaves the others standing.
+        async Task<T?> Read<T>(Task<T?> count)
         {
-            var missing = Total(client, "wanted/missing", ct);
-            var cutoff = Total(client, "wanted/cutoff", ct);
-            var upcoming = Count(client, $"calendar?start={now:yyyy-MM-ddTHH:mm:ssZ}&end={now.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}", ct);
-            var queue = client.GetQueueSize(ct);
-            var problem = QueueProblem(client, ct);
-            await Task.WhenAll(missing, cutoff, upcoming, queue, problem);
-            return new(i.Id, true, null, new(missing.Result, cutoff.Result, upcoming.Result, days, queue.Result, problem.Result));
-        }
-        catch (Exception e) when (!ct.IsCancellationRequested)
-        {
-            return new(i.Id, false, ArrErrors.Describe(e, i.App), null);
+            try
+            {
+                return await count;
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                failures.Enqueue(e);
+                return default;
+            }
         }
     }
 

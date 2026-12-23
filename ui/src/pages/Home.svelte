@@ -33,10 +33,10 @@
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one tab per app (HOME-03), showing its primary instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
   interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
-  // STAT-05: live library counts per instance (null where the *arr version has no endpoint for one).
-  interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number;
+  // STAT-05: live library counts per instance (null where one couldn't be read, or the *arr version has no endpoint for it).
+  interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number | null;
     queue_problem: 'error' | 'warning' | null } // HOME-05
-  interface LibStats { instance_id: string; counts: LibCounts | null }
+  interface LibStats { instance_id: string; error: string | null; counts: LibCounts | null }
   const units: Record<AppName, string> = { sonarr: 'episodes', radarr: 'films', lidarr: 'albums' };
   const libraryItems: Record<AppName, string> = { sonarr: 'shows', radarr: 'movies', lidarr: 'artists' }; // LIB-02/04/06
   interface Cap {
@@ -96,6 +96,7 @@
   const syncedAt = (iso: string) =>
     new Date(iso).toDateString() === new Date().toDateString() ? time(iso) : new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   let library = $state<Record<string, LibCounts | null>>({});
+  let libraryErrors = $state<Record<string, string | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
   const cardTabs = [['overview', 'Queue'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'], ['search', 'Search'],
     ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01, FIND-01
@@ -115,7 +116,10 @@
   // Separate from load(): every instance is asked four questions, so it has its own (longer) interval.
   function loadLibrary() {
     get<LibStats[]>('/api/library-stats')
-      .then((list) => (library = Object.fromEntries(list.map((x) => [x.instance_id, x.counts]))))
+      .then((list) => {
+        library = Object.fromEntries(list.map((x) => [x.instance_id, x.counts]));
+        libraryErrors = Object.fromEntries(list.map((x) => [x.instance_id, x.error]));
+      })
       .catch(() => {}); // the rows show connection problems already
   }
 
@@ -288,8 +292,8 @@
     const problem = worst ? { tone: worst === 'error' ? 'bad' as const : 'warn' as const, text: `Download queue has ${worst === 'error' ? 'errors' : 'warnings'}` } : null;
     return [{ ...base, problem, missing: library[i.instance_id]?.missing ?? 0, tone: tone as HomeTab<Card>['tone'], status, library: `/${c}/${i.instance_id}`, href: i.api_url }];
   }));
-  // the saved tab, or the first while it isn't there (yet)
-  const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : homeTabs[0]?.id);
+  // the saved tab, or the first connected app while it isn't there (yet)
+  const shown = $derived(homeTabs.some((t) => t.id === tab) ? tab : (homeTabs.find((t) => !t.dim) ?? homeTabs[0])?.id);
   const pick = (t: Card) => { tab = t; localStorage.setItem(tabKey, t); };
   // HOME-08: not while the wanted app may still load: the first tile standing in for it is not what a shared link means
   $effect(() => { if (shown && (shown === tab || (statuses && sabRead && profilarr && prowlarr))) setUrlParam('app', shown); });
@@ -493,6 +497,9 @@
           {/if}
         </dl>
       </div>
+      {#if i.enabled && libraryErrors[i.instance_id]}
+        <p class="error small">Couldn't read {lib ? 'some of ' : ''}{i.name}'s library counts: {libraryErrors[i.instance_id]}</p>
+      {/if}
       <div class="card app-card tab-card">
         <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}
           counts={{ overview: lib?.queue ?? 0, missing: lib?.missing ?? 0, upgrades: lib?.cutoff_unmet ?? 0 }} />

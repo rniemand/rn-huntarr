@@ -181,6 +181,23 @@ public sealed class StatsEndpointsTests : IAsyncLifetime
         Assert.Contains(_app.Arr.Requests, r => r.Url.EndsWith("end=2027-01-08T10:40:00Z"));
     }
 
+    [Theory]
+    [InlineData("wanted/missing", "missing")]
+    [InlineData("wanted/cutoff", "cutoff_unmet")]
+    [InlineData("calendar", "upcoming")]
+    [InlineData("queue?", "queue")]
+    public async Task Library_stats_keep_the_other_counts_when_one_fails(string failing, string field)
+    {
+        await Create("sonarr", new { api_url = "http://sonarr:8989", api_key = Key });
+        _app.Arr.Respond = (path, _) => path.StartsWith(failing) ? Task.FromResult(FakeArr.Status(HttpStatusCode.Unauthorized)) : Reply(path);
+
+        var entry = Assert.Single((await Json("/api/library-stats")).EnumerateArray());
+        Assert.True(entry.GetProperty("online").GetBoolean());
+        Assert.NotNull(entry.GetProperty("error").GetString());
+        foreach (var name in new[] { "missing", "cutoff_unmet", "upcoming", "queue" })
+            Assert.Equal(name == field ? JsonValueKind.Null : JsonValueKind.Number, entry.GetProperty("counts").GetProperty(name).ValueKind);
+    }
+
     [Fact]
     public async Task Library_stats_report_disabled_unconfigured_and_unreachable_instances()
     {
