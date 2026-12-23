@@ -59,11 +59,11 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
             apiUrl, apiKey, TimeSpan.FromSeconds(general.ApiTimeout), clock);
 
     /// <summary>SAB-16: one page of the queue (<paramref name="page"/> is 1-based); the totals cover the whole queue.
-    /// SAB-21: with <paramref name="search"/>, only the jobs whose name has each of its words. That reads the whole queue: SABnzbd's own
+    /// SAB-21: with <paramref name="search"/>, only the jobs whose name has each of its words (dots, dashes and underscores part them too). That reads the whole queue: SABnzbd's own
     /// search takes "the office" literally, so it misses The.Office, and it counts neither the whole queue nor the ETAs right.</summary>
     public async Task<SabnzbdQueue> GetQueue(int page, int pageSize, CancellationToken ct, string? search = null)
     {
-        var words = (search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var words = (search ?? "").Split([' ', '\t', '.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
         var skip = (Math.Max(1, page) - 1L) * pageSize;
         var q = (await Call(words.Length > 0 ? "mode=queue&start=0&limit=0" : $"mode=queue&start={skip}&limit={pageSize}", ct)).GetProperty("queue");
         var items = q.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array

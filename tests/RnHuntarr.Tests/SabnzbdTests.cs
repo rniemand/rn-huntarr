@@ -362,7 +362,10 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal(("a,c,d", 3, 4), await Find("search=OFFICE%20the"));
         Assert.Equal($"http://sab:8080/api?mode=queue&start=0&limit=0&output=json&apikey={Key}", _app.Arr.Requests[^1].Url); // all of it
         Assert.Equal(("", 3, 4), await Find("search=the%20office&page=2&page_size=10")); // one page of matches
+        foreach (var typed in new[] { "office%20s01", "s01%20office", "office.s01", "the-office_S01", ".office.%20-%20s01" })
+            Assert.Equal(("a,c", 2, 4), await Find($"search={typed}"));
         Assert.Equal(("", 0, 4), await Find("search=nothing"));
+        Assert.Equal(("a,b,c,d", 4, 4), await Find("search=.-_")); // no words
         Assert.Equal(("a,b,c,d", 4, 4), await Find("search=%20"));
         var many = string.Join(',', Enumerable.Range(0, 24).Select(n => $$"""{"nzo_id": "n{{n}}", "filename": "{{(n % 2 == 0 ? "Even" : "Odd")}}.{{n}}"}"""));
         _app.Arr.Respond = (_, _) => Task.FromResult(Json($$"""{"queue": {"noofslots": 24, "slots": [{{many}}] } }"""));
