@@ -1053,6 +1053,55 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.PlexAccount", b =>
+                {
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("SyncedTo")
+                        .HasColumnType("bigint")
+                        .HasColumnName("synced_to");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("AccountId");
+
+                    b.ToTable("plex_accounts", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.PlexSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApiKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("ApiUrl")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("api_url");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("enabled");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("plex_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.ProfilarrSettings", b =>
                 {
                     b.Property<int>("Id")

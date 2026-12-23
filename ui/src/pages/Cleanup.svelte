@@ -22,7 +22,7 @@
   const about: Record<CleanupTab, string> = {
     watched: 'Everyone who started these finished them.',
     started: 'Someone began these and hasn\'t finished them.',
-    unplayed: 'Nobody has played these in RnHuntarr. It can\'t see what you watch in Plex or another player.',
+    unplayed: 'Nobody has played these in RnHuntarr, or in Plex with an account that is synced. It can\'t see other players.',
     kept: 'You chose to keep these, so they aren\'t suggested.',
   };
   const ages = [[0, 'Any age'], [1, '1 month'], [3, '3 months'], [6, '6 months'], [12, '1 year']] as const;

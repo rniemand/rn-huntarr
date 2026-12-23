@@ -53,10 +53,10 @@ On a show's page, click its name at the top to jump to another show: type part o
 |---|---|
 | Watched | Everyone who started it finished it. |
 | Stopped partway | Someone began it and never finished. |
-| Never played | Nobody has played it in RnHuntarr. |
+| Never played | Nobody has played it in RnHuntarr, or in Plex with an account that is synced. |
 | Kept | What you chose to keep. |
 
-It only knows what's played or marked as watched in RnHuntarr, not in Plex or another player.
+It only knows what's played or marked as watched in RnHuntarr, and in Plex by the [accounts you sync](video.md#plex), not in other players.
 
 **Older than** hides what was played or added recently. Tick what can go and press **Delete**: after you confirm, it's removed from
 Sonarr or Radarr with its files. **Keep** stops a title from being suggested. Favourite movies, and anything on someone's My List,

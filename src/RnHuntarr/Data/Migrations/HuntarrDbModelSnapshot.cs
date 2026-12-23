@@ -1013,6 +1013,51 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("notification_targets", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.PlexAccount", b =>
+                {
+                    b.Property<long>("AccountId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("SyncedTo")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("synced_to");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("AccountId");
+
+                    b.ToTable("plex_accounts", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.PlexSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApiKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("ApiUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_url");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("enabled");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("plex_settings", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.ProfilarrSettings", b =>
                 {
                     b.Property<int>("Id")

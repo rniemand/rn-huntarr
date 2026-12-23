@@ -60,6 +60,7 @@
     ['/apps/sonarr', 'Sonarr settings', tv, 'instances app'], ['/apps/radarr', 'Radarr settings', film, 'instances app'], ['/apps/lidarr', 'Lidarr settings', music, 'instances app'],
     ['/apps/sabnzbd', 'SABnzbd settings', settings, 'instances app downloads'], ['/apps/prowlarr', 'Prowlarr settings', settings, 'app indexers'],
     ['/apps/profilarr', 'Profilarr settings', settings, 'app quality profiles'],
+    ['/apps/plex', 'Plex settings', settings, 'app watch history sync'],
   ];
   const admin = session.role === 'admin'; // USERS-22: users find what they can play, their playlists and their own pages
   const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped)/.test(path);

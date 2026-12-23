@@ -28,6 +28,8 @@ public class HuntarrDb : DbContext
     public DbSet<SabnzbdInstance> SabnzbdInstances => Set<SabnzbdInstance>();
     public DbSet<ProfilarrSettings> ProfilarrSettings => Set<ProfilarrSettings>();
     public DbSet<ProwlarrSettings> ProwlarrSettings => Set<ProwlarrSettings>();
+    public DbSet<PlexSettings> PlexSettings => Set<PlexSettings>();
+    public DbSet<PlexAccount> PlexAccounts => Set<PlexAccount>();
     public DbSet<ProwlarrGrab> ProwlarrGrabs => Set<ProwlarrGrab>();
     public DbSet<LikedTrack> LikedTracks => Set<LikedTrack>();
     public DbSet<DislikedTrack> DislikedTracks => Set<DislikedTrack>();
@@ -65,6 +67,12 @@ public class HuntarrDb : DbContext
         b.Entity<SabnzbdInstance>().ToTable("sabnzbd_instances");
         b.Entity<ProfilarrSettings>().ToTable("profilarr_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<ProwlarrSettings>().ToTable("prowlarr_settings").Property(s => s.Id).ValueGeneratedNever();
+        b.Entity<PlexSettings>().ToTable("plex_settings").Property(s => s.Id).ValueGeneratedNever();
+        b.Entity<PlexAccount>(e =>
+        {
+            e.ToTable("plex_accounts").HasKey(a => a.AccountId);
+            e.Property(a => a.AccountId).ValueGeneratedNever();
+        });
         b.Entity<ProwlarrGrab>().ToTable("prowlarr_grabs").HasIndex(g => g.Title);
         b.Entity<ProwlarrGrab>().HasIndex(g => g.SentAt);
         b.Entity<LikedTrack>().ToTable("liked_tracks").HasIndex(l => new { l.UserId, l.InstanceId, l.TrackId }).IsUnique();
@@ -125,6 +133,7 @@ public class HuntarrDb : DbContext
         if (!GeneralSettings.Any()) GeneralSettings.Add(new());
         if (!ProfilarrSettings.Any()) ProfilarrSettings.Add(new());
         if (!ProwlarrSettings.Any()) ProwlarrSettings.Add(new());
+        if (!PlexSettings.Any()) PlexSettings.Add(new());
         var existing = AppDefaults.Select(d => d.App).ToHashSet();
         AppDefaults.AddRange(Enum.GetValues<ArrApp>().Where(a => !existing.Contains(a)).Select(Data.AppDefaults.BuiltIn));
         SaveChanges();

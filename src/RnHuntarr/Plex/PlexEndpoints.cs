@@ -1,0 +1,107 @@
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Data;
+using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
+
+namespace RnHuntarr.Plex;
+
+/// <summary>PLEX-01/02: the Plex connection, whose plays go to whom, and how the last sync went. For admins (USERS-07).</summary>
+public static class PlexEndpoints
+{
+    public sealed record TestRequest(string? ApiUrl, string? ApiKey);
+    public sealed record AccountOut(long AccountId, string Name, int? UserId);
+    public sealed record UserOut(int Id, string Username);
+    public sealed record AccountsOut(List<AccountOut> Accounts, List<UserOut> Users, string? Error);
+    public sealed record AccountIn(long AccountId, int UserId);
+    public sealed record AccountsIn(List<AccountIn> Accounts);
+
+    public static void MapPlexEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/plex");
+
+        g.MapGet("/settings", (HuntarrDb db) => db.PlexSettings.Single());
+
+        g.MapPut("/settings", (JsonObject body, HuntarrDb db, Json json, PlexSync sync) =>
+        {
+            var current = db.PlexSettings.Single();
+            if (SettingsEndpoints.Merge(current, body, json, out var merged, m => m.Id = 1) is { Count: > 0 } errors)
+                return Results.ValidationProblem(errors);
+            db.Entry(current).CurrentValues.SetValues(merged);
+            db.SaveChanges();
+            sync.Wake();
+            return Results.Ok(current);
+        });
+
+        g.MapPost("/test-connection", async (TestRequest req, HuntarrDb db, PlexApi api, CancellationToken ct) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            var url = Instance.NormalizeUrl(req.ApiUrl ?? "");
+            if (!Instance.IsHttpUrl(url)) errors["api_url"] = ["Must be an http:// or https:// URL."];
+            var key = req.ApiKey ?? "";
+            // As for the *arrs: the stored token is only sent to the saved URL (SEC-09).
+            var stored = db.PlexSettings.AsNoTracking().Single();
+            if (key.Length == 0 && string.Equals(stored.ApiUrl, url, StringComparison.OrdinalIgnoreCase)) key = stored.ApiKey;
+            if (key.Length == 0) errors["api_key"] = ["Enter the token (a saved token is only reused for the saved URL)."];
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            var (plex, general) = (new PlexSettings { ApiUrl = url, ApiKey = key }, db.GeneralSettings.AsNoTracking().Single());
+            PlexApi.Server server;
+            try { server = await api.GetServer(plex, general, ct); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { return Results.Ok(new SettingsEndpoints.TestConnectionResult(false, PlexApi.Describe(e))); }
+            try
+            {
+                var shared = (await api.GetShared(plex, server, general, ct)).Count;
+                return Results.Ok(new SettingsEndpoints.TestConnectionResult(true, $"Connected to Plex {server.Version}, shared with {shared} other account{(shared == 1 ? "" : "s")}.", server.Version));
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                return Results.Ok(new SettingsEndpoints.TestConnectionResult(false, $"The server answered, but plex.tv didn't say who else uses it: {PlexApi.Describe(e)}"));
+            }
+        });
+
+        g.MapGet("/status", (PlexSync sync) => sync.Status);
+
+        g.MapGet("/accounts", async (HuntarrDb db, PlexApi api, CancellationToken ct) =>
+        {
+            var plex = await db.PlexSettings.AsNoTracking().SingleAsync(ct);
+            var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var chosen = await db.PlexAccounts.AsNoTracking().ToDictionaryAsync(a => a.AccountId, a => a.UserId, ct);
+            var found = new List<(long Id, string Name)>();
+            string? error = null;
+            if (plex.ApiUrl.Length > 0 && plex.HasApiKey)
+                try
+                {
+                    var server = await api.GetServer(plex, general, ct);
+                    found.Add((PlexApi.Owner, server.OwnerName.Length > 0 ? $"{server.OwnerName} (owner)" : "Server owner"));
+                    found.AddRange((await api.GetShared(plex, server, general, ct)).OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).Select(u => (u.Id, u.Name)));
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested) { error = PlexApi.Describe(e); }
+            // one that can't be read now stays in the list, so saving doesn't drop it
+            found.AddRange(chosen.Keys.Except(found.Select(f => f.Id)).Order().Select(id => (id, id == PlexApi.Owner ? "Server owner" : $"Account {id}")));
+            return new AccountsOut([.. found.Select(f => new AccountOut(f.Id, f.Name, chosen.TryGetValue(f.Id, out var user) ? user : null))], await Users(db, ct), error);
+        });
+
+        // PLEX-02: the whole list; an account that isn't in it stops syncing. What was synced stays.
+        g.MapPut("/accounts", async (AccountsIn body, HuntarrDb db, PlexSync sync, CancellationToken ct) =>
+        {
+            var users = (await Users(db, ct)).Select(u => u.Id).ToHashSet();
+            if (body.Accounts.Any(a => a is null || a.AccountId <= 0 || !users.Contains(a.UserId)) || body.Accounts.DistinctBy(a => a.AccountId).Count() != body.Accounts.Count)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["Choose an existing RnHuntarr account for each Plex account, once."] });
+            var rows = await db.PlexAccounts.ToDictionaryAsync(a => a.AccountId, ct);
+            db.PlexAccounts.RemoveRange(rows.Values.Where(r => body.Accounts.All(a => a.AccountId != r.AccountId)));
+            foreach (var a in body.Accounts)
+                if (!rows.TryGetValue(a.AccountId, out var row)) db.PlexAccounts.Add(new() { AccountId = a.AccountId, UserId = a.UserId });
+                else if (row.UserId != a.UserId) (row.UserId, row.SyncedTo) = (a.UserId, 0);
+            await db.SaveChangesAsync(ct);
+            sync.Wake();
+            return Results.NoContent();
+        });
+    }
+
+    /// <summary>With no sign-in there may be no account yet: plays are then kept for the first one (USERS-02).</summary>
+    private static async Task<List<UserOut>> Users(HuntarrDb db, CancellationToken ct)
+    {
+        var users = await db.Users.AsNoTracking().OrderBy(u => u.Id).Select(u => new UserOut(u.Id, u.Username)).ToListAsync(ct);
+        return users.Count > 0 ? users : [new(User.FirstId, "Everyone")];
+    }
+}

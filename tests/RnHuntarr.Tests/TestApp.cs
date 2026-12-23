@@ -88,6 +88,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         builder.UseSetting("SABNZBD_SPEED_BACKGROUND", "false"); // likewise
         builder.UseSetting("SONGS_BACKGROUND", "false"); // likewise
         builder.UseSetting("LIBRARY_BACKGROUND", "false"); // likewise
+        builder.UseSetting("PLEX_BACKGROUND", "false"); // likewise
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
         if (UsesMariaDb)
         {

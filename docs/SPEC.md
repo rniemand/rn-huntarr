@@ -516,6 +516,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/sabnzbd/instances/{id}/pause`, `…/resume`, `…/queue/{item_id}/pause`, `…/queue/{item_id}/resume` | SAB-04 | — |
 | `DELETE /api/sabnzbd/instances/{id}/history/{item_id}` | SAB-09 | — |
 | `POST /api/sabnzbd/instances/{id}/primary` | Make this the primary instance, shown on Home (SAB-06) | — |
+| `GET/PUT /api/plex/settings`, `POST /api/plex/test-connection`, `GET/PUT /api/plex/accounts`, `GET /api/plex/status` | Plex (§33; the token is never returned) | — |
 | `GET /api/logs/stream` | SSE log stream (§13) | `/logs` |
 | `GET /api/instances/{id}/arr-logs` | The instance's own log (ALOG-01) | — |
 | `GET /api/instances/{id}/series`, `GET /api/instances/{id}/series/{series_id}/episodes` | Sonarr library (LIB-01) | — |
@@ -598,7 +599,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-60** (at the user's request) A show, season, movie, artist or album page that couldn't load still has its breadcrumbs and a title (its own once known, else *Show*, *Movie*…) above the error (UI-33).
 - **UI-61** (at the user's request) In the sidebar, an app's row and library icon are highlighted on its library pages, the instance's calendar included. With Apps folded, its icon is (UI-19).
 - **UI-62** (at the user's request) A page that can't load says what's wrong in plain words: a show, movie or artist its app no longer has (404, `{error}`: "Sonarr no longer has this show."), an instance no longer set up, and, for an answer without a message, what its status means. HEALTH-04's badge is as tall as the other badges, with a 44 px tap area on touch screens.
-- **UI-63** (at the user's request) Under Apps, the sidebar lists the apps that are set up (an instance, or a URL for Profilarr and Prowlarr; paused, disabled or offline ones too) and the one whose page is open. The others are behind **Connect more apps**, below the Calendar, which unfolds them until the next page. With none set up yet, or when that can't be read, all are listed. Read again on every navigation, so a new app has its row once you leave its page.
+- **UI-63** (at the user's request) Under Apps, the sidebar lists the apps that are set up (an instance, or a URL for Profilarr, Prowlarr and Plex; paused, disabled or offline ones too) and the one whose page is open. The others are behind **Connect more apps**, below the Calendar, which unfolds them until the next page. With none set up yet, or when that can't be read, all are listed. Read again on every navigation, so a new app has its row once you leave its page.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
@@ -1204,9 +1205,20 @@ Suggests movies and shows to delete when space is short. It never deletes by its
 - **CLEAN-01** **Clean up** (`/cleanup`, in the side panel once a Sonarr or Radarr is enabled, and in Search) lists the movies and shows with files from every enabled Sonarr and Radarr, from `GET /api/cleanup`, each under one tab:
   - **Watched**: everyone who played it finished it; for a show, every episode that has a file.
   - **Stopped partway**: someone began it and hasn't finished it.
-  - **Never played**: nobody played it. The page says that only RnHuntarr's own player and watched marks (WATCH-06, MEDIA-13) count, not Plex or another player.
+  - **Never played**: nobody played it. The page says that only RnHuntarr's own player, watched marks (WATCH-06, MEDIA-13) and synced Plex accounts (PLEX-03) count, not other players.
 - **CLEAN-02** A title that is on anyone's My List (MEDIA-14) or is a favourite movie (LIB-34) is not suggested. Neither is a show whose episodes can't be read, as nobody can tell whether it was finished; the page says how many of those there are. It isn't said who watched what.
 - **CLEAN-03** Each row has the title, its files, its size and a date: when it was last played by anyone, or for what was never played, when its file was added (a show: when it was added or an episode last aired, whichever is later). **Older than** keeps those before 1, 3 or 6 months or a year ago (default 1 month), or shows any age; a title without a date shows only under any age. Largest first, or by any column.
 - **CLEAN-04** Ticked titles, or one from its row, are deleted after a confirmation that names them, their size, and the shows that still get new episodes. They go one after another through LIB-27 and LIB-28, so a title leaves Sonarr or Radarr with its files. One that fails stays in the list and is counted in the closing message. Rows that a filter or tab hides are never part of it.
 - **CLEAN-05** **Keep** takes a title off the list for good, for every admin (`cleanup_keeps`; `PUT`/`DELETE /api/cleanup/{instance_id}/{item_id}/keep`, both idempotent). The **Kept** tab lists them, to suggest again.
 - **CLEAN-06** An instance that doesn't answer is named, as MEDIA-04, and the others are still listed. A low disk (DISK-02) on a Sonarr or Radarr card on Home links here.
+
+## 33. Plex watch history — `PLEX` (at the user's request)
+
+Copies what was watched in Plex to RnHuntarr, one way. Nothing is ever changed in Plex. For admins only (USERS-07).
+
+- **PLEX-01** The **Plex** page (`/apps/plex`) has the server's URL, the token of its **owner** (stored, never returned, only reused for the saved URL: SEC-09) and Enabled. Test connection also checks that plex.tv says who else uses the server, which only the owner's token may ask.
+- **PLEX-02** Its **Accounts** tab lists the owner and everyone the server is shared with (`plex.tv/api/servers/{id}/shared_servers`, as Tautulli does), and for each the RnHuntarr account that gets their plays (`plex_accounts`), or Not synced, the default. One that can't be read now stays chosen. Removing an RnHuntarr account ends its sync (USERS-15). The accounts' own tokens come with that list; they are used for the sync and never stored. plex.tv is always asked over verified TLS.
+- **PLEX-03** Every 5 minutes, and when the settings or accounts are saved, each chosen account's watched state is read from the Plex libraries **as that account**: what it finished or marked as watched, and its place in what it hasn't finished. Plex's play history isn't used, as it also lists what was only started, which Clean up would then offer as watched. `PLEX_BACKGROUND=false` turns the loop off (the test host sets it).
+- **PLEX-04** The newest play wins the place and the date. What was seen in either stays watched. A play brings a title back to Continue watching (MEDIA-06). Marking as unwatched in Plex isn't copied.
+- **PLEX-05** Only plays newer than the last one read are copied, so what is marked as unwatched in RnHuntarr stays so until it's played again. While an enabled Sonarr or Radarr doesn't answer, the others' plays are saved and all are read again next time. Choosing another RnHuntarr account, or Not synced and then an account again, reads everything again.
+- **PLEX-06** Movies match by TMDB number, episodes by their show's TVDB number, season and episode, in every enabled instance; episodes that share a file go together, as in the player. What isn't found is skipped and named in the log, never guessed by title. The Accounts tab says when the last sync was and what went wrong.

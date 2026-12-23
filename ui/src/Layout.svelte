@@ -58,6 +58,7 @@
     ['/apps/sabnzbd', 'SABnzbd', download],
     ['/apps/profilarr', 'Profilarr', sliders],
     ['/apps/prowlarr', 'Prowlarr', binoculars],
+    ['/apps/plex', 'Plex', library],
   ];
   // UI-18: each app's media browser, for its primary instance (HOME-01); read again on navigation, as instances can change.
   let libraries = $state<Record<string, string>>({});
@@ -78,9 +79,10 @@
     route.path; // read again on navigation, as above
     moreApps = false;
     if (admin) Promise.all([get<{ app: string }[]>('/api/status'), get<unknown[]>('/api/sabnzbd/instances'),
-      get<{ api_url: string }>('/api/profilarr/settings'), get<{ api_url: string }>('/api/prowlarr/settings')])
-      .then(([arrs, sab, profilarr, prowlarr]) => (connected = [...arrs.map((i) => i.app), ...(sab.length ? ['sabnzbd'] : []),
-        ...(profilarr.api_url ? ['profilarr'] : []), ...(prowlarr.api_url ? ['prowlarr'] : [])])).catch(() => {});
+      get<{ api_url: string }>('/api/profilarr/settings'), get<{ api_url: string }>('/api/prowlarr/settings'),
+      get<{ api_url: string }>('/api/plex/settings')])
+      .then(([arrs, sab, profilarr, prowlarr, plex]) => (connected = [...arrs.map((i) => i.app), ...(sab.length ? ['sabnzbd'] : []),
+        ...(profilarr.api_url ? ['profilarr'] : []), ...(prowlarr.api_url ? ['prowlarr'] : []), ...(plex.api_url ? ['plex'] : [])])).catch(() => {});
   });
   const unconnected = $derived(connected?.length ? apps.filter(([href]) => !connected!.includes(href.slice('/apps/'.length)) && route.path !== href) : []);
   // UI-61: an app's library pages (its shows, movies or artists and its calendar) belong to its row

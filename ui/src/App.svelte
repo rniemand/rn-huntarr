@@ -29,6 +29,7 @@
     Sabnzbd: () => import('./pages/Sabnzbd.svelte'),
     Profilarr: () => import('./pages/Profilarr.svelte'),
     Prowlarr: () => import('./pages/Prowlarr.svelte'),
+    Plex: () => import('./pages/Plex.svelte'),
     MySongs: () => import('./pages/MySongs.svelte'),
     MediaMovie: () => import('./pages/media/MediaMovie.svelte'),
     MediaShow: () => import('./pages/media/MediaShow.svelte'),
@@ -168,6 +169,8 @@
       {@render page(lazy.Profilarr)}
     {:else if route.path === '/apps/prowlarr'}
       {@render page(lazy.Prowlarr)}
+    {:else if route.path === '/apps/plex'}
+      {@render page(lazy.Plex)}
     {:else if appMatch && apps[appMatch[1]]}
       {#key appMatch[1]}
         {@render page(lazy.AppPage, { app: appMatch[1] as AppName })}

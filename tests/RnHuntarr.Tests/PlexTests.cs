@@ -1,0 +1,198 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using RnHuntarr.Data;
+using RnHuntarr.Plex;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>PLEX-01..06: what was watched in Plex, copied to the RnHuntarr accounts.</summary>
+public sealed class PlexTests : IAsyncLifetime
+{
+    private const string Token = "owner-token";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _http;
+    private readonly Dictionary<string, (string Movies, string Episodes)> _watched = new() { [Token] = ("", ""), ["friend-token"] = ("", "") };
+    private bool _radarrDown, _plexTvDown;
+
+    public PlexTests()
+    {
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(Answer(path, _app.Arr.Requests[^1].Headers.GetValueOrDefault("X-Plex-Token")));
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+    public async Task DisposeAsync() => await _app.DisposeAsync();
+
+    private HttpResponseMessage Answer(string path, string? token)
+    {
+        if (path == "movie") return _radarrDown ? Status(HttpStatusCode.ServiceUnavailable) : Json("""[{"id": 5, "title": "Dune", "tmdbId": 438631}]""");
+        if (path == "series") return Json("""[{"id": 7, "title": "Lost", "tvdbId": 73739}]""");
+        if (path.StartsWith("episode?", StringComparison.Ordinal))
+            return Json("""
+                [{"id": 71, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "episodeFileId": 1},
+                 {"id": 72, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 1},
+                 {"id": 73, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "hasFile": true, "episodeFileId": 3}]
+                """);
+        if (path.EndsWith("/shared_servers", StringComparison.Ordinal))
+            return _plexTvDown || token != Token ? Status(HttpStatusCode.Unauthorized) : new(HttpStatusCode.OK) { Content = new StringContent("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <MediaContainer machineIdentifier="abc"><SharedServer id="1" username="friend" userID="4242" accessToken="friend-token"><Section id="1" key="1"/></SharedServer></MediaContainer>
+                """) };
+        if (token is null || !_watched.TryGetValue(token, out var watched)) return path.StartsWith('/') ? Status(HttpStatusCode.Unauthorized) : Json("[]");
+        string Container(string list, string items) => $$"""{"MediaContainer": {"{{list}}": [{{items}}] } }""";
+        return path switch
+        {
+            "/" => Json("""{"MediaContainer": {"machineIdentifier": "abc", "version": "1.41", "myPlexUsername": "me"}}"""),
+            "/library/sections" => Json(Container("Directory", """{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, {"key": "3", "type": "artist"}""")),
+            _ when path.StartsWith("/library/sections/1/all?type=1&", StringComparison.Ordinal) => Json(Container("Metadata", watched.Movies)),
+            _ when path.StartsWith("/library/sections/2/all?type=4&", StringComparison.Ordinal) => Json(Container("Metadata", watched.Episodes)),
+            _ when path.StartsWith("/library/sections/2/all?type=2&", StringComparison.Ordinal) =>
+                Json(Container("Metadata", """{"ratingKey": "20", "title": "Lost", "Guid": [{"id": "imdb://tt1"}, {"id": "tvdb://73739"}]}""")),
+            _ => Status(HttpStatusCode.NotFound),
+        };
+    }
+
+    private static string Movie(long at, int views = 1, int offset = 0, int tmdb = 438631) =>
+        $$"""{"ratingKey": "10", "title": "Dune", "lastViewedAt": {{at}}, "viewCount": {{views}}, "viewOffset": {{offset}}, "duration": 9000000, "Guid": [{"id": "tmdb://{{tmdb}}"}]}""";
+    private static string Episode(int number, long at) =>
+        $$"""{"ratingKey": "3{{number}}", "grandparentRatingKey": "20", "grandparentTitle": "Lost", "parentIndex": 1, "index": {{number}}, "lastViewedAt": {{at}}, "viewCount": 1, "duration": 2400000}""";
+
+    private async Task<T> Db<T>(Func<HuntarrDb, Task<T>> run)
+    {
+        using var scope = _app.Services.CreateScope();
+        return await run(scope.ServiceProvider.GetRequiredService<HuntarrDb>());
+    }
+    private Task<List<WatchProgress>> Rows(int user) => Db(db => db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).OrderBy(p => p.ItemId).ToListAsync());
+
+    private async Task<PlexSync.State> Sync()
+    {
+        var sync = _app.Services.GetRequiredService<PlexSync>();
+        await sync.Sync(CancellationToken.None);
+        return sync.Status;
+    }
+
+    private async Task Connect(params (long Account, int User)[] accounts)
+    {
+        foreach (var app in new[] { "radarr", "sonarr" })
+            (await _http.PostAsync($"/api/apps/{app}/instances", JsonContent.Create(new { name = app, api_url = $"http://{app}:1", api_key = "0123456789abcdef0123456789abcdef" }))).EnsureSuccessStatusCode();
+        (await _http.PutAsJsonAsync("/api/plex/settings", new { api_url = "http://plex:32400/", api_key = Token })).EnsureSuccessStatusCode();
+        await Map(accounts);
+    }
+    private async Task Map(params (long Account, int User)[] accounts) =>
+        (await _http.PutAsJsonAsync("/api/plex/accounts", new { accounts = accounts.Select(a => new { account_id = a.Account, user_id = a.User }) })).EnsureSuccessStatusCode();
+
+    [Fact]
+    public async Task Each_account_gets_its_own_plays()
+    {
+        (await _http.PostAsJsonAsync("/api/users", new { username = "friend", password = "a-long-password-1", role = "user" })).EnsureSuccessStatusCode();
+        var friend = await Db(db => db.Users.Where(u => u.Username == "friend").Select(u => u.Id).SingleAsync());
+        _watched[Token] = (Movie(1000, views: 0, offset: 600_000), Episode(3, 2000));
+        _watched["friend-token"] = (Movie(3000), Episode(1, 4000));
+        await Connect((1, 1), (4242, friend));
+
+        Assert.Null((await Sync()).Error);
+        Assert.Equal([(5, 0, false, 600d, 9000d), (73, 7, true, 0d, 2400d)], (await Rows(1)).Select(r => (r.ItemId, r.SeriesId, r.Watched, r.Position, r.Duration)));
+        // the friend's episode shares its file with the next, as when it's played here
+        Assert.Equal([(5, true, 3000L), (71, true, 4000L), (72, true, 4000L)],
+            (await Rows(friend)).Select(r => (r.ItemId, r.Watched, new DateTimeOffset(r.UpdatedAt, TimeSpan.Zero).ToUnixTimeSeconds())));
+
+        (await _http.DeleteAsync($"/api/users/{friend}")).EnsureSuccessStatusCode();
+        Assert.Equal([1L], await Db(db => db.PlexAccounts.Select(a => a.AccountId).ToListAsync()));
+    }
+
+    [Fact]
+    public async Task What_was_unmarked_here_stays_so_until_it_is_played_again_and_newer_plays_here_win()
+    {
+        _watched[Token] = (Movie(1000), "");
+        await Connect((1, 1));
+        await Sync();
+        await Db(db => db.WatchProgress.ExecuteDeleteAsync());
+        await Sync();
+        Assert.Empty(await Rows(1));
+
+        await Db(async db =>
+        {
+            db.WatchProgress.Add(new() { UserId = 1, InstanceId = await db.Instances.Where(i => i.App == ArrApp.Radarr).Select(i => i.Id).SingleAsync(), ItemId = 5, Position = 50, Duration = 9000, UpdatedAt = DateTimeOffset.FromUnixTimeSeconds(5000).UtcDateTime });
+            return await db.SaveChangesAsync();
+        });
+        _watched[Token] = (Movie(4000), "");
+        await Sync();
+        Assert.Equal((true, 50d), (Assert.Single(await Rows(1)) is var here ? (here.Watched, here.Position) : default)); // seen before, being watched again here
+        _watched[Token] = (Movie(6000), "");
+        await Sync();
+        Assert.Equal(0, Assert.Single(await Rows(1)).Position);
+
+        await Db(db => db.WatchProgress.ExecuteDeleteAsync());
+        await Map();
+        await Map((1, 1)); // chosen again: everything is read again
+        await Sync();
+        Assert.Single(await Rows(1));
+    }
+
+    [Fact]
+    public async Task Plays_wait_for_an_app_that_is_down_and_unknown_titles_are_skipped()
+    {
+        _watched[Token] = (Movie(1000), Episode(3, 2000));
+        await Connect((1, 1));
+        _radarrDown = true;
+        Assert.Contains("radarr", (await Sync()).Error);
+        Assert.Equal([73], (await Rows(1)).Select(r => r.ItemId));
+        _radarrDown = false;
+        Assert.Null((await Sync()).Error);
+        Assert.Equal([5, 73], (await Rows(1)).Select(r => r.ItemId));
+
+        _watched[Token] = (Movie(9000, tmdb: 1), "");
+        Assert.Null((await Sync()).Error);
+        Assert.Equal(1000, new DateTimeOffset((await Rows(1))[0].UpdatedAt, TimeSpan.Zero).ToUnixTimeSeconds());
+    }
+
+    [Fact]
+    public async Task The_owner_still_syncs_when_plex_tv_does_not_answer()
+    {
+        _watched[Token] = (Movie(1000), "");
+        await Connect((1, 1), (4242, 1));
+        _plexTvDown = true;
+        Assert.Contains("other accounts", (await Sync()).Error);
+        Assert.Single(await Rows(1));
+        var listed = await _http.GetFromJsonAsync<JsonObject>("/api/plex/accounts"); // saving it again mustn't drop the friend
+        Assert.Equal([1L, 4242L], listed!["accounts"]!.AsArray().Select(a => (long)a!["account_id"]!));
+    }
+
+    [Fact]
+    public async Task The_token_stays_here_and_the_accounts_are_listed()
+    {
+        var saved = await (await _http.PutAsJsonAsync("/api/plex/settings", new { api_url = "http://plex:32400/", api_key = Token })).Content.ReadAsStringAsync();
+        Assert.DoesNotContain(Token, saved);
+        var listed = await _http.GetStringAsync("/api/plex/accounts");
+        Assert.DoesNotContain("-token", listed);
+        Assert.Equal(["me (owner)", "friend"], JsonNode.Parse(listed)!["accounts"]!.AsArray().Select(a => (string)a!["name"]!));
+
+        async Task<HttpResponseMessage> Test(object body) => await _http.PostAsJsonAsync("/api/plex/test-connection", body);
+        Assert.Contains("shared with 1 other account.", await (await Test(new { api_url = "http://plex:32400" })).Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Test(new { api_url = "http://evil:32400" })).StatusCode);
+        Assert.Contains("\"success\":false", await (await Test(new { api_url = "http://plex:32400", api_key = "friend-token" })).Content.ReadAsStringAsync());
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("-token"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/plex/accounts", new { accounts = new[] { new { account_id = 1, user_id = 99 } } })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_large_library_is_read_page_by_page_until_nothing_is_new()
+    {
+        await Connect();
+        var starts = new List<string>();
+        _app.Arr.Respond = (path, _) =>
+        {
+            if (path == "/library/sections") return Task.FromResult(Json("""{"MediaContainer": {"Directory": [{"key": "1", "type": "movie"}]}}"""));
+            var start = int.Parse(System.Web.HttpUtility.ParseQueryString(path.Split('?')[1])["X-Plex-Container-Start"]!);
+            starts.Add($"{start}");
+            return Task.FromResult(Json($$"""{"MediaContainer": {"Metadata": [{{string.Join(",", Enumerable.Range(start, 500).Select(n => Movie(2000 - n, tmdb: n + 1)))}}] } }"""));
+        };
+        var plays = await _app.Services.GetRequiredService<PlexApi>().GetPlays(new() { ApiUrl = "http://plex:32400", ApiKey = Token }, Token, 1300, new(), CancellationToken.None);
+        Assert.Equal((700, 1301L, 2000L), (plays.Count, plays[0].At, plays[^1].At));
+        Assert.Equal(["0", "500", "1000"], starts);
+    }
+}

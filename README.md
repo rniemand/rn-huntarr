@@ -61,6 +61,7 @@ it on **Home**, and [raise the numbers](docs/guide/hunting.md#settings-for-each-
 | SABnzbd | `http://sabnzbd:8080` | SABnzbd → Config → General → Security |
 | Prowlarr | `http://prowlarr:9696` | Prowlarr → Settings → General → Security |
 | Profilarr (v2) | `http://profilarr:6868` | Profilarr → Settings → Security (read access to System is enough) |
+| Plex | `http://plex:32400` | The server owner's token: [how to find it](docs/guide/video.md#plex) |
 
 Use the host name or IP address your other containers use, not `localhost`. If an app has a URL base (e.g. `/sonarr`), include
 it.
@@ -78,7 +79,7 @@ Start with hunting; the rest is there when you want it. Each page explains one p
 | 📚 **[Library](docs/guide/library.md)** | Browse and manage shows, movies and music. Calendars, new things to add, missing subtitles. |
 | ⬇️ **[Downloads](docs/guide/downloads.md)** | SABnzbd's queue, Prowlarr search and Profilarr's sync status. |
 | 🎵 **[Music player](docs/guide/music.md)** | Play your Lidarr music, with playlists, radio and lyrics. |
-| 🎬 **[My Media](docs/guide/video.md)** | Watch your shows and movies in the browser, with subtitles, and carry on where you left off. |
+| 🎬 **[My Media](docs/guide/video.md)** | Watch your shows and movies in the browser, with subtitles, and carry on where you left off. Copies what you watched in Plex. |
 | 🗜️ **[Encoding](docs/guide/encoding.md)** | Shrink music and video, or make copies for other devices. |
 | 👥 **[Accounts and security](docs/guide/accounts.md)** | Sign-in modes, two-factor, and accounts for family and friends. |
 

@@ -5,11 +5,11 @@
   import { same } from '../lib/settings';
   import Help from './Help.svelte';
 
-  // A single-connection service's settings (Profilarr, Prowlarr): /api/{slug}/settings and /api/{slug}/test-connection.
+  // A single-connection service's settings (Profilarr, Prowlarr, Plex): /api/{slug}/settings and /api/{slug}/test-connection.
   interface Connection { api_url: string; has_api_key: boolean; enabled: boolean }
 
-  let { slug, name, placeholder, keyHelp, onsaved }:
-    { slug: string; name: string; placeholder: string; keyHelp: string; onsaved?: () => void } = $props();
+  let { slug, name, placeholder, keyHelp, onsaved, keyName = 'API key', enabledHelp = `Turn off to hide ${name} from Home without removing its settings.` }:
+    { slug: string; name: string; placeholder: string; keyHelp: string; onsaved?: () => void; keyName?: string; enabledHelp?: string } = $props();
 
   let base = $state<Connection | null>(null);
   let draft = $state<Connection | null>(null);
@@ -86,9 +86,9 @@
         </div>
         <div class="field">
           <label for={`${slug}-key`}>
-            <span>API key <Help text={`${keyHelp} It is stored but never shown again; leave empty to keep the saved key.`} /></span>
+            <span>{keyName} <Help text={`${keyHelp} It is stored but never shown again; leave empty to keep the saved one.`} /></span>
             <input id={`${slug}-key`} type="password" bind:value={apiKey} autocomplete="off"
-              placeholder={base.has_api_key ? 'Saved (leave empty to keep)' : 'Paste the API key'} />
+              placeholder={base.has_api_key ? 'Saved (leave empty to keep)' : `Paste the ${keyName}`} />
           </label>
           {#if errors.api_key}<p class="error small">{errors.api_key[0]}</p>{/if}
         </div>
@@ -96,7 +96,7 @@
           <label class="check" for={`${slug}-enabled`}>
             <input id={`${slug}-enabled`} type="checkbox" bind:checked={draft.enabled} />
             <span>Enabled</span>
-            <Help text={`Turn off to hide ${name} from Home without removing its settings.`} />
+            <Help text={enabledHelp} />
           </label>
         </div>
       </div>
