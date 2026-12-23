@@ -572,6 +572,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-59** (at the user's request) Checkboxes and radio buttons have the app's own look in both themes: rounded, filled with the accent colour and a tick or dot when on, with the same hover and keyboard focus as other fields, and larger on touch screens. High contrast mode keeps the browser's own.
 - **UI-60** (at the user's request) A show, season, movie, artist or album page that couldn't load still has its breadcrumbs and a title (its own once known, else *Show*, *Movie*…) above the error (UI-33).
 - **UI-61** (at the user's request) In the sidebar, an app's row and library icon are highlighted on its library pages, the instance's calendar included. With Apps folded, its icon is (UI-19).
+- **UI-62** (at the user's request) A page that can't load says what's wrong in plain words: a show, movie or artist its app no longer has (404, `{error}`: "Sonarr no longer has this show."), an instance no longer set up, and, for an answer without a message, what its status means. HEALTH-04's badge is as tall as the other badges, with a 44 px tap area on touch screens.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 

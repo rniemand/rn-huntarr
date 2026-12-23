@@ -272,7 +272,7 @@ public static partial class LibraryEndpoints
                 var series = cached.Value;
                 if (!Auth.IsAdmin(ctx)) return Results.Ok(series with { Path = null }); // USERS-11
                 return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug) });
-            }));
+            }, item: "show"));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, bool? refresh, HttpResponse response,
                 HuntarrDb db, ArrClientFactory arr, ArrCache cache, Transcode.EncodePaths paths, CancellationToken ct) =>
@@ -428,7 +428,7 @@ public static partial class LibraryEndpoints
                     Files = files,
                     Queue = queue,
                 });
-            }));
+            }, item: "movie"));
 
         // CACHE-01: the artists, an artist, its albums and track files, and an album's tracks from the cache; ?refresh=true asks Lidarr.
         app.MapGet("/api/instances/{id:guid}/artists", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
@@ -484,7 +484,7 @@ public static partial class LibraryEndpoints
                 cached.Describe(response);
                 var artist = cached.Value;
                 return Results.Ok(artist with { Link = Link(instance, "artist", artist.ForeignArtistId) });
-            }));
+            }, item: "artist"));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, bool? refresh, HttpResponse response,
                 HuntarrDb db, ArrClientFactory arr, ArrCache cache, Transcode.Encoder encoder, CancellationToken ct) =>
@@ -1528,12 +1528,13 @@ public static partial class LibraryEndpoints
         [.. paths.Versions(file).Select(c => new MovieFileRow("encoded", Path.GetFileName(c.Path), new FileInfo(c.Path).Length,
             Version: c.Version, Preset: presets.GetValueOrDefault(c.Path) ?? c.Version))];
 
+    /// <summary>Runs <paramref name="action"/> against an instance. <paramref name="item"/> is what the page shows ("show"), for when the *arr no longer has it (UI-62).</summary>
     internal static async Task<IResult> With(ArrApp? kind, Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
-        Func<ArrClient, Instance, Task<IResult>> action, bool cache = false)
+        Func<ArrClient, Instance, Task<IResult>> action, bool cache = false, string? item = null)
     {
         if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.DeletedAt == null && (kind == null || i.App == kind), ct)
             is not { } i)
-            return Results.NotFound();
+            return Results.Json(new { error = $"This {kind?.ToString() ?? "app"} instance is no longer set up in RnHuntarr." }, statusCode: StatusCodes.Status404NotFound);
         if (i.ApiUrl.Length == 0 || !i.HasApiKey)
             return Results.Json(new { error = "This instance has no URL or API key set." }, statusCode: StatusCodes.Status409Conflict);
         try
@@ -1544,6 +1545,10 @@ public static partial class LibraryEndpoints
         catch (HttpRequestException e) when (cache && e.StatusCode == HttpStatusCode.NotFound)
         {
             return Results.NotFound();
+        }
+        catch (HttpRequestException e) when (item != null && e.StatusCode == HttpStatusCode.NotFound)
+        {
+            return Results.Json(new { error = $"{i.App} no longer has this {item}." }, statusCode: StatusCodes.Status404NotFound);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {

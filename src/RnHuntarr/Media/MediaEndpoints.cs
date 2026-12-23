@@ -162,7 +162,7 @@ public static class MediaEndpoints
                 return Results.Ok(new MediaArtistPage(a.Id, a.ArtistName, a.Overview, SearchIndex.Cover(id, a.Images, "poster"),
                     [.. albums.Result.Value.Where(x => x.Statistics?.TrackFileCount > 0).OrderByDescending(x => x.ReleaseDate).ThenBy(x => x.Title, StringComparer.OrdinalIgnoreCase)
                         .Select(x => new MediaArtistAlbum(x.Id, x.Title, x.AlbumType, x.ReleaseDate, SearchIndex.Cover(id, x.Images, "cover"), x.Statistics!.TrackFileCount))]));
-            }));
+            }, item: "artist"));
 
         // USERS-28: its files say whose album it is, so it and the artist come from what the artist's page keeps.
         app.MapGet("/api/media/{id:guid}/albums/{albumId:int}", (Guid id, int albumId, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,

@@ -15,5 +15,7 @@
 {/if}
 
 <style>
-  .health { cursor: pointer; background: none; font: inherit; font-size: 0.75rem; }
+  /* As tall as the other badges, not a button's height; a finger still gets 44 px (MOB-07). */
+  .health { position: relative; min-height: 0; cursor: pointer; background: none; font: inherit; font-size: 0.75rem; white-space: nowrap; }
+  @media (pointer: coarse) { .health::before { content: ''; position: absolute; inset: calc(50% - 22px) -0.25rem; } }
 </style>

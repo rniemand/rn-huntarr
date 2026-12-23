@@ -722,4 +722,21 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadGateway, status);
         Assert.Contains("404", body!["error"]!.GetValue<string>());
     }
+
+    // UI-62
+    [Theory]
+    [InlineData("sonarr", "/api/instances/{0}/series/99", "Sonarr no longer has this show.")]
+    [InlineData("radarr", "/api/instances/{0}/movies/99", "Radarr no longer has this movie.")]
+    [InlineData("lidarr", "/api/instances/{0}/artists/99", "Lidarr no longer has this artist.")]
+    [InlineData("lidarr", "/api/media/{0}/artists/99", "Lidarr no longer has this artist.")]
+    public async Task An_item_or_instance_that_is_gone_says_so(string app, string path, string error)
+    {
+        var (status, body) = await Get(string.Format(path, await Create(app)));
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Equal(error, body!["error"]!.GetValue<string>());
+
+        (status, body) = await Get(string.Format(path, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Contains("no longer set up in RnHuntarr", body!["error"]!.GetValue<string>());
+    }
 }

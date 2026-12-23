@@ -32,6 +32,15 @@ function cookie(name: string): string | null {
   return null;
 }
 
+/** UI-62: what to say when an answer has no message of its own. */
+export function statusMessage(status: number): string {
+  if (status === 403) return "You don't have access to this.";
+  if (status === 404) return "This can't be found. It may have been removed.";
+  if (status >= 502 && status <= 504) return `RnHuntarr isn't answering (${status}). It may be restarting.`;
+  if (status >= 500) return `Something went wrong in RnHuntarr (${status}). Its logs may say why.`;
+  return `Request failed (${status}).`;
+}
+
 async function toError(res: Response): Promise<ApiError> {
   if (res.status === 429) return new ApiError(429, 'Too many attempts. Wait a minute and try again.');
   let body: { error?: string; title?: string; errors?: Record<string, string[]>; [key: string]: unknown } = {};
@@ -42,7 +51,7 @@ async function toError(res: Response): Promise<ApiError> {
   }
   const fields = body.errors ?? {};
   const first = Object.values(fields)[0]?.[0];
-  return new ApiError(res.status, body.error ?? first ?? body.title ?? `Request failed (${res.status}).`, fields, body);
+  return new ApiError(res.status, body.error ?? first ?? body.title ?? statusMessage(res.status), fields, body);
 }
 
 async function send(method: string, path: string, body?: unknown, keepalive = method === 'DELETE'): Promise<Response> {
