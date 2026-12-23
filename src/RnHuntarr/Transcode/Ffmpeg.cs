@@ -92,7 +92,7 @@ public class Ffmpeg(IConfiguration config)
     public virtual async Task<Watch.MediaProbe> Probe(string path, CancellationToken ct)
     {
         var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-show_entries",
-            "format=duration,start_time:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height,sample_aspect_ratio:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_bl_signal_compatibility_id:chapter=start_time,end_time:chapter_tags=title", "-of", "json", $"file:{path}"], ct);
+            "format=duration,start_time:stream=index,codec_type,codec_name,pix_fmt,color_transfer,field_order,width,height,sample_aspect_ratio:stream_disposition=default,attached_pic,forced,hearing_impaired,comment,visual_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_bl_signal_compatibility_id:chapter=start_time,end_time:chapter_tags=title", "-of", "json", $"file:{path}"], ct);
         return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
@@ -110,7 +110,8 @@ public class Ffmpeg(IConfiguration config)
             Flag(e, "default"), Flag(e, "attached_pic"), Size(e, "width"), Size(e, "height"), Tag(e, "language"), Tag(e, "title"),
             Flag(e, "forced"), Flag(e, "hearing_impaired"), Text(e, "sample_aspect_ratio"),
             e.TryGetProperty("side_data_list", out var side) ? side.EnumerateArray().Where(d => Text(d, "side_data_type")?.StartsWith("DOVI", StringComparison.Ordinal) == true)
-                .Select(d => (int?)Size(d, "dv_bl_signal_compatibility_id")).FirstOrDefault() : null))] : [])
+                .Select(d => (int?)Size(d, "dv_bl_signal_compatibility_id")).FirstOrDefault() : null,
+            Flag(e, "comment") || Flag(e, "visual_impaired") || Tag(e, "title") is { } title && (title.Contains("commentary", StringComparison.OrdinalIgnoreCase) || title.Contains("descripti", StringComparison.OrdinalIgnoreCase))))] : [])
         {
             Start = Seconds("start_time"),
             Chapters = root.TryGetProperty("chapters", out var chapters) ? [.. chapters.EnumerateArray().Select(c => new Watch.MediaChapter(Number(c, "start_time"), Number(c, "end_time"), Tag(c, "title")))] : [],
@@ -148,9 +149,9 @@ public class Ffmpeg(IConfiguration config)
         if (code != 0) throw new EncodeException($"ffmpeg failed: {LastLine(error)}");
     }
 
-    /// <summary>SUBS-09: copies a video without some of its subtitle tracks; nothing is encoded. mkvmerge (MKVMERGE_PATH, else from PATH) does .mkv: ffmpeg would
+    /// <summary>SUBS-09: copies a video without some of its subtitle or (<paramref name="audio"/>) audio tracks; nothing is encoded. mkvmerge (MKVMERGE_PATH, else from PATH) does .mkv: ffmpeg would
     /// make its cover a video track. An .mp4 is ffmpeg's.</summary>
-    public virtual async Task RemoveSubtitles(string path, string output, bool mkv, Watch.MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
+    public virtual async Task RemoveTracks(string path, string output, bool mkv, bool audio, Watch.MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
     {
         if (!mkv)
         {
@@ -161,7 +162,7 @@ public class Ffmpeg(IConfiguration config)
             return;
         }
         var error = "no details";
-        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", "--output", output, "--subtitle-tracks", $"!{string.Join(',', tracks)}", path], ct, line =>
+        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", "--output", output, audio ? "--audio-tracks" : "--subtitle-tracks", $"!{string.Join(',', tracks)}", path], ct, line =>
         {
             const string at = "#GUI#progress ", wrong = "#GUI#error ";
             if (line.StartsWith(at, StringComparison.Ordinal) && int.TryParse(line.AsSpan(at.Length).TrimEnd('%'), out var percent)) progress(percent / 100.0);

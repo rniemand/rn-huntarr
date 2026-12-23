@@ -25,6 +25,7 @@ Each library also has tabs:
 | Missing | Lidarr | Missing albums. |
 | Missing Subs | Sonarr, Radarr | See [missing subtitles](#missing-subtitles). |
 | Non-EN Subs | Sonarr, Radarr | See [non-English subtitles](#non-english-subtitles). |
+| Non-EN Audio | Sonarr, Radarr | See [non-English audio](#non-english-audio). |
 | Encoded | Sonarr, Radarr | Your [encoded copies](encoding.md#video), to download or delete. |
 | Encode candidates | Lidarr | With music encoding on: music that isn't in your chosen [format](encoding.md#music) yet. |
 
@@ -120,3 +121,10 @@ inside the video and beside it, after asking. The English ones and any without a
 - It works for `.mkv` and `.mp4`, needs `/tv` and `/movies` mounted [read-write](installation.md#folders), and as much free space as the file is big.
 - A big file takes a few minutes. Tick several to do them at once; they're done one after another, also when you leave the page. The
   [Jobs page](encoding.md#the-jobs-page) shows them, and can pause, hold or cancel them.
+
+## Non-English audio
+
+The **Non-EN Audio** tab works the same way for audio tracks. It only lists files that have English audio as well as another language, so
+anime that is only in Japanese isn't there. Audio without a language stays, and so do the subtitles.
+
+If the English is a dub, the original sound is what goes. A file whose only English audio is a commentary is left alone.

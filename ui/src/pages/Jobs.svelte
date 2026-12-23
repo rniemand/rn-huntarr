@@ -27,7 +27,7 @@
   });
   const percent = (r: NonNullable<typeof report>) => (r.size_before ? Math.round((r.saved / r.size_before) * 1000) / 10 : 0);
 
-  // ENC-07: the job queue (files to encode, and SUBS-08: to remove subtitles from): what's running and waiting (pause, resume, cancel all), then the latest finished files,
+  // ENC-07: the job queue (files to encode, and SUBS-08: to remove subtitles or audio from): what's running and waiting (pause, resume, cancel all), then the latest finished files,
   // where an encoded file with a backup can be restored (ENC-05).
   let queue = $state<EncodeQueue | null>(null);
   let error = $state('');
@@ -79,11 +79,11 @@
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const tone: Record<EncodeJob['status'], string> = { queued: 'muted', running: 'warn', done: 'good', skipped: 'muted', failed: 'bad', cancelled: 'muted', restored: 'muted', held: 'warn' };
   const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored', held: 'Held' };
-  const isSubs = (j: EncodeJob) => j.format === 'subtitles';
-  const labelOf = (j: EncodeJob) => (!isSubs(j) ? label[j.status] : j.status === 'running' ? 'Removing subtitles' : j.status === 'done' ? 'Done' : label[j.status]);
+  const isRemoval = (j: EncodeJob) => j.format === 'subtitles' || j.format === 'audio';
+  const labelOf = (j: EncodeJob) => (!isRemoval(j) ? label[j.status] : j.status === 'running' ? `Removing ${j.format}` : j.status === 'done' ? 'Done' : label[j.status]);
   // The library page a file came from: its Lidarr album, Sonarr season (VENC-02: album_id is the season) or Radarr movie.
   const pageOf = (j: EncodeJob) => j.app === 'radarr' ? `/radarr/${j.instance_id}/${j.artist_id}` : `/${j.app}/${j.instance_id}/${j.artist_id}/${j.album_id}`;
-  const jobLabel = (j: EncodeJob) => (isSubs(j) ? 'Remove non-English subtitles' : j.app === 'lidarr' ? `Encode to ${j.format.toUpperCase()} ${j.quality}` : `Encode to ${j.quality} (${j.format.toUpperCase()})`);
+  const jobLabel = (j: EncodeJob) => (isRemoval(j) ? `Remove non-English ${j.format}` : j.app === 'lidarr' ? `Encode to ${j.format.toUpperCase()} ${j.quality}` : `Encode to ${j.quality} (${j.format.toUpperCase()})`);
 
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
   const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
@@ -179,7 +179,7 @@
     {#if queue.paused}<p class="muted small">Paused: what runs now finishes, the rest wait until you resume.</p>
     {:else if queue.low_memory}<p class="muted small">There isn't enough free memory, or there are too few threads left, to encode another file at the same time. The next one waits.</p>{/if}
     {#if queue.active.length === 0}
-      <p class="muted small">No jobs. Encode an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}, or remove subtitles on Sonarr's or Radarr's Non-EN Subs tab.</p>
+      <p class="muted small">No jobs. Encode an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}, or remove subtitles or audio on Sonarr's or Radarr's Non-EN tabs.</p>
     {:else}
       <div class="table-wrap">
         <table class="small stack">

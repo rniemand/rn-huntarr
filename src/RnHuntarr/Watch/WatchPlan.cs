@@ -7,10 +7,10 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Watch;
 
 /// <summary>One stream of a video file, as ffprobe reports it. DolbyVision (WATCH-28): what its picture is without Dolby Vision:
-/// 1 or 6: HDR10, 2: SDR, 4: HLG, 0: nothing a browser shows right; null: it isn't Dolby Vision.</summary>
+/// 1 or 6: HDR10, 2: SDR, 4: HLG, 0: nothing a browser shows right; null: it isn't Dolby Vision. Extra: a commentary or a description for the blind, not the film's own sound.</summary>
 public sealed record MediaStream(int Index, string Type, string Codec, string? PixelFormat = null, string? Transfer = null, string? FieldOrder = null,
     bool Default = false, bool Picture = false, int Width = 0, int Height = 0, string? Language = null, string? Title = null, bool Forced = false, bool Sdh = false,
-    string? PixelShape = null, int? DolbyVision = null);
+    string? PixelShape = null, int? DolbyVision = null, bool Extra = false);
 
 /// <summary>A chapter, in seconds by the file's own clock.</summary>
 public sealed record MediaChapter(double Start, double End, string? Title);

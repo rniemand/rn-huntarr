@@ -13,7 +13,7 @@ Only `/config` is required. The others switch on features, so add them when you 
 |---|---|---|
 | `/config` | Everything: database, settings, logs. | read-write |
 | `/music` | [Playing music](music.md) and [encoding it](encoding.md). | `:ro` to play, read-write to encode |
-| `/tv`, `/movies` | [Watching and downloading](video.md), [encoding video](encoding.md), [missing subtitles](library.md#missing-subtitles). | `:ro`, or read-write to save or delete subtitles |
+| `/tv`, `/movies` | [Watching and downloading](video.md), [encoding video](encoding.md), [missing subtitles](library.md#missing-subtitles). | `:ro`, or read-write to save or delete subtitles and audio |
 | `/backup` | Keeping the originals of encoded music. | read-write |
 | `/video` | Encoded episodes and movies. | read-write |
 

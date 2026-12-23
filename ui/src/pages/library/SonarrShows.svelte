@@ -9,7 +9,7 @@
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
     missing: ['Most missing', gaps],
   };
-  type Tab = 'browser' | 'monitored' | 'encoded' | 'subtitles' | 'non-english';
+  type Tab = 'browser' | 'monitored' | 'encoded' | 'subtitles' | 'non-english' | 'non-english-audio';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
 
@@ -32,7 +32,7 @@
   import Tabs from '../../components/Tabs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
   import MissingSubs from '../../components/MissingSubs.svelte';
-  import NonEnglishSubs from '../../components/NonEnglishSubs.svelte';
+  import NonEnglishTracks from '../../components/NonEnglishTracks.svelte';
   import SonarrEncoded, { type EncodedShow } from '../../components/SonarrEncoded.svelte';
   import { bytes } from '../../lib/sabnzbd';
   import { byTitle } from '../../lib/titleSort';
@@ -80,7 +80,7 @@
   const failed = (e: unknown) => (series ? toast(message(e), false) : (error = message(e)));
   const reload = () => data.load(true).catch(failed);
   let subs = $state<MissingSubs>(); // SUBS-01
-  let foreign = $state<NonEnglishSubs>(); // SUBS-07
+  let foreign = $state<NonEnglishTracks>(); // SUBS-07/11: of the one open
   let gallery = $state<HTMLDivElement>();
   const picker = new Picker(); // LIB-68
   const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status)), sorts[sort]?.[1], (s) => s.title));
@@ -90,7 +90,7 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs'], ['non-english', 'Non-EN Subs']];
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs'], ['non-english', 'Non-EN Subs'], ['non-english-audio', 'Non-EN Audio']];
   // LIB-56: the encoded episodes, read when their tab opens.
   let encoded = $state<EncodedShow[] | null>(null);
   let encodedError = $state('');
@@ -126,7 +126,7 @@
 <div class="page-head">
   <h1>Sonarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
-    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading || tree.reloading || subs?.reloading() || foreign?.reloading()} onclick={() => (tab === 'encoded' ? loadTree(true) : tab === 'subtitles' ? subs?.load(true) : tab === 'non-english' ? foreign?.load(true) : reload())} />
+    <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading || tree.reloading || subs?.reloading() || foreign?.reloading()} onclick={() => (tab === 'encoded' ? loadTree(true) : tab === 'subtitles' ? subs?.load(true) : tab.startsWith('non-english') ? foreign?.load(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
   </div>
 </div>
@@ -173,7 +173,9 @@
 {:else if tab === 'subtitles'}
   <div role="tabpanel" id="lib-panel-subtitles" aria-labelledby="lib-tab-subtitles"><MissingSubs bind:this={subs} {id} app="sonarr" /></div>
 {:else if tab === 'non-english'}
-  <div role="tabpanel" id="lib-panel-non-english" aria-labelledby="lib-tab-non-english"><NonEnglishSubs bind:this={foreign} {id} app="sonarr" /></div>
+  <div role="tabpanel" id="lib-panel-non-english" aria-labelledby="lib-tab-non-english"><NonEnglishTracks bind:this={foreign} {id} app="sonarr" kind="subtitles" /></div>
+{:else if tab === 'non-english-audio'}
+  <div role="tabpanel" id="lib-panel-non-english-audio" aria-labelledby="lib-tab-non-english-audio"><NonEnglishTracks bind:this={foreign} {id} app="sonarr" kind="audio" /></div>
 {:else}
   <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>

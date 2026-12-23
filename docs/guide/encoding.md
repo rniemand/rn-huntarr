@@ -84,9 +84,9 @@ much faster than the others. An NVENC preset also reads the original on the grap
 
 ## The Jobs page
 
-It lists encodes and [subtitle removals](library.md#non-english-subtitles).
+It lists encodes and [subtitle and audio removals](library.md#non-english-subtitles).
 
 - **Queue:** progress and time left. Pause, cancel, hold a file or drag it to another place. Holding a running job stops
-  it; it starts over when resumed. Music, video and subtitle removals run side by side.
+  it; it starts over when resumed. Music, video and removals run side by side.
 - **History:** every finished job, with its size before and after.
 - **Reporting:** how much space encoding music has saved.

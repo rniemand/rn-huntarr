@@ -12,21 +12,26 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>SUBS-07..10: which files have non-English subtitles, and removing those without harming the file.</summary>
+/// <summary>SUBS-07..12: which files have non-English subtitles or audio, and removing those without harming the file.</summary>
 public sealed class NonEnglishSubtitleTests : IAsyncLifetime
 {
-    /// <summary>A "video" is a text: its subtitle languages, comma separated. "short" in the name: the tool leaves an unfinished file.</summary>
+    /// <summary>A "video" is a text: its subtitle languages, comma separated, after a | its audio ones ("eng*": a commentary), else English. "short" in the name: the tool leaves an unfinished file.</summary>
     private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
     {
         public override Task<MediaProbe> Probe(string path, CancellationToken ct)
         {
             var text = File.ReadAllText(path);
-            return Task.FromResult(new MediaProbe(text.StartsWith('!') ? 100 : 1000, [new(0, "video", "h264"), new(1, "audio", "aac"),
-                .. text.TrimStart('!').Split(',', StringSplitOptions.RemoveEmptyEntries).Select((l, i) => new MediaStream(i + 2, "subtitle", "subrip", Language: l == "-" ? null : l))]));
+            var parts = text.TrimStart('!').Split('|');
+            return Task.FromResult(new MediaProbe(text.StartsWith('!') ? 100 : 1000, [new(0, "video", "h264"),
+                .. parts[0].Split(',', StringSplitOptions.RemoveEmptyEntries).Select((l, i) => new MediaStream(i + 2, "subtitle", "subrip", Language: l == "-" ? null : l)),
+                .. (parts.Length > 1 ? parts[1] : "eng").Split(',').Select((l, i) => new MediaStream(i + 20, "audio", "aac", Language: l == "-" ? null : l.TrimEnd('*'), Extra: l.EndsWith('*')))]));
         }
-        public override Task RemoveSubtitles(string path, string output, bool mkv, MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
+        public override Task RemoveTracks(string path, string output, bool mkv, bool audio, MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
         {
-            File.WriteAllText(output, (path.Contains("short") ? "!" : "") + string.Join(',', File.ReadAllText(path).Split(',').Where((_, i) => !tracks.Contains(i + 2))));
+            var parts = File.ReadAllText(path).Split('|');
+            var part = audio ? 1 : 0;
+            parts[part] = string.Join(',', parts[part].Split(',').Where((_, i) => !tracks.Contains(i + (audio ? 20 : 2))));
+            File.WriteAllText(output, (path.Contains("short") ? "!" : "") + string.Join('|', parts));
             return Task.CompletedTask;
         }
     }
@@ -35,6 +40,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     private readonly TestApp _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(new FakeFfmpeg())));
     private readonly HttpClient _http;
     private readonly Dictionary<int, (string Path, string Subtitles)> _movies;
+    private readonly Dictionary<int, string> _audio = new() { [1] = "eng" };
     private string _radarr = "";
 
     public NonEnglishSubtitleTests()
@@ -51,7 +57,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         foreach (var file in new[] { "Beside.fr.forced.srt", "Beside.en.srt", "Beside.srt", "Beside.hi.srt", "Beside.de.sub", "Beside.de.idx", "Beside.Extended.fr.srt", "Beside.Extended.mkv" })
             Write($"Beside/{file}", "x");
         object Movie(int id) => new { id, title = $"M{id}", year = 2020, tmdbId = 600 + id, hasFile = true, movieFile = Item(id) };
-        object Item(int id) => new { id = id * 10, movieId = id, path = _movies[id].Path, size = 5, mediaInfo = new { subtitles = _movies[id].Subtitles } };
+        object Item(int id) => new { id = id * 10, movieId = id, path = _movies[id].Path, size = 5, mediaInfo = new { subtitles = _movies[id].Subtitles, audioLanguages = _audio.GetValueOrDefault(id) } };
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
             "movie" => Json(JsonSerializer.Serialize(_movies.Keys.Select(Movie))),
@@ -82,24 +88,25 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         return full;
     }
 
-    private async Task<string> Listed() => string.Join(' ', (await _http.GetFromJsonAsync<JsonNode>($"{_radarr}/non-english-subtitles"))!["files"]!.AsArray()
+    private async Task<string> Listed(string kind = "subtitles") => string.Join(' ', (await _http.GetFromJsonAsync<JsonNode>($"{_radarr}/non-english-{kind}"))!["files"]!.AsArray()
         .Select(f => $"{f!["title"]}:{string.Join('+', f["remove"]!.AsArray())}"));
 
-    private async Task<int> Queue(params int[] files)
+    private Task<int> Queue(params int[] files) => Queue("subtitles", files);
+    private async Task<int> Queue(string kind, int[] files)
     {
-        using var res = await _http.PostAsJsonAsync($"{_radarr}/non-english-subtitles/remove", new { file_ids = files });
+        using var res = await _http.PostAsJsonAsync($"{_radarr}/non-english-{kind}/remove", new { file_ids = files });
         return (int)JsonNode.Parse(await res.Content.ReadAsStringAsync())!["queued"]!;
     }
 
     private async Task<string> Statuses() => string.Join(' ', (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/non-english-subtitles/removals"))!
         .OrderBy(r => (int)r!["file_id"]!).Select(r => $"{r!["file_id"]}:{r["status"]}"));
 
-    private async Task<(string Status, string? Error)> Remove(int file)
+    private async Task<(string Status, string? Error)> Remove(int file, string kind = "subtitles")
     {
-        Assert.Equal(1, await Queue(file));
+        Assert.Equal(1, await Queue(kind, [file]));
         for (var i = 0; i < 200; i++)
         {
-            var removal = (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/non-english-subtitles/removals"))!.Single(r => (int)r!["file_id"]! == file)!;
+            var removal = (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/non-english-{kind}/removals"))!.Single(r => (int)r!["file_id"]! == file)!;
             if ((string)removal["status"]! is var status and ("done" or "failed")) return (status, (string?)removal["error"]);
             await Task.Delay(25);
         }
@@ -166,13 +173,48 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Audio_goes_only_where_the_film_can_also_be_heard_in_english()
+    {
+        void Movie(int id, string tracks, string audio) => (_movies[id], _audio[id]) = ((Write($"A{id}/A{id}.mkv", tracks), "eng"), audio);
+        Movie(6, "eng,fre|jpn,eng,-,eng*", "jpn/eng/und");
+        Movie(7, "eng|jpn", "jpn");
+        Movie(8, "eng|jpn,eng*", "jpn/eng"); // Radarr can't tell that the English is a commentary
+        Movie(9, "eng|eng,-", "eng/und");
+        Assert.Equal("M6:ja M8:ja", await Listed("audio"));
+
+        Assert.Equal(("done", null), await Remove(60, "audio"));
+        Assert.Equal("eng,fre|eng,-,eng*", File.ReadAllText(_movies[6].Path)); // its subtitles stay
+        Assert.Equal("M8:ja", await Listed("audio"));
+        Assert.Equal("[]", (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/non-english-subtitles/removals"))!.ToJsonString());
+
+        foreach (var id in new[] { 7, 8 })
+        {
+            var (status, error) = await Remove(id * 10, "audio");
+            Assert.Equal("failed", status);
+            Assert.Contains("no English audio", error);
+        }
+        Assert.Equal("eng|jpn,eng*", File.ReadAllText(_movies[8].Path));
+    }
+
+    [Fact]
+    public void A_commentary_is_told_by_its_flag_or_name()
+    {
+        var probe = Ffmpeg.ParseProbe("""
+            {"streams": [{"index": 0, "codec_type": "audio", "tags": {"title": "Surround 5.1"}, "disposition": {"comment": 0}},
+              {"index": 1, "codec_type": "audio", "disposition": {"comment": 1}}, {"index": 2, "codec_type": "audio", "tags": {"title": "Director's Commentary"}},
+              {"index": 3, "codec_type": "audio", "disposition": {"visual_impaired": 1}}]}
+            """);
+        Assert.Equal([false, true, true, true], probe.Streams.Select(s => s.Extra));
+    }
+
+    [Fact]
     public void A_new_file_must_have_everything_else()
     {
         MediaStream sub = new(3, "subtitle", "subrip", Language: "fre"), english = new(4, "subtitle", "subrip", Language: "eng");
         MediaStream video = new(0, "video", "hevc", Default: true, DolbyVision: 1), one = new(1, "audio", "aac", Language: "eng"), two = new(2, "audio", "ac3", Language: "fre");
         MediaStream cover = new(5, "video", "mjpeg", Picture: true), font = new(6, "attachment", "ttf");
         MediaProbe before = new(1000, [video, one, two, sub, english, cover, font]);
-        string? Lost(params MediaStream[] left) => SubtitleRemover.Lost(before, [sub], new(1000.4, [.. left]), mkv: true);
+        string? Lost(params MediaStream[] left) => TrackRemover.Lost(before, [sub], new(1000.4, [.. left]), mkv: true);
         Assert.Null(Lost(video, one, two, english with { Index = 3 }, font, cover));
         Assert.Equal("its audio", Lost(video, one, english, cover, font));
         Assert.Equal("its subtitle", Lost(video, one, two, cover, font));
@@ -180,7 +222,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal("its video", Lost(video with { DolbyVision = null }, one, two, english, cover, font));
         Assert.Equal("its video", Lost(video, one, two, english, cover with { Picture = false }, font));
         Assert.Equal("its attachment", Lost(video, one, two, english, cover));
-        Assert.Equal("its length", SubtitleRemover.Lost(before, [sub], new(900, [video, one, two, english, cover, font]), mkv: true));
+        Assert.Equal("its length", TrackRemover.Lost(before, [sub], new(900, [video, one, two, english, cover, font]), mkv: true));
     }
 
     [Theory]

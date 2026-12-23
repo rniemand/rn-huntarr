@@ -130,7 +130,7 @@ public static partial class Auth
         ctx.HttpContext.Items[typeof(User)] = user;
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex("^/api/instances/[0-9a-f-]{36}/(series|movies|missing-subtitles|non-english-subtitles|albums|encoding/candidates)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex("^/api/instances/[0-9a-f-]{36}/(series|movies|missing-subtitles|non-english-subtitles|non-english-audio|albums|encoding/candidates)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex LongList();
 
     /// <summary>Order: headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>

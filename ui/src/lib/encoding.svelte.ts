@@ -6,7 +6,7 @@ export const encoding = $state({ enabled: false, sonarr: false, radarr: false, f
 
 export interface EncodeJob {
   id: number; instance_id: string; app: 'sonarr' | 'radarr' | 'lidarr'; album_id: number; artist_id: number; source_path: string; output_path: string | null; backup_path: string | null;
-  format: string; // 'subtitles' (SUBS-08): not an encode, but the file's non-English subtitles to go
+  format: string; // 'subtitles' or 'audio' (SUBS-08/11): not an encode, but the file's non-English ones to go
   quality: string; status: 'queued' | 'running' | 'done' | 'skipped' | 'failed' | 'cancelled' | 'restored' | 'held';
   message: string | null; size_before: number | null; size_after: number | null; created_at: string; finished_at: string | null;
   command: string | null; // ENC-09

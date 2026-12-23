@@ -8,21 +8,21 @@ namespace RnHuntarr.Subtitles;
 
 /// <summary>SUBS-01: a downloaded file without subtitles in the wanted language. <paramref name="Embedded"/>, <paramref name="Local"/> and
 /// <paramref name="Audio"/> are language codes ("" in Local: the file's name gives none); Embedded is null when the *arr hasn't analysed the file.
-/// <paramref name="Remove"/>: SUBS-07: those that aren't English.</summary>
+/// <paramref name="Remove"/>: SUBS-07/11: the subtitle or audio languages that aren't English.</summary>
 public sealed record MissingSubtitle(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string Name, long Size,
     List<string> Audio, List<string>? Embedded, List<string> Local, List<string>? Remove = null);
 /// <summary><paramref name="Checked"/>: files looked at; <paramref name="Unseen"/>: those whose folder RnHuntarr can't see, judged by embedded subtitles only;
 /// <paramref name="OpenSubtitles"/>: its API key is set, which movies need.</summary>
 public sealed record MissingSubtitles(int Checked, int Unseen, string? UnseenHelp, bool OpenSubtitles, List<MissingSubtitle> Files);
 
-/// <summary>SUBS-08: the last removal of a file's non-English subtitles. Progress: 0 to 1, while it runs.</summary>
+/// <summary>SUBS-08: the last removal of a file's non-English subtitles or audio. Progress: 0 to 1, while it runs.</summary>
 public sealed record SubtitleRemoval(int FileId, EncodeStatus Status, double? Progress, string? Error);
 public sealed record RemoveBody(List<int>? FileIds);
 
 /// <summary>The ids subtitle sites know a show or movie by.</summary>
 public sealed record MediaIds(int TvdbId = 0, int TmdbId = 0, string? ImdbId = null);
 
-/// <summary>SUBS-01..03, 07, 08: the Missing Subs and Non-EN Subs tabs of a Sonarr or Radarr library, and fetching a subtitle for a file.</summary>
+/// <summary>SUBS-01..03, 07, 08, 11: the Missing Subs, Non-EN Subs and Non-EN Audio tabs of a Sonarr or Radarr library, and fetching a subtitle for a file.</summary>
 public static class SubtitleEndpoints
 {
     private sealed record Item(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string? Path, long Size, RadarrMediaInfo? Media);
@@ -44,44 +44,47 @@ public static class SubtitleEndpoints
                 return Results.Ok(read.Value with { OpenSubtitles = s.HasOpenSubtitlesApiKey });
             }));
 
-        // SUBS-07: the files with subtitles that aren't English, listed and kept as those above.
-        app.MapGet("/api/instances/{id:guid}/non-english-subtitles", (Guid id, bool? refresh, bool? changed, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
-                ArrCache cache, CancellationToken ct) =>
-            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
-            {
-                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
-                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var read = await cache.Get(instance, SubtitleRemover.ListKey, refresh == true, t => Check(client, instance, cache, s, null, refresh == true && changed != true, t), ct,
-                    freshFor: TimeSpan.Zero);
-                read.Describe(response);
-                return Results.Ok(read.Value);
-            }));
-
-        // SUBS-08: queues files to have them removed, in the background; the list below says how far they are. The UI asks first.
-        app.MapPost("/api/instances/{id:guid}/non-english-subtitles/remove", (Guid id, RemoveBody body, HuntarrDb db, ArrClientFactory arr, Encoder encoder, CancellationToken ct) =>
-            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
-            {
-                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
-                if (body.FileIds is not { Count: > 0 } ids) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file_ids"] = ["Required."] });
-                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                ids = [.. ids.Distinct()];
-                var files = new VideoFile?[ids.Count];
-                await Parallel.ForAsync(0, ids.Count, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
-                {
-                    try { files[i] = await VideoEndpoints.File(s, client, instance.App, ids[i], token); }
-                    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { } // deleted or upgraded since the list was made
-                });
-                return Results.Ok(new { Queued = await encoder.EnqueueSubtitles(db, id, instance.App, files.OfType<VideoFile>(), ct) });
-            }));
-        app.MapGet("/api/instances/{id:guid}/non-english-subtitles/removals", async (Guid id, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct) =>
+        foreach (var kind in EncodeJob.Removals)
         {
-            // shortcut: a file that's done is told for 10 minutes, to keep it off a list the *arr hasn't read it again for; an *arr that takes longer shows it once more.
-            var since = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
-            var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.Format == EncodeJob.Subtitles && (j.Status != EncodeStatus.Done || j.FinishedAt > since))
-                .OrderByDescending(j => j.Id).Select(j => new { j.Id, j.TrackFileId, j.Status, j.Message }).ToListAsync(ct);
-            return jobs.DistinctBy(j => j.TrackFileId).Where(j => j.Status != EncodeStatus.Cancelled)
-                .Select(j => new SubtitleRemoval(j.TrackFileId, j.Status, encoder.ProgressOf(j.Id), j.Status == EncodeStatus.Failed ? j.Message : null));
-        });
+            // SUBS-07/11: the files with subtitles or audio that aren't English, listed and kept as those above.
+            app.MapGet($"/api/instances/{{id:guid}}/non-english-{kind}", (Guid id, bool? refresh, bool? changed, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+                    ArrCache cache, CancellationToken ct) =>
+                LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
+                {
+                    if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                    var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                    var read = await cache.Get(instance, TrackRemover.ListKey(kind), refresh == true, t => Check(client, instance, cache, s, null, refresh == true && changed != true, t, audio: kind == EncodeJob.Audio), ct,
+                        freshFor: TimeSpan.Zero);
+                    read.Describe(response);
+                    return Results.Ok(read.Value);
+                }));
+
+            // SUBS-08: queues files to have them removed, in the background; the list below says how far they are. The UI asks first.
+            app.MapPost($"/api/instances/{{id:guid}}/non-english-{kind}/remove", (Guid id, RemoveBody body, HuntarrDb db, ArrClientFactory arr, Encoder encoder, CancellationToken ct) =>
+                LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
+                {
+                    if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                    if (body.FileIds is not { Count: > 0 } ids) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file_ids"] = ["Required."] });
+                    var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                    ids = [.. ids.Distinct()];
+                    var files = new VideoFile?[ids.Count];
+                    await Parallel.ForAsync(0, ids.Count, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
+                    {
+                        try { files[i] = await VideoEndpoints.File(s, client, instance.App, ids[i], token); }
+                        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { } // deleted or upgraded since the list was made
+                    });
+                    return Results.Ok(new { Queued = await encoder.EnqueueRemovals(db, id, instance.App, kind, files.OfType<VideoFile>(), ct) });
+                }));
+            app.MapGet($"/api/instances/{{id:guid}}/non-english-{kind}/removals", async (Guid id, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct) =>
+            {
+                // shortcut: a file that's done is told for 10 minutes, to keep it off a list the *arr hasn't read it again for; an *arr that takes longer shows it once more.
+                var since = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
+                var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.Format == kind && (j.Status != EncodeStatus.Done || j.FinishedAt > since))
+                    .OrderByDescending(j => j.Id).Select(j => new { j.Id, j.TrackFileId, j.Status, j.Message }).ToListAsync(ct);
+                return jobs.DistinctBy(j => j.TrackFileId).Where(j => j.Status != EncodeStatus.Cancelled)
+                    .Select(j => new SubtitleRemoval(j.TrackFileId, j.Status, encoder.ProgressOf(j.Id), j.Status == EncodeStatus.Failed ? j.Message : null));
+            });
+        }
 
         // SUBS-02/03: finds a subtitle and saves it beside the video. 404: no source has one. Errors say whether to stop fetching others.
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles", (Guid id, int fileId, string? language, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
@@ -146,8 +149,9 @@ public static class SubtitleEndpoints
 
     private static string Key(string language) => $"subtitles/{language}";
 
-    /// <summary>SUBS-01: goes through the library's files and their folders, for those without subtitles in a language, or (null) SUBS-07: with any that aren't English.</summary>
-    private static async Task<MissingSubtitles> Check(ArrClient client, Instance instance, ArrCache cache, GeneralSettings s, string? wanted, bool refresh, CancellationToken ct)
+    /// <summary>SUBS-01: goes through the library's files and their folders, for those without subtitles in a language, or (null) SUBS-07: with any that aren't English, or
+    /// (<paramref name="audio"/>) SUBS-11: with audio in English and in another language.</summary>
+    private static async Task<MissingSubtitles> Check(ArrClient client, Instance instance, ArrCache cache, GeneralSettings s, string? wanted, bool refresh, CancellationToken ct, bool audio = false)
     {
         // A show or a movie folder at a time, keeping only what misses subtitles: a big library's episodes don't all fit in a small container.
         var missing = new ConcurrentBag<MissingSubtitle>();
@@ -166,12 +170,14 @@ public static class SubtitleEndpoints
                     if (names is null) Interlocked.Increment(ref unseen);
                     var local = SubtitleFiles.For(path, names ?? []);
                     var embedded = i.Media is null ? null : Codes(i.Media.Subtitles);
+                    var spoken = Codes(i.Media?.AudioLanguages);
                     List<string>? remove = wanted is not null ? null
+                        : audio ? spoken.Contains("en") ? [.. spoken.Where(SubtitleFiles.Foreign)] : []
                         : [.. (embedded ?? []).Where(SubtitleFiles.Foreign).Concat(local.Where(SubtitleFiles.Foreign).Select(l => l.Language!)).Distinct()];
                     if (remove is { Count: 0 }) continue;
                     if (wanted is not null && (embedded?.Contains(wanted) == true || local.Any(l => l.Language == wanted && !l.Forced))) continue;
                     missing.Add(new(i.FileId, i.MediaId, i.Title, i.Year, i.Season, i.Episodes, i.EpisodeTitle, Path.GetFileName(path), i.Size,
-                        Codes(i.Media?.AudioLanguages), embedded, [.. local.Where(l => wanted is null || !l.Forced).Select(l => l.Language ?? "").Distinct()], remove));
+                        spoken, embedded, [.. local.Where(l => wanted is null || !l.Forced).Select(l => l.Language ?? "").Distinct()], remove));
                 }
             }
         }

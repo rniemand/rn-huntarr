@@ -17,8 +17,10 @@
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
 
-  // SUBS-07/08: the files with subtitles that aren't English, and removing those.
-  let { id, app }: { id: string; app: 'sonarr' | 'radarr' } = $props();
+  // SUBS-07/08: the files with subtitles that aren't English, and removing those. SUBS-11: or with other audio beside the English.
+  let { id, app, kind }: { id: string; app: 'sonarr' | 'radarr'; kind: 'subtitles' | 'audio' } = $props();
+  const audio = $derived(kind === 'audio');
+  const base = $derived(`/api/instances/${id}/non-english-${kind}`);
   const noun = $derived(app === 'sonarr' ? 'episode file' : 'movie');
   const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
   interface Removal { file_id: number; status: 'queued' | 'running' | 'held' | 'done' | 'failed'; progress: number | null; error: string | null }
@@ -27,9 +29,9 @@
   let removals = $state.raw<Record<number, Removal>>({});
   let error = $state('');
   let loading = $state(false);
-  let filter = $state(untrack(() => filters[id] ?? '')); // the page is re-created for each id
+  let filter = $state(untrack(() => filters[`${id} ${kind}`] ?? '')); // the page is re-created for each id
   $effect(() => {
-    filters[id] = filter;
+    filters[`${id} ${kind}`] = filter;
   });
   let page = $state(1);
   const pageSize = 50;
@@ -37,7 +39,7 @@
   export async function load(refresh = false) {
     loading = true;
     try {
-      await getCached<MissingReport>(`/api/instances/${id}/non-english-subtitles`, (r) => ([report, error] = [r, '']), refresh, true); // SUBS-05
+      await getCached<MissingReport>(base, (r) => ([report, error] = [r, '']), refresh, true); // SUBS-05
     } catch (e) {
       if (report) toast(message(e), false);
       else error = message(e);
@@ -52,7 +54,7 @@
   let through: { done: string[]; failed: number } = { done: [], failed: 0 };
   const poll = poller(async () => {
     const before = removals;
-    const now = Object.fromEntries((await get<Removal[]>(`/api/instances/${id}/non-english-subtitles/removals`)).map((r) => [r.file_id, r]));
+    const now = Object.fromEntries((await get<Removal[]>(`${base}/removals`)).map((r) => [r.file_id, r]));
     for (const f of report?.files ?? []) {
       const r = now[f.file_id];
       if (!busy(before[f.file_id]) || busy(r)) continue;
@@ -63,7 +65,7 @@
     if (Object.values(now).some(busy)) return;
     const { done, failed } = through;
     through = { done: [], failed: 0 };
-    if (done.length) toast(`Removed the non-English subtitles of ${done.length === 1 ? done[0] : plural(done.length, noun)}.`);
+    if (done.length) toast(`Removed the non-English ${kind} of ${done.length === 1 ? done[0] : plural(done.length, noun)}.`);
     if (failed) toast(`${plural(failed, noun)} couldn't be done. The list says why.`, false);
   }, 1500);
   const working = $derived(Object.values(removals).some(busy));
@@ -81,7 +83,7 @@
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
 
   const list = (codes: string[]) => codes.map((c) => (c && c !== 'und' ? languageName(c) : 'unlabelled')).join(', ');
-  const kept = (f: MissingFile) => [...new Set([...(f.embedded ?? []), ...f.local])].filter((c) => !f.remove?.includes(c));
+  const kept = (f: MissingFile) => [...new Set(audio ? f.audio : [...(f.embedded ?? []), ...f.local])].filter((c) => !f.remove?.includes(c));
 
   // ticked rows, by file id (shift-click ticks a range)
   let picked = $state.raw(new Set<number>());
@@ -104,7 +106,7 @@
     sending = true;
     askError = '';
     try {
-      const { queued } = await post<{ queued: number }>(`/api/instances/${id}/non-english-subtitles/remove`, { file_ids: ids });
+      const { queued } = await post<{ queued: number }>(`${base}/remove`, { file_ids: ids });
       if (queued < ids.length) toast(`${plural(ids.length - queued, noun)} left out: already in the queue, or gone from ${app === 'sonarr' ? 'Sonarr' : 'Radarr'}.`, false);
       picked = new Set([...picked].filter((k) => !ids.includes(k)));
       asking = null;
@@ -122,17 +124,17 @@
 {#if error}
   <LoadError text={error} />
 {:else if !report}
-  <div class="skeleton" role="status" aria-label="Checking subtitles"></div>
+  <div class="skeleton" role="status" aria-label={`Checking ${kind}`}></div>
 {:else}
   <input class="filter" type="search" placeholder={app === 'sonarr' ? 'Filter shows and episodes' : 'Filter movies'} aria-label="Filter the list" bind:value={filter} oninput={() => (page = 1)} />
   {#if report.unseen}
-    <p class="warning small">RnHuntarr can't see the folders of {plural(report.unseen, noun)}, so it can't remove anything there. {report.unseen_help} Removing subtitles needs it read-write.</p>
+    <p class="warning small">RnHuntarr can't see the folders of {plural(report.unseen, noun)}, so it can't remove anything there. {report.unseen_help} Removing {kind} needs it read-write.</p>
   {/if}
-  <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} with non-English subtitles · {report.checked} checked{loading ? ' · checking again…' : ''}</p>
+  <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} with {audio ? 'English and other audio' : 'non-English subtitles'} · {report.checked} checked{loading ? ' · checking again…' : ''}</p>
   {#if pickedFiles.length}
     <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
       <strong class="small" role="status">{pickedFiles.length} selected</strong>
-      <IconButton labelled icon={icons.trash} tone="danger" text="Delete subtitles" label={`Delete the non-English subtitles of the selected ${noun}s`} onclick={() => ask(pickedFiles)} />
+      <IconButton labelled icon={icons.trash} tone="danger" text={`Delete ${kind}`} label={`Delete the non-English ${kind} of the selected ${noun}s`} onclick={() => ask(pickedFiles)} />
       {#if shown.some((f) => free(f) && !picked.has(f.file_id))}
         <button type="button" class="link small" onclick={() => (picked = new Set([...picked, ...shown.map((f) => f.file_id)]))}>Select all {shown.length}</button>
       {/if}
@@ -143,7 +145,7 @@
     <div class="table-wrap">
       <table class="small stack">
         <thead><tr><th class="tick"><input type="checkbox" checked={pageIds.length > 0 && pageIds.every((k) => picked.has(k))} disabled={!pageIds.length}
-          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th><th>Audio</th><th>Non-English</th><th>Stays</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
+          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th>{#if !audio}<th>Audio</th>{/if}<th>Non-English</th><th>Stays</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
         <tbody>
           {#each paged as f (f.file_id)}
             {@const r = removals[f.file_id]}
@@ -152,14 +154,14 @@
               <td class="primary"><a href={`/${app}/${id}/${f.media_id}${app === 'sonarr' ? `/${f.season}` : ''}`} title={f.name}>{label(f)}</a>
                 {#if f.episode_title}<span class="muted">{f.episode_title}</span>{/if}
                 {#if r?.status === 'failed'}<span class="error">{r.error}</span>{/if}</td>
-              <td data-label="Audio">{list(f.audio) || '—'}</td>
+              {#if !audio}<td data-label="Audio">{list(f.audio) || '—'}</td>{/if}
               <td data-label="Non-English" class="muted" title={list(f.remove ?? [])}>{(f.remove?.length ?? 0) > 6 ? `${list(f.remove!.slice(0, 5))} and ${f.remove!.length - 5} more` : list(f.remove ?? [])}</td>
               <td data-label="Stays">{list(kept(f)) || 'None'}</td>
               <td data-label="Size" class="num">{bytes(f.size)}</td>
               <td class="act">
                 {#if r?.status === 'running'}<span class="muted">{Math.round((r.progress ?? 0) * 100)}%</span>{:else if r?.status === 'queued'}<span class="muted">Waiting</span>{:else if r?.status === 'held'}<span class="muted">Held</span>{/if}
                 {#if busy(r)}<IconButton icon={icons.pause} busy={r?.status !== 'held'} label={`Open the jobs, to pause or cancel ${label(f)}`} href="/jobs" sameTab />
-                {:else}<IconButton icon={icons.trash} tone="danger" label={`Delete the non-English subtitles of ${label(f)}`} onclick={() => ask([f])} />{/if}</td>
+                {:else}<IconButton icon={icons.trash} tone="danger" label={`Delete the non-English ${kind} of ${label(f)}`} onclick={() => ask([f])} />{/if}</td>
             </tr>
           {/each}
         </tbody>
@@ -167,30 +169,30 @@
     </div>
     {#if pages > 1}<Pager bind:page {pages} />{/if}
   {:else}
-    <p class="muted">{files.length ? 'Nothing matches.' : `No ${noun} has non-English subtitles.`}</p>
+    <p class="muted">{files.length ? 'Nothing matches.' : audio ? `No ${noun} has both English and other audio.` : `No ${noun} has non-English subtitles.`}</p>
   {/if}
 {/if}
 
-<Modal bind:open={() => asking !== null, (v) => { if (!v) asking = null; }} title="Delete non-English subtitles">
+<Modal bind:open={() => asking !== null, (v) => { if (!v) asking = null; }} title={`Delete non-English ${kind}`}>
   <form onsubmit={remove}>
     {#if asking}
       {@const bare = asking.filter((f) => !kept(f).length).length}
       {#if asking.length === 1}
-        <p>Delete these subtitles of <strong>{label(asking[0])}</strong>: {list(asking[0].remove ?? [])}?</p>
+        <p>Delete {audio ? 'this audio' : 'these subtitles'} of <strong>{label(asking[0])}</strong>: {list(asking[0].remove ?? [])}?</p>
       {:else}
-        <p>Delete the non-English subtitles of <strong>{plural(asking.length, noun)}</strong>: {list([...new Set(asking.flatMap((f) => f.remove ?? []))])}?</p>
+        <p>Delete the non-English {kind} of <strong>{plural(asking.length, noun)}</strong>: {list([...new Set(asking.flatMap((f) => f.remove ?? []))])}?</p>
       {/if}
       {#if bare}
         <p class="warning small">{asking.length === 1 ? 'It has' : `${bare} of them ${bare === 1 ? 'has' : 'have'}`} no English subtitles, so none will be left there. This can't be undone.</p>
       {:else}
-        <p class="muted small">{asking.length === 1 ? `What stays: ${list(kept(asking[0]))}.` : 'English subtitles and those without a language stay.'} The picture and sound aren't touched. This can't be undone.</p>
+        <p class="muted small">{asking.length === 1 ? `What stays: ${list(kept(asking[0]))}.` : `English ${kind} and any without a language stay.`} {audio ? "The picture and subtitles aren't touched. If the English is a dub, the original sound goes." : "The picture and sound aren't touched."} This can't be undone.</p>
       {/if}
       <p class="muted small">A big file can take a few minutes. It goes on when you leave this page; Jobs shows how far it is.</p>
     {/if}
     {#if askError}<p class="error small" role="alert">{askError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (asking = null)}>Cancel</button>
-      <button class="danger" disabled={sending}>Delete subtitles</button>
+      <button class="danger" disabled={sending}>Delete {kind}</button>
     </div>
   </form>
 </Modal>
