@@ -11,7 +11,7 @@ using RnHuntarr.Engine;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>OPS-08: GET /api/system/backup. OPS-09: the backup schedule. OPS-10: POST /api/system/restore.</summary>
+/// <summary>OPS-08: GET /api/system/backup. OPS-09: the backup schedule. OPS-10: POST /api/system/restore. OPS-11: the saved backups.</summary>
 public sealed class BackupTests
 {
     private static readonly Dictionary<string, string> Sqlite = new() { ["DB_ENGINE"] = "sqlite" };
@@ -113,6 +113,49 @@ public sealed class BackupTests
         var m = System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(Sent()))!;
         Assert.Equal(("backup_failed", "warning"), (m["event"]!.GetValue<string>(), m["level"]!.GetValue<string>()));
         Assert.StartsWith("The backup failed: ", m["body"]!.GetValue<string>());
+    }
+
+    [Fact] // OPS-11
+    public async Task Saved_backups_are_listed_downloaded_and_restored_by_name_and_nothing_else_is()
+    {
+        await using var app = new TestApp(settings: Sqlite);
+        var http = app.Api();
+        Assert.Equal("[]", await http.GetStringAsync("/api/system/backups")); // no folder yet
+        var zip = await http.GetByteArrayAsync("/api/system/backup");
+        var folder = Directory.CreateDirectory(Path.Combine(app.ConfigDir, "backups")).FullName;
+        foreach (var (name, day) in new[] { ("old #1.zip", 1), ("new.zip", 2) })
+        {
+            File.WriteAllBytes(Path.Combine(folder, name), zip);
+            File.SetLastWriteTimeUtc(Path.Combine(folder, name), new DateTime(2026, 12, day, 0, 0, 0, DateTimeKind.Utc));
+        }
+        File.WriteAllText(Path.Combine(folder, "notes.txt"), "");
+        File.WriteAllBytes(Path.Combine(app.ConfigDir, "outside.zip"), zip);
+
+        var list = System.Text.Json.Nodes.JsonNode.Parse(await http.GetStringAsync("/api/system/backups"))!.AsArray();
+        Assert.Equal(["new.zip", "old #1.zip"], list.Select(b => b!["name"]!.GetValue<string>()));
+        Assert.Equal(zip.Length, list[0]!["size"]!.GetValue<long>());
+        Assert.Equal("2026-12-02T00:00:00Z", list[0]!["saved_at"]!.GetValue<string>());
+        using (var file = await http.GetAsync("/api/system/backups/old%20%231.zip"))
+        {
+            Assert.Equal(zip, await file.Content.ReadAsByteArrayAsync());
+            Assert.True(file.Headers.CacheControl!.NoStore);
+        }
+
+        foreach (var name in new[] { "notes.txt", "gone.zip", "..%2Foutside.zip", "..%5Coutside.zip" })
+        {
+            using var get = await http.GetAsync($"/api/system/backups/{name}");
+            using var post = await http.PostAsync($"/api/system/backups/{name}/restore", null);
+            Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (get.StatusCode, post.StatusCode));
+        }
+        using (var anyone = await app.Api(signIn: false).GetAsync("/api/system/backups")) Assert.Equal(HttpStatusCode.Unauthorized, anyone.StatusCode);
+
+        var stopping = app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping;
+        using var restore = await http.PostAsync("/api/system/backups/new.zip/restore", null);
+        Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+        Assert.True(SpinWait.SpinUntil(() => stopping.IsCancellationRequested, TimeSpan.FromSeconds(10)));
+        Assert.True(File.Exists(Path.Combine(app.ConfigDir, "restore-pending", "rn-huntarr.db")));
+        Assert.True(File.Exists(Path.Combine(folder, "new.zip"))); // still there to restore again
+        Assert.Single(Directory.GetFiles(folder, "before-restore-*.zip"));
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> Restore(HttpClient http, byte[] zip)

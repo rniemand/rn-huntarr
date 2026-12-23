@@ -31,8 +31,12 @@ public static class SystemEndpoints
         });
 
         app.MapGet("/api/system/backup", Backup.Download); // OPS-08
-        app.MapPost("/api/system/restore", Backup.Restore) // OPS-10: the zip is the body; a database can be over Kestrel's 30 MB
+        app.MapPost("/api/system/restore", (HttpContext ctx, RnHuntarr.Data.DatabaseConfig database, AppPaths paths, TimeProvider clock, IHostApplicationLifetime lifetime,
+                ILoggerFactory logs) => Backup.Restore(null, ctx, database, paths, clock, lifetime, logs)) // OPS-10: the zip is the body; a database can be over Kestrel's 30 MB
             .WithMetadata(new Microsoft.AspNetCore.Mvc.DisableRequestSizeLimitAttribute());
+        app.MapGet("/api/system/backups", Backup.Saved); // OPS-11
+        app.MapGet("/api/system/backups/{name}", Backup.DownloadSaved);
+        app.MapPost("/api/system/backups/{name}/restore", Backup.Restore);
 
         app.MapGet("/api/system/load", (SystemLoad load, Transcode.Encoder encoder) => load.Read() with { Encodes = encoder.Running }); // SYS-01, ENC-27
     }

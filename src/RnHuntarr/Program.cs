@@ -105,7 +105,7 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 }));
 
 var app = builder.Build();
-if (restored) app.Logger.LogWarning("Restored the uploaded backup");
+if (restored) app.Logger.LogWarning("Restored the backup");
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
 app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(); // WATCH-12: empties its temporary folder
 

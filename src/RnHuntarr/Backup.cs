@@ -38,13 +38,33 @@ public static partial class Backup
         return Results.File(file, "application/zip", $"{Name}-{clock.GetLocalNow():yyyy-MM-dd}.zip");
     }
 
+    private static string Folder(AppPaths paths) => Path.Combine(paths.ConfigDir, "backups");
+
+    public sealed record SavedBackup(string Name, long Size, DateTime SavedAt);
+
+    /// <summary>OPS-11: the zips in CONFIG_DIR/backups, newest first: scheduled ones, those saved before a restore, and any put there by hand.</summary>
+    public static List<SavedBackup> Saved(AppPaths paths) => !Directory.Exists(Folder(paths)) ? []
+        : [.. new DirectoryInfo(Folder(paths)).EnumerateFiles("*.zip").Select(f => new SavedBackup(f.Name, f.Length, f.LastWriteTimeUtc)).OrderByDescending(b => b.SavedAt)];
+
+    /// <summary>The path of a listed backup, or null: only a name from the list is ever opened, so none leads out of the folder.</summary>
+    private static string? Find(AppPaths paths, string name) => Saved(paths).Exists(b => b.Name == name) ? Path.Combine(Folder(paths), name) : null;
+
+    private static IResult Gone() => Results.Json(new { error = "This backup is no longer there." }, statusCode: StatusCodes.Status404NotFound);
+
+    public static IResult DownloadSaved(string name, AppPaths paths, HttpResponse response)
+    {
+        if (Find(paths, name) is not { } path) return Gone();
+        response.Headers.CacheControl = "no-store"; // it holds the API keys
+        return Results.File(path, "application/zip", name);
+    }
+
     private static string Name => $"rn-huntarr-{SystemEndpoints.Version.Split('+')[0]}";
 
     /// <summary>OPS-09: writes a backup to CONFIG_DIR/backups, then deletes the oldest past <see cref="Keep"/>. Returns a schedule run's status and message.</summary>
     public static (string Status, string Message) Save(DatabaseConfig database, AppPaths paths, TimeProvider clock)
     {
         if (database.Engine != DatabaseConfig.Sqlite) return ("error", OnMariaDb);
-        var folder = Path.Combine(paths.ConfigDir, "backups");
+        var folder = Folder(paths);
         try
         {
             var name = $"{Name}-{clock.GetLocalNow():yyyy-MM-dd-HHmm}.zip";
@@ -78,14 +98,16 @@ public static partial class Backup
     }
 
     /// <summary>
-    /// OPS-10: checks an uploaded backup and puts it ready in CONFIG_DIR/restore-pending, saves the current data as a backup, then
+    /// OPS-10/11: checks a backup, uploaded or (with <paramref name="name"/>) one of <see cref="Saved"/>, and puts it ready in CONFIG_DIR/restore-pending, saves the current data as a backup, then
     /// stops the app: <see cref="ApplyRestore"/> swaps the files on the next start, when nothing has them open.
     /// </summary>
-    public static async Task<IResult> Restore(HttpContext ctx, DatabaseConfig database, AppPaths paths, TimeProvider clock,
+    public static async Task<IResult> Restore(string? name, HttpContext ctx, DatabaseConfig database, AppPaths paths, TimeProvider clock,
         IHostApplicationLifetime lifetime, ILoggerFactory logs)
     {
         if (database.Engine != DatabaseConfig.Sqlite)
             return Results.Json(new { error = "RnHuntarr's data is in MariaDB: restore that database instead." }, statusCode: StatusCodes.Status409Conflict);
+        var saved = name is null ? null : Find(paths, name);
+        if (name is not null && saved is null) return Gone();
         var log = logs.CreateLogger("RnHuntarr.Backup");
         // In CONFIG_DIR, so the renames stay on one disk.
         var staged = Path.Combine(paths.ConfigDir, Unfinished + Guid.NewGuid().ToString("N"));
@@ -93,12 +115,13 @@ public static partial class Backup
         {
             Directory.CreateDirectory(staged);
             var upload = Path.Combine(staged, "upload.zip");
-            await using (var file = File.Create(upload)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
-            if (Unpack(upload, staged) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
+            if (saved is null)
+                await using (var file = File.Create(upload)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
+            if (Unpack(saved ?? upload, staged) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
             File.Delete(upload);
 
             var before = $"before-restore-{SystemEndpoints.Version.Split('+')[0]}-{clock.GetLocalNow():yyyy-MM-dd-HHmmss}.zip";
-            SaveAs(Path.Combine(paths.ConfigDir, "backups"), before, database, paths);
+            SaveAs(Folder(paths), before, database, paths);
             var pending = Path.Combine(paths.ConfigDir, Pending);
             if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
             Directory.Move(staged, pending);

@@ -213,9 +213,15 @@
     loadSummary();
   }
 
+  // OPS-11: the zips in the backups folder
+  interface SavedBackup { name: string; size: number; saved_at: string }
+  let savedBackups = $state<SavedBackup[]>([]);
+  let savedError = $state('');
+  get<SavedBackup[]>('/api/system/backups').then((b) => (savedBackups = b)).catch((e) => (savedError = message(e)));
+
   // OPS-10: the server checks the file, stops, and swaps the data as it starts again; then this page reloads.
   let backupInput = $state<HTMLInputElement>();
-  let backupFile = $state<File | null>(null);
+  let backupFile = $state<File | SavedBackup | null>(null);
   let restoring = $state<'' | 'uploading' | 'restarting'>('');
   let restoreError = $state('');
   function pickBackup(e: Event & { currentTarget: HTMLInputElement }) {
@@ -225,10 +231,12 @@
   }
   async function restoreBackup(e: SubmitEvent) {
     e.preventDefault();
+    if (!backupFile) return;
     restoring = 'uploading';
     restoreError = '';
     try {
-      await post('/api/system/restore', backupFile);
+      if (backupFile instanceof File) await post('/api/system/restore', backupFile);
+      else await post(`/api/system/backups/${encodeURIComponent(backupFile.name)}/restore`);
     } catch (e) {
       restoreError = message(e);
       restoring = '';
@@ -328,6 +336,29 @@
             <button type="button" onclick={() => backupInput?.click()}>Restore backup</button>
             <input type="file" accept=".zip,application/zip" hidden aria-label="Backup to restore" bind:this={backupInput} onchange={pickBackup} /></div>
           <p class="muted small">For automatic backups, add a schedule in <a href="/scheduling">Scheduling</a>.</p>
+          {#if savedError}<p class="error small">Can't list the saved backups: {savedError}</p>{/if}
+          {#if savedBackups.length}
+            <h3 class="sub">Saved backups</h3>
+            <p class="muted small">The zips in RnHuntarr's <code>backups</code> folder: scheduled ones, and your data from before each restore.</p>
+            <div class="table-wrap">
+              <table class="small stack">
+                <thead><tr><th>File</th><th>Saved</th><th>Size</th><th></th></tr></thead>
+                <tbody>
+                  {#each savedBackups as b (b.name)}
+                    <tr>
+                      <td class="primary">{b.name}</td>
+                      <td data-label="Saved">{when(b.saved_at)}</td>
+                      <td data-label="Size">{bytes(b.size)}</td>
+                      <td><div class="actions">
+                        <IconButton plain icon={saveFile} text="Download" label={`Download ${b.name}`} href={`/api/system/backups/${encodeURIComponent(b.name)}`} />
+                        <button type="button" aria-label={`Restore ${b.name}`} onclick={() => { restoreError = ''; backupFile = b; }}>Restore</button>
+                      </div></td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {/if}
         {/if}
       </fieldset>
     {/if}
@@ -577,7 +608,7 @@
       {#if restoreError}<p class="error" role="alert">{restoreError}</p>{/if}
       <div class="actions">
         <button type="button" disabled={!!restoring} onclick={() => (backupFile = null)}>Cancel</button>
-        <button class="danger" disabled={!!restoring}>{restoring ? 'Uploading…' : 'Restore'}</button>
+        <button class="danger" disabled={!!restoring}>{restoring ? 'Checking…' : 'Restore'}</button>
       </div>
     {/if}
   </form>
