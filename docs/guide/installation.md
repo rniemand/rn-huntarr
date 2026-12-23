@@ -82,7 +82,17 @@ docker compose pull && docker compose up -d
 ```
 
 Database changes are applied on start, and an older version can't read a newer database. **Back up first** if you may want
-to go back: stop the container and copy `./config`. With MariaDB, back up its database too, e.g. with `mariadb-dump`.
+to go back: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
+
+To restore it:
+
+1. Stop the container.
+2. Move everything out of `./config`, including `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. Left behind, those
+   two would damage the restored database.
+3. Unzip the backup into `./config`.
+4. Start the version the backup was made with (its number is in the file's name) or a newer one.
+
+With MariaDB, back up its database, e.g. with `mariadb-dump`, and copy `./config`.
 
 ## Running from source
 

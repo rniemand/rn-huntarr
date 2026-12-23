@@ -8,6 +8,8 @@
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
   import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
+  import IconButton from '../components/IconButton.svelte';
+  import { saveFile } from '../lib/icons';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -281,6 +283,20 @@
         </p>
       {/if}
     </fieldset>
+
+    {#if info}
+      <!-- OPS-08 -->
+      <fieldset class="card" id="backup">
+        <legend>Backup</legend>
+        {#if info.database === 'mariadb'}
+          <p class="muted small">Your data is in MariaDB. Back up that database, e.g. with <code>mariadb-dump</code>, and the <code>data-protection</code> folder in RnHuntarr's config folder.</p>
+        {:else}
+          <p class="muted small">A zip of the database (settings, accounts, history, playlists) and the keys that keep you signed in. Media, covers and logs aren't in it.</p>
+          <p class="warning small">Keep it private: it holds the API keys and passwords of your apps.</p>
+          <div class="actions"><IconButton labelled icon={saveFile} text="Download backup" label="Download a backup of RnHuntarr's database and keys" href="/api/system/backup" /></div>
+        {/if}
+      </fieldset>
+    {/if}
 
     <fieldset class="card">
       <legend>Downloads</legend>

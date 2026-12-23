@@ -474,6 +474,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `GET /ping` | Health → `{"status":"OK"}` (no auth) | same |
 | `GET /api/system/info` | Version, server time + TZ, uptime | `/version.txt` |
 | `GET /api/system/load` | Resource use, last 60 s (SYS-01) | — |
+| `GET /api/system/backup` | A zip of the database and keys (OPS-08) | — |
 | `GET/PUT /api/settings/general` | General settings (§5.2) | `/api/settings/general` |
 | `GET/PUT /api/apps/{app}/defaults` | App default search settings (§5.1) | — |
 | `GET/POST /api/apps/{app}/instances` | List / create instances (API key never returned, SEC-07) | `/api/settings/{app}` |
@@ -598,6 +599,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-05** Reasonable load on *arr: never fetch full libraries more often than once per cycle per instance; prefer `wanted/*` endpoints with random-page sampling.
 - **OPS-06** xUnit tests for every selection strategy, the cap/state logic, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr containers (Testcontainers) in CI.
 - **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
+- **OPS-08** (at the user's request) Settings → General → **Backup** downloads a zip of `rn-huntarr.db` and `data-protection/` (OPS-02), named after the version and date: `GET /api/system/backup`, admins only, `no-store`. The database is copied with `VACUUM INTO`, so it is consistent while the app runs, and stays in WAL mode. Covers and logs are left out. It holds API keys and passwords, which the page says. Unzipped into an empty config folder it is the same install; restoring is done by hand (docs/guide/installation.md). On MariaDB it answers 409 and the page points to `mariadb-dump`.
 
 ## 19. Decisions
 
