@@ -80,7 +80,7 @@ public static partial class LyricsEndpoints
 
     private static bool IsLidarr(HuntarrDb db, Guid id) => db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr);
 
-    private static LyricsOut Save(HuntarrDb db, Guid id, int trackId, string text, bool removed, TimeProvider clock)
+    internal static LyricsOut Save(HuntarrDb db, Guid id, int trackId, string text, bool removed, TimeProvider clock)
     {
         var row = db.TrackLyrics.SingleOrDefault(l => l.InstanceId == id && l.TrackId == trackId);
         if (row is null) db.TrackLyrics.Add(row = new TrackLyrics { InstanceId = id, TrackId = trackId });

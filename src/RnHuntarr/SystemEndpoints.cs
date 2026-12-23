@@ -8,7 +8,7 @@ public sealed record StartupInfo(DateTimeOffset StartedAt);
 
 public sealed record SystemInfo(string Version, DateTimeOffset ServerTime, string Timezone, long UptimeSeconds, string Database);
 
-/// <param name="Done">How far a run is, out of <paramref name="Total"/> titles, where that is known (the media scan).</param>
+/// <param name="Done">How far a run is, out of <paramref name="Total"/>, where that is known (the media scan's titles, the songs without lyrics).</param>
 public sealed record BackgroundJobInfo(string Id, string Name, string Description, int EverySeconds, string? Setting, bool Enabled, bool Running,
     DateTimeOffset? FinishedAt, double? Seconds, bool Failed, string? Error, DateTimeOffset? ErrorAt, DateTimeOffset? NextAt, int? Done, int? Total);
 
@@ -52,7 +52,7 @@ public static class SystemEndpoints
             var scanning = j.Id == BackgroundJobs.MediaScan && run.Running;
             return new BackgroundJobInfo(j.Id, j.Name, j.Description, (int)j.Every.TotalSeconds, j.Setting, jobs.Enabled(j),
                 run.Running, run.FinishedAt, run.Seconds, run.Failed, run.Error, run.ErrorAt, run.Running ? null : run.FinishedAt + j.Every,
-                scanning ? scanner.Status.Done : null, scanning ? scanner.Status.Total : null);
+                scanning ? scanner.Status.Done : run.Done, scanning ? scanner.Status.Total : run.Total);
         }));
 
         app.MapGet("/api/system/load", (SystemLoad load, Transcode.Encoder encoder) => load.Read() with { Encodes = encoder.Running }); // SYS-01, ENC-27

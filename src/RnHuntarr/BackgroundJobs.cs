@@ -12,14 +12,14 @@ namespace RnHuntarr;
 public sealed record BackgroundJob(string Id, string Name, string Description, TimeSpan Every, string? Setting = null);
 
 /// <summary>ENC-28: how a job's runs went since RnHuntarr started. <paramref name="Failed"/>: the last run had a problem; <paramref name="Error"/>
-/// stays after a good run, with when it was.</summary>
+/// stays after a good run, with when it was. <paramref name="Done"/> of <paramref name="Total"/>: how far a run is, for a job that says so.</summary>
 public sealed record BackgroundRun(bool Running = false, DateTimeOffset? FinishedAt = null, double? Seconds = null,
-    bool Failed = false, string? Error = null, DateTimeOffset? ErrorAt = null);
+    bool Failed = false, string? Error = null, DateTimeOffset? ErrorAt = null, int? Done = null, int? Total = null);
 
 /// <summary>ENC-28: what RnHuntarr does by itself on a timer, for the Jobs page. In memory.</summary>
 public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
 {
-    public const string Schedules = "schedules", History = "history", Notices = "notices", Health = "health", Plex = "plex", Songs = "songs", Library = "library",
+    public const string Schedules = "schedules", History = "history", Notices = "notices", Health = "health", Plex = "plex", Songs = "songs", Lyrics = "lyrics", Library = "library",
         MediaScan = "media_scan", Prune = "prune";
 
     public static readonly BackgroundJob[] All =
@@ -30,6 +30,7 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
         new(Health, "App health", "Asks every connected app for its problems and disk space.", HealthMonitor.Interval, "HEALTH_BACKGROUND"),
         new(Plex, "Plex sync", "Copies watch history to and from Plex, and picks up its posters and descriptions.", PlexSync.Interval, "PLEX_BACKGROUND"),
         new(Songs, "Song details", "Records the songs of every Lidarr artist whose files changed.", SongIndexer.Interval, "SONGS_BACKGROUND"),
+        new(Lyrics, "Missing lyrics", "Looks up songs without lyrics on LRCLIB, one every 30 seconds.", LyricsFinder.Interval, "LYRICS_BACKGROUND"),
         new(Library, "Library lists", "Loads the Sonarr, Radarr and Lidarr libraries ahead, so their pages open at once.", LibraryWarmer.Interval, "LIBRARY_BACKGROUND"),
         new(MediaScan, "Media scan", "Reads the video, audio and subtitle tracks of every episode and movie file.", MediaScanner.Interval, "MEDIA_SCAN_BACKGROUND"),
         new(Prune, "Daily clean-up", "Deletes old history and cached data nobody uses any more.", DailyPruner.Interval),
@@ -59,11 +60,13 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
             var failed = !problems.IsEmpty;
             _runs[id] = before with
             {
-                Running = false, FinishedAt = now, Seconds = (now - started).TotalSeconds, Failed = failed,
+                Running = false, Done = null, Total = null, FinishedAt = now, Seconds = (now - started).TotalSeconds, Failed = failed,
                 Error = failed ? string.Join(" ", problems.Distinct()) : before.Error, ErrorAt = failed ? now : before.ErrorAt,
             };
         }
     }
+
+    public void Progress(string id, int done, int total) => _runs[id] = Of(id) with { Done = done, Total = total };
 
     /// <summary>Part of the run going on didn't work (one instance is down, say) and the job went on with the rest.</summary>
     public void Problem(string id, string message)

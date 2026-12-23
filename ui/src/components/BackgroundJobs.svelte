@@ -40,7 +40,7 @@
               <td class="primary">{j.name}<span class="muted what">{j.description}</span></td>
               <td class="full"><span class="badge {tone}">{text}</span>
                 {#if !j.enabled}<span class="muted">Turned off with {j.setting}</span>
-                {:else if j.running && j.total}<span class="muted">{j.done?.toLocaleString()} of {j.total.toLocaleString()} titles</span>{/if}
+                {:else if j.running && j.total}<span class="muted">{j.done?.toLocaleString()} of {j.total.toLocaleString()} {j.id === 'lyrics' ? 'songs' : 'titles'}</span>{/if}
                 {#if j.error && j.error_at}<span class="muted what" title={exact(j.error_at)}>{j.failed ? '' : `Last problem ${since(j.error_at)} ago: `}{j.error}</span>{/if}</td>
               <td data-label="Every" class="keep">{ago(j.every_seconds)}</td>
               <td data-label="Last run">{#if j.finished_at && j.seconds !== null}<span title={exact(j.finished_at)}>{since(j.finished_at)} ago</span> <span class="muted keep">took {took(j.seconds)}</span>{/if}</td>

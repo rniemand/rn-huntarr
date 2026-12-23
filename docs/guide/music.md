@@ -32,6 +32,10 @@ These are your own: every [account](accounts.md) has its own likes, ratings and 
 Lyrics scroll along with the song. They come from [LRCLIB](https://lrclib.net) (free, no key) and are kept in RnHuntarr. Click a line to jump to
 it. Wrong ones? Search for others, or edit them on the album's page.
 
+Songs without lyrics are looked up when you play them, and slowly in the background: one every 30 seconds, to go easy on LRCLIB,
+so a large library takes days the first time. **Jobs → Background** shows how far it is. This sends your songs' titles, artists,
+albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=false` to look them up only when you play them.
+
 ## Player extras
 
 - Sleep timer, playback speed, repeat, and dragging the queue into order.
