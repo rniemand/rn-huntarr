@@ -220,6 +220,8 @@ public sealed record GrabBody(string? Guid, int? IndexerId);
 public sealed record MonitoredBody(bool? Monitored);
 /// <summary>LIB-55, LIB-61</summary>
 public sealed record QualityProfileBody(int? QualityProfileId);
+/// <summary>LIB-68: shows, movies or artists to change together, and what to set on them.</summary>
+public sealed record EditBody(List<int>? Ids, bool? Monitored, int? QualityProfileId);
 
 /// <summary>LIB-01..24: library pages: a Sonarr instance's shows, seasons and episodes; a Radarr instance's movies;
 /// a Lidarr instance's artists, albums and tracks; and their cover art.</summary>
@@ -655,6 +657,25 @@ public static partial class LibraryEndpoints
         app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/quality-profile", (Guid id, int movieId, QualityProfileBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetQualityProfile(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct,
                 () => MovieChanged(cache, id, movieId)));
+
+        // LIB-68: several at once, with the *arr's own editor, which sets only the fields it's sent. The caches are those of the single changes above.
+        app.MapPut("/api/instances/{id:guid}/series/edit", (Guid id, EditBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
+                CancellationToken ct) => EditSeveral(ArrApp.Sonarr, id, "series/editor", "seriesIds", body, db, arr, ct,
+                ids => cache.Invalidate(id, ["series", .. ids.Select(s => $"series/{s}")])));
+
+        app.MapPut("/api/instances/{id:guid}/movies/edit", (Guid id, EditBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
+                CancellationToken ct) => EditSeveral(ArrApp.Radarr, id, "movie/editor", "movieIds", body, db, arr, ct, async ids =>
+                {
+                    await cache.Invalidate(id, ["movies", .. ids.Select(m => $"movie/{m}")]);
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }));
+
+        app.MapPut("/api/instances/{id:guid}/artists/edit", (Guid id, EditBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
+                CancellationToken ct) => EditSeveral(ArrApp.Lidarr, id, "artist/editor", "artistIds", body, db, arr, ct, async ids =>
+                {
+                    await cache.Invalidate(id, ["artists", "albums", .. ids.SelectMany(a => new[] { $"artist/{a}", $"albums/{a}" })]);
+                    await cache.InvalidatePrefix(id, "calendar/");
+                }));
 
         app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct,
@@ -1408,6 +1429,29 @@ public static partial class LibraryEndpoints
             finally { await changed(); }
             return Results.NoContent();
         });
+
+    /// <summary>LIB-68: 100 at a time, so a large selection doesn't outlast the API timeout.</summary>
+    private static Task<IResult> EditSeveral(ArrApp app, Guid id, string path, string idsName, EditBody body, HuntarrDb db, ArrClientFactory arr,
+        CancellationToken ct, Func<int[], Task> changed)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (body.Ids is not { Count: > 0 } || body.Ids.Any(i => i <= 0)) errors["ids"] = ["Required."];
+        if (body.QualityProfileId is <= 0) errors["quality_profile_id"] = ["Not a quality profile."];
+        if (body.Monitored is null && body.QualityProfileId is null) errors["monitored"] = ["Give monitored, quality_profile_id or both."];
+        if (errors.Count > 0) return Task.FromResult(Results.ValidationProblem(errors));
+        return With(app, id, db, arr, ct, async (client, _) =>
+        {
+            foreach (var ids in body.Ids!.Distinct().Chunk(100))
+            {
+                var edit = new JsonObject { [idsName] = new JsonArray([.. ids.Select(i => (JsonNode)i)]) };
+                if (body.Monitored is { } monitored) edit["monitored"] = monitored;
+                if (body.QualityProfileId is { } profile) edit["qualityProfileId"] = profile;
+                try { await client.Put(path, edit, ct); }
+                finally { await changed(ids); } // CACHE-04, even if the answer was lost on the way back
+            }
+            return Results.NoContent();
+        });
+    }
 
     // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner
     // lasts as long as the search does. Still running after that: answered as started. Leaving the page cancels the wait only.

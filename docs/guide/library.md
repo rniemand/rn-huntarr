@@ -39,6 +39,10 @@ From a show, season, episode, movie, artist or album you can:
 - **download** a file to your computer;
 - open it in the app itself.
 
+To change several at once, press **Select** beside the count at the top of a Sonarr, Radarr or Lidarr library. Click the posters you
+want (hold Shift to take a whole run, or use **Select all**), then choose **Monitor**, **Unmonitor** or **Change quality**. Filter first
+to get, say, only the shows that have ended. Press **Done** to go back to opening them.
+
 On a show's page, click its name at the top to jump to another show: type part of the name and press Enter.
 
 ## Clean up

@@ -106,6 +106,7 @@ public sealed class RadarrCacheTests : IAsyncLifetime
     {
         { "PUT", "movies/1/monitored", ["movies", "movie/1", "calendar/x"] },
         { "PUT", "movies/1/quality-profile", ["movies", "movie/1", "calendar/x"] }, // LIB-66
+        { "PUT", "movies/edit", ["movies", "movie/1", "movie/2", "calendar/x"] }, // LIB-68
         { "DELETE", "movies/1/file", ["movies", "movie/1", "calendar/x"] },
         { "DELETE", "movies/2", ["movies", "movie/2", "discover", "calendar/x"] },
         { "POST", "discover/603/add", ["movies", "discover", "calendar/x"] },
@@ -125,7 +126,8 @@ public sealed class RadarrCacheTests : IAsyncLifetime
 
         using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/instances/{id}/{path}")
         {
-            Content = JsonContent.Create<object>(path.EndsWith("monitored") ? new { monitored = false } : new { quality_profile_id = 1 }),
+            Content = JsonContent.Create<object>(path.EndsWith("monitored") ? new { monitored = false }
+                : path.EndsWith("/edit") ? new { ids = new[] { 1, 2 }, monitored = false } : new { quality_profile_id = 1 }),
         };
         using var res = await _http.SendAsync(request);
         Assert.True(res.IsSuccessStatusCode, $"{method} {path}: {res.StatusCode} {await res.Content.ReadAsStringAsync()}");

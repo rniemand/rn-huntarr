@@ -26,6 +26,8 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import BulkEdit from '../../components/BulkEdit.svelte';
+  import { Picker } from '../../lib/pick.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { enqueue, randomTracks, startContinuous, player } from '../../lib/player.svelte';
   import Tabs from '../../components/Tabs.svelte';
@@ -37,7 +39,7 @@
   import type { InstanceStatus } from '../../lib/settings';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
-  interface Artist { id: number; artist_name: string; monitored: boolean; statistics: LidarrStats | null; images: ArrImage[] | null }
+  interface Artist { id: number; artist_name: string; monitored: boolean; quality_profile_id: number; statistics: LidarrStats | null; images: ArrImage[] | null }
 
   let { id }: { id: string } = $props();
   let name = $state('');
@@ -100,6 +102,7 @@
   });
 
   let gallery = $state<HTMLDivElement>();
+  const picker = new Picker(); // LIB-68
   // LIB-30: the downloaded songs and their size on disk, under the album count.
   const songs = (s: LidarrStats | null) => (s?.track_file_count ? `${s.track_file_count} song${s.track_file_count === 1 ? '' : 's'} · ${bytes(s.size_on_disk)}` : '');
 
@@ -197,14 +200,16 @@
     <SongPicker {id} />
     </div>
   {/if}
-  <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists</p>
+  <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <BulkEdit {picker} app="Lidarr" noun="artist" url={`/api/instances/${id}/artists`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as a (a.id)}
       <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square
         subtitle={a.statistics ? albums(a.statistics.album_count) : ''} detail={songs(a.statistics)} badge={a.monitored ? null : ['Unmonitored', 'warn']}
         have={a.statistics?.track_file_count} total={a.statistics?.track_count}
-        check={formats?.[a.id] ? `Every file is ${encoding.format.toUpperCase()}` : ''} />
+        check={formats?.[a.id] ? `Every file is ${encoding.format.toUpperCase()}` : ''}
+        onpick={picker.on ? (e) => picker.pick(shown.map((x) => x.id), a.id, e.shiftKey) : undefined} picked={picker.on && picker.ids.has(a.id)} />
     {/each}
   </div>
   </Scrubber>

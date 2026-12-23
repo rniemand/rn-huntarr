@@ -26,6 +26,8 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import BulkEdit from '../../components/BulkEdit.svelte';
+  import { Picker } from '../../lib/pick.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
   import Tabs from '../../components/Tabs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
@@ -36,7 +38,7 @@
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
   interface Season { season_number: number; monitored: boolean; statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null }
   interface Series {
-    id: number; title: string; year: number; network: string | null; status: string | null; overview: string | null; monitored: boolean; images: ArrImage[] | null;
+    id: number; title: string; year: number; network: string | null; status: string | null; overview: string | null; monitored: boolean; quality_profile_id: number; images: ArrImage[] | null;
     seasons: Season[] | null;
     statistics: { episode_file_count: number; episode_count: number } | null;
   }
@@ -77,6 +79,7 @@
   const reload = () => data.load(true).catch(failed);
   let subs = $state<MissingSubs>(); // SUBS-01
   let gallery = $state<HTMLDivElement>();
+  const picker = new Picker(); // LIB-68
   const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status)), sorts[sort]?.[1], (s) => s.title));
 
   // LIB-53: the Browser tab (the gallery), and a table of the monitored seasons of monitored shows.
@@ -165,14 +168,16 @@
   <div role="tabpanel" id="lib-panel-subtitles" aria-labelledby="lib-tab-subtitles"><MissingSubs bind:this={subs} {id} app="sonarr" /></div>
 {:else}
   <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
-  <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows</p>
+  <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <BulkEdit {picker} app="Sonarr" noun="show" url={`/api/instances/${id}/series`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
         subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
         have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)}
-        status={s.status ? showStatus(s.status) : null} text={s.overview ?? ''} />
+        status={s.status ? showStatus(s.status) : null} text={s.overview ?? ''}
+        onpick={picker.on ? (e) => picker.pick(shown.map((x) => x.id), s.id, e.shiftKey) : undefined} picked={picker.on && picker.ids.has(s.id)} />
     {/each}
   </div>
   </Scrubber>

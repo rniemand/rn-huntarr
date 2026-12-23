@@ -58,7 +58,7 @@
   .browse { --h: min(1.25rem, 2.6vh); --pad: 0.35rem; display: flex; flex-direction: row-reverse; align-items: stretch; gap: 0.75rem; }
   .rail { flex: none; width: 1.75rem; }
   .list { flex: 1; min-width: 0; }
-  .list :global(*) { scroll-margin-top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 1rem); } /* below the sticky top bar and player (LIB-50) */
+  .list :global(*) { scroll-margin-top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + var(--bulk-height, 0px) + 1rem); } /* below the sticky top bar and player (LIB-50) */
   .scrubber { position: sticky; top: max(1rem, calc(50vh - (27 * var(--h) + 2 * var(--pad)) / 2)); z-index: 5;
     display: flex; flex-direction: column; padding: var(--pad) 0; touch-action: none; user-select: none;
     background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--border); border-radius: 999px;

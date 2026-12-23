@@ -5,14 +5,15 @@
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
 
+  // With `save` it's for several (LIB-68): `noun` and `name` say how many, and `current` is 0 when they differ.
   // LIB-55 (an artist), LIB-61 (a show), LIB-66 (a movie): the modal that changes an item's quality profile. `label` gives the page the current one's name.
-  let { id, app, noun, name, url, reload, open = $bindable(false), current = $bindable(), label = $bindable('') }: {
+  let { id, app, noun, name, url = '', reload, open = $bindable(false), current = $bindable(), label = $bindable(''), save: saveAll }: {
     id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; noun: string; name: string;
     /** The item's API path; its `/quality-profile` takes the change. */
-    url: string;
+    url?: string;
     /** Reads the item from the *arr, as a search may have moved it to another profile (LPROF-01). */
     reload: () => Promise<unknown>;
-    open?: boolean; current: number; label?: string;
+    open?: boolean; current: number; label?: string; save?: (profile: number) => Promise<unknown>;
   } = $props();
 
   type Profile = { id: number; name: string };
@@ -45,10 +46,13 @@
     saving = true;
     error = '';
     try {
-      await put(`${url}/quality-profile`, { quality_profile_id: profile });
-      current = profile;
+      if (saveAll) await saveAll(profile);
+      else {
+        await put(`${url}/quality-profile`, { quality_profile_id: profile });
+        current = profile;
+      }
       open = false;
-      toast(`${name} now uses the ${profiles?.find((p) => p.id === profile)?.name} profile.`);
+      toast(`${name} now ${saveAll ? 'use' : 'uses'} the ${profiles?.find((p) => p.id === profile)?.name} profile.`);
     } catch (e) {
       error = message(e);
     } finally {
@@ -62,12 +66,13 @@
     {#if profiles}
       <label>Quality profile for {name}
         <select bind:value={profile} disabled={saving}>
+          {#if !current}<option value={0} disabled>Choose a profile</option>{/if}
           {#each profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </label>
-      <p class="muted small">{app} uses it for this {noun}'s next downloads. Files you already have are not changed.</p>
+      <p class="muted small">{app} uses it for {saveAll ? 'their' : `this ${noun}'s`} next downloads. Files you already have are not changed.</p>
       {#if searchProfile !== null && profile !== searchProfile}
-        <p class="warn small">This {app} has a quality profile for searches ({profiles.find((p) => p.id === searchProfile)?.name ?? `profile ${searchProfile}`}), so RnHuntarr's next search for this {noun} moves it back to that one.
+        <p class="warn small">This {app} has a quality profile for searches ({profiles.find((p) => p.id === searchProfile)?.name ?? `profile ${searchProfile}`}), so RnHuntarr's next search for {saveAll ? 'one of them' : `this ${noun}`} moves it back to that one.
           Change that on the <a href={`/apps/${app.toLowerCase()}`}>{app} settings page</a>.</p>
       {/if}
     {:else if !error}<p class="muted small" role="status">Loading…</p>{/if}

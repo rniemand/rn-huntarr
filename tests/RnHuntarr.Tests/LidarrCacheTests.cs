@@ -99,6 +99,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
     {
         { "PUT", "artists/2/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
         { "PUT", "artists/2/quality-profile", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
+        { "PUT", "artists/edit", ["artists", "albums", "artist/2", "artist/3", "albums/2", "albums/3", "calendar/x"] }, // LIB-68
         { "PUT", "albums/20/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },
         { "DELETE", "albums/20/files", ["artists", "albums", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"] },
         { "POST", $"artist-discover/{Mbid}/add", ["artists", "albums", "discover", "calendar/x"] },
@@ -116,7 +117,8 @@ public sealed class LidarrCacheTests : IAsyncLifetime
 
         using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/instances/{id}/{path}")
         {
-            Content = JsonContent.Create<object>(path.EndsWith("monitored") ? new { monitored = false } : new { quality_profile_id = 1 }),
+            Content = JsonContent.Create<object>(path.EndsWith("monitored") ? new { monitored = false }
+                : path.EndsWith("/edit") ? new { ids = new[] { 2, 3 }, monitored = false } : new { quality_profile_id = 1 }),
         };
         using var res = await _http.SendAsync(request);
         Assert.True(res.IsSuccessStatusCode, $"{method} {path}: {res.StatusCode} {await res.Content.ReadAsStringAsync()}");

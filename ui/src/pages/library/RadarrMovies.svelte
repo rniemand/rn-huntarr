@@ -39,6 +39,8 @@
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
+  import BulkEdit from '../../components/BulkEdit.svelte';
+  import { Picker } from '../../lib/pick.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import Tabs from '../../components/Tabs.svelte';
@@ -48,7 +50,7 @@
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
-    id: number; title: string; year: number; monitored: boolean; has_file: boolean; is_available: boolean; images: ArrImage[] | null;
+    id: number; title: string; year: number; monitored: boolean; quality_profile_id: number; has_file: boolean; is_available: boolean; images: ArrImage[] | null;
     quality: string | null; size_on_disk: number;
     movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
     certification: string | null; // LIB-31
@@ -163,6 +165,7 @@
     { id: 'status', label: 'Status', text: (m) => stateOf(m)[0], tone: (m) => stateOf(m)[1] },
   ];
   let items = $state<HTMLElement>();
+  const picker = new Picker(); // LIB-68
   let subs = $state<MissingSubs>(); // SUBS-01
 </script>
 
@@ -207,12 +210,14 @@
 {#snippet movieTable(list: Movie[])}
   <div class="table-wrap">
     <table class="small stack">
-      <thead><tr><th class="act" aria-label="Favourite"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th></tr></thead>
+      <thead><tr>{#if picker.on}<th class="tick" aria-label="Selected"></th>{/if}<th class="act" aria-label="Favourite"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th></tr></thead>
       <tbody bind:this={items}>
         {#each list as m (m.id)}
           {@const b = badge(m)}
           {@const src = libraryPrefs.radarrTablePosters ? cover(id, m.images, 'poster') : null}
           <tr>
+            {#if picker.on}<td class="tick"><input type="checkbox" checked={picker.ids.has(m.id)} aria-label={`Select ${m.title}`}
+              onclick={(e) => picker.pick(list.map((x) => x.id), m.id, e.shiftKey)} /></td>{/if}
             <td class="act"><IconButton plain icon={m.favorite ? icons.liked : icons.like}
               label={m.favorite ? `Remove ${m.title} from favourites` : `Add ${m.title} to favourites`} onclick={() => toggleFavorite(m)} /></td>
             {#if libraryPrefs.radarrTablePosters}<td class="thumb">{#if src}<img {src} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}</td>{/if}
@@ -283,7 +288,8 @@
   <div role="tabpanel" id="lib-panel-subtitles" aria-labelledby="lib-tab-subtitles"><MissingSubs bind:this={subs} {id} app="radarr" /></div>
 {:else}
   <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
-  <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded</p>
+  <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <BulkEdit {picker} app="Radarr" noun="movie" url={`/api/instances/${id}/movies`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((m) => m.title)} {items} label="Jump to movies by letter">
   {#if libraryPrefs.radarrTable}
     {@render movieTable(shown)}
@@ -292,8 +298,9 @@
     {#each shown as m (m.id)}
       <div class="movie">
       <PosterTile href={`/radarr/${id}/${m.id}`} src={cover(id, m.images, 'poster')} title={m.title} subtitle={[m.year || null, m.has_file ? (m.quality ?? 'Unknown quality') : null].filter(Boolean).join(' · ')} badge={badge(m)} corner={m.encoded ? 'Encoded' : m.encoding ? encodeLabel[m.encoding] : ''}
-        size={m.has_file ? gb(m.size_on_disk) : ''} favorite={m.favorite} />
-      {#if encoding.radarr && m.has_file && !m.encoded && !m.encoding}
+        size={m.has_file ? gb(m.size_on_disk) : ''} favorite={m.favorite}
+        onpick={picker.on ? (e) => picker.pick(shown.map((x) => x.id), m.id, e.shiftKey) : undefined} picked={picker.on && picker.ids.has(m.id)} />
+      {#if !picker.on && encoding.radarr && m.has_file && !m.encoded && !m.encoding}
         <!-- beside the tile, not in it: the tile is a link -->
         <div class="over"><span><IconButton icon={icons.encodeVideo} label={`Encode this file: ${m.title}`} busy={queuing[m.id]} onclick={() => encode(m)} /></span></div>
       {/if}
@@ -326,6 +333,8 @@
   .over { position: absolute; inset: 0 0 auto; aspect-ratio: 2 / 3; display: flex; align-items: flex-end; padding: 0.4rem; pointer-events: none; }
   .over span { display: flex; border-radius: var(--radius-sm); background: var(--panel); pointer-events: auto; }
   .num { text-align: right; white-space: nowrap; }
+  .tick { width: 1%; }
+  .tick input { margin: 0; vertical-align: middle; }
   .file { overflow-wrap: anywhere; }
   td > * + .badge { margin-left: 0.3rem; }
   .thumb { width: 2.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }

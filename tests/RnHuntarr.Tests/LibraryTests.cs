@@ -394,6 +394,34 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(put.Body!)), put.Body);
     }
 
+    [Theory] // LIB-68
+    [InlineData("sonarr", "series", "series/editor", "seriesIds")]
+    [InlineData("radarr", "movies", "movie/editor", "movieIds")]
+    [InlineData("lidarr", "artists", "artist/editor", "artistIds")]
+    public async Task Several_items_are_changed_with_the_arrs_editor(string app, string items, string editor, string ids)
+    {
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == editor ? Task.FromResult(Json("[]")) : old(path, ct);
+        var id = await Create(app);
+        var url = $"/api/instances/{id}/{items}/edit";
+        foreach (var bad in new object[] { new { monitored = true }, new { ids = Array.Empty<int>(), monitored = true }, new { ids = new[] { 0 }, monitored = true },
+            new { ids = new[] { 1 } }, new { ids = new[] { 1 }, quality_profile_id = 0 } })
+        {
+            using var refused = await _http.PutAsJsonAsync(url, bad);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Method == HttpMethod.Put);
+
+        using var monitored = await _http.PutAsJsonAsync(url, new { ids = new[] { 1, 2, 2 }, monitored = false });
+        using var quality = await _http.PutAsJsonAsync(url, new { ids = Enumerable.Range(1, 101), quality_profile_id = 6 });
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NoContent], [monitored.StatusCode, quality.StatusCode]);
+
+        var puts = _app.Arr.Requests.Where(r => r.Method == HttpMethod.Put).ToList();
+        Assert.All(puts, p => Assert.EndsWith($"/{editor}", p.Url));
+        Assert.Equal([$$"""{"{{ids}}":[1,2],"monitored":false}""", $$"""{"{{ids}}":[{{string.Join(',', Enumerable.Range(1, 100))}}],"qualityProfileId":6}""",
+            $$"""{"{{ids}}":[101],"qualityProfileId":6}"""], puts.Select(p => p.Body));
+    }
+
     [Fact]
     public async Task Monitored_toggle_needs_a_value_and_a_known_season()
     {

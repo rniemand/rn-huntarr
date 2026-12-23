@@ -24,6 +24,8 @@
     total = null,
     progress = undefined,
     left = 0,
+    onpick = undefined,
+    picked = false,
   }: {
     href: string; src: string | null; title: string; subtitle?: string; detail?: string; badge?: [string, Tone] | null; corner?: string; cornerTitle?: string;
     status?: [string, Tone] | null; text?: string; // LIB-54: a badge and a few lines of text under the title
@@ -32,12 +34,19 @@
     size?: string; // LIB-33: a badge at the bottom right (the corner badge moves to the left)
     square?: boolean; have?: number | null; total?: number | null;
     progress?: Progress; left?: number; // MEDIA-09: a line for how far it's watched; a show's episodes still to watch
+    onpick?: (e: MouseEvent | KeyboardEvent) => void; picked?: boolean; // LIB-68: while selecting, a click ticks the tile instead of opening it
   } = $props();
 
   let failed = $state(false);
+  function pick(e: MouseEvent | KeyboardEvent) {
+    e.preventDefault(); // stay here (and a shift-click opens no window)
+    onpick?.(e);
+  }
+  const picking = $derived(onpick ? { role: 'checkbox', 'aria-checked': picked, 'aria-label': title, onclick: pick,
+    onkeydown: (e: KeyboardEvent) => { if (e.key === ' ') pick(e); } } : {});
 </script>
 
-<a class="tile" {href}>
+<a class="tile" class:picking={!!onpick} class:picked {href} {...picking}>
   <span class="art" class:square>
     {#if src && !failed}
       <img {src} alt="" loading="lazy" onerror={() => (failed = true)} />
@@ -48,9 +57,9 @@
     {#if corner}<span class="badge muted corner" class:left={!!size} title={cornerTitle}>{corner}</span>{/if}
     {#if size}<span class="badge muted corner">{size}</span>{/if}
     {#if left}<span class="badge on-art left-to-watch" role="img" aria-label={`${left} not watched`} title={`${left} not watched`}>{left}</span>{/if}
-    {#if check}<span class="check" role="img" aria-label={check} title={check} style:mask-image={`url("${icons.inFormat}")`}></span>{/if}
+    {#if onpick}<span class="tick" class:on={picked} aria-hidden="true"></span>{:else if check}<span class="check" role="img" aria-label={check} title={check} style:mask-image={`url("${icons.inFormat}")`}></span>{/if}
     {#if progress}<span class="watching"><WatchMark {progress} /></span>{/if}
-    {#if favorite}<span class="fav" role="img" aria-label="Favourite" style:mask-image={`url("${icons.liked}")`}></span>{/if}
+    {#if favorite && !onpick}<span class="fav" role="img" aria-label="Favourite" style:mask-image={`url("${icons.liked}")`}></span>{/if}
   </span>
   {#if total}
     <span class="bar good thin" role="meter" aria-label={`${title}: ${have} of ${total}`} aria-valuemin="0" aria-valuemax={total}
@@ -82,6 +91,12 @@
     mask-size: contain; mask-repeat: no-repeat; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.6)); }
   .fav { position: absolute; top: 0.45rem; left: 0.45rem; width: 1.1rem; height: 1.1rem; background: var(--error);
     mask-size: contain; mask-repeat: no-repeat; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.6)); }
+  .picking { user-select: none; }
+  .picked .art { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .tick { position: absolute; top: 0.4rem; left: 0.4rem; display: grid; place-items: center; width: 1.4rem; height: 1.4rem;
+    border-radius: var(--radius-sm); border: 2px solid var(--accent); background: var(--panel); color: var(--accent-text); }
+  .tick.on { background: var(--accent); }
+  .tick.on::after { content: '✓'; font-weight: 700; line-height: 1; }
   .thin { height: 0.35rem; margin: 0.2rem 0 0; }
   .status { align-self: flex-start; }
   .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }

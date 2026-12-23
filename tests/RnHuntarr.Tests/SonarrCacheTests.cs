@@ -77,6 +77,7 @@ public sealed class SonarrCacheTests : IAsyncLifetime
     {
         { "PUT", "series/1/monitored", ["series", "series/1"] },
         { "PUT", "series/1/quality-profile", ["series", "series/1"] },
+        { "PUT", "series/edit", ["series", "series/1", "series/2"] }, // LIB-68
         { "PUT", "series/1/seasons/1/monitored", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "PUT", "episodes/1/monitored", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "PUT", "episodes/99/monitored", ["series", "series/1", "series/2", "episodes/1", "episodes/2", "calendar/x"] },
@@ -101,7 +102,8 @@ public sealed class SonarrCacheTests : IAsyncLifetime
 
         using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/instances/{id}/{path}")
         {
-            Content = JsonContent.Create<object>(path.EndsWith("monitored") ? new { monitored = false } : new { quality_profile_id = 1 }),
+            Content = JsonContent.Create<object>(path.EndsWith("monitored") ? new { monitored = false }
+                : path.EndsWith("/edit") ? new { ids = new[] { 1, 2 }, monitored = false } : new { quality_profile_id = 1 }),
         };
         using var res = await _http.SendAsync(request);
         Assert.True(res.IsSuccessStatusCode, $"{method} {path}: {res.StatusCode} {await res.Content.ReadAsStringAsync()}");
