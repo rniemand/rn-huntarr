@@ -57,7 +57,7 @@ public sealed class LidarrStrategy : IHuntStrategy
     /// <summary>UPG-01: the albums <see cref="HuntUpgrade"/> chooses from.</summary>
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await Wanted(client, instance, "wanted/cutoff", ct)).Where(a => !instance.MonitoredOnly || Monitored(a))
-            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), Library: Library(a))).ToList();
+            .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), Library: Library(a), OffTag: !instance.AllowsTags(a.Artist?.Tags))).ToList();
 
     /// <summary>MISS-01: every missing album (monitored when monitored_only); those <see cref="HuntMissing"/> skips until
     /// released (skip_future) are flagged rather than left out.</summary>
@@ -66,13 +66,14 @@ public sealed class LidarrStrategy : IHuntStrategy
             .Where(a => !instance.MonitoredOnly || Monitored(a))
             .Select(a => new UpgradeItem(a.Id, Name(a), a.ReleaseDate, Link(a.Artist), MissingList.NotReleased(instance, a.ReleaseDate, now), Library(a),
                 Tracks: a.Statistics is { TrackCount: > 0 } st ? $"{st.TrackFileCount} / {st.TrackCount}" : null,
-                Group: instance.MissingMode == "album" ? null : ArtistKey(a.ArtistId))).ToList();
+                OffTag: !instance.AllowsTags(a.Artist?.Tags), Group: instance.MissingMode == "album" ? null : ArtistKey(a.ArtistId))).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
         client.Put("album/monitor", new { albumIds = new[] { id }, monitored = false }, ct);
 
-    private static Task<List<Album>> Wanted(HuntContext hunt, string path, CancellationToken ct) => Wanted(hunt.Client, hunt.Instance, path, ct);
+    private static async Task<List<Album>> Wanted(HuntContext hunt, string path, CancellationToken ct) =>
+        (await Wanted(hunt.Client, hunt.Instance, path, ct)).Where(a => hunt.Instance.AllowsTags(a.Artist?.Tags)).ToList(); // HUNT-29
 
     private static Task<List<Album>> Wanted(ArrClient client, Instance instance, string path, CancellationToken ct) =>
         client.GetAllPages<Album>(path + "?includeArtist=true" + (instance.MonitoredOnly ? "&monitored=true" : ""), PageSize, ct);
@@ -125,5 +126,5 @@ public sealed class LidarrStrategy : IHuntStrategy
     public sealed record Album(int Id, string? Title, int ArtistId, bool Monitored, DateTimeOffset? ReleaseDate, Artist? Artist,
         Arr.LidarrStatistics? Statistics = null);
 
-    public sealed record Artist(int Id, string? ArtistName, bool Monitored, string? ForeignArtistId = null, int QualityProfileId = 0);
+    public sealed record Artist(int Id, string? ArtistName, bool Monitored, string? ForeignArtistId = null, int QualityProfileId = 0, List<int>? Tags = null);
 }

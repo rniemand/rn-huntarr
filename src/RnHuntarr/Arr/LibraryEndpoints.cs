@@ -124,6 +124,8 @@ public sealed partial record DiscoverMovie(int TmdbId, string Title, int Year, s
     private static partial Regex TmdbImage();
 }
 public sealed record RadarrProfile(int Id, string Name);
+
+public sealed record ArrTag(int Id, string Label);
 public sealed record RadarrRootFolder(string Path);
 public sealed record Discover(List<DiscoverMovie> Movies, List<RadarrProfile> Profiles, List<string> RootFolders);
 /// <summary>LIB-69: a Radarr collection as Radarr lists it, with every movie in it whether it's in the library or not.</summary>
@@ -1089,6 +1091,11 @@ public static partial class LibraryEndpoints
         // LPROF-01: the profiles the app's page offers.
         app.MapGet("/api/instances/{id:guid}/quality-profiles", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             With(null, id, db, arr, ct, async (client, _) => Results.Ok(await client.Get<List<RadarrProfile>>("qualityprofile", ct))));
+
+        // HUNT-29: the tags the app's page offers.
+        app.MapGet("/api/instances/{id:guid}/tags", (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            With(null, id, db, arr, ct, async (client, _) =>
+                Results.Ok((await client.Get<List<ArrTag>>("tag", ct)).OrderBy(t => t.Label, StringComparer.OrdinalIgnoreCase).ToList())));
 
         // LIB-13: the same for a Lidarr album: delete all its track files (the album stays), and search for it.
         app.MapDelete("/api/instances/{id:guid}/albums/{albumId:int}/files", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,

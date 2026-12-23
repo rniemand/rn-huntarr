@@ -25,7 +25,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; failing?: number | null; skipped?: boolean; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
+    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; failing?: number | null; skipped?: boolean; off_tag?: boolean; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -54,7 +54,8 @@
     .catch((e) => (error = message(e)));
 
   // STATE-10: failing is how many of the item's downloads failed in a row, null until that is a few
-  const isFailing = (i: Item) => !!i.failing && !i.skipped;
+  const never = (i: Item) => i.skipped || i.off_tag; // STATE-11, HUNT-29
+  const isFailing = (i: Item) => !!i.failing && !never(i);
   const failing = $derived((items ?? []).filter(isFailing).length);
   const skipped = $derived((items ?? []).filter((i) => i.skipped).length); // STATE-11
   let only = $state<'failing' | 'skipped' | null>(null);
@@ -64,7 +65,7 @@
     const q = search.trim().toLowerCase();
     const list = (items ?? []).filter((i) => (!filtering || (only === 'failing' ? isFailing(i) : i.skipped)) && (!q || i.name.toLowerCase().includes(q)));
     const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase()
-      : sort === 'searches' ? (i.searches ?? 0) : sort === 'next' ? (i.skipped || i.not_released ? '9' : waits(i) ? i.next_search! : '') : (i.date ?? ''));
+      : sort === 'searches' ? (i.searches ?? 0) : sort === 'next' ? (never(i) || i.not_released ? '9' : waits(i) ? i.next_search! : '') : (i.date ?? ''));
     list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (desc ? -1 : 1));
     return list;
   });
@@ -249,13 +250,14 @@
                 {:else}{item.name}{/if}
                 {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
                 {#if item.skipped}<span class="badge muted nr" title="You asked the hunts not to search for this">Don't search</span>{/if}
+                {#if item.off_tag}<span class="badge muted nr" title={`The tag settings on the ${appTitles[app]} page leave this out of the hunts`}>Off by tag</span>{/if}
                 {#if isFailing(item)}<span class="badge warn nr" title={`The last ${item.failing} searches that found a release ended in a failed download`}>Failed {item.failing}×</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
               {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
               {#if showSearches}<td class="muted num" data-label="Searches" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>
-                <td class="muted" data-label="Next" title={item.skipped ? 'You asked the hunts not to search for this' : item.hunt_off ? `${list === 'upgrades' ? 'Upgrades' : 'Missing'} per cycle is 0, so the hunt doesn't search these` : waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{item.skipped ? 'Never' : item.not_released ? '—' : item.hunt_off ? 'Off' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
+                <td class="muted" data-label="Next" title={item.skipped ? 'You asked the hunts not to search for this' : item.off_tag ? `The tag settings on the ${appTitles[app]} page leave this out of the hunts` : item.hunt_off ? `${list === 'upgrades' ? 'Upgrades' : 'Missing'} per cycle is 0, so the hunt doesn't search these` : waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{never(item) ? 'Never' : item.not_released ? '—' : item.hunt_off ? 'Off' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
               <td class="row-action">
                 {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
                 {#if item.library}

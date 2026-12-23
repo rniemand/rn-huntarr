@@ -28,6 +28,8 @@ export interface Instance extends SearchSettings {
   cap_override: number | null;
   import_path: string | null; // IMPORT-01
   quality_profile_id: number | null; // LPROF-01
+  only_tag_id: number | null; // HUNT-29
+  skip_tag_id: number | null;
   primary: boolean; // HOME-01: shown on Home; set via POST .../primary
 }
 
@@ -147,10 +149,12 @@ export interface InstanceDraft extends SearchSettings {
   enabled: boolean;
   import_path: string | null;
   quality_profile_id: number | null;
+  only_tag_id: number | null;
+  skip_tag_id: number | null;
   primary?: boolean;
 }
 
 export function connectionAndSearch(i: InstanceDraft): Partial<InstanceDraft> {
   return { name: i.name, api_url: i.api_url, enabled: i.enabled, import_path: i.import_path?.trim() || null,
-    quality_profile_id: i.quality_profile_id, ...pickSearch(i) };
+    quality_profile_id: i.quality_profile_id, only_tag_id: i.only_tag_id, skip_tag_id: i.skip_tag_id, ...pickSearch(i) };
 }

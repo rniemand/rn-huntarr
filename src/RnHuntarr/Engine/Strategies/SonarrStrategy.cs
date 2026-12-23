@@ -56,7 +56,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         var now = hunt.Now;
         var episodes = all.Where(e => !hunt.Instance.MonitoredOnly || Monitored(e))
             .Where(e => !hunt.Instance.SkipFuture || e.AirDateUtc is { } aired && aired <= now)
-            .Where(e => !hunt.IsSkipped(Key(e)));
+            .Where(e => !hunt.IsSkipped(Key(e)) && hunt.Instance.AllowsTags(e.Series?.Tags));
         var seasons = hunt.Select(Seasons(episodes).Where(s => s.Episodes.Any(e => !hunt.IsRecent(Key(e)))), hunt.Instance.MissingCount, s => s.Key);
         foreach (var season in seasons)
         {
@@ -76,7 +76,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         var count = hunt.Instance.MissingCount;
         var monitoredOnly = hunt.Instance.MonitoredOnly;
         var series = (await hunt.Client.Get<List<Series>>("series", ct))
-            .Where(s => (!monitoredOnly || s.Monitored) && !hunt.IsRecent(SeriesKey(s)))
+            .Where(s => (!monitoredOnly || s.Monitored) && hunt.Instance.AllowsTags(s.Tags) && !hunt.IsRecent(SeriesKey(s)))
             .ToArray();
         hunt.Random.Shuffle(series);
 
@@ -116,7 +116,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await client.GetAllPages<Episode>("wanted/cutoff?includeSeries=true&includeEpisodeFile=true", AllPageSize, ct))
             .Where(e => (!instance.MonitoredOnly || Monitored(e)) && e.AirDateUtc is { } aired && aired <= now)
-            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), Library: Library(e), Quality: e.EpisodeFile?.Quality?.Quality?.Name,
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), Library: Library(e), Quality: e.EpisodeFile?.Quality?.Quality?.Name, OffTag: !instance.AllowsTags(e.Series?.Tags),
                 Group: instance.UpgradeMode == "season_packs" ? SeasonKey(e.SeriesId, e.SeasonNumber) : null)).ToList();
 
     /// <summary>MISS-01: every missing episode (monitored when monitored_only); those the missing hunt skips until aired
@@ -124,7 +124,7 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
     public async Task<List<UpgradeItem>> Missing(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await client.GetAllPages<Episode>("wanted/missing?includeSeries=true", AllPageSize, ct))
             .Where(e => !instance.MonitoredOnly || Monitored(e))
-            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), MissingList.NotReleased(instance, e.AirDateUtc, now), Library(e),
+            .Select(e => new UpgradeItem(e.Id, Name(e), e.AirDateUtc, Link(e.Series), MissingList.NotReleased(instance, e.AirDateUtc, now), Library(e), OffTag: !instance.AllowsTags(e.Series?.Tags),
                 Group: instance.MissingMode switch { "season_packs" => SeasonKey(e.SeriesId, e.SeasonNumber), "shows" => $"series:{e.SeriesId}", _ => null })).ToList();
 
     /// <summary>UPG-02.</summary>
@@ -149,11 +149,15 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
 
     /// <summary>
     /// Fetches random pages (up to <see cref="MaxPages"/>) until <paramref name="count"/> eligible episodes are found
-    /// (HUNT-28), and returns a random sample of them.
+    /// (HUNT-28), and returns a random sample of them. HUNT-29: with a tag setting it reads the whole list, as a few random
+    /// pages could miss a rare tag cycle after cycle.
     /// </summary>
     private static async Task<List<Episode>> SamplePages(HuntContext hunt, string path, int count, bool? skipFuture, CancellationToken ct)
     {
         var url = path + "?includeSeries=true";
+        if (hunt.Instance is { OnlyTagId: not null } or { SkipTagId: not null })
+            return hunt.Select((await hunt.Client.GetAllPages<Episode>(url, AllPageSize, ct)).Where(e => hunt.Instance.AllowsTags(e.Series?.Tags)),
+                count, Key, Monitored, e => e.AirDateUtc, skipFuture);
         var total = (await hunt.Client.GetPage<Episode>(url, 1, 1, ct)).TotalRecords;
         var pages = Enumerable.Range(1, (total + PageSize - 1) / PageSize).ToArray();
         hunt.Random.Shuffle(pages);
@@ -251,5 +255,5 @@ public sealed class SonarrStrategy(ILogger<SonarrStrategy> log) : IHuntStrategy
         int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc, bool Monitored,
         Series? Series, bool HasFile = false, SonarrEpisodeFile? EpisodeFile = null); // EpisodeFile: with includeEpisodeFile=true
 
-    public sealed record Series(int Id, string? Title, bool Monitored, string? TitleSlug = null, int QualityProfileId = 0);
+    public sealed record Series(int Id, string? Title, bool Monitored, string? TitleSlug = null, int QualityProfileId = 0, List<int>? Tags = null);
 }

@@ -822,6 +822,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(100)")
                         .HasColumnName("name");
 
+                    b.Property<int?>("OnlyTagId")
+                        .HasColumnType("int")
+                        .HasColumnName("only_tag_id");
+
                     b.Property<bool>("Paused")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("paused");
@@ -841,6 +845,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("SkipFuture")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("skip_future");
+
+                    b.Property<int?>("SkipTagId")
+                        .HasColumnType("int")
+                        .HasColumnName("skip_tag_id");
 
                     b.Property<int>("SleepDuration")
                         .HasColumnType("int")

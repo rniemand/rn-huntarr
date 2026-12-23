@@ -74,6 +74,8 @@
       enabled: true,
       import_path: null,
       quality_profile_id: null,
+      only_tag_id: null,
+      skip_tag_id: null,
       primary: false,
     };
     tab = 'new';

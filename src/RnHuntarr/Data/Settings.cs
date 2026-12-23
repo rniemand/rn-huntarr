@@ -246,6 +246,13 @@ public sealed class Instance : SearchSettings, IHasApiKey
     public string? ImportPath { get; set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim(); }
     /// <summary>LPROF-01: the quality profile a show, movie or artist is moved to before a search; null = each keeps its own.</summary>
     [Range(1, int.MaxValue, ErrorMessage = "Not a quality profile.")] public int? QualityProfileId { get; set; }
+    /// <summary>HUNT-29: hunt only shows, movies or artists with this tag (the *arr's id), and never those with the other; null = no limit.</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Not a tag.")] public int? OnlyTagId { get; set; }
+    [Range(1, int.MaxValue, ErrorMessage = "Not a tag.")] public int? SkipTagId { get; set; }
+
+    /// <summary>HUNT-29: whether the hunts may search something with these tags; with a limit set, not when they are unknown.</summary>
+    public bool AllowsTags(IReadOnlyCollection<int>? tags) => OnlyTagId is null && SkipTagId is null
+        || tags is not null && (OnlyTagId is not { } only || tags.Contains(only)) && (SkipTagId is not { } skip || !tags.Contains(skip));
 
     public override IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
@@ -254,6 +261,8 @@ public sealed class Instance : SearchSettings, IHasApiKey
             yield return new($"Not used by {App}; leave empty.", [nameof(ImportPath)]);
         if (QualityProfileId is not null && App is not (ArrApp.Sonarr or ArrApp.Radarr or ArrApp.Lidarr))
             yield return new($"Not used by {App}; leave empty.", [nameof(QualityProfileId)]);
+        if (SkipTagId is not null && SkipTagId == OnlyTagId)
+            yield return new("Pick another tag than the one to search, or nothing would be searched.", [nameof(SkipTagId)]);
         if (ApiUrl.Length > 0 && !IsHttpUrl(ApiUrl))
             yield return new("Must be an http:// or https:// URL.", [nameof(ApiUrl)]);
     }

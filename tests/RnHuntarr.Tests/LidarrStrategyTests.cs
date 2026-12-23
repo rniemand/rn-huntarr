@@ -88,6 +88,19 @@ public sealed class LidarrStrategyTests : IDisposable
         Assert.Equal([1, 2], ArtistSearches.Order());
     }
 
+    [Theory] // HUNT-29
+    [InlineData("artist")]
+    [InlineData("album")]
+    public async Task Hunts_keep_to_the_tag_settings(string mode)
+    {
+        EditAlbums(OfArtist(1), a => a["artist"]!["tags"] = new JsonArray(5));
+        EditAlbums(OfArtist(2), a => a["artist"]!["tags"] = new JsonArray(6));
+        (_h.Instance.MissingMode, _h.Instance.OnlyTagId) = (mode, 5);
+        await Missing();
+        if (mode == "artist") Assert.Equal([1], ArtistSearches);
+        else Assert.Equal([1, 2, 3], AlbumSearch);
+    }
+
     [Theory] // STATE-11: an ArtistSearch would take the skipped album along, also one that isn't missing
     [InlineData(2, new[] { 1, 3 })]
     [InlineData(99, new[] { 1, 2, 3 })]

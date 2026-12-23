@@ -68,6 +68,17 @@ public sealed class SonarrShowsTests : IDisposable
         Assert.Equal(total + 2, db.SearchedEntities.Count());
     }
 
+    [Fact] // HUNT-29
+    public async Task Only_shows_the_tag_settings_allow_are_looked_at()
+    {
+        _series[0]!["tags"] = new JsonArray(5);
+        _series[1]!["tags"] = new JsonArray();
+        _h.Instance.SkipTagId = 5;
+        await Missing();
+        Assert.Equal([2], SearchedSeries.Keys);
+        Assert.Equal(1, EpisodeCalls);
+    }
+
     [Fact] // STATE-11
     public async Task A_skipped_episode_is_left_out_of_its_shows_search()
     {

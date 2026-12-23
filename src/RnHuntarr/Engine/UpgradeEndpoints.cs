@@ -56,7 +56,7 @@ public static class UpgradeEndpoints
                     var rows = await db.SearchedEntities.AsNoTracking().Where(s => s.InstanceId == i.Id).ToListAsync(ct);
                     counts = rows.Where(s => s.EntityType == type).ToDictionary(s => s.EntityKey, s => s.SearchCount);
                     failing = rows.Where(s => s.EntityType == type && s.FailedCount >= SearchWait.Failing).ToDictionary(s => s.EntityKey, s => s.FailedCount);
-                    next = SearchWait.Next(rows, items.Where(u => !u.Skipped), type, (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours);
+                    next = SearchWait.Next(rows, items.Where(u => !u.Skipped && !u.OffTag), type, (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).ResearchAfterHours);
                 }
                 return Results.Ok(items
                     .Select(u => u with { Link = u.Link is null ? null : i.ApiUrl + u.Link, Searches = counts?.GetValueOrDefault(u.Id.ToString()),

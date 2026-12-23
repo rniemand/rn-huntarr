@@ -257,6 +257,36 @@ public sealed class SonarrStrategyTests : IDisposable
         Assert.Equal(9, db.SearchedEntities.Count()); // two season keys + seven episodes
     }
 
+    [Theory] // HUNT-29: Family Guy has tag 5, The Big Bang Theory has 6; without a tag list nothing is searched
+    [InlineData(5, null, "episodes", true, false)]
+    [InlineData(null, 5, "episodes", false, true)]
+    [InlineData(6, null, "season_packs", false, true)]
+    [InlineData(null, 6, "season_packs", true, false)]
+    [InlineData(5, 7, "episodes", true, false)]
+    [InlineData(9, null, "episodes", false, false)]
+    public async Task Hunts_keep_to_the_tag_settings(int? only, int? skip, string mode, bool missing, bool upgrade)
+    {
+        foreach (var e in _lists["wanted/missing"]) e["series"]!["tags"] = new JsonArray(5);
+        foreach (var e in _lists["wanted/cutoff"]) e["series"]!["tags"] = new JsonArray(6);
+        (_h.Instance.OnlyTagId, _h.Instance.SkipTagId, _h.Instance.MissingMode, _h.Instance.UpgradeMode) = (only, skip, mode, mode);
+        await Missing();
+        Assert.Equal(missing, _h.Commands.Count > 0);
+        var before = _h.Commands.Count;
+        await Upgrade();
+        Assert.Equal(upgrade, _h.Commands.Count > before);
+    }
+
+    [Fact] // HUNT-29
+    public async Task A_rare_tag_is_found_wherever_it_is_in_the_list()
+    {
+        Generate(1500, _ => true);
+        foreach (var e in _lists["wanted/missing"]) e["series"]!["tags"] = new JsonArray();
+        _lists["wanted/missing"][1200]["series"]!["tags"] = new JsonArray(5);
+        _h.Instance.OnlyTagId = 5;
+        await Missing();
+        Assert.Equal([[1201]], Searches);
+    }
+
     private static int IdOf(JsonObject e) => e["id"]!.GetValue<int>();
 
     [Fact] // STATE-11

@@ -133,6 +133,32 @@ public sealed class MissingTests : IAsyncLifetime
         Assert.Equal(new() { [1] = at.AddHours(48), [2] = at.AddHours(48) }, next);
     }
 
+    [Fact] // HUNT-29
+    public async Task Items_the_tag_settings_leave_out_are_flagged()
+    {
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "tag" ? Task.FromResult(Json("""[{"id": 6, "label": "west"}, {"id": 5, "label": "kids"}]"""))
+            : path.StartsWith("wanted/missing") ? Task.FromResult(Json(SonarrMissing.Replace("\"monitored\": true, \"titleSlug\"", "\"monitored\": true, \"tags\": [5], \"titleSlug\"")))
+            : old(path, ct);
+        var id = await Create("sonarr", "http://sonarr:8989");
+        var tags = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/tags"))!.AsArray();
+        Assert.Equal([(5, "kids"), (6, "west")], tags.Select(t => (t!["id"]!.GetValue<int>(), t["label"]!.GetValue<string>())));
+
+        async Task<HttpStatusCode> Save(object settings)
+        {
+            using var res = await _http.PutAsync($"/api/instances/{id}", System.Net.Http.Json.JsonContent.Create(settings));
+            return res.StatusCode;
+        }
+        async Task<List<bool>> OffTag() => (await List(id)).Select(i => i!["off_tag"]!.GetValue<bool>()).ToList();
+
+        Assert.Equal([false, false], await OffTag());
+        Assert.Equal(HttpStatusCode.OK, await Save(new { skip_tag_id = 5 }));
+        Assert.Equal([true, true], await OffTag());
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(new { only_tag_id = 5 })); // the same tag twice
+        Assert.Equal(HttpStatusCode.OK, await Save(new { only_tag_id = 5, skip_tag_id = (int?)null }));
+        Assert.Equal([false, false], await OffTag());
+    }
+
     [Fact] // STATE-11
     public async Task An_item_can_be_skipped_and_searched_again()
     {

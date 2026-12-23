@@ -33,6 +33,8 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 | Skip future releases | on | Skip what isn't released yet or has no release date. |
 | Missing / Upgrade mode | per app | See below. |
 | Quality profile for searches | each item's own | Move an item to this profile before searching for it. It stays on it. |
+| Only search tagged | everything | Hunt only shows, movies or artists with this tag in the app. |
+| Don't search tagged | no limit | Leave those with this tag alone, e.g. to never upgrade the kids' shows. |
 | Import folder | empty | See [importing](#importing-a-folder). |
 
 **Modes**

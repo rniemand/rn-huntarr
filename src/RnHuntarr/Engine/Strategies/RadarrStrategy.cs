@@ -20,13 +20,13 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
         var movies = await Wanted(hunt.Client, hunt.Instance, "wanted/missing", ct)
             ?? (await hunt.Client.Get<List<Movie>>("movie", ct)).Where(m => !m.HasFile).ToList();
         var releaseType = hunt.Instance.ReleaseType;
-        var picked = hunt.Select(movies, hunt.Instance.MissingCount, Key, m => m.Monitored, m => ReleaseDate(m, releaseType));
+        var picked = hunt.Select(movies.Where(m => hunt.Instance.AllowsTags(m.Tags)), hunt.Instance.MissingCount, Key, m => m.Monitored, m => ReleaseDate(m, releaseType));
         await Search(hunt, HuntOperation.Missing, picked, ct);
     }
 
     public async Task HuntUpgrade(HuntContext hunt, CancellationToken ct)
     {
-        var picked = hunt.Select(await CutoffUnmet(hunt.Client, hunt.Instance, ct), hunt.Instance.UpgradeCount, Key, m => m.Monitored);
+        var picked = hunt.Select((await CutoffUnmet(hunt.Client, hunt.Instance, ct)).Where(m => hunt.Instance.AllowsTags(m.Tags)), hunt.Instance.UpgradeCount, Key, m => m.Monitored);
         await Search(hunt, HuntOperation.Upgrade, picked, ct);
     }
 
@@ -37,7 +37,7 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
     public async Task<List<UpgradeItem>> Upgrades(ArrClient client, Instance instance, DateTimeOffset now, CancellationToken ct) =>
         (await CutoffUnmet(client, instance, ct)).Where(m => !instance.MonitoredOnly || m.Monitored)
             .Select(m => new UpgradeItem(m.Id, Name(m), ReleaseDate(m, instance.ReleaseType), Link(m), Library: $"/{m.Id}",
-                Quality: m.MovieFile?.Quality?.Quality?.Name)).ToList();
+                Quality: m.MovieFile?.Quality?.Quality?.Name, OffTag: !instance.AllowsTags(m.Tags))).ToList();
 
     /// <summary>MISS-01: every missing movie (monitored when monitored_only), as Radarr counts them; those
     /// <see cref="HuntMissing"/> skips until released (skip_future) are flagged rather than left out.</summary>
@@ -45,7 +45,8 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
         ((await Wanted(client, instance, "wanted/missing", ct)) ?? (await client.Get<List<Movie>>("movie", ct)).Where(m => !m.HasFile).ToList())
             .Where(m => !instance.MonitoredOnly || m.Monitored)
             .Select(m => (Movie: m, Date: ReleaseDate(m, instance.ReleaseType)))
-            .Select(m => new UpgradeItem(m.Movie.Id, Name(m.Movie), m.Date, Link(m.Movie), MissingList.NotReleased(instance, m.Date, now), $"/{m.Movie.Id}")).ToList();
+            .Select(m => new UpgradeItem(m.Movie.Id, Name(m.Movie), m.Date, Link(m.Movie), MissingList.NotReleased(instance, m.Date, now), $"/{m.Movie.Id}",
+                OffTag: !instance.AllowsTags(m.Movie.Tags))).ToList();
 
     /// <summary>UPG-02.</summary>
     public Task Ignore(ArrClient client, int id, CancellationToken ct) =>
@@ -142,7 +143,7 @@ public sealed class RadarrStrategy(ILogger<RadarrStrategy> log) : IHuntStrategy
     public sealed record Movie(
         int Id, string? Title, int Year, bool Monitored, bool HasFile, int QualityProfileId,
         DateTimeOffset? InCinemas, DateTimeOffset? PhysicalRelease, DateTimeOffset? DigitalRelease, MovieFile? MovieFile,
-        string? TitleSlug = null);
+        string? TitleSlug = null, List<int>? Tags = null);
 
     public sealed record MovieFile(FileQuality? Quality);
 

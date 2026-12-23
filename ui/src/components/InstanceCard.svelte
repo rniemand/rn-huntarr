@@ -70,6 +70,21 @@
   }
   loadProfiles();
 
+  // HUNT-29: the app's tags, loaded as the profiles are
+  let tags = $state<{ id: number; label: string }[] | null>(null);
+  let tagsError = $state('');
+  function loadTags() {
+    if (!base.id || !base.api_url || !base.has_api_key) return;
+    get<{ id: number; label: string }[]>(`/api/instances/${base.id}/tags`)
+      .then((list) => { tags = list; tagsError = ''; })
+      .catch((e) => (tagsError = message(e)));
+  }
+  loadTags();
+  const tagFields = untrack(() => [
+    ['only_tag_id', 'Only search tagged', 'Everything', `Hunts search only for ${profileOf[app][0]}s with this tag in ${appTitles[app]}. Searches you start yourself are not limited.`],
+    ['skip_tag_id', "Don't search tagged", 'No limit', `Hunts leave ${profileOf[app][0]}s with this tag in ${appTitles[app]} alone, for missing items and upgrades. Searches you start yourself are not limited.`],
+  ] as const);
+
   const isNew = $derived(base.id === null);
   const local = $derived(checkFields(fields, draft));
   const dirty = $derived(isNew || apiKey !== '' || !same(normalise(connectionAndSearch(draft)), connectionAndSearch(base)));
@@ -104,6 +119,7 @@
       setDirty(cardId, false);
       onsaved(saved);
       loadProfiles();
+      loadTags();
     });
   }
 
@@ -282,6 +298,24 @@
         {:else if profilesError}<p class="error small">Could not read {appTitles[app]}'s profiles: {profilesError}</p>
         {:else if !profiles}<p class="muted small">{isNew || !base.has_api_key ? 'Save the connection first to load the profiles.' : 'Loading…'}</p>{/if}
       </div>
+      {#each tagFields as [key, label, none, help] (key)}
+        <div class="field">
+          <label for={`${cardId}-${key}`}>
+            <span>{label} <Help text={help} /></span>
+            <select id={`${cardId}-${key}`} bind:value={() => draft[key] ?? '', (v) => (draft[key] = v || null)} disabled={!tags && draft[key] === null}>
+              <option value="">{none}</option>
+              {#each tags ?? [] as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+              {#if draft[key] !== null && !tags?.some((t) => t.id === draft[key])}
+                <option value={draft[key]}>Tag {draft[key]}{tags ? ` (no longer in ${appTitles[app]})` : ''}</option>
+              {/if}
+            </select>
+          </label>
+          {#if errors[key]}<p class="error small">{errors[key][0]}</p>
+          {:else if tagsError}<p class="error small">Could not read {appTitles[app]}'s tags: {tagsError}</p>
+          {:else if !tags}<p class="muted small">{isNew || !base.has_api_key ? 'Save the connection first to load the tags.' : 'Loading…'}</p>
+          {:else if !tags.length}<p class="muted small">{appTitles[app]} has no tags yet.</p>{/if}
+        </div>
+      {/each}
     </div>
     <SearchFields {fields} bind:value={draft} errors={{ ...local, ...errors }} idPrefix={cardId} />
   </fieldset>

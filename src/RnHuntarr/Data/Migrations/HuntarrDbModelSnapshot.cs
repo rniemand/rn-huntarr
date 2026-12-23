@@ -792,6 +792,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
 
+                    b.Property<int?>("OnlyTagId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("only_tag_id");
+
                     b.Property<bool>("Paused")
                         .HasColumnType("INTEGER")
                         .HasColumnName("paused");
@@ -811,6 +815,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("SkipFuture")
                         .HasColumnType("INTEGER")
                         .HasColumnName("skip_future");
+
+                    b.Property<int?>("SkipTagId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("skip_tag_id");
 
                     b.Property<int>("SleepDuration")
                         .HasColumnType("INTEGER")

@@ -52,6 +52,21 @@ public sealed class RadarrStrategyTests : IDisposable
 
     // --- missing (HUNT-RA-1) ---------------------------------------------------------------------------------------
 
+    [Theory] // HUNT-29: Pulp Fiction (2) has tag 5, The Matrix (1, an upgrade) 5 and 6; Inception (3) reports no tags at all
+    [InlineData(5, null, new[] { 1, 2 })]
+    [InlineData(5, 6, new[] { 2 })]
+    [InlineData(null, 6, new[] { 2 })]
+    [InlineData(null, null, new[] { 1, 2, 3 })]
+    public async Task Hunts_keep_to_the_tag_settings(int? only, int? skip, int[] searched)
+    {
+        EditMovie("wanted/missing", 2, m => m["tags"] = new JsonArray(5));
+        EditMovie("wanted/cutoff", 1, m => m["tags"] = new JsonArray(5, 6));
+        (_h.Instance.OnlyTagId, _h.Instance.SkipTagId) = (only, skip);
+        await Missing();
+        await Upgrade();
+        Assert.Equal(searched, SearchedIds);
+    }
+
     [Fact] // STATE-11
     public async Task Skipped_movies_are_not_searched()
     {

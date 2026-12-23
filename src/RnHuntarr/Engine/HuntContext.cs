@@ -46,9 +46,10 @@ public interface IHuntStrategy
 /// <paramref name="Group"/>: the season, show or artist key the list's hunt searches it with, when it does.
 /// <paramref name="HuntOff"/>: the list's hunt searches 0 items a cycle, so none of them is ever next.
 /// <paramref name="Skipped"/> (STATE-11): the hunts leave it alone.
+/// <paramref name="OffTag"/> (HUNT-29): the instance's tag settings leave it out.
 /// <paramref name="Failing"/> (STATE-10): how many of its downloads failed in a row, once that is enough to list it as failing.</summary>
 public sealed record UpgradeItem(int Id, string Name, DateTimeOffset? Date, string? Link, bool NotReleased = false, string? Library = null,
-    string? Quality = null, int? Searches = null, string? Tracks = null, DateTime? NextSearch = null, bool HuntOff = false, int? Failing = null, bool Skipped = false, [property: JsonIgnore] string? Group = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
+    string? Quality = null, int? Searches = null, string? Tracks = null, DateTime? NextSearch = null, bool HuntOff = false, int? Failing = null, bool Skipped = false, bool OffTag = false, [property: JsonIgnore] string? Group = null); // Tracks (LIB-39): Lidarr's "downloaded / total" for an album
 
 public static class MissingList
 {
