@@ -289,9 +289,9 @@ public sealed class VideoEncodingTests : IAsyncLifetime
 
         await Post($"/api/instances/{id}/series/7/seasons/2/encode"); // "slow": holds one lane until cancelled
         await Post($"/api/instances/{id}/series/7/seasons/1/encode");
-        var q = await Until(q => q["queued"]!.GetValue<int>() == 0 && q["recent"]!.AsArray().Count == 2);
+        // running too: it's read before recent, so a file finishing in between is in both
+        await Until(q => q["queued"]!.GetValue<int>() == 0 && q["running"]!.GetValue<int>() == 1 && q["recent"]!.AsArray().Count == 2);
 
-        Assert.Equal(1, q["running"]!.GetValue<int>());
         Assert.True(File.Exists(Tv("Season 1/Show - S01E01.mkv")));
         Assert.True(File.Exists(Tv("Season 1/Show - S01E02.mkv")));
         await Post("/api/encoding/cancel");
