@@ -57,18 +57,32 @@ public partial class HandBrake(IConfiguration config)
     public virtual async Task<IReadOnlySet<string>> HardwareEncoders(CancellationToken ct)
     {
         if (_hardware is not null) return _hardware;
-        try
-        {
-            var (_, output, error) = await Ffmpeg.Run(Exe, ["--help"], ct);
-            return _hardware = HardwareIn(output + "\n" + error);
-        }
-        catch (Win32Exception)
-        {
-            return new HashSet<string>();
-        }
+        return await Help(ct) is { } help ? _hardware = HardwareIn(help) : new HashSet<string>();
     }
 
     private IReadOnlySet<string>? _hardware;
+    private string? _help;
+
+    /// <summary>HandBrake's <c>--help</c>, read once; null when it isn't installed.</summary>
+    private async Task<string?> Help(CancellationToken ct)
+    {
+        if (_help is not null) return _help;
+        try
+        {
+            var (_, output, error) = await Ffmpeg.Run(Exe, ["--help"], ct);
+            return _help = output + "\n" + error;
+        }
+        catch (Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>VENC-19: whether <paramref name="preset"/> encodes on an NVIDIA GPU and this HandBrake (1.7 or newer) can decode there too.</summary>
+    public virtual async Task<bool> DecodesOnGpu(string preset, CancellationToken ct) =>
+        new HandBrakePreset("", preset, "").Hardware == "nvenc" && await Help(ct) is { } help && NvdecIn(help);
+
+    public static bool NvdecIn(string help) => help.Contains("--enable-hw-decoding", StringComparison.Ordinal) && help.Contains("'nvdec'", StringComparison.Ordinal);
 
     public static IReadOnlySet<string> HardwareIn(string help) =>
         EncoderName().Matches(help).Select(m => m.Groups[1].Value.ToLowerInvariant()).ToHashSet();
@@ -198,10 +212,15 @@ public partial class HandBrake(IConfiguration config)
         var opts = (options ?? "").Split(',');
         if (opts.Contains(AllAudio)) args.Add("--all-audio");
         if (opts.Contains(AllSubtitles)) args.AddRange(["--all-subtitles", "--subtitle-burned=none"]);
+        if (opts.Contains(GpuDecode)) args.AddRange(["--enable-hw-decoding", "nvdec"]);
         return args;
     }
 
-    public const string AllAudio = "all-audio", AllSubtitles = "all-subtitles";
+    public const string AllAudio = "all-audio", AllSubtitles = "all-subtitles", GpuDecode = "gpu-decode";
+
+    /// <summary>VENC-19: a job's options with or without decoding on the GPU.</summary>
+    public static string? WithGpuDecode(string? options, bool on) =>
+        string.Join(',', (options ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(o => o != GpuDecode).Concat(on ? [GpuDecode] : [])) is { Length: > 0 } o ? o : null;
 
     public static string? Options(Data.GeneralSettings s) =>
         string.Join(',', new[] { s.VideoAllAudio ? AllAudio : null, s.VideoAllSubtitles ? AllSubtitles : null }.OfType<string>()) is { Length: > 0 } o ? o : null;

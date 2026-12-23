@@ -724,11 +724,26 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         {
             job.SizeBefore = new FileInfo(source).Length;
             progress(0);
-            await handBrake.Encode(HandBrake.Args(source, temp, job.Quality, job.Format, job.Options), p => progress(p), ct);
-            var size = File.Exists(temp) ? new FileInfo(temp).Length : 0;
-            if (size == 0) throw new EncodeException("HandBrake wrote no video.");
             // VENC-11: no point keeping a copy bigger than the original. VENC-18: but a version is for a device that can't play the original.
-            if (settings.VideoKeepSmaller && size >= need && copyBase == paths.VideoBase(job.App, source))
+            var limit = settings.VideoKeepSmaller && copyBase == paths.VideoBase(job.App, source) ? need : long.MaxValue;
+            job.Options = HandBrake.WithGpuDecode(job.Options, await handBrake.DecodesOnGpu(job.Quality, ct)); // VENC-19
+            double? tooBigAt;
+            try { tooBigAt = await EncodeVideo(job, temp, limit, progress, ct); }
+            catch (EncodeException e) when (job.Options?.Contains(HandBrake.GpuDecode) == true)
+            {
+                log.LogWarning("Encoding {Path} failed with GPU decoding, so it is tried again without: {Message}", source, e.Message);
+                job.Options = HandBrake.WithGpuDecode(job.Options, false);
+                progress(0);
+                tooBigAt = await EncodeVideo(job, temp, limit, progress, ct);
+            }
+            if (tooBigAt is { } at) // VENC-20
+            {
+                (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Skipped, null, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"Stopped at {Math.Floor(at * 100)}%: the encoded file was already no smaller than the original ({need / 1048576} MB), so it was discarded."));
+                return;
+            }
+            var size = new FileInfo(temp).Length;
+            if (size >= limit)
             {
                 (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Skipped, size,
                     $"The encoded file was no smaller than the original ({size / 1048576} MB vs {need / 1048576} MB), so it was discarded.");
@@ -747,6 +762,33 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    /// <summary>
+    /// Runs HandBrake for <paramref name="job"/>. VENC-20: stops it once the file has grown to <paramref name="limit"/> bytes, as it can
+    /// only get bigger, and returns how far it was; null when it ran to the end.
+    /// </summary>
+    private async Task<double?> EncodeVideo(EncodeJob job, string temp, long limit, Action<double?> progress, CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        double? tooBigAt = null;
+        try
+        {
+            await handBrake.Encode(HandBrake.Args(job.SourcePath, temp, job.Quality, job.Format, job.Options), p =>
+            {
+                if (stop.IsCancellationRequested) return;
+                progress(p);
+                if (limit == long.MaxValue || new FileInfo(temp) is not { Exists: true } file || file.Length < limit) return;
+                tooBigAt = p;
+                stop.Cancel();
+            }, stop.Token);
+        }
+        catch (OperationCanceledException) when (tooBigAt is not null && !ct.IsCancellationRequested)
+        {
+            return tooBigAt;
+        }
+        if (!File.Exists(temp) || new FileInfo(temp).Length == 0) throw new EncodeException("HandBrake wrote no video.");
+        return null; // it may have finished just as it was told to stop: the caller looks at the size
     }
 
     /// <summary>The free space on the disk holding <paramref name="dir"/>; null when it can't be read.</summary>

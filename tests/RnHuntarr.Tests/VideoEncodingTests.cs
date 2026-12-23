@@ -23,9 +23,21 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         public override Task<IReadOnlyList<HandBrakePreset>> Presets(CancellationToken ct) => Task.FromResult<IReadOnlyList<HandBrakePreset>>(
             [new("General", "Fast 1080p30", "H.264, AAC, MP4."), new("Matroska", "H.265 MKV 1080p30", "H.265, MKV."),
              new("Hardware", "H.265 NVENC 1080p", "NVENC, MP4.")]);
-        public override Task<IReadOnlySet<string>> HardwareEncoders(CancellationToken ct) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()); // no GPU
+        public override Task<IReadOnlySet<string>> HardwareEncoders(CancellationToken ct) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(Gpu ? ["nvenc"] : []));
+        public bool Gpu { get; set; } // none unless a test says so
+        public override Task<bool> DecodesOnGpu(string preset, CancellationToken ct) => Task.FromResult(Gpu && preset.Contains("NVENC"));
+        public List<IReadOnlyList<string>> Runs { get; } = [];
         public override async Task Encode(IReadOnlyList<string> args, Action<double>? progress, CancellationToken ct)
         {
+            lock (Runs) Runs.Add(args);
+            if (args.Contains("nvdec") && File.ReadAllText(args[1]).StartsWith("gpu-fails")) throw new EncodeException("HandBrake failed: decoder");
+            if (File.ReadAllText(args[1]) == "grows") // writes more than its original, and would go on
+            {
+                progress?.Invoke(0.1);
+                File.WriteAllText(args[3], "bigger than its original");
+                progress?.Invoke(0.42);
+                await Task.Delay(Timeout.Infinite, ct);
+            }
             progress?.Invoke(0.5);
             if (File.ReadAllText(args[1]) == "slow") await Task.Delay(Timeout.Infinite, ct);
             File.WriteAllText(args[3], $"video:{args[5]}");
@@ -49,6 +61,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
 
     private readonly string _media = Directory.CreateTempSubdirectory("rnh-media-").FullName;
     private readonly string _video = Directory.CreateTempSubdirectory("rnh-video-").FullName;
+    private readonly FakeHandBrake _handBrake = new();
     private readonly TestApp _app;
     private readonly HttpClient _http;
 
@@ -58,7 +71,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(_video, "tv", "Old", ".x.rnh-encoding.mp4"), "cut off"); // left by a stopped encode
         _app = new(s =>
         {
-            s.Replace(ServiceDescriptor.Singleton<HandBrake>(new FakeHandBrake()));
+            s.Replace(ServiceDescriptor.Singleton<HandBrake>(_handBrake));
             s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(new FakeFfmpeg()));
         }, settings: new() { ["VIDEO_DIR"] = _video });
         _http = _app.Api();
@@ -394,6 +407,48 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.Contains("no smaller", job["message"]!.GetValue<string>());
         Assert.False(File.Exists(Tv("Season 3/Show - S03E01.mkv")));
         Assert.Equal(0, (await Post($"/api/instances/{id}/series/7/seasons/3/encode"))["queued"]!.GetValue<int>()); // same preset: same result
+    }
+
+    [Fact] // VENC-20
+    public async Task An_encode_is_stopped_once_it_outgrows_its_original()
+    {
+        File.WriteAllText(Path.Combine(_media, "tv/Mr. Show/Season 3/Show - S03E01.mkv"), "grows");
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
+
+        await Post($"/api/instances/{id}/series/7/seasons/3/encode");
+        var job = (await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0))["recent"]![0]!;
+
+        Assert.Equal("skipped", job["status"]!.GetValue<string>());
+        Assert.StartsWith("Stopped at 42%", job["message"]!.GetValue<string>());
+        Assert.DoesNotContain(Directory.GetFiles(_video, "*", SearchOption.AllDirectories), f => f.Contains("S03E01"));
+        Assert.Equal(0, (await Post($"/api/instances/{id}/series/7/seasons/3/encode"))["queued"]!.GetValue<int>());
+    }
+
+    [Theory] // VENC-19
+    [InlineData("H.265 NVENC 1080p", false, new[] { true })]
+    [InlineData("H.265 NVENC 1080p", true, new[] { true, false })] // tried again without
+    [InlineData("Fast 1080p30", false, new[] { false })]
+    public async Task An_NVENC_preset_decodes_on_the_GPU_too(string preset, bool fails, bool[] decodedOnGpu)
+    {
+        _handBrake.Gpu = true;
+        if (fails) File.WriteAllText(Path.Combine(_media, "tv/Mr. Show/Season 1/Show - S01E01.mkv"), "gpu-fails" + Original);
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = preset });
+
+        await Post($"/api/instances/{id}/videofiles/11/encode");
+        var job = (await Until(q => q["queued"]!.GetValue<int>() + q["running"]!.GetValue<int>() == 0))["recent"]![0]!;
+
+        Assert.Equal("done", job["status"]!.GetValue<string>());
+        Assert.Equal(decodedOnGpu, _handBrake.Runs.Select(a => a.Contains("--enable-hw-decoding")));
+        Assert.Equal(decodedOnGpu[^1], job["command"]!.GetValue<string>().Contains("--enable-hw-decoding nvdec")); // what really ran
+    }
+
+    [Fact] // VENC-19
+    public void Finds_GPU_decoding_in_HandBrakes_help()
+    {
+        Assert.True(HandBrake.NvdecIn("       --enable-hw-decoding <string>\n                               Use 'nvdec' to enable NVDec\n"));
+        Assert.False(HandBrake.NvdecIn("       --enable-qsv-decoding\n")); // before 1.7
+        Assert.Equal("all-audio,gpu-decode", HandBrake.WithGpuDecode("all-audio,gpu-decode", true));
+        Assert.Null(HandBrake.WithGpuDecode("gpu-decode", false));
     }
 
     [Fact]

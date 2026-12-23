@@ -64,7 +64,7 @@ Sonarr and Radarr don't see the copies.
 | Encode new imports automatically | off | Queue files as Sonarr or Radarr imports them. Your existing library isn't queued. |
 | Keep every audio track | on | Not only the first. |
 | Keep subtitles | on | Never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
-| Keep only if smaller | on | Discard a copy that is no smaller than its original. |
+| Keep only if smaller | on | Discard a copy that is no smaller than its original. Encoding stops as soon as the copy gets that big. |
 | Parallel video encoders | `1` | Files encoded at the same time, 1 to 4. |
 
 ### Using it
@@ -79,7 +79,8 @@ Sonarr and Radarr don't see the copies.
 
 HandBrake runs at low priority, and a file isn't started without at least its own size free in the output folder.
 
-With a [graphics card](installation.md#graphics-card), HandBrake's NVENC or QSV presets appear in the list by themselves.
+With a [graphics card](installation.md#graphics-card), HandBrake's NVENC or QSV presets appear in the list by themselves. They are
+much faster than the others. An NVENC preset also reads the original on the graphics card, which helps most with 4K.
 
 ## The Encoder page
 

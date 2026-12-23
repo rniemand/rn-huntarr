@@ -214,6 +214,8 @@ public class Ffmpeg(IConfiguration config)
         catch (OperationCanceledException)
         {
             try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* already gone */ }
+            // Until it is gone it may hold its output file, which the caller deletes next.
+            try { await p.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); } catch (TimeoutException) { }
             throw;
         }
         return (p.ExitCode, await output, await error);
