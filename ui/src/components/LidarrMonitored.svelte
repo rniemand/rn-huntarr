@@ -20,8 +20,9 @@
   // ties keep artist, then album order
   const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => (albums = a.filter((x) => recent || x.monitored)
     .sort((x, y) => byTitle(name(x), name(y)) || byTitle(x.title, y.title))));
+  const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
   $effect(() => {
-    data.load(refresh > 0).catch((e) => (error = message(e)));
+    data.load(refresh > opened).catch((e) => (error = message(e)));
   });
 
   // LIB-62: the names of the artists' quality profiles. Without them the column shows a dash; the table works on.

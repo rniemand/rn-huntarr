@@ -335,6 +335,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var done = jobs.Where(j => j.Status == EncodeStatus.Done && j.OutputPath is not null).GroupBy(j => j.OutputPath!)
             .ToDictionary(g => g.Key, g => g.MaxBy(j => j.Id)!);
         var todo = new List<Candidate>();
+        var disk = new Folders();
         foreach (var f in list)
         {
             var path = f.Path!;
@@ -344,11 +345,30 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             if (earlier is null ? EncodeFormats.Matches(path, name, s.EncodingFormat, s.EncodingQuality)
                 : earlier.Format == s.EncodingFormat && (lossless || earlier.Quality == s.EncodingQuality)) continue;
             var lossy = EncodeFormats.IsLossyFile(path, name);
-            if ((newOnly && (lossy || earlier is not null)) || HasCopy(path, format)) continue;
-            var backup = Original(path, lossy, earlier);
+            if ((newOnly && (lossy || earlier is not null)) || HasCopy(path, format, disk.Exists)) continue;
+            var backup = Original(path, lossy, earlier, disk.Exists);
             if (!lossy || !lossless || backup is not null) todo.Add(new(f, lossy, backup));
         }
         return todo;
+    }
+
+    /// <summary>ENC-18: which files exist, from one listing per folder instead of a look at the disk per file (slow on a network drive).</summary>
+    private sealed class Folders
+    {
+        private readonly Dictionary<string, HashSet<string>> _files = [];
+
+        public bool Exists(string path)
+        {
+            if (Path.GetDirectoryName(path) is not { Length: > 0 } dir) return false;
+            if (!_files.TryGetValue(dir, out var names))
+            {
+                names = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                try { names.UnionWith(Directory.EnumerateFiles(dir).Select(f => Path.GetFileName(f)!)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // no such folder, or no access: no files, as File.Exists says
+                _files[dir] = names;
+            }
+            return names.Contains(Path.GetFileName(path));
+        }
     }
 
     private const string LossySource = "Lossy source";
@@ -360,7 +380,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// from, or a lossless file of the same name; null when there is none. An earlier encode since replaced in the library (its size
     /// changed) only counts when its backup is lossless or bigger, so a better download isn't swapped for an old original.
     /// </summary>
-    private string? Original(string source, bool lossy, EncodeJob? earlier)
+    private string? Original(string source, bool lossy, EncodeJob? earlier, Func<string, bool>? exists = null)
     {
         static bool Lossless(string path) => Path.GetExtension(path) is var ext && EncodeFormats.LosslessExtensions.Contains(ext)
             && !ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase); // may be AAC
@@ -368,12 +388,12 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             || (new FileInfo(source) is { Exists: true } now && (now.Length == earlier.SizeAfter || new FileInfo(b).Length > now.Length))))
             return b;
         return !lossy ? null : EncodeFormats.LosslessExtensions.Select(e => Path.ChangeExtension(paths.BackupFor(source), e))
-            .FirstOrDefault(p => Lossless(p) && File.Exists(p));
+            .FirstOrDefault(p => Lossless(p) && (exists ?? File.Exists)(p));
     }
 
     /// <summary>ENC-18: a file in the target format sits beside this one already (same name, the format's extension).</summary>
-    private static bool HasCopy(string source, EncodeFormat format) =>
-        Path.ChangeExtension(source, format.Extension) is var output && output != source && File.Exists(output);
+    private static bool HasCopy(string source, EncodeFormat format, Func<string, bool>? exists = null) =>
+        Path.ChangeExtension(source, format.Extension) is var output && output != source && (exists ?? File.Exists)(output);
 
     /// <summary>
     /// VENC-02: queues Sonarr episode files or Radarr movie files to encode with <paramref name="preset"/>, skipping files already

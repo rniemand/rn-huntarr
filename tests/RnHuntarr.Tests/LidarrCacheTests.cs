@@ -95,6 +95,93 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         Assert.Equal(("Portishead", 4), (album["artist_name"]!.GetValue<string>(), album["artist_quality_profile_id"]!.GetValue<int>()));
     }
 
+    [Fact] // CACHE-13
+    public async Task After_a_change_only_that_artist_is_read_again_for_the_whole_lists()
+    {
+        var id = await Create();
+        await State($"/api/instances/{id}/albums");
+        var inner = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "album?artistId=2" => Task.FromResult(Json("""[{"id": 20, "title": "Dummy", "monitored": false, "artistId": 2}, {"id": 21, "title": "Third", "artistId": 2}]""")),
+            "artist/2" => Task.FromResult(Json("""{"id": 2, "artistName": "Portishead (UK)", "monitored": true}""")),
+            _ => inner(path, ct),
+        };
+        var cache = _app.Services.GetRequiredService<ArrCache>();
+        Task Portishead() => cache.Invalidate(Guid.Parse(id), [2], ["artists", "albums"], ["artist/2", "albums/2"]);
+        await Portishead();
+
+        var albums = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums"))!.AsArray();
+        Assert.Equal([("Dummy", false, "Portishead (UK)"), ("Third", false, "Portishead (UK)")], albums.Select(a =>
+            (a!["title"]!.GetValue<string>(), a["monitored"]!.GetValue<bool>(), a["artist_name"]!.GetValue<string>())));
+        Assert.Equal((1, 1), (Reads("album"), Reads("artist"))); // the whole lists weren't asked for again
+        Assert.Empty(Invalid().Intersect(["albums", "artists"]));
+
+        // Deleted: gone from both lists.
+        _app.Arr.Respond = (path, ct) => path is "artist/2" or "album?artistId=2" ? Task.FromResult(Status(HttpStatusCode.NotFound)) : inner(path, ct);
+        await Portishead();
+        Assert.Equal("[]", await _http.GetStringAsync($"/api/instances/{id}/albums"));
+        Assert.DoesNotContain("Portishead", await _http.GetStringAsync($"/api/instances/{id}/artists"));
+
+        // Any artist may have changed: the whole list.
+        await cache.Invalidate(Guid.Parse(id), "artists", "albums");
+        Assert.Contains("Dummy", await _http.GetStringAsync($"/api/instances/{id}/albums"));
+        Assert.Equal(2, Reads("album"));
+        // A known artist after that doesn't narrow it down again.
+        await cache.Invalidate(Guid.Parse(id), "artists", "albums");
+        await Portishead();
+        await State($"/api/instances/{id}/albums");
+        Assert.Equal(3, Reads("album"));
+    }
+
+    [Fact] // CACHE-14
+    public async Task The_second_ask_reads_only_the_files_of_artists_that_changed()
+    {
+        var id = await Create();
+        var url = $"/api/instances/{id}/artists/formats";
+        await State(url);
+        Assert.Equal("live", await State(url + "?refresh=true&changed=true"));
+        Assert.Equal((2, 1), (Reads("artist"), Reads("trackfile?artistId=2"))); // nothing changed
+
+        var inner = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "artist"
+            ? Task.FromResult(Json("""[{"id": 2, "artistName": "Portishead", "statistics": {"trackFileCount": 3}}]""")) : inner(path, ct);
+        await State(url + "?refresh=true&changed=true");
+        Assert.Equal(2, Reads("trackfile?artistId=2"));
+        await State(url + "?refresh=true&changed=true");
+        Assert.Equal(2, Reads("trackfile?artistId=2"));
+        await State(url + "?refresh=true"); // Reload
+        Assert.Equal(3, Reads("trackfile?artistId=2"));
+
+        await Db().ArrCache.Where(e => e.Key == "trackfiles/artist/2").ExecuteUpdateAsync(u => u.SetProperty(e => e.FetchedAt, DateTime.UtcNow.AddHours(-25)));
+        await State(url + "?refresh=true&changed=true");
+        Assert.Equal(4, Reads("trackfile?artistId=2")); // a day old
+    }
+
+    [Fact] // CACHE-14, UI-54
+    public async Task Only_the_long_lists_are_compressed()
+    {
+        var id = await Create();
+        foreach (var (url, compressed) in new[] { ("albums", true), ("artists", false), ("artists/2/albums", false) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/instances/{id}/{url}");
+            request.Headers.Add("Accept-Encoding", "br");
+            using var res = await _http.SendAsync(request);
+            Assert.Equal((HttpStatusCode.OK, compressed), (res.StatusCode, res.Content.Headers.ContentEncoding.Contains("br")));
+        }
+    }
+
+    [Fact] // CACHE-15
+    public async Task The_lists_are_loaded_ahead()
+    {
+        var id = await Create();
+        using (var res = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_enabled = true }))) Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var warmer = ActivatorUtilities.CreateInstance<LibraryWarmer>(_app.Services);
+        await warmer.Check(CancellationToken.None);
+        foreach (var url in new[] { "albums", "encoding/candidates" }) Assert.Equal("fresh", await State($"/api/instances/{id}/{url}"));
+        Assert.Equal((1, 1), (Reads("album"), Reads("trackfile?artistId=2")));
+    }
+
     public static TheoryData<string, string, string[]> Writes => new()
     {
         { "PUT", "artists/2/monitored", ["artists", "albums", "artist/2", "albums/2", "calendar/x"] },

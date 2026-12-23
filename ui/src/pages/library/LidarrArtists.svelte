@@ -62,7 +62,7 @@
   });
   // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale.
   const data = new Cached<Artist[]>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
-  const fmt = new Cached<Record<string, boolean>>(() => `/api/instances/${id}/artists/formats`, (f) => (formats = f));
+  const fmt = new Cached<Record<string, boolean>>(() => `/api/instances/${id}/artists/formats`, (f) => (formats = f), true);
   // LIB-37: the Browser tab (the gallery), then tables of the monitored albums, the missing ones and (ENC-18) the files to encode.
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
   $effect(() => {

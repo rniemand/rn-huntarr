@@ -5,13 +5,13 @@ export class Cached<T> {
   meta = $state<CacheMeta | null>(null);
   reloading = $state(false);
 
-  constructor(private path: () => string, private apply: (data: T) => void) {}
+  constructor(private path: () => string, private apply: (data: T) => void, private changedOnly = false) {}
 
   /** Loads from the cache (then the *arr when stale); `refresh` goes to the *arr straight away. */
   load = async (refresh = false) => {
     if (refresh) this.reloading = true;
     try {
-      await getCached<T>(this.path(), (data, meta) => { this.apply(data); this.meta = meta; }, refresh);
+      await getCached<T>(this.path(), (data, meta) => { this.apply(data); this.meta = meta; }, refresh, this.changedOnly);
     } finally {
       this.reloading = false;
     }

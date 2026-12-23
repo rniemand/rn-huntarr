@@ -21,7 +21,7 @@ public sealed record Credentials(string? Username, string? Password, string? Cod
 /// (SEC-08), security headers + CSP (SEC-06) and the RESET_AUTH recovery switch (AUTH-06). S22: the local-bypass and
 /// no-login modes (AUTH-01) and trusted-proxy client addresses (SEC-04).
 /// </summary>
-public static class Auth
+public static partial class Auth
 {
     public const string SessionCookie = "rnh-session";
     public const string CsrfCookie = "XSRF-TOKEN";
@@ -130,12 +130,16 @@ public static class Auth
         ctx.HttpContext.Items[typeof(User)] = user;
     }
 
+    [System.Text.RegularExpressions.GeneratedRegex("^/api/instances/[0-9a-f-]{36}/(albums|encoding/candidates)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex LongList();
+
     /// <summary>Order: headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
     public static void UseAuth(WebApplication app)
     {
         app.Use(SecurityHeaders);
         // UI-54: only the UI's own files: an API answer can hold a secret beside text an outsider chose (BREACH), and streams must not wait
-        app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/assets"), assets => assets.UseResponseCompression());
+        // CACHE-14: and two long library lists, which hold no secrets.
+        app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/assets") || LongList().IsMatch(ctx.Request.Path.Value ?? ""), assets => assets.UseResponseCompression());
         // UI assets are public; Vite fingerprints them, so they can be cached for good.
         app.UseStaticFiles(new StaticFileOptions
         {

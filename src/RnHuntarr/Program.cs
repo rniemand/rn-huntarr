@@ -43,7 +43,7 @@ ArrClientFactory.Register(builder.Services);
 builder.Services.AddSingleton<LrcLib>(); // LYR-01
 builder.Services.AddSingleton<RnHuntarr.Subtitles.SubtitleSources>(); // SUBS-02
 builder.Services.AddSingleton(Random.Shared);
-builder.Services.AddResponseCompression(o => // UI-54: used for /assets only (Auth.UseAuth)
+builder.Services.AddResponseCompression(o => // UI-54: only where Auth.UseAuth says
 {
     o.EnableForHttps = true;
     o.MimeTypes = [.. Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes, "image/svg+xml"];
@@ -85,6 +85,7 @@ builder.Services.AddSingleton<RnHuntarr.Notify.MediaNotices>(); // NOTIFY-12/13
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Notify.MediaNotices>());
 builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
 builder.Services.AddHostedService<RnHuntarr.Arr.SongIndexer>(); // SONG-02
+builder.Services.AddHostedService<RnHuntarr.Arr.LibraryWarmer>(); // CACHE-15
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -49,13 +50,22 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         if (worst.Error is not null) response.Headers["X-Cache-Error"] = Uri.EscapeDataString(worst.Error); // header values must be ASCII
     }
 
-    private readonly ConcurrentDictionary<(Guid, string), Lazy<Task<Fetched>>> _flights = new();
+    private readonly ConcurrentDictionary<(Guid, string), Lazy<Task<Fetched?>>> _flights = new();
     // Invalidation sequence numbers: a fetch that started before one that covers its key must not store or be joined.
     private long _seq;
     private long _droppedAll;
     private readonly ConcurrentDictionary<Guid, long> _dropped = new();
     private readonly ConcurrentDictionary<(Guid, string), long> _invalidated = new();
     private readonly ConcurrentDictionary<(Guid, string), long> _prefixes = new();
+
+    // CACHE-13: for an invalid whole-library list, the only items in it that changed. No entry: anything may have (also after a restart).
+    private readonly ConcurrentDictionary<(Guid, string), ImmutableHashSet<int>> _changed = new();
+    // Held while a list is stored or invalidated, so its row and what changed in it always agree.
+    private readonly SemaphoreSlim _lists = new(1, 1);
+    /// <summary>CACHE-13: with more changed items than this, the whole list is read again.</summary>
+    public const int MaxChanged = 25;
+    private const string PatchFlight = "#changed";
+    private static readonly string[] PatchedKeys = ["artists", "albums"]; // read with GetList
 
     /// <summary>
     /// The entry for <paramref name="key"/>: from the cache when valid and <paramref name="refresh"/> is false, else from
@@ -73,9 +83,9 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         }
         try
         {
-            var fetched = await Flight(instance.Id, key, async () => JsonSerializer.Serialize(await fetch(CancellationToken.None), Json))
-                .WaitAsync(ct);
-            return new(JsonSerializer.Deserialize<T>(fetched.Json, Json)!, CacheState.Live, new DateTimeOffset(fetched.At, TimeSpan.Zero), TimeSpan.Zero);
+            var fetched = await Flight(instance.Id, key, async () =>
+                (Fetched?)await Run(instance.Id, key, async () => JsonSerializer.Serialize(await fetch(CancellationToken.None), Json))).WaitAsync(ct);
+            return new(JsonSerializer.Deserialize<T>(fetched!.Json, Json)!, CacheState.Live, new DateTimeOffset(fetched.At, TimeSpan.Zero), TimeSpan.Zero);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && Unreachable(e))
         {
@@ -84,6 +94,66 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
             var at = new DateTimeOffset(old.FetchedAt, TimeSpan.Zero);
             return new(value, CacheState.Offline, at, clock.GetUtcNow() - at, ArrErrors.Describe(e, instance.App));
         }
+    }
+
+    /// <summary>
+    /// CACHE-13: <see cref="Get"/> for a whole-library list. When it is only invalid because of a few items, <paramref name="patch"/> reads
+    /// those again and puts them in the stored list, which keeps its age: when that is past the fresh window it is stale, as any other.
+    /// </summary>
+    public async Task<CacheResult<T>> GetList<T>(Instance instance, string key, bool refresh, Func<CancellationToken, Task<T>> fetch,
+        Func<T, IReadOnlySet<int>, Task<T>> patch, CancellationToken ct)
+    {
+        if (!refresh && _changed.TryGetValue((instance.Id, key), out var changed) && changed.Count <= MaxChanged)
+            try
+            {
+                if (await Flight(instance.Id, key + PatchFlight, () => Patch(instance.Id, key, changed, patch)).WaitAsync(ct) is { } patched)
+                {
+                    var at = new DateTimeOffset(patched.At, TimeSpan.Zero);
+                    var age = clock.GetUtcNow() - at;
+                    return new(JsonSerializer.Deserialize<T>(patched.Json, Json)!, age < FreshFor ? CacheState.Fresh : CacheState.Stale, at, age);
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { } // then the whole list, which says what's wrong if the *arr is down
+        return await Get(instance, key, refresh, fetch, ct);
+    }
+
+    private async Task<Fetched?> Patch<T>(Guid instanceId, string key, ImmutableHashSet<int> changed, Func<T, IReadOnlySet<int>, Task<T>> patch)
+    {
+        var started = Interlocked.Read(ref _seq);
+        if (await Load(instanceId, key, CancellationToken.None) is not { Invalid: true } row || Read<T>(row) is not { } old) return null;
+        var json = JsonSerializer.Serialize(await patch(old, changed), Json);
+        await _lists.WaitAsync();
+        try
+        {
+            if (!InvalidatedSince(instanceId, key, started))
+            {
+                // Not over a whole list that was read meanwhile.
+                await Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key == key && e.Invalid && e.FetchedAt == row.FetchedAt)
+                    .ExecuteUpdateAsync(u => u.SetProperty(e => e.Json, json).SetProperty(e => e.Invalid, false)));
+                _changed.TryRemove((instanceId, key), out _);
+            }
+        }
+        finally { _lists.Release(); }
+        return new(json, row.FetchedAt);
+    }
+
+    /// <summary>CACHE-14: every valid entry whose key starts with <paramref name="prefix"/>, in one read instead of one each.</summary>
+    public async Task<Dictionary<string, CacheResult<T>>> Stored<T>(Guid instanceId, string prefix, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var rows = await db.ArrCache.AsNoTracking()
+            .Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix) && e.Shape == Shape && !e.Invalid).ToListAsync(ct);
+        var now = clock.GetUtcNow();
+        var touch = now.UtcDateTime - TouchEvery;
+        if (rows.Exists(r => r.ReadAt <= touch))
+            await db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix) && e.Shape == Shape && !e.Invalid && e.ReadAt <= touch)
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.ReadAt, now.UtcDateTime), ct);
+        return rows.AsParallel().Select(r => (Row: r, Value: Read<T>(r))).Where(r => r.Value is not null).ToDictionary(r => r.Row.Key, r =>
+        {
+            var at = new DateTimeOffset(r.Row.FetchedAt, TimeSpan.Zero);
+            return new CacheResult<T>(r.Value!, now - at < FreshFor ? CacheState.Fresh : CacheState.Stale, at, now - at);
+        });
     }
 
     /// <summary>CACHE-12: the whole-library lists; when one goes, global search rebuilds its snapshot of that instance.</summary>
@@ -96,35 +166,56 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
             .Select(k => int.TryParse(k.AsSpan(k.IndexOf('/') + 1), out var id) ? id : 0).Where(id => id > 0)];
 
     /// <summary>CACHE-04: the next read of these keys goes to the *arr.</summary>
-    public async Task Invalidate(Guid instanceId, params string[] keys)
+    public Task Invalidate(Guid instanceId, params string[] keys) => Invalidate(instanceId, [], [], keys);
+
+    /// <summary>CACHE-04/13: the same, when in <paramref name="lists"/> (keys too) only <paramref name="items"/> changed.</summary>
+    public async Task Invalidate(Guid instanceId, IReadOnlyCollection<int> items, string[] lists, string[] keys)
     {
-        var seq = Interlocked.Increment(ref _seq);
-        foreach (var key in keys)
-        {
-            _invalidated[(instanceId, key)] = seq;
-            _flights.TryRemove((instanceId, key), out _);
-        }
+        keys = [.. lists, .. keys];
         // CACHE-12: after the write, or a search in between would rebuild from the old rows and keep that.
+        await _lists.WaitAsync();
         try
         {
+            var seq = Interlocked.Increment(ref _seq);
+            foreach (var key in keys)
+            {
+                _invalidated[(instanceId, key)] = seq;
+                _flights.TryRemove((instanceId, key), out _);
+                _flights.TryRemove((instanceId, key + PatchFlight), out _);
+                if (!lists.Contains(key)) _changed.TryRemove((instanceId, key), out _);
+            }
+            foreach (var key in lists)
+                if (_changed.TryGetValue((instanceId, key), out var changed)) _changed[(instanceId, key)] = changed.Union(items);
+                else if (await Valid(instanceId, key)) _changed[(instanceId, key)] = [.. items];
             await Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && keys.Contains(e.Key))
                 .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
         }
-        finally { if (keys.Any(ListKeys.Contains)) search?.Refresh(instanceId, Items(keys)); }
+        finally
+        {
+            _lists.Release();
+            if (keys.Any(ListKeys.Contains)) search?.Refresh(instanceId, Items(keys));
+        }
     }
 
     /// <summary>CACHE-04: every key starting with <paramref name="prefix"/> ("calendar/").</summary>
     public async Task InvalidatePrefix(Guid instanceId, string prefix)
     {
-        _prefixes[(instanceId, prefix)] = Interlocked.Increment(ref _seq);
-        foreach (var flight in _flights.Keys.Where(k => k.Item1 == instanceId && k.Item2.StartsWith(prefix, StringComparison.Ordinal)))
-            _flights.TryRemove(flight, out _);
+        await _lists.WaitAsync();
         try
         {
+            _prefixes[(instanceId, prefix)] = Interlocked.Increment(ref _seq);
+            foreach (var flight in _flights.Keys.Where(k => k.Item1 == instanceId && k.Item2.StartsWith(prefix, StringComparison.Ordinal)))
+                _flights.TryRemove(flight, out _);
+            foreach (var list in _changed.Keys.Where(k => k.Item1 == instanceId && k.Item2.StartsWith(prefix, StringComparison.Ordinal)))
+                _changed.TryRemove(list, out _);
             await Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix))
                 .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
         }
-        finally { if (ListKeys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal))) search?.Drop(instanceId); } // CACHE-12
+        finally
+        {
+            _lists.Release();
+            if (ListKeys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal))) search?.Drop(instanceId); // CACHE-12
+        }
     }
 
     /// <summary>CACHE-10: how long an entry may go unread before the daily prune deletes it.</summary>
@@ -144,19 +235,29 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
     /// <summary>CACHE-08/09: deletes an instance's entries, or every entry when <paramref name="instanceId"/> is null.</summary>
     public async Task Drop(Guid? instanceId)
     {
-        var seq = Interlocked.Increment(ref _seq);
-        if (instanceId is { } id) _dropped[id] = seq; else Interlocked.Exchange(ref _droppedAll, seq);
         covers?.Drop(instanceId); // LIB-45
-        foreach (var flight in _flights.Keys.Where(k => instanceId is null || k.Item1 == instanceId))
-            _flights.TryRemove(flight, out _);
-        try { await Write(db => db.ArrCache.Where(e => instanceId == null || e.InstanceId == instanceId).ExecuteDeleteAsync()); }
-        finally { search?.Drop(instanceId); } // CACHE-12
+        await _lists.WaitAsync();
+        try
+        {
+            var seq = Interlocked.Increment(ref _seq);
+            if (instanceId is { } id) _dropped[id] = seq; else Interlocked.Exchange(ref _droppedAll, seq);
+            foreach (var flight in _flights.Keys.Where(k => instanceId is null || k.Item1 == instanceId))
+                _flights.TryRemove(flight, out _);
+            foreach (var list in _changed.Keys.Where(k => instanceId is null || k.Item1 == instanceId))
+                _changed.TryRemove(list, out _);
+            await Write(db => db.ArrCache.Where(e => instanceId == null || e.InstanceId == instanceId).ExecuteDeleteAsync());
+        }
+        finally
+        {
+            _lists.Release();
+            search?.Drop(instanceId); // CACHE-12
+        }
     }
 
-    private async Task<Fetched> Flight(Guid instanceId, string key, Func<Task<string>> fetch)
+    private async Task<Fetched?> Flight(Guid instanceId, string key, Func<Task<Fetched?>> run)
     {
         var k = (instanceId, key);
-        var mine = new Lazy<Task<Fetched>>(() => Run(instanceId, key, fetch));
+        var mine = new Lazy<Task<Fetched?>>(run);
         var flight = _flights.GetOrAdd(k, mine);
         // A finished flight not yet removed is an old answer: a new caller (a refresh) must not join it.
         while (flight != mine && flight.IsValueCreated && flight.Value.IsCompleted)
@@ -171,15 +272,37 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         var started = Interlocked.Read(ref _seq);
         var json = await fetch();
         var at = clock.GetUtcNow().UtcDateTime;
-        if (!InvalidatedSince(instanceId, key, started))
-            await Write(async db =>
+        var list = PatchedKeys.Contains(key);
+        if (list) await _lists.WaitAsync();
+        try
+        {
+            if (!InvalidatedSince(instanceId, key, started))
             {
-                var row = await db.ArrCache.FindAsync(instanceId, key);
-                if (row is null) db.ArrCache.Add(row = new ArrCacheEntry { InstanceId = instanceId, Key = key });
-                (row.Json, row.Shape, row.FetchedAt, row.Invalid, row.ReadAt) = (json, Shape, at, false, at);
-                return await db.SaveChangesAsync();
-            });
+                await Store(instanceId, key, json, at);
+                if (list) _changed.TryRemove((instanceId, key), out _);
+            }
+        }
+        finally { if (list) _lists.Release(); }
         return new(json, at);
+    }
+
+    /// <summary>Keeps something RnHuntarr worked out from the *arr's answers, as an entry of its own.</summary>
+    public Task Put<T>(Guid instanceId, string key, T value) =>
+        Store(instanceId, key, JsonSerializer.Serialize(value, Json), clock.GetUtcNow().UtcDateTime);
+
+    private Task Store(Guid instanceId, string key, string json, DateTime at) => Write(async db =>
+    {
+        var row = await db.ArrCache.FindAsync(instanceId, key);
+        if (row is null) db.ArrCache.Add(row = new ArrCacheEntry { InstanceId = instanceId, Key = key });
+        (row.Json, row.Shape, row.FetchedAt, row.Invalid, row.ReadAt) = (json, Shape, at, false, at);
+        return await db.SaveChangesAsync();
+    });
+
+    private async Task<bool> Valid(Guid instanceId, string key)
+    {
+        using var scope = scopes.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<HuntarrDb>().ArrCache
+            .AnyAsync(e => e.InstanceId == instanceId && e.Key == key && e.Shape == Shape && !e.Invalid);
     }
 
     private bool InvalidatedSince(Guid instanceId, string key, long started) =>

@@ -140,10 +140,10 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             hits.Add(Entry(m.Id, Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster", m.HasFile)));
                     break;
                 case ArrApp.Lidarr:
-                    var (artistList, albumList) = (Cached<List<LidarrArtist>>("artists", "artist"), Cached<List<LidarrAlbum>>("albums", "album"));
+                    var (artistList, albumList) = (LibraryEndpoints.Artists(cache, i, client, false, ct), LibraryEndpoints.AllAlbums(cache, i, client, false, ct));
                     await Task.WhenAll(artistList, albumList);
-                    var artists = artistList.Result.ToDictionary(a => a.Id);
-                    var albums = albumList.Result.ToDictionary(a => a.Id);
+                    var artists = artistList.Result.Value.ToDictionary(a => a.Id);
+                    var albums = albumList.Result.Value.ToDictionary(a => a.Id);
                     if (!deep)
                     {
                         foreach (var a in artists.Values) hits.Add(Entry(a.Id, Hit("Artist", a.ArtistName, null, $"/{a.Id}", Link("artist", a.ForeignArtistId), a.Images, "poster", a.Statistics?.TrackFileCount > 0)));

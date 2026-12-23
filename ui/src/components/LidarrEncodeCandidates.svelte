@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { post, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import { Cached } from '../lib/cache.svelte';
@@ -19,9 +20,10 @@
 
   let files = $state<File[] | null>(null);
   let error = $state('');
-  const data = new Cached<File[]>(() => `/api/instances/${id}/encoding/candidates`, (f) => (files = f));
+  const data = new Cached<File[]>(() => `/api/instances/${id}/encoding/candidates`, (f) => (files = f), true);
+  const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
   $effect(() => {
-    data.load(refresh > 0).catch((e) => (error = message(e)));
+    data.load(refresh > opened).catch((e) => (error = message(e)));
   });
 
   const PAGE_SIZE = 25;

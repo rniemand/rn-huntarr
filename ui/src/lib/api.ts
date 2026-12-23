@@ -103,15 +103,16 @@ function metaOf(res: Response): CacheMeta {
 
 /**
  * CACHE-02: a cached library read. `apply` gets the answer at once; when it is stale, again with the *arr's answer
- * (`?refresh=true`). `refresh` skips the cache from the start (the reload button).
+ * (`?refresh=true`). `refresh` skips the cache from the start (the reload button). `changedOnly`: the second ask only re-reads what
+ * changed (CACHE-14), for lists that take many calls to the *arr.
  */
-export async function getCached<T>(path: string, apply: (data: T, meta: CacheMeta) => void, refresh = false): Promise<void> {
+export async function getCached<T>(path: string, apply: (data: T, meta: CacheMeta) => void, refresh = false, changedOnly = false): Promise<void> {
   const url = (live: boolean) => (live ? `${path}${path.includes('?') ? '&' : '?'}refresh=true` : path);
   const res = await send('GET', url(refresh));
   const meta = metaOf(res);
   apply((await res.json()) as T, meta);
   if (meta.state !== 'stale') return;
-  const fresh = await send('GET', url(true));
+  const fresh = await send('GET', url(true) + (changedOnly ? '&changed=true' : ''));
   apply((await fresh.json()) as T, metaOf(fresh));
 }
 

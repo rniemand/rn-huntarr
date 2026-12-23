@@ -44,6 +44,9 @@ Two rules decide every design choice below:
 | CACHE-10 | Entries not read for 30 days are deleted by the daily pruner. |
 | CACHE-11 | The cache never holds API keys or other secrets; only the trimmed records RnHuntarr already deserialises (§4). |
 | CACHE-12 | Global search (LIB-26) rebuilds an instance's index after any invalidation of that instance's lists, so new or deleted items show up at the next search instead of after 10 minutes. Until it is rebuilt the last index answers, without the items the invalidation names (`movie/42`), which keeps rule 1 (LIB-70). |
+| CACHE-13 | A whole-library Lidarr list invalidated by a few known artists is patched: those artists are read again and put in the stored list, which keeps its age. Rule 1 holds, as what changed is read live. |
+| CACHE-14 | Reads that take one Lidarr call per artist skip, on the UI's second ask, the artists whose file count and size are as when last read (kept as `trackfiles/stats`), for at most a day. |
+| CACHE-15 | A background job loads the slow Lidarr lists ahead. |
 
 ## 4. Design
 

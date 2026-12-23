@@ -445,35 +445,26 @@ public static partial class LibraryEndpoints
                 ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
-                var albums = cache.Get(instance, "albums", refresh == true, t => client.Get<List<LidarrAlbum>>("album", t), ct);
+                var albums = AllAlbums(cache, instance, client, refresh == true, ct);
                 var artists = Artists(cache, instance, client, refresh == true, ct);
                 await Task.WhenAll(albums, artists);
                 ArrCache.Describe(response, albums.Result, artists.Result);
                 var byId = artists.Result.Value.ToDictionary(a => a.Id);
-                return Results.Ok(albums.Result.Value.Select(a => byId.GetValueOrDefault(a.ArtistId) is { } artist
-                        ? a with { ArtistName = artist.ArtistName, ArtistQualityProfileId = artist.QualityProfileId } : a)
+                return Results.Ok(albums.Result.Value.Select(a => a with { Images = null, ForeignAlbumId = null }) // not shown in the tables, and half the size
+                    .Select(a => byId.GetValueOrDefault(a.ArtistId) is { } artist ? a with { ArtistName = artist.ArtistName, ArtistQualityProfileId = artist.QualityProfileId } : a)
                     .OrderByTitle(a => a.ArtistName).ThenBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ToList());
             }));
 
         // ENC-14: for each artist with files, whether every track file is in the encoding format. Lidarr lists files per artist
         // (or album) only, so this is one call per artist, a few at a time; the gallery asks for it after it has shown.
-        app.MapGet("/api/instances/{id:guid}/artists/formats", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+        app.MapGet("/api/instances/{id:guid}/artists/formats", (Guid id, bool? refresh, bool? changed, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 var ext = await FormatExtension(db, ct);
-                var list = await Artists(cache, instance, client, refresh == true, ct);
-                var artists = list.Value.Where(a => a.Statistics?.TrackFileCount > 0).ToList();
-                var result = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
-                var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { list };
-                await Parallel.ForEachAsync(artists, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (a, token) =>
-                {
-                    var files = await ArtistFiles(cache, instance, client, a.Id, refresh == true, token);
-                    reads.Add(files);
-                    result[a.Id] = files.Value.Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext));
-                });
+                var (_, files, reads) = await AllFiles(cache, instance, client, refresh == true, changed == true, ct);
                 ArrCache.Describe(response, [.. reads]);
-                return Results.Ok(result.OrderBy(r => r.Key).ToDictionary(r => r.Key.ToString(), r => r.Value));
+                return Results.Ok(files.OrderBy(a => a.Key).ToDictionary(a => a.Key.ToString(), a => a.Value.Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext))));
             }));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, bool? refresh, HttpResponse response, HuntarrDb db,
@@ -685,7 +676,7 @@ public static partial class LibraryEndpoints
         app.MapPut("/api/instances/{id:guid}/artists/edit", (Guid id, EditBody body, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
                 CancellationToken ct) => EditSeveral(ArrApp.Lidarr, id, "artist/editor", "artistIds", body, db, arr, ct, async ids =>
                 {
-                    await cache.Invalidate(id, ["artists", "albums", .. ids.SelectMany(a => new[] { $"artist/{a}", $"albums/{a}" })]);
+                    await cache.Invalidate(id, ids, ["artists", "albums"], [.. ids.SelectMany(a => new[] { $"artist/{a}", $"albums/{a}" })]);
                     await cache.InvalidatePrefix(id, "calendar/");
                 }));
 
@@ -1140,7 +1131,65 @@ public static partial class LibraryEndpoints
     }
 
     internal static Task<CacheResult<List<LidarrArtist>>> Artists(ArrCache cache, Instance instance, ArrClient client, bool refresh,
-        CancellationToken ct) => cache.Get(instance, "artists", refresh, t => client.Get<List<LidarrArtist>>("artist", t), ct);
+        CancellationToken ct) => cache.GetList(instance, "artists", refresh, t => client.Get<List<LidarrArtist>>("artist", t), async (list, changed) =>
+        {
+            var again = new List<LidarrArtist>();
+            foreach (var id in changed)
+                try { again.Add(Live(await Artist(cache, instance, client, id, false, CancellationToken.None))); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // deleted
+            return [.. list.Where(a => !changed.Contains(a.Id)), .. again];
+        }, ct);
+
+    /// <summary>LIB-37: every album in the library.</summary>
+    internal static Task<CacheResult<List<LidarrAlbum>>> AllAlbums(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
+        cache.GetList(instance, "albums", refresh, t => client.Get<List<LidarrAlbum>>("album", t), async (list, changed) =>
+        {
+            var again = new List<LidarrAlbum>();
+            foreach (var id in changed)
+                try { again.AddRange(Live(await ArtistAlbums(cache, instance, client, id, false, CancellationToken.None)).Select(a => a with { ArtistId = id })); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // deleted
+            return [.. list.Where(a => !changed.Contains(a.ArtistId)), .. again];
+        }, ct);
+
+    /// <summary>CACHE-13: a list is only patched with what Lidarr says now, not with what it said before the change.</summary>
+    private static T Live<T>(CacheResult<T> read) => read.State != CacheState.Offline ? read.Value : throw new TimeoutException(read.Error);
+
+    /// <summary>CACHE-14: an artist's file count and size when its track files were last read.</summary>
+    private sealed record FileStats(int Count, long Size);
+    private static readonly TimeSpan FilesReadAgain = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// CACHE-14: every artist, and the track files of each that has any. Lidarr lists files per artist only, so with <paramref name="changedOnly"/>
+    /// just the artist list is asked for again, and the files of the artists whose file count or size changed or that were read over a day ago.
+    /// </summary>
+    internal static async Task<(CacheResult<List<LidarrArtist>> Artists, Dictionary<int, List<LidarrTrackFile>> Files, List<ICacheResult> Reads)> AllFiles(
+        ArrCache cache, Instance instance, ArrClient client, bool refresh, bool changedOnly, CancellationToken ct, int parallel = 6)
+    {
+        const string prefix = "trackfiles/artist/", statsKey = "trackfiles/stats";
+        var artists = await Artists(cache, instance, client, refresh, ct);
+        var stored = refresh && !changedOnly ? [] : await cache.Stored<List<LidarrTrackFile>>(instance.Id, prefix, ct);
+        var known = (await cache.Stored<Dictionary<int, FileStats>>(instance.Id, statsKey, ct)).GetValueOrDefault(statsKey)?.Value ?? [];
+        var stats = new System.Collections.Concurrent.ConcurrentDictionary<int, FileStats>(known);
+        var files = new System.Collections.Concurrent.ConcurrentDictionary<int, List<LidarrTrackFile>>();
+        var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { artists };
+        await Parallel.ForEachAsync(artists.Value.Where(a => a.Statistics?.TrackFileCount > 0),
+            new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (a, token) =>
+            {
+                var now = new FileStats(a.Statistics!.TrackFileCount, a.Statistics.SizeOnDisk);
+                var read = stored.GetValueOrDefault(prefix + a.Id);
+                var current = read is not null && read.Age < FilesReadAgain && known.GetValueOrDefault(a.Id) == now;
+                if (!current)
+                {
+                    if (read is null || refresh) read = await ArtistFiles(cache, instance, client, a.Id, refresh, token);
+                    reads.Add(read);
+                    if (read.State == CacheState.Live) stats[a.Id] = now;
+                }
+                files[a.Id] = read!.Value;
+            });
+        var keep = stats.Where(s => files.ContainsKey(s.Key)).ToDictionary();
+        if (keep.Count != known.Count || keep.Any(s => known.GetValueOrDefault(s.Key) != s.Value)) await cache.Put(instance.Id, statsKey, keep);
+        return (artists, files.ToDictionary(), [.. reads]);
+    }
 
     internal static Task<CacheResult<LidarrTracksIn>> AlbumTracks(ArrCache cache, Instance instance, ArrClient client, int albumId, bool refresh,
         CancellationToken ct) => cache.Get(instance, $"tracks/{albumId}", refresh, async t =>
@@ -1402,10 +1451,10 @@ public static partial class LibraryEndpoints
             foreach (var prefix in new[] { "artist", "albums", "tracks/", "trackfiles/", "calendar/" }) await cache.InvalidatePrefix(id, prefix);
             return;
         }
-        List<string> keys = ["artists", "albums", $"artist/{artistId}", $"albums/{artistId}"];
+        List<string> keys = [$"artist/{artistId}", $"albums/{artistId}"];
         if (files) keys.AddRange([$"trackfiles/artist/{artistId}", $"tracks/artist/{artistId}"]);
         if (albumId is { } album) keys.Add($"tracks/{album}");
-        await cache.Invalidate(id, [.. keys]);
+        await cache.Invalidate(id, [artistId], ["artists", "albums"], [.. keys]);
         await cache.InvalidatePrefix(id, "calendar/");
     }
 
