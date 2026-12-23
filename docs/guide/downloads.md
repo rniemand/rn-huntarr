@@ -10,6 +10,8 @@ All three are optional. Connect them under **Apps** in the side panel; each then
 
 - **Queue:** live, with speed and time left. Pause, resume, reorder, sort or delete downloads, one or several at once.
 - **Search** the whole queue by name.
+- **Select several:** tick downloads on any page, or tick a page and choose **Select all** for the whole queue or everything a search found.
+  Then pause, resume or delete them together.
 - **Pause all / Resume all:** pause every download, then resume a few at a time to spread a long queue over several days.
 - **Speed graph** of the last 5 minutes, and totals for today, this week, this month and what's left in the queue.
 - **History** with filters, and why something failed.

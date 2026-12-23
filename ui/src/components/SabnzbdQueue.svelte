@@ -1,7 +1,7 @@
 <script lang="ts">
   import HealthBadge from './HealthBadge.svelte';
   import { untrack } from 'svelte';
-  import { api, get, post, put, message } from '../lib/api';
+  import { get, post, put, message } from '../lib/api';
   import { bytes, isBadLabel, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
@@ -63,6 +63,9 @@
       result = r;
       start = from;
       shownSearch = term;
+      // SAB-18: with all of it on this page, what has left the queue is no longer ticked
+      const here = r.queue?.items.map((i) => i.id);
+      if (here && here.length === r.queue!.matching_items && [...picked].some((id) => !here.includes(id))) picked = new Set(here.filter((id) => picked.has(id)));
     } catch (e) {
       if (mine === latest) result = { online: false, error: message(e), queue: null, speeds: [] };
     }
@@ -212,12 +215,10 @@
     if (!deleting) return;
     busy = true;
     try {
-      for (const item of deleting) {
-        await api('DELETE', `/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(item.id)}`);
-        if (!deleting) break; // closed meanwhile: stop there
-        deleting = deleting.filter((i) => i.id !== item.id); // what failed stays, to try again
-      }
+      const gone = deleting.map((i) => i.id);
+      await post(`/api/sabnzbd/instances/${instance.id}/queue-items/delete`, { ids: gone });
       deleting = null;
+      picked = new Set([...picked].filter((id) => !gone.includes(id)));
       void refreshRemaining();
       await refresh();
     } catch (e) {
@@ -226,18 +227,53 @@
       busy = false;
     }
   }
-  // SAB-18: tick downloads on this page (shift-click ticks a range) to pause, resume or delete them together.
+  // SAB-18: tick downloads (shift-click ticks a range) to pause, resume or delete them together. The ticks stay from page to page.
   let picked = $state(new Set<string>());
   let lastPick: string | null = null;
   const ids = $derived((result?.queue?.items ?? []).map((i) => i.id));
-  const pickedItems = $derived((result?.queue?.items ?? []).filter((i) => picked.has(i.id)));
+  const pagePicked = $derived(ids.length > 0 && ids.every((id) => picked.has(id)));
+  /** Whether every ticked download is (not) paused already; only known when they are all on this page. */
+  const pickedAre = (paused: boolean) => {
+    const here = (result?.queue?.items ?? []).filter((i) => picked.has(i.id));
+    return here.length === picked.size && here.every((i) => (i.status === 'Paused') === paused);
+  };
+  /** The whole queue, or all the search found, not just this page. */
+  async function everyItem(): Promise<SabItem[]> {
+    const items: SabItem[] = [];
+    for (let p = 1; ; p++) {
+      const r = await get<SabQueueResult>(`/api/sabnzbd/instances/${instance.id}/queue?page=${p}&page_size=1000${shownSearch ? `&search=${encodeURIComponent(shownSearch)}` : ''}`);
+      if (!r.queue) throw new Error(r.error ?? 'SABnzbd is offline.');
+      items.push(...r.queue.items);
+      if (!r.queue.items.length || items.length >= r.queue.matching_items) return items;
+    }
+  }
+  /** Reads it, unless the search changed meanwhile: then the ticks are for something else. */
+  async function withEvery(use: (items: SabItem[]) => void) {
+    const term = shownSearch;
+    actionError = '';
+    busy = true;
+    try {
+      const items = await everyItem();
+      if (term === search && term === shownSearch) use(items);
+    } catch (e) {
+      actionError = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+  const pickEvery = () => withEvery((items) => (picked = new Set(items.map((i) => i.id))));
+  // read again first, so that the question counts only what is still in the queue
+  const askDelete = () => withEvery((items) => {
+    const still = items.filter((i) => picked.has(i.id));
+    picked = new Set(still.map((i) => i.id));
+    deleteError = '';
+    if (still.length) deleting = still;
+    else actionError = 'The selected downloads have left the queue already.';
+  });
   function pick(item: SabItem, e: MouseEvent) {
     [picked, lastPick] = [pickRows(picked, ids, item.id, lastPick, e.shiftKey), item.id];
   }
-  const pausePicked = (paused: boolean) => run(async () => {
-    for (const i of pickedItems.filter((i) => (i.status === 'Paused') !== paused))
-      await post(`/api/sabnzbd/instances/${instance.id}/queue/${encodeURIComponent(i.id)}/${paused ? 'pause' : 'resume'}`);
-  });
+  const pausePicked = (paused: boolean) => run(() => post(`/api/sabnzbd/instances/${instance.id}/queue-items/${paused ? 'pause' : 'resume'}`, { ids: [...picked] }));
   // SAB-20: every download in the queue, on all pages, each by itself.
   const setAllPaused = (paused: boolean) => run(() => post(`/api/sabnzbd/instances/${instance.id}/queue/${paused ? 'pause' : 'resume'}`));
   /** Whether that would change nothing; only known when the whole queue is on this page. */
@@ -351,20 +387,22 @@
     {#if queue.items.length === 0}
       <p class="muted small">{shownSearch && queue.total_items ? 'No downloads match the search.' : 'The queue is empty.'}</p>
     {:else}
-      {#if pickedItems.length}
+      {#if picked.size}
         <div class="bulk" role="toolbar" aria-label="Selected downloads">
-          <strong class="small">{pickedItems.length} selected</strong>
-          <IconButton plain icon={icons.pause} text="Pause" label="Pause the selected downloads" disabled={busy || pickedItems.every((i) => i.status === 'Paused')} onclick={() => pausePicked(true)} />
-          <IconButton plain icon={icons.play} text="Resume" label="Resume the selected downloads" disabled={busy || pickedItems.every((i) => i.status !== 'Paused')} onclick={() => pausePicked(false)} />
-          <IconButton plain icon={icons.trash} tone="danger" text="Delete" label="Delete the selected downloads and their files" disabled={busy}
-            onclick={() => { deleteError = ''; deleting = pickedItems; }} />
+          <strong class="small">{picked.size} selected</strong>
+          {#if pagePicked && picked.size < queue.matching_items}
+            <button type="button" class="link small" disabled={busy} onclick={pickEvery}>Select all {queue.matching_items}{shownSearch ? ' matches' : ''}</button>
+          {/if}
+          <IconButton labelled icon={icons.pause} text="Pause" label="Pause the selected downloads" disabled={busy || pickedAre(true)} onclick={() => pausePicked(true)} />
+          <IconButton labelled icon={icons.play} text="Resume" label="Resume the selected downloads" disabled={busy || pickedAre(false)} onclick={() => pausePicked(false)} />
+          <IconButton labelled icon={icons.trash} tone="danger" text="Delete" label="Delete the selected downloads and their files" disabled={busy} onclick={askDelete} />
           <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
         </div>
       {/if}
       <div class="table-wrap">
         <table class="small queue stack">
           <thead>
-            <tr><th class="act" aria-label="Drag to reorder"></th><th class="act"><input type="checkbox" checked={pickedItems.length === queue.items.length}
+            <tr><th class="act" aria-label="Drag to reorder"></th><th class="act"><input type="checkbox" checked={pagePicked}
               onclick={() => (picked = pickPage(picked, ids))} aria-label="Select the downloads on this page" /></th><th>Name</th><th>Status</th><th>Progress</th><th>Left</th><th>ETA</th><th>Category</th><th></th></tr>
           </thead>
           <tbody>
@@ -413,7 +451,7 @@
         </table>
       </div>
       {#if queue.matching_items > sizes[0]}
-        <Pager {page} pages={Math.ceil(queue.matching_items / pageSize)} onpage={(p) => { page = p; picked = new Set(); refresh(); }}>
+        <Pager {page} pages={Math.ceil(queue.matching_items / pageSize)} onpage={(p) => { page = p; refresh(); }}>
           <span class="spacer"></span>
           <label class="inline small">Per page
             <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); refresh(); }}>
@@ -436,14 +474,14 @@
   {/if}
 </section>
 
-<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? 'Delete downloads' : 'Delete download'}>
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? `Delete ${deleting.length} downloads` : 'Delete download'}>
   <form onsubmit={confirmDelete}>
-    <p>Delete <strong class="item-name">{deleting?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{#if deleting && deleting.length > 5} and {deleting.length - 5} more{/if} from {instance.name}'s queue?</p>
+    <p>Delete <strong class="item-name">{deleting?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{deleting && deleting.length > 5 ? ` and ${deleting.length - 5} more` : ''} from {instance.name}'s queue?</p>
     <p class="muted small">What {deleting?.length === 1 ? `it has downloaded so far (${deleting[0].percentage}% of ${deleting[0].size})` : 'they have downloaded so far'} is deleted too. This can't be undone.</p>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>Delete</button>
+      <button class="danger" disabled={busy}>{busy ? 'Deleting…' : deleting && deleting.length > 1 ? `Delete ${deleting.length}` : 'Delete'}</button>
     </div>
   </form>
 </Modal>

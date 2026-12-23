@@ -149,14 +149,19 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
     }
 
     /// <summary>SAB-20: pauses or resumes every download by itself (the queue's own pause is left alone), so some can then be
-    /// resumed while the rest wait. In batches, to keep the URLs short.</summary>
-    public async Task SetAllPaused(bool paused, CancellationToken ct)
+    /// resumed while the rest wait. SAB-18: with <paramref name="only"/>, just those.</summary>
+    public Task SetEachPaused(bool paused, IReadOnlyCollection<string>? only, CancellationToken ct) =>
+        Each(paused ? "pause" : "resume", "", i => (i.Status == "Paused") != paused && only?.Contains(i.Id) != false, ct);
+
+    /// <summary>SAB-18: removes these jobs from the queue and deletes what they downloaded so far.</summary>
+    public Task DeleteQueueItems(IReadOnlyCollection<string> ids, CancellationToken ct) => Each("delete", "&del_files=1", i => ids.Contains(i.Id), ct);
+
+    /// <summary>Asked of the jobs in the queue now, so one that has finished meanwhile is no error. In batches, to keep the URLs short.</summary>
+    private async Task Each(string verb, string options, Func<SabnzbdItem, bool> which, CancellationToken ct)
     {
-        var verb = paused ? "pause" : "resume";
-        var ids = (await GetQueue(1, 0, ct)).Items.Where(i => (i.Status == "Paused") != paused).Select(i => i.Id); // limit 0: all of it
-        foreach (var batch in ids.Chunk(50))
+        foreach (var batch in (await GetQueue(1, 0, ct)).Items.Where(which).Select(i => i.Id).Chunk(50)) // limit 0: all of it
         {
-            var result = await Call($"mode=queue&name={verb}&value={string.Join(',', batch.Select(Uri.EscapeDataString))}", ct);
+            var result = await Call($"mode=queue&name={verb}&value={string.Join(',', batch.Select(Uri.EscapeDataString))}{options}", ct);
             if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
                 throw new SabnzbdException($"SABnzbd did not {verb} all the downloads.");
         }

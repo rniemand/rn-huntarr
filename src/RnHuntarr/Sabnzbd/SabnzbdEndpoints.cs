@@ -32,6 +32,7 @@ public static class SabnzbdEndpoints
     public sealed record CategoryFoldersResult(bool Online, string? Error, List<SabnzbdCategoryFolder>? Categories);
 
     /// <summary>SAB-11: the settings a category can be saved with; the name is in the path.</summary>
+    public sealed record QueueItemsRequest(List<string>? Ids);
     public sealed record CategoryRequest(string? Dir, string? Pp, int? Priority);
 
     private static readonly string[] Pps = ["", "0", "1", "2", "3"];
@@ -234,9 +235,26 @@ public static class SabnzbdEndpoints
 
         // SAB-20: every download in the queue, each by itself
         g.MapPost("/instances/{id:guid}/queue/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
-            Act(id, db, http, clock, logs, (c, ct) => c.SetAllPaused(true, ct), "paused every download in the queue", ct));
+            Act(id, db, http, clock, logs, (c, ct) => c.SetEachPaused(true, null, ct), "paused every download in the queue", ct));
         g.MapPost("/instances/{id:guid}/queue/resume", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
-            Act(id, db, http, clock, logs, (c, ct) => c.SetAllPaused(false, ct), "resumed every download in the queue", ct));
+            Act(id, db, http, clock, logs, (c, ct) => c.SetEachPaused(false, null, ct), "resumed every download in the queue", ct));
+
+        // SAB-18: the ticked downloads
+        g.MapPost("/instances/{id:guid}/queue-items/pause", (Guid id, QueueItemsRequest req, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Chosen(id, req, db, http, clock, logs, (c, ids, ct) => c.SetEachPaused(true, ids, ct), "paused", ct));
+        g.MapPost("/instances/{id:guid}/queue-items/resume", (Guid id, QueueItemsRequest req, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Chosen(id, req, db, http, clock, logs, (c, ids, ct) => c.SetEachPaused(false, ids, ct), "resumed", ct));
+        g.MapPost("/instances/{id:guid}/queue-items/delete", (Guid id, QueueItemsRequest req, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            Chosen(id, req, db, http, clock, logs, (c, ids, ct) => c.DeleteQueueItems(ids, ct), "deleted", ct));
+    }
+
+    private static async Task<IResult> Chosen(Guid id, QueueItemsRequest req, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs,
+        Func<SabnzbdClient, HashSet<string>, CancellationToken, Task> action, string done, CancellationToken ct)
+    {
+        if (req.Ids is not { Count: > 0 and <= 10_000 })
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["Give 1 to 10,000 downloads."] });
+        var ids = req.Ids.ToHashSet();
+        return await Act(id, db, http, clock, logs, (c, ct) => action(c, ids, ct), $"{done} {ids.Count} chosen queue items", ct);
     }
 
     /// <summary>One read from a saved instance; failures become a message instead of an error response.</summary>

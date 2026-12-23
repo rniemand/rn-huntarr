@@ -395,6 +395,44 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.BadGateway, $"SABnzbd did not {action} all the downloads."), (status, body["error"]!.GetValue<string>()));
     }
 
+    [Theory] // SAB-18
+    [InlineData("pause", "", "n0,n2")]
+    [InlineData("resume", "", "n1")]
+    [InlineData("delete", "&del_files=1", "n0,n1,n2")]
+    public async Task Chosen_downloads_are_changed_together_leaving_out_those_already_gone(string action, string options, string expected)
+    {
+        var id = await Create();
+        var path = $"/api/sabnzbd/instances/{id}/queue-items/{action}";
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("name=") ? """{"status": true}""" : """
+            {"queue": {"slots": [{"nzo_id": "n0", "status": "Queued"}, {"nzo_id": "n1", "status": "Paused"}, {"nzo_id": "n2", "status": "Downloading"}, {"nzo_id": "other", "status": "Queued"},
+              {"nzo_id": "other2", "status": "Paused"}] } }
+            """));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, path, new { ids = new[] { "n0", "n1", "n2", "finished" } })).Status);
+        Assert.Equal($"http://sab:8080/api?mode=queue&name={action}&value={expected}{options}&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        var before = _app.Arr.Requests.Count;
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, path, new { ids = new[] { "finished" } })).Status);
+        Assert.Equal(before + 1, _app.Arr.Requests.Count); // the queue is read, and nothing is asked
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, path, new { ids = Array.Empty<string>() })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, path, new { })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{Guid.NewGuid()}/queue-items/{action}", new { ids = new[] { "n0" } })).Status);
+    }
+
+    [Fact] // SAB-18
+    public async Task Many_downloads_are_deleted_in_batches_and_a_refusal_is_a_502()
+    {
+        var id = await Create();
+        var ids = Enumerable.Range(0, 120).Select(n => $"n{n}").ToArray();
+        var ok = "true";
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("name=") ? $$"""{"status": {{ok}}}""" : $$"""{"queue": {"slots": [{{string.Join(',', ids.Select(i => $$"""{"nzo_id": "{{i}}"}"""))}}] } }"""));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue-items/delete", new { ids })).Status);
+        Assert.Equal(3, _app.Arr.Requests.Count(r => r.Url.Contains("name=delete")));
+
+        ok = "false";
+        var (status, error) = await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/queue-items/delete", new { ids });
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not delete all the downloads."), (status, error["error"]!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task A_refused_pause_is_a_502_with_the_reason()
     {
