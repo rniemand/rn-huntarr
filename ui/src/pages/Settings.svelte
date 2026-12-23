@@ -213,6 +213,37 @@
     loadSummary();
   }
 
+  // OPS-10: the server checks the file, stops, and swaps the data as it starts again; then this page reloads.
+  let backupInput = $state<HTMLInputElement>();
+  let backupFile = $state<File | null>(null);
+  let restoring = $state<'' | 'uploading' | 'restarting'>('');
+  let restoreError = $state('');
+  function pickBackup(e: Event & { currentTarget: HTMLInputElement }) {
+    restoreError = '';
+    backupFile = e.currentTarget.files?.[0] ?? null;
+    e.currentTarget.value = ''; // so the same file can be picked again
+  }
+  async function restoreBackup(e: SubmitEvent) {
+    e.preventDefault();
+    restoring = 'uploading';
+    restoreError = '';
+    try {
+      await post('/api/system/restore', backupFile);
+    } catch (e) {
+      restoreError = message(e);
+      restoring = '';
+      return;
+    }
+    restoring = 'restarting';
+    setDirty('settings', false); // no "unsaved changes" question on the reload
+    for (let down = false; ; ) {
+      await new Promise((r) => setTimeout(r, 500));
+      const up = await fetch('/ping', { cache: 'no-store' }).then((r) => r.ok, () => false);
+      if (up && down) return location.assign('/');
+      if (!up) down = true;
+    }
+  }
+
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   const fieldErrors = $derived({ ...local, ...errors });
   // ENC-23: the Encoding tab's sub-tabs, one per app plus what Sonarr and Radarr share; a sub-tab with an error is marked.
@@ -293,7 +324,9 @@
         {:else}
           <p class="muted small">A zip of the database (settings, accounts, history, playlists) and the keys that keep you signed in. Media, covers and logs aren't in it.</p>
           <p class="warning small">Keep it private: it holds the API keys and passwords of your apps.</p>
-          <div class="actions"><IconButton labelled icon={saveFile} text="Download backup" label="Download a backup of RnHuntarr's database and keys" href="/api/system/backup" /></div>
+          <div class="actions"><IconButton labelled icon={saveFile} text="Download backup" label="Download a backup of RnHuntarr's database and keys" href="/api/system/backup" />
+            <button type="button" onclick={() => backupInput?.click()}>Restore backup</button>
+            <input type="file" accept=".zip,application/zip" hidden aria-label="Backup to restore" bind:this={backupInput} onchange={pickBackup} /></div>
           <p class="muted small">For automatic backups, add a schedule in <a href="/scheduling">Scheduling</a>.</p>
         {/if}
       </fieldset>
@@ -528,6 +561,25 @@
       <button type="button" onclick={() => (resettingState = false)}>Cancel</button>
       <button class="danger">Reset</button>
     </div>
+  </form>
+</Modal>
+
+<Modal bind:open={() => backupFile !== null, (open) => { if (!open && !restoring) backupFile = null; }} title="Restore backup">
+  <form onsubmit={restoreBackup}>
+    {#if restoring === 'restarting'}
+      <p role="status">Restoring. RnHuntarr is restarting, and this page reloads when it's back.</p>
+      <p class="muted small">If it doesn't come back within a minute, start RnHuntarr yourself.</p>
+    {:else}
+      <p>Replace everything in RnHuntarr with <strong>{backupFile?.name}</strong> ({bytes(backupFile?.size ?? 0)})?</p>
+      <p class="muted small">Settings, accounts, history and playlists go back to that backup, and you may have to sign in with its password.
+        Your current data is saved in the <code>backups</code> folder first.</p>
+      <p class="muted small">RnHuntarr stops to do this. Docker starts it again if the container has a restart policy; otherwise start it yourself.</p>
+      {#if restoreError}<p class="error" role="alert">{restoreError}</p>{/if}
+      <div class="actions">
+        <button type="button" disabled={!!restoring} onclick={() => (backupFile = null)}>Cancel</button>
+        <button class="danger" disabled={!!restoring}>{restoring ? 'Uploading…' : 'Restore'}</button>
+      </div>
+    {/if}
   </form>
 </Modal>
 

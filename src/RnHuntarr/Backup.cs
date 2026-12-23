@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 
 namespace RnHuntarr;
@@ -44,13 +45,10 @@ public static partial class Backup
     {
         if (database.Engine != DatabaseConfig.Sqlite) return ("error", OnMariaDb);
         var folder = Path.Combine(paths.ConfigDir, "backups");
-        var temp = Path.Combine(folder, "unfinished.tmp"); // renamed once complete, so a .zip there is always a whole one
         try
         {
-            Directory.CreateDirectory(folder);
-            using (var file = File.Create(temp)) Write(file, database.SqlitePath, paths.ConfigDir);
             var name = $"{Name}-{clock.GetLocalNow():yyyy-MM-dd-HHmm}.zip";
-            File.Move(temp, Path.Combine(folder, name), overwrite: true);
+            SaveAs(folder, name, database, paths);
             // Only files named by this method: a downloaded backup put here (no time in its name) stays.
             foreach (var old in Directory.EnumerateFiles(folder).Select(f => (File: f, Match: Scheduled().Match(Path.GetFileName(f))))
                 .Where(f => f.Match.Success).OrderByDescending(f => f.Match.Groups[1].Value, StringComparer.Ordinal).Skip(Keep).ToList())
@@ -59,9 +57,124 @@ public static partial class Backup
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
         {
-            try { File.Delete(temp); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
             return ("error", $"The backup failed: {e.Message}");
         }
+    }
+
+    private static void SaveAs(string folder, string name, DatabaseConfig database, AppPaths paths)
+    {
+        var temp = Path.Combine(folder, "unfinished.tmp"); // renamed once complete, so a .zip there is always a whole one
+        try
+        {
+            Directory.CreateDirectory(folder);
+            using (var file = File.Create(temp)) Write(file, database.SqlitePath, paths.ConfigDir);
+            File.Move(temp, Path.Combine(folder, name), overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// OPS-10: checks an uploaded backup and puts it ready in CONFIG_DIR/restore-pending, saves the current data as a backup, then
+    /// stops the app: <see cref="ApplyRestore"/> swaps the files on the next start, when nothing has them open.
+    /// </summary>
+    public static async Task<IResult> Restore(HttpContext ctx, DatabaseConfig database, AppPaths paths, TimeProvider clock,
+        IHostApplicationLifetime lifetime, ILoggerFactory logs)
+    {
+        if (database.Engine != DatabaseConfig.Sqlite)
+            return Results.Json(new { error = "RnHuntarr's data is in MariaDB: restore that database instead." }, statusCode: StatusCodes.Status409Conflict);
+        var log = logs.CreateLogger("RnHuntarr.Backup");
+        // In CONFIG_DIR, so the renames stay on one disk.
+        var staged = Path.Combine(paths.ConfigDir, Unfinished + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(staged);
+            var upload = Path.Combine(staged, "upload.zip");
+            await using (var file = File.Create(upload)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
+            if (Unpack(upload, staged) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
+            File.Delete(upload);
+
+            var before = $"before-restore-{SystemEndpoints.Version.Split('+')[0]}-{clock.GetLocalNow():yyyy-MM-dd-HHmmss}.zip";
+            SaveAs(Path.Combine(paths.ConfigDir, "backups"), before, database, paths);
+            var pending = Path.Combine(paths.ConfigDir, Pending);
+            if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+            Directory.Move(staged, pending);
+            log.LogWarning("Restoring a backup: RnHuntarr stops now and restores it on its next start. The current data was saved as backups/{File}", before);
+            ctx.Response.OnCompleted(() => { lifetime.StopApplication(); return Task.CompletedTask; });
+            return Results.Ok(new { saved = before });
+        }
+        catch (Exception e) when (!ctx.RequestAborted.IsCancellationRequested && e is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            log.LogWarning(e, "Restoring a backup failed");
+            return Results.Json(new { error = $"The restore failed, and nothing was changed: {e.Message}" }, statusCode: StatusCodes.Status500InternalServerError);
+        }
+        finally
+        {
+            try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } // the next start deletes it
+        }
+    }
+
+    private const string Pending = "restore-pending", Unfinished = "restore-unfinished-";
+
+    /// <summary>Takes only the files a backup has out of the zip and brings the database to this version's schema. Returns what is wrong with it, or null.</summary>
+    private static string? Unpack(string upload, string folder)
+    {
+        const string notABackup = "This isn't an RnHuntarr backup.";
+        try
+        {
+            using (var zip = ZipFile.OpenRead(upload))
+            {
+                if (zip.GetEntry("rn-huntarr.db") is not { } entry) return notABackup;
+                entry.ExtractToFile(Path.Combine(folder, "rn-huntarr.db"));
+                foreach (var key in zip.Entries.Where(e => KeyFile().IsMatch(e.FullName)))
+                    key.ExtractToFile(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "data-protection")).FullName, key.Name));
+            }
+            using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>()
+                .UseSqlite($"Data Source={Path.Combine(folder, "rn-huntarr.db")};Pooling=False").Options);
+            if (db.Database.SqlQueryRaw<string>("PRAGMA quick_check(1)").AsEnumerable().Single() != "ok") return "The database in this backup is damaged.";
+            var applied = db.Database.GetAppliedMigrations().ToList();
+            if (applied.Count == 0) return notABackup;
+            if (applied.Except(db.Database.GetMigrations()).Any()) return "This backup is from a newer version of RnHuntarr. Update RnHuntarr first.";
+            db.Database.Migrate(); // here, so one that can't be updated is refused instead of stopping the next start
+            return null;
+        }
+        catch (Exception e) when (e is InvalidDataException or SqliteException)
+        {
+            return $"This backup can't be read: {e.Message}";
+        }
+    }
+
+    [GeneratedRegex(@"^data-protection/key-[0-9a-fA-F-]+\.xml\z")]
+    private static partial Regex KeyFile();
+
+    /// <summary>
+    /// OPS-10: before anything opens them, replaces the database and keys with the ones <see cref="Restore"/> put ready. Each is
+    /// moved whole and only while it is still pending, so a start cut short here is finished by the next one.
+    /// </summary>
+    public static bool ApplyRestore(string configDir)
+    {
+        foreach (var left in Directory.EnumerateDirectories(configDir, Unfinished + "*").ToList()) Directory.Delete(left, recursive: true);
+        var pending = Path.Combine(configDir, Pending);
+        if (!Directory.Exists(pending)) return false;
+        var (newDb, db) = (Path.Combine(pending, "rn-huntarr.db"), Path.Combine(configDir, "rn-huntarr.db"));
+        if (File.Exists(newDb))
+        {
+            File.Delete(db + "-wal"); // the old database's: SQLite would apply them to the new one
+            File.Delete(db + "-shm");
+            File.Move(newDb, db, overwrite: true);
+        }
+        var (newKeys, keys) = (Path.Combine(pending, "data-protection"), Path.Combine(configDir, "data-protection"));
+        if (Directory.Exists(newKeys))
+        {
+            if (Directory.Exists(keys)) Directory.Delete(keys, recursive: true);
+            Directory.Move(newKeys, keys);
+        }
+        Directory.Delete(pending, recursive: true);
+        return true;
     }
 
     [GeneratedRegex(@"^rn-huntarr-\d+\.\d+\.\d+-(\d{4}-\d\d-\d\d-\d{4})\.zip$")]

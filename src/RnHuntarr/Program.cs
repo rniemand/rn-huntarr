@@ -19,6 +19,7 @@ var configDir = builder.Configuration["CONFIG_DIR"]
     ?? (builder.Environment.IsDevelopment() ? "config" : "/config");
 configDir = Path.GetFullPath(configDir, builder.Environment.ContentRootPath);
 Directory.CreateDirectory(configDir);
+var restored = Backup.ApplyRestore(configDir); // OPS-10: before the database and keys are opened
 
 var port = builder.Configuration.GetValue("PORT", 9705);
 builder.WebHost.UseUrls($"http://*:{port}");
@@ -104,6 +105,7 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 }));
 
 var app = builder.Build();
+if (restored) app.Logger.LogWarning("Restored the uploaded backup");
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
 app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(); // WATCH-12: empties its temporary folder
 

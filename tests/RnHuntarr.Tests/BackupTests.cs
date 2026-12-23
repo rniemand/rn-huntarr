@@ -11,7 +11,7 @@ using RnHuntarr.Engine;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>OPS-08: GET /api/system/backup. OPS-09: the backup schedule.</summary>
+/// <summary>OPS-08: GET /api/system/backup. OPS-09: the backup schedule. OPS-10: POST /api/system/restore.</summary>
 public sealed class BackupTests
 {
     private static readonly Dictionary<string, string> Sqlite = new() { ["DB_ENGINE"] = "sqlite" };
@@ -94,6 +94,112 @@ public sealed class BackupTests
         finally { dir.Delete(recursive: true); }
     }
 
+    private static async Task<(HttpStatusCode Status, string Body)> Restore(HttpClient http, byte[] zip)
+    {
+        using var response = await http.PostAsync("/api/system/restore", new ByteArrayContent(zip));
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact] // OPS-10
+    public async Task A_restored_backup_replaces_the_data_on_the_next_start_and_the_old_data_is_saved()
+    {
+        var jar = new CookieContainer();
+        string dir;
+        await using (var app = new TestApp(settings: Sqlite) { MakesOwnKey = true, KeepConfigDir = true })
+        {
+            dir = app.ConfigDir;
+            var http = app.Api(jar: jar);
+            (await http.PostAsJsonAsync("/api/apps/sonarr/instances", new { name = "Backed up", enabled = false })).EnsureSuccessStatusCode();
+            var zip = await http.GetByteArrayAsync("/api/system/backup");
+            (await http.PostAsJsonAsync("/api/apps/sonarr/instances", new { name = "Added later", enabled = false })).EnsureSuccessStatusCode();
+            File.WriteAllText(Path.Combine(dir, "data-protection", "key-of-now.xml"), "<key/>");
+            var stopping = app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping;
+
+            var (status, body) = await Restore(http, zip);
+
+            Assert.True(status == HttpStatusCode.OK, body);
+            Assert.True(SpinWait.SpinUntil(() => stopping.IsCancellationRequested, TimeSpan.FromSeconds(10)));
+        }
+        // What a database not closed cleanly leaves behind; it must not reach the restored one.
+        File.WriteAllText(Path.Combine(dir, "rn-huntarr.db-wal"), "old");
+
+        await using var again = new TestApp(settings: Sqlite, configDir: dir) { MakesOwnKey = true };
+        var apps = await again.Api(signIn: false, jar).GetStringAsync("/api/status");
+
+        Assert.Contains("Backed up", apps);
+        Assert.DoesNotContain("Added later", apps);
+        Assert.False(File.Exists(Path.Combine(dir, "data-protection", "key-of-now.xml")));
+        Assert.Empty(Directory.GetDirectories(dir, "restore-*"));
+        var saved = Assert.Single(Directory.GetFiles(Path.Combine(dir, "backups")));
+        Assert.StartsWith("before-restore-", Path.GetFileName(saved));
+        using var old = ZipFile.OpenRead(saved);
+        Assert.Contains(old.Entries, e => e.FullName == "data-protection/key-of-now.xml");
+    }
+
+    [Fact] // OPS-10
+    public void A_restore_cut_short_is_finished_by_the_next_start()
+    {
+        var dir = Directory.CreateTempSubdirectory("rnh-restore-");
+        try
+        {
+            // The database was already moved; the keys weren't.
+            File.WriteAllText(Path.Combine(dir.FullName, "rn-huntarr.db"), "restored");
+            File.WriteAllText(Path.Combine(dir.CreateSubdirectory("data-protection").FullName, "key-old.xml"), "");
+            File.WriteAllText(Path.Combine(dir.CreateSubdirectory("restore-pending/data-protection").FullName, "key-new.xml"), "");
+            dir.CreateSubdirectory("restore-unfinished-1");
+
+            Assert.True(Backup.ApplyRestore(dir.FullName));
+
+            Assert.Equal("restored", File.ReadAllText(Path.Combine(dir.FullName, "rn-huntarr.db")));
+            Assert.Equal("key-new.xml", Assert.Single(dir.GetDirectories()).GetFiles().Single().Name);
+            Assert.False(Backup.ApplyRestore(dir.FullName));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact] // OPS-10
+    public async Task A_file_that_cannot_be_restored_is_refused_and_changes_nothing()
+    {
+        await using var app = new TestApp(settings: Sqlite);
+        var http = app.Api();
+        var good = await http.GetByteArrayAsync("/api/system/backup");
+        var file = Path.GetTempFileName();
+        byte[] Zip(byte[] db)
+        {
+            using var stream = new MemoryStream();
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            using (var entry = zip.CreateEntry("rn-huntarr.db").Open()) entry.Write(db);
+            return stream.ToArray();
+        }
+        byte[] Database(string sql)
+        {
+            using (var db = new SqliteConnection($"Data Source={file};Pooling=False"))
+            {
+                db.Open();
+                using var command = db.CreateCommand();
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+            }
+            return File.ReadAllBytes(file);
+        }
+
+        var other = Zip(Database("CREATE TABLE notes (id INTEGER)"));
+        using (var zip = new ZipArchive(new MemoryStream(good))) zip.GetEntry("rn-huntarr.db")!.ExtractToFile(file, overwrite: true);
+        var newer = Zip(Database("INSERT INTO __EFMigrationsHistory VALUES ('99990101000000_Future', '99.0.0')"));
+        File.Delete(file);
+        foreach (var (zip, error) in new[] { ("not a zip"u8.ToArray(), "can't be read"), (Zip("not a database"u8.ToArray()), "can't be read"),
+            (other, "isn't an RnHuntarr backup"), (newer, "newer version") })
+        {
+            var (status, body) = await Restore(http, zip);
+            Assert.Equal(HttpStatusCode.BadRequest, status);
+            Assert.Contains(error, System.Text.Json.Nodes.JsonNode.Parse(body)!["error"]!.GetValue<string>());
+        }
+
+        Assert.Empty(Directory.GetDirectories(app.ConfigDir, "restore-*"));
+        Assert.False(Directory.Exists(Path.Combine(app.ConfigDir, "backups")));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Restore(app.Api(signIn: false), good)).Status);
+    }
+
     [Fact]
     public async Task On_MariaDB_it_says_to_back_that_up_instead()
     {
@@ -105,6 +211,7 @@ public sealed class BackupTests
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("mariadb-dump", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Conflict, (await Restore(app.Api(), [])).Status);
         Assert.Equal("error", Backup.Save(maria, new AppPaths("."), TimeProvider.System).Status);
     }
 }

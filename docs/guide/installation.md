@@ -89,7 +89,12 @@ For automatic backups, add a schedule with **Back up RnHuntarr** in **Configurat
 as RnHuntarr takes ownership of everything in it. A backup
 is missed if RnHuntarr isn't running at that time; the page's History tab shows whether each one worked.
 
-To restore it:
+To restore one, on this install or a new one: **Settings → General → Restore backup**. It replaces all of RnHuntarr's data, so
+you may have to sign in with the backup's password. RnHuntarr stops to do it, and Docker starts it again with the
+`restart: unless-stopped` line above; without a restart policy, start it yourself. Your current data is first saved in
+`./config/backups` as `before-restore-….zip`. Those aren't deleted automatically. A backup from a newer version is refused: update first.
+
+If RnHuntarr doesn't start, restore by hand:
 
 1. Stop the container.
 2. Move everything out of `./config` (keep the backups), including `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. Left behind, those
