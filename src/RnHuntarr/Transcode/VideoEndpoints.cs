@@ -144,9 +144,11 @@ public static class VideoEndpoints
     }
 
     /// <summary>A Sonarr episode file or Radarr movie file, its path as RnHuntarr sees it (VENC-16).</summary>
-    internal static async Task<VideoFile?> File(HuntarrDb db, ArrClient client, ArrApp app, int fileId, CancellationToken ct)
+    internal static async Task<VideoFile?> File(HuntarrDb db, ArrClient client, ArrApp app, int fileId, CancellationToken ct) =>
+        await File(await db.GeneralSettings.AsNoTracking().SingleAsync(ct), client, app, fileId, ct);
+
+    internal static async Task<VideoFile?> File(GeneralSettings s, ArrClient client, ArrApp app, int fileId, CancellationToken ct)
     {
-        var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         if (app == ArrApp.Sonarr)
         {
             var f = await client.Get<SonarrEpisodeFile>($"episodefile/{fileId}", ct);

@@ -30,7 +30,7 @@
     <span class="row muted">Measuring…</span>
   {/each}
   {#if load.encodes.length}
-    <span class="row"><span>Encoding</span><span class="value">{load.encodes.length > 1 ? `${load.encodes.length} files · ` : ''}{pct(encoded)}</span></span>
+    <span class="row"><span>Jobs</span><span class="value">{load.encodes.length > 1 ? `${load.encodes.length} files · ` : ''}{pct(encoded)}</span></span>
     <span class="bar"><span style:width="{encoded ?? 0}%" style:background="var(--good)"></span></span>
   {/if}
 </a>

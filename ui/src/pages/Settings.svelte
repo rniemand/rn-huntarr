@@ -76,7 +76,7 @@
   };
   const videoFields = (app: 'sonarr' | 'radarr', what: string): Field<Key>[] => [
     { key: `video_encoding_${app}`, label: `Encode ${what}`, type: 'bool',
-      help: `Lets you encode ${what} with HandBrake to the video folder, from the library pages, and shows the Encoder queue in the menu. The originals are left as they are.` },
+      help: `Lets you encode ${what} with HandBrake to the video folder, from the library pages, and shows them under Jobs in the menu. The originals are left as they are.` },
     { key: `video_preset_${app}`, label: 'Preset', type: 'select',
       help: presetOf(draft?.[`video_preset_${app}`])?.description || 'The HandBrake preset files are encoded with.',
       options: presetOptions(draft?.[`video_preset_${app}`]) },
@@ -184,7 +184,7 @@
       await refreshSession(); // a new sign-in mode applies at once (user menu, sign-in page, setup wizard)
       loadSummary(); // the cool-down length may have changed
       loadLimit();
-      loadEncoding().catch(() => {}); // the Encoder menu link follows the switch at once
+      loadEncoding().catch(() => {}); // the library pages' Encode buttons follow the switch at once
     } catch (e) {
       status = message(e);
       if (e instanceof ApiError) errors = e.fields;

@@ -436,7 +436,7 @@ public static partial class LibraryEndpoints
                         files.Add(copy with { Resolution = resolution, VideoCodec = video, AudioCodec = audio });
                     }
                     var plain = paths.VideoBase(ArrApp.Radarr, local);
-                    queue = [.. (await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.TrackFileId == mf.Id
+                    queue = [.. (await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.TrackFileId == mf.Id && j.Format != EncodeJob.Subtitles
                             && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
                         .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).ToListAsync(ct))
                         .Select(j => new MovieEncode(j.Quality, Path.ChangeExtension(j.OutputPath, null) != plain, j.Status))];
@@ -1682,7 +1682,7 @@ public static partial class LibraryEndpoints
     /// <summary>VENC-05: the instance's files waiting or encoding now, by file id.</summary>
     private static async Task<Dictionary<int, EncodeStatus?>> EncodeJobs(HuntarrDb db, Guid id, CancellationToken ct) =>
         (await db.EncodeJobs.AsNoTracking()
-            .Where(j => j.InstanceId == id && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
+            .Where(j => j.InstanceId == id && j.Format != EncodeJob.Subtitles && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
             .Select(j => new { j.TrackFileId, j.Status }).ToListAsync(ct))
         .OrderByDescending(j => j.Status == EncodeStatus.Running) // VENC-18: a movie can be queued as several versions
         .DistinctBy(j => j.TrackFileId).ToDictionary(j => j.TrackFileId, j => (EncodeStatus?)j.Status);

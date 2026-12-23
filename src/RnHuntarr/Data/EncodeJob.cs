@@ -9,9 +9,12 @@ public enum EncodeStatus { Queued, Running, Done, Skipped, Failed, Cancelled, Re
 /// ENC-02: one Lidarr track file to re-encode, and what became of it. A done job with a backup can be restored (ENC-05).
 /// VENC-02: or one Sonarr episode file or Radarr movie file to encode to the video folder; for those ArtistId is the show or
 /// movie, AlbumId the season (0 for a movie), TrackFileId the episode or movie file, Format the container and Quality the preset.
+/// SUBS-08: or, with Format <see cref="Subtitles"/>, such a file whose non-English subtitles are to go.
 /// </summary>
 public sealed class EncodeJob
 {
+    public const string Subtitles = "subtitles";
+
     public long Id { get; set; }
     public Guid InstanceId { get; set; }
     public ArrApp App { get; set; } = ArrApp.Lidarr;

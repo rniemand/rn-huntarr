@@ -90,7 +90,7 @@ Home, on a computer:
 │   …          │ │▒ The team goes on a …                at the bottom)           │ │
 │ My Songs     │ │▒ [▶ Resume · 23 min left] [Details]                           │ │
 │▐My Media     │ └───────────────────────────────────────────────────────────────┘ │
-│ Encoder      │  Continue watching                                            ‹ › │
+│ Jobs         │  Continue watching                                            ‹ › │
 │ History      │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐      │
 │ Logs         │  │ 16:9    │ │         │ │         │ │         │ │         │      │
 │ Scheduling   │  └▬▬▬▬─────┘ └▬▬───────┘ └─────────┘ └▬▬▬▬▬▬▬──┘ └─────────┘      │

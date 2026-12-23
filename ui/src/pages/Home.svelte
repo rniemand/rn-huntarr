@@ -27,7 +27,7 @@
   import { toast } from '../lib/toast.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { navigate } from '../lib/router.svelte';
-  import { encoding, type EncodeJob } from '../lib/encoding.svelte';
+  import type { EncodeJob } from '../lib/encoding.svelte';
   import { poller, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
 
@@ -156,11 +156,11 @@
         .catch((e) => (profiles[id] = message(e)));
     }
   });
-  // HOME-10: files that failed to encode in the last day (an older failure is history, not news)
-  let failedEncodes = $state(0);
-  async function loadFailedEncodes() {
+  // HOME-10: jobs that failed in the last day (an older failure is history, not news)
+  let failedJobs = $state(0);
+  async function loadFailedJobs() {
     const { items } = await get<{ items: EncodeJob[] }>('/api/encoding/history?status=failed&size=100');
-    failedEncodes = items.filter((j) => j.finished_at && Date.now() - Date.parse(j.finished_at) < 86_400_000).length;
+    failedJobs = items.filter((j) => j.finished_at && Date.now() - Date.parse(j.finished_at) < 86_400_000).length;
   }
   const loadProwlarr = () => get<typeof prowlarr>('/api/prowlarr/status').then((s) => (prowlarr = s)).catch(() => {});
 
@@ -186,7 +186,7 @@
     sab: poller(loadSab, 30_000),
     profilarr: poller(loadProfilarr, every('profilarr_status_refresh')),
     prowlarr: poller(loadProwlarr, every('prowlarr_status_refresh')),
-    encodes: poller(loadFailedEncodes, 60_000),
+    encodes: poller(loadFailedJobs, 60_000),
     // HOME-10: asks the apps themselves, so a fixed problem goes away. Just over the server's 30 s limit, which counts from a check's end.
     health: poller(checkHealth, 35_000),
   };
@@ -353,8 +353,8 @@
       if (issues.length) out.push({ key: `health-${h.instance_id}`, tone: issues.some((x) => x.level === 'error') ? 'bad' : 'warn',
         text: `${h.name}: ${issues.length === 1 ? issues[0].message : `${issues.length} health problems`}`, open: () => (health.open = h.instance_id) });
     }
-    if (failedEncodes && (encoding.enabled || encoding.sonarr || encoding.radarr))
-      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedEncodes, 'file')} failed to encode in the last day`, open: () => navigate('/encoder?enc=history') });
+    if (failedJobs)
+      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedJobs, 'job')} failed in the last day`, open: () => navigate('/jobs?enc=history') });
     return out;
   });
 </script>

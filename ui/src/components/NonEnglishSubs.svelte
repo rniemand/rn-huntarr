@@ -4,9 +4,10 @@
 
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { api, get, getCached, message } from '../lib/api';
+  import { get, getCached, message, post } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { matches } from '../lib/library';
+  import { pickPage, pickRows } from '../lib/pick';
   import { poller } from '../lib/poll';
   import { label, languageName, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
   import { toast } from '../lib/toast.svelte';
@@ -20,7 +21,7 @@
   let { id, app }: { id: string; app: 'sonarr' | 'radarr' } = $props();
   const noun = $derived(app === 'sonarr' ? 'episode file' : 'movie');
   const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
-  interface Removal { file_id: number; status: 'queued' | 'running' | 'done' | 'failed'; progress: number; error: string | null }
+  interface Removal { file_id: number; status: 'queued' | 'running' | 'held' | 'done' | 'failed'; progress: number | null; error: string | null }
 
   let report = $state.raw<MissingReport | null>(null);
   let removals = $state.raw<Record<number, Removal>>({});
@@ -46,18 +47,24 @@
   }
   export const reloading = () => loading;
 
-  const busy = (r?: Removal) => r?.status === 'queued' || r?.status === 'running';
-  // the server removes them one file after another, also while this page is closed
+  const busy = (r?: Removal) => r?.status === 'queued' || r?.status === 'running' || r?.status === 'held';
+  // They're jobs of the server's queue (ENC-07), also while this page is closed. One message once all are through, not one per file.
+  let through: { done: string[]; failed: number } = { done: [], failed: 0 };
   const poll = poller(async () => {
     const before = removals;
     const now = Object.fromEntries((await get<Removal[]>(`/api/instances/${id}/non-english-subtitles/removals`)).map((r) => [r.file_id, r]));
     for (const f of report?.files ?? []) {
       const r = now[f.file_id];
       if (!busy(before[f.file_id]) || busy(r)) continue;
-      if (r?.status === 'done') toast(`Removed the non-English subtitles of ${label(f)}.`);
-      else toast(`${label(f)}: ${r?.error ?? 'RnHuntarr was restarted before its turn.'}`, false);
+      if (r?.status === 'done') through.done.push(label(f));
+      else if (r) through.failed++; // else it was cancelled
     }
     removals = now;
+    if (Object.values(now).some(busy)) return;
+    const { done, failed } = through;
+    through = { done: [], failed: 0 };
+    if (done.length) toast(`Removed the non-English subtitles of ${done.length === 1 ? done[0] : plural(done.length, noun)}.`);
+    if (failed) toast(`${plural(failed, noun)} couldn't be done. The list says why.`, false);
   }, 1500);
   const working = $derived(Object.values(removals).some(busy));
   $effect(() => {
@@ -76,19 +83,34 @@
   const list = (codes: string[]) => codes.map((c) => (c && c !== 'und' ? languageName(c) : 'unlabelled')).join(', ');
   const kept = (f: MissingFile) => [...new Set([...(f.embedded ?? []), ...f.local])].filter((c) => !f.remove?.includes(c));
 
-  let asking = $state.raw<MissingFile | null>(null);
+  // ticked rows, by file id (shift-click ticks a range)
+  let picked = $state.raw(new Set<number>());
+  let lastPick: number | null = null;
+  const free = (f: MissingFile) => !busy(removals[f.file_id]);
+  const pickedFiles = $derived(files.filter((f) => picked.has(f.file_id) && free(f)));
+  const pageIds = $derived(paged.filter(free).map((f) => f.file_id));
+  function pick(key: number, e: MouseEvent) {
+    [picked, lastPick] = [pickRows(picked, shown.map((f) => f.file_id), key, lastPick, e.shiftKey), key];
+  }
+
+  let asking = $state.raw<MissingFile[] | null>(null);
+  const ask = (list: MissingFile[]) => ([asking, askError] = [list, '']);
   let sending = $state(false);
   let askError = $state('');
   async function remove(event: SubmitEvent) {
     event.preventDefault();
-    const file = asking;
-    if (!file || sending) return;
+    const ids = asking?.map((f) => f.file_id);
+    if (!ids || sending) return;
     sending = true;
     askError = '';
     try {
-      await api('DELETE', `/api/instances/${id}/videofiles/${file.file_id}/non-english-subtitles`);
-      removals = { ...removals, [file.file_id]: { file_id: file.file_id, status: 'queued', progress: 0, error: null } };
+      const { queued } = await post<{ queued: number }>(`/api/instances/${id}/non-english-subtitles/remove`, { file_ids: ids });
+      if (queued < ids.length) toast(`${plural(ids.length - queued, noun)} left out: already in the queue, or gone from ${app === 'sonarr' ? 'Sonarr' : 'Radarr'}.`, false);
+      picked = new Set([...picked].filter((k) => !ids.includes(k)));
       asking = null;
+      // shown as waiting at once; the poll then says what became of them, however quick that was
+      removals = { ...removals, ...Object.fromEntries(ids.map((k) => [k, { file_id: k, status: 'queued' as const, progress: null, error: null }])) };
+      await poll.run();
     } catch (e) {
       askError = message(e);
     } finally {
@@ -107,14 +129,26 @@
     <p class="warning small">RnHuntarr can't see the folders of {plural(report.unseen, noun)}, so it can't remove anything there. {report.unseen_help} Removing subtitles needs it read-write.</p>
   {/if}
   <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} with non-English subtitles · {report.checked} checked{loading ? ' · checking again…' : ''}</p>
+  {#if pickedFiles.length}
+    <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
+      <strong class="small" role="status">{pickedFiles.length} selected</strong>
+      <IconButton labelled icon={icons.trash} tone="danger" text="Delete subtitles" label={`Delete the non-English subtitles of the selected ${noun}s`} onclick={() => ask(pickedFiles)} />
+      {#if shown.some((f) => free(f) && !picked.has(f.file_id))}
+        <button type="button" class="link small" onclick={() => (picked = new Set([...picked, ...shown.map((f) => f.file_id)]))}>Select all {shown.length}</button>
+      {/if}
+      <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
+    </div>
+  {/if}
   {#if shown.length}
     <div class="table-wrap">
       <table class="small stack">
-        <thead><tr><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th><th>Audio</th><th>Non-English</th><th>Stays</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
+        <thead><tr><th class="tick"><input type="checkbox" checked={pageIds.length > 0 && pageIds.every((k) => picked.has(k))} disabled={!pageIds.length}
+          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th><th>Audio</th><th>Non-English</th><th>Stays</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
         <tbody>
           {#each paged as f (f.file_id)}
             {@const r = removals[f.file_id]}
             <tr aria-busy={busy(r)}>
+              <td class="tick"><input type="checkbox" checked={picked.has(f.file_id) && !busy(r)} disabled={busy(r)} onclick={(e) => pick(f.file_id, e)} aria-label={`Select ${label(f)}`} /></td>
               <td class="primary"><a href={`/${app}/${id}/${f.media_id}${app === 'sonarr' ? `/${f.season}` : ''}`} title={f.name}>{label(f)}</a>
                 {#if f.episode_title}<span class="muted">{f.episode_title}</span>{/if}
                 {#if r?.status === 'failed'}<span class="error">{r.error}</span>{/if}</td>
@@ -123,9 +157,9 @@
               <td data-label="Stays">{list(kept(f)) || 'None'}</td>
               <td data-label="Size" class="num">{bytes(f.size)}</td>
               <td class="act">
-                {#if r?.status === 'running'}<span class="muted">{Math.round(r.progress * 100)}%</span>{:else if r?.status === 'queued'}<span class="muted">Waiting</span>{/if}
-                <IconButton icon={icons.trash} tone="danger" label={`Delete the non-English subtitles of ${label(f)}`} busy={busy(r)} disabled={busy(r)}
-                  onclick={() => { askError = ''; asking = f; }} /></td>
+                {#if r?.status === 'running'}<span class="muted">{Math.round((r.progress ?? 0) * 100)}%</span>{:else if r?.status === 'queued'}<span class="muted">Waiting</span>{:else if r?.status === 'held'}<span class="muted">Held</span>{/if}
+                {#if busy(r)}<IconButton icon={icons.pause} busy={r?.status !== 'held'} label={`Open the jobs, to pause or cancel ${label(f)}`} href="/jobs" sameTab />
+                {:else}<IconButton icon={icons.trash} tone="danger" label={`Delete the non-English subtitles of ${label(f)}`} onclick={() => ask([f])} />{/if}</td>
             </tr>
           {/each}
         </tbody>
@@ -140,13 +174,18 @@
 <Modal bind:open={() => asking !== null, (v) => { if (!v) asking = null; }} title="Delete non-English subtitles">
   <form onsubmit={remove}>
     {#if asking}
-      <p>Delete these subtitles of <strong>{label(asking)}</strong>: {list(asking.remove ?? [])}?</p>
-      {#if kept(asking).length}
-        <p class="muted small">What stays: {list(kept(asking))}. The picture and sound aren't touched. This can't be undone.</p>
+      {@const bare = asking.filter((f) => !kept(f).length).length}
+      {#if asking.length === 1}
+        <p>Delete these subtitles of <strong>{label(asking[0])}</strong>: {list(asking[0].remove ?? [])}?</p>
       {:else}
-        <p class="warning small">It has no English subtitles, so none will be left. This can't be undone.</p>
+        <p>Delete the non-English subtitles of <strong>{plural(asking.length, noun)}</strong>: {list([...new Set(asking.flatMap((f) => f.remove ?? []))])}?</p>
       {/if}
-      <p class="muted small">A big file can take a few minutes. It goes on when you leave this page.</p>
+      {#if bare}
+        <p class="warning small">{asking.length === 1 ? 'It has' : `${bare} of them ${bare === 1 ? 'has' : 'have'}`} no English subtitles, so none will be left there. This can't be undone.</p>
+      {:else}
+        <p class="muted small">{asking.length === 1 ? `What stays: ${list(kept(asking[0]))}.` : 'English subtitles and those without a language stay.'} The picture and sound aren't touched. This can't be undone.</p>
+      {/if}
+      <p class="muted small">A big file can take a few minutes. It goes on when you leave this page; Jobs shows how far it is.</p>
     {/if}
     {#if askError}<p class="error small" role="alert">{askError}</p>{/if}
     <div class="actions">
@@ -161,5 +200,6 @@
   td.primary { overflow-wrap: anywhere; }
   td .error { display: block; }
   .num, .act { white-space: nowrap; }
-  .num { text-align: right; }
+  .num, .act { text-align: right; }
+  .tick { width: 1%; }
 </style>

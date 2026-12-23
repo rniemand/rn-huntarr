@@ -79,7 +79,6 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeWatcher>();
 builder.Services.AddSingleton<RnHuntarr.Subtitles.SubtitleRemover>(); // SUBS-08
-builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Subtitles.SubtitleRemover>());
 builder.Services.AddSingleton<RnHuntarr.Health.HealthChanged>(); // HEALTH-10
 builder.Services.AddSingleton<RnHuntarr.Health.HealthMonitor>(); // HEALTH-01
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Health.HealthMonitor>());

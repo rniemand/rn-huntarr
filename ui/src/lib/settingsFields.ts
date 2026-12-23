@@ -105,7 +105,7 @@ export const downloads: Field<Key>[] = [
 // ENC-01: re-encoding Lidarr files; every option starts off.
 export const encodingOn: Field<Key>[] = [
   { key: 'encoding_enabled', label: 'Enable encoding', type: 'bool',
-    help: 'Lets you re-encode Lidarr track files with ffmpeg, from an album page or automatically, and shows the Encoder queue in the menu.' },
+    help: 'Lets you re-encode Lidarr track files with ffmpeg, from an album page or automatically, and shows them under Jobs in the menu.' },
 ];
 // ENC-25: limits for hi-res and surround originals; each does nothing to a file already within it.
 export const encodingLimits: Field<Key>[] = [
@@ -121,7 +121,7 @@ export const encodingDepth: Field<Key>[] = [
 ];
 export const encodingBackup: Field<Key>[] = [
   { key: 'encoding_backup', label: 'Back up originals', type: 'bool',
-    help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Encoder page or the album page.' },
+    help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Jobs page or the album page.' },
 ];
 export const encodingAuto: Field<Key>[] = [
   { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',

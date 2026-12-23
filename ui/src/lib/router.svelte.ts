@@ -5,6 +5,7 @@ import { session } from './session.svelte';
 import { userPath } from './userPaths';
 
 // HOME-17: History was a page of its own; old bookmarks and notifications still link to it
+if (location.pathname === '/encoder') history.replaceState(history.state, '', `/jobs${location.search}`); // ENC-07: its old address, in sent notifications
 if (location.pathname === '/history') history.replaceState(history.state, '', `/?app=history${location.search.replace('?', '&')}`);
 
 export const route = $state({ path: location.pathname });

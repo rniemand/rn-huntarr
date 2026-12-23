@@ -78,7 +78,7 @@ export { default as github } from 'bootstrap-icons/icons/github.svg?url';
 export { default as docker } from 'bootstrap-icons/icons/box-seam.svg?url'; // Bootstrap Icons has no Docker logo
 export { default as edit } from 'bootstrap-icons/icons/pencil.svg?url';
 export { default as add } from 'bootstrap-icons/icons/plus-lg.svg?url';
-export { default as encoder } from 'bootstrap-icons/icons/cpu.svg?url';
+export { default as jobs } from 'bootstrap-icons/icons/list-task.svg?url';
 export { default as encode } from 'bootstrap-icons/icons/file-earmark-music.svg?url';
 export { default as restore } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url';
 export { default as encodeVideo } from 'bootstrap-icons/icons/file-earmark-play.svg?url'; // VENC-02

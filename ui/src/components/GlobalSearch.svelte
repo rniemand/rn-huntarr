@@ -1,7 +1,7 @@
 <script lang="ts">
   import { get, getSearch, message } from '../lib/api';
   import { navigate, openView } from '../lib/router.svelte';
-  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, encoder, cleanup, calendar, search as searchIcon } from '../lib/icons';
+  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, jobs, cleanup, calendar, search as searchIcon } from '../lib/icons';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { findSettings } from '../lib/settingsFields';
   import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
@@ -53,7 +53,7 @@
   const pages: [string, string, string, string][] = [ // path, name, icon, other words for it
     ['/', 'Home', home, 'dashboard queue'], ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
     ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'],
-    ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/encoder', 'Encoder', encoder, 'encoding compress'],
+    ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/jobs', 'Jobs', jobs, 'encoder encoding compress queue subtitles'],
     ['/calendar', 'Calendar', calendar, 'releases upcoming airing schedule'], ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
     ['/?app=history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
     ['/settings', 'Settings', settings, 'options preferences'], ['/performance', 'Performance', settings, 'cpu memory load'],

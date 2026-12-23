@@ -58,7 +58,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
             "command" => Json("""{"id": 9, "status": "queued"}"""),
             "command/9" => Json("""{"id": 9, "status": "completed"}"""),
             _ when path.StartsWith("movie/") => Json(JsonSerializer.Serialize(Movie(int.Parse(path[6..])))),
-            _ when path.StartsWith("moviefile/") => Json(JsonSerializer.Serialize(Item(int.Parse(path[10..]) / 10))),
+            _ when path.StartsWith("moviefile/") && _movies.ContainsKey(int.Parse(path[10..]) / 10) => Json(JsonSerializer.Serialize(Item(int.Parse(path[10..]) / 10))),
             _ => Status(HttpStatusCode.NotFound),
         });
     }
@@ -85,9 +85,18 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     private async Task<string> Listed() => string.Join(' ', (await _http.GetFromJsonAsync<JsonNode>($"{_radarr}/non-english-subtitles"))!["files"]!.AsArray()
         .Select(f => $"{f!["title"]}:{string.Join('+', f["remove"]!.AsArray())}"));
 
+    private async Task<int> Queue(params int[] files)
+    {
+        using var res = await _http.PostAsJsonAsync($"{_radarr}/non-english-subtitles/remove", new { file_ids = files });
+        return (int)JsonNode.Parse(await res.Content.ReadAsStringAsync())!["queued"]!;
+    }
+
+    private async Task<string> Statuses() => string.Join(' ', (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/non-english-subtitles/removals"))!
+        .OrderBy(r => (int)r!["file_id"]!).Select(r => $"{r!["file_id"]}:{r["status"]}"));
+
     private async Task<(string Status, string? Error)> Remove(int file)
     {
-        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync($"{_radarr}/videofiles/{file}/non-english-subtitles")).StatusCode);
+        Assert.Equal(1, await Queue(file));
         for (var i = 0; i < 200; i++)
         {
             var removal = (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/non-english-subtitles/removals"))!.Single(r => (int)r!["file_id"]! == file)!;
@@ -112,6 +121,32 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
 
         for (var i = 0; i < 200 && !_app.Arr.Requests.Any(r => r.Url.EndsWith("/command")); i++) await Task.Delay(25);
         Assert.Contains("RescanMovie", _app.Arr.Requests.First(r => r.Url.EndsWith("/command")).Body);
+    }
+
+    [Fact]
+    public async Task Several_are_jobs_that_can_be_paused_held_and_cancelled_also_with_encoding_off()
+    {
+        await _http.PostAsync("/api/encoding/pause", null);
+        Assert.Equal(3, await Queue(10, 40, 50, 990, 10)); // 990: gone from Radarr
+        Assert.Equal(0, await Queue(10)); // already waiting
+        Assert.Equal("10:queued 40:queued 50:queued", await Statuses());
+        var queue = (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/queue"))!;
+        Assert.Equal((3, "subtitles", _movies[1].Path), ((int)queue["queued"]!, (string)queue["active"]![0]!["format"]!, (string)queue["active"]![0]!["source_path"]!));
+        var movies = (await _http.GetFromJsonAsync<JsonArray>($"{_radarr}/movies"))!;
+        Assert.All(movies, m => Assert.Null(m!["encoding"])); // the library doesn't say it's being encoded
+
+        using var hold = await _http.PostAsync($"/api/encoding/jobs/{queue["active"]![0]!["id"]}/hold", null);
+        Assert.Equal(HttpStatusCode.NoContent, hold.StatusCode);
+        await _http.PostAsync("/api/encoding/resume", null);
+        for (var i = 0; i < 200 && await Statuses() != "10:held 40:failed 50:failed"; i++) await Task.Delay(25);
+        Assert.Equal("10:held 40:failed 50:failed", await Statuses());
+        Assert.Equal("fre,eng,-,ger", File.ReadAllText(_movies[1].Path));
+
+        await _http.PostAsync("/api/encoding/cancel", null);
+        Assert.Equal("40:failed 50:failed", await Statuses());
+        Assert.Equal(("done", null), await Remove(10)); // and can be asked for again
+        var last = (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/history?status=done"))!["items"]![0]!;
+        Assert.Equal("2 non-English subtitles removed.", (string)last["message"]!);
     }
 
     [Fact]

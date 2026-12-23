@@ -39,7 +39,7 @@
     MediaArtist: () => import('./pages/media/MediaArtist.svelte'),
     MediaAlbum: () => import('./pages/media/MediaAlbum.svelte'),
     Cleanup: () => import('./pages/Cleanup.svelte'),
-    Encoder: () => import('./pages/Encoder.svelte'),
+    Jobs: () => import('./pages/Jobs.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
     SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
     SonarrShow: () => import('./pages/library/SonarrShow.svelte'),
@@ -216,8 +216,8 @@
       {#key `${showMatch[1]}/${showMatch[2]}`}{@render page(lazy.MediaShow, { id: showMatch[1], seriesId: showMatch[2], season: showMatch[3] })}{/key}
     {:else if mediaMatch}
       {#key route.path}{@render page(lazy.MediaMovie, { id: mediaMatch[1], movieId: mediaMatch[2] })}{/key}
-    {:else if route.path === '/encoder'}
-      {@render page(lazy.Encoder)}
+    {:else if route.path === '/jobs'}
+      {@render page(lazy.Jobs)}
     {:else if route.path === '/calendar'}
       {@render page(lazy.Calendar)}
     {:else if route.path === '/cleanup'}

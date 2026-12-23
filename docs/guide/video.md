@@ -84,7 +84,7 @@ which are pictures and are drawn into the video.
 
 - **CPU:** converting is heavy, and 4K HDR the heaviest; a small NAS may not keep up. Encode such titles first with an MP4
   preset. At most 3 videos are converted at once.
-- **CPU limits:** with a Docker limit (`cpus:`), a converted video can stutter while the Encoder runs. Hold the Encoder, or raise the limit.
+- **CPU limits:** with a Docker limit (`cpus:`), a converted video can stutter while files are encoded. Pause them on the Jobs page, or raise the limit.
 - **Graphics card:** one [passed to the container](installation.md#graphics-card) is used by itself. It does part of the work, so it helps less
   with 4K HDR.
 - **Connection:** a 4K film in its original quality can need 80 Mbit/s.

@@ -15,6 +15,10 @@ public sealed record MissingSubtitle(int FileId, int MediaId, string Title, int 
 /// <paramref name="OpenSubtitles"/>: its API key is set, which movies need.</summary>
 public sealed record MissingSubtitles(int Checked, int Unseen, string? UnseenHelp, bool OpenSubtitles, List<MissingSubtitle> Files);
 
+/// <summary>SUBS-08: the last removal of a file's non-English subtitles. Progress: 0 to 1, while it runs.</summary>
+public sealed record SubtitleRemoval(int FileId, EncodeStatus Status, double? Progress, string? Error);
+public sealed record RemoveBody(List<int>? FileIds);
+
 /// <summary>The ids subtitle sites know a show or movie by.</summary>
 public sealed record MediaIds(int TvdbId = 0, int TmdbId = 0, string? ImdbId = null);
 
@@ -53,16 +57,31 @@ public static class SubtitleEndpoints
                 return Results.Ok(read.Value);
             }));
 
-        // SUBS-08: removes them from a file, in the background; the list below says how far it is. The UI asks first.
-        app.MapDelete("/api/instances/{id:guid}/videofiles/{fileId:int}/non-english-subtitles", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr,
-                SubtitleRemover remover, CancellationToken ct) =>
+        // SUBS-08: queues files to have them removed, in the background; the list below says how far they are. The UI asks first.
+        app.MapPost("/api/instances/{id:guid}/non-english-subtitles/remove", (Guid id, RemoveBody body, HuntarrDb db, ArrClientFactory arr, Encoder encoder, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
-                if (await VideoEndpoints.File(db, client, instance.App, fileId, ct) is not { Path: not null } file) return Results.NotFound();
-                remover.Add(client, instance, file);
-                return Results.NoContent();
+                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                if (body.FileIds is not { Count: > 0 } ids) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file_ids"] = ["Required."] });
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                ids = [.. ids.Distinct()];
+                var files = new VideoFile?[ids.Count];
+                await Parallel.ForAsync(0, ids.Count, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
+                {
+                    try { files[i] = await VideoEndpoints.File(s, client, instance.App, ids[i], token); }
+                    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { } // deleted or upgraded since the list was made
+                });
+                return Results.Ok(new { Queued = await encoder.EnqueueSubtitles(db, id, instance.App, files.OfType<VideoFile>(), ct) });
             }));
-        app.MapGet("/api/instances/{id:guid}/non-english-subtitles/removals", (Guid id, SubtitleRemover remover) => remover.Removals(id));
+        app.MapGet("/api/instances/{id:guid}/non-english-subtitles/removals", async (Guid id, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct) =>
+        {
+            // shortcut: a file that's done is told for 10 minutes, to keep it off a list the *arr hasn't read it again for; an *arr that takes longer shows it once more.
+            var since = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
+            var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.Format == EncodeJob.Subtitles && (j.Status != EncodeStatus.Done || j.FinishedAt > since))
+                .OrderByDescending(j => j.Id).Select(j => new { j.Id, j.TrackFileId, j.Status, j.Message }).ToListAsync(ct);
+            return jobs.DistinctBy(j => j.TrackFileId).Where(j => j.Status != EncodeStatus.Cancelled)
+                .Select(j => new SubtitleRemoval(j.TrackFileId, j.Status, encoder.ProgressOf(j.Id), j.Status == EncodeStatus.Failed ? j.Message : null));
+        });
 
         // SUBS-02/03: finds a subtitle and saves it beside the video. 404: no source has one. Errors say whether to stop fetching others.
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles", (Guid id, int fileId, string? language, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,

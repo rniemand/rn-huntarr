@@ -1,6 +1,5 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
-using System.Threading.Channels;
+using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using RnHuntarr.Transcode;
@@ -8,62 +7,33 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Subtitles;
 
-/// <summary>SUBS-08: one file whose non-English subtitles are to go. Status: queued, running, done or failed; Progress: 0 to 1.</summary>
-public sealed record SubtitleRemoval(int FileId, string Status, double Progress = 0, string? Error = null);
-
-/// <summary>
-/// SUBS-08/09: removes the non-English subtitles in and beside video files, one file at a time in the background: a big one takes minutes.
-/// The queue is only in memory, so a restart forgets what was waiting.
-/// </summary>
-public sealed class SubtitleRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths paths, Plex.PlexArt plex, ILogger<SubtitleRemover> log) : BackgroundService
+/// <summary>SUBS-08/09: removes the non-English subtitles in and beside a video file, for a job of the queue (<see cref="Encoder"/>).</summary>
+public sealed class SubtitleRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths paths, ArrClientFactory arr, Plex.PlexArt plex, ILogger<SubtitleRemover> log)
 {
     public const string ListKey = "subtitles/non-en";
 
-    private sealed record Job(ArrClient Client, Instance Instance, VideoFile File);
-    private readonly Channel<Job> _queue = Channel.CreateUnbounded<Job>();
-    private readonly ConcurrentDictionary<(Guid Instance, int File), SubtitleRemoval> _removals = new();
-    private readonly Lock _adding = new();
-
-    // shortcut: a file that is done stays off the list until a restart, also if other subtitles come beside it later; forget it after the rescan if that matters.
-    /// <summary>What was asked for since the start, by file.</summary>
-    public List<SubtitleRemoval> Removals(Guid instance) => [.. _removals.Where(r => r.Key.Instance == instance).Select(r => r.Value)];
-
-    public void Add(ArrClient client, Instance instance, VideoFile file)
+    /// <summary>Does the job and sets its outcome; throws <see cref="EncodeException"/> for a failure.</summary>
+    public async Task Remove(HuntarrDb db, EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
     {
-        lock (_adding)
-        {
-            if (_removals.GetValueOrDefault((instance.Id, file.Id)) is { Status: "queued" or "running" }) return;
-            _removals[(instance.Id, file.Id)] = new(file.Id, "queued");
-            _queue.Writer.TryWrite(new(client, instance, file));
-        }
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken ct)
-    {
+        int removed;
         try
         {
-            await foreach (var job in _queue.Reader.ReadAllAsync(ct))
-            {
-                void Set(string status, double progress = 0, string? error = null) => _removals[(job.Instance.Id, job.File.Id)] = new(job.File.Id, status, progress, error);
-                try
-                {
-                    Set("running");
-                    var removed = await Remove(job.Instance.App, job.File.Path!, p => Set("running", p), ct);
-                    if ((await cache.Values<MissingSubtitles>(job.Instance.Id, [ListKey], ct)).GetValueOrDefault(ListKey) is { } last)
-                        await cache.Put(job.Instance.Id, ListKey, last with { Files = [.. last.Files.Where(f => f.FileId != job.File.Id)] });
-                    Set("done", 1);
-                    log.LogInformation("Removed {Count} non-English subtitles of {Path}", removed, job.File.Path);
-                    _ = Task.Run(() => Tell(job), CancellationToken.None); // the next file needn't wait for the *arr
-                }
-                catch (Exception e) when (!ct.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't remove the subtitles of {Path}", job.File.Path);
-                    Set("failed", 0, e is EncodeException ? e.Message : e is Win32Exception ? "ffmpeg or mkvmerge isn't installed; the Docker image has both."
-                        : e is IOException or UnauthorizedAccessException ? $"The disk refused: {e.Message}" : "Something went wrong. The logs say why.");
-                }
-            }
+            job.SizeBefore = new FileInfo(job.SourcePath) is { Exists: true } file ? file.Length : null;
+            progress(0);
+            removed = await Remove(job.App, job.SourcePath, p => progress(p), ct);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            log.LogWarning(e, "Couldn't remove the subtitles of {Path}", job.SourcePath);
+            throw e as EncodeException ?? new EncodeException(e is Win32Exception ? "ffmpeg or mkvmerge isn't installed; the Docker image has both."
+                : e is IOException or UnauthorizedAccessException ? $"The disk refused: {e.Message}" : "Something went wrong. The logs say why.");
+        }
+        (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, new FileInfo(job.SourcePath).Length, $"{removed} non-English {(removed == 1 ? "subtitle" : "subtitles")} removed.");
+        log.LogInformation("Removed {Count} non-English subtitles of {Path}", removed, job.SourcePath);
+        if ((await cache.Values<MissingSubtitles>(job.InstanceId, [ListKey], CancellationToken.None)).GetValueOrDefault(ListKey) is { } last)
+            await cache.Put(job.InstanceId, ListKey, last with { Files = [.. last.Files.Where(f => f.FileId != job.TrackFileId)] });
+        if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == job.InstanceId && i.DeletedAt == null, CancellationToken.None) is { HasApiKey: true, ApiUrl.Length: > 0 } instance)
+            _ = Task.Run(() => Tell(arr.Create(instance, settings), instance, new(job.TrackFileId, job.ArtistId, job.AlbumId, job.SourcePath)), CancellationToken.None); // the next file needn't wait for the *arr
     }
 
     private async Task<int> Remove(ArrApp app, string path, Action<double> progress, CancellationToken ct)
@@ -126,9 +96,8 @@ public sealed class SubtitleRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths p
     }
 
     /// <summary>Has the *arr read the file's tracks again (it does when the size changed), then Plex.</summary>
-    private async Task Tell(Job job)
+    private async Task Tell(ArrClient client, Instance instance, VideoFile file)
     {
-        var (client, instance, file) = job;
         var movie = instance.App == ArrApp.Radarr;
         try
         {

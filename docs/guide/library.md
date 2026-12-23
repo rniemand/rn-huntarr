@@ -118,4 +118,5 @@ inside the video and beside it, after asking. The English ones and any without a
 
 - It can't be undone: there is no backup. The new file is checked before it replaces the old one.
 - It works for `.mkv` and `.mp4`, needs `/tv` and `/movies` mounted [read-write](installation.md#folders), and as much free space as the file is big.
-- A big file takes a few minutes. You can delete several; they're done one after another, also when you leave the page.
+- A big file takes a few minutes. Tick several to do them at once; they're done one after another, also when you leave the page. The
+  [Jobs page](encoding.md#the-jobs-page) shows them, and can pause, hold or cancel them.

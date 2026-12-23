@@ -27,7 +27,7 @@
   });
   const percent = (r: NonNullable<typeof report>) => (r.size_before ? Math.round((r.saved / r.size_before) * 1000) / 10 : 0);
 
-  // ENC-07: the encode queue: what's encoding and waiting (pause, resume, cancel all), then the latest finished files,
+  // ENC-07: the job queue (files to encode, and SUBS-08: to remove subtitles from): what's running and waiting (pause, resume, cancel all), then the latest finished files,
   // where an encoded file with a backup can be restored (ENC-05).
   let queue = $state<EncodeQueue | null>(null);
   let error = $state('');
@@ -69,7 +69,7 @@
   function cancelAll(e: SubmitEvent) {
     e.preventDefault();
     cancelling = false;
-    act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${r.cancelled} queued ${r.cancelled === 1 ? 'file' : 'files'}.`);
+    act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${r.cancelled} waiting ${r.cancelled === 1 ? 'job' : 'jobs'}.`);
   }
 
   // ENC-13: "1 h 5 min", "12 min", "40 s"
@@ -79,9 +79,11 @@
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const tone: Record<EncodeJob['status'], string> = { queued: 'muted', running: 'warn', done: 'good', skipped: 'muted', failed: 'bad', cancelled: 'muted', restored: 'muted', held: 'warn' };
   const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored', held: 'Held' };
+  const isSubs = (j: EncodeJob) => j.format === 'subtitles';
+  const labelOf = (j: EncodeJob) => (!isSubs(j) ? label[j.status] : j.status === 'running' ? 'Removing subtitles' : j.status === 'done' ? 'Done' : label[j.status]);
   // The library page a file came from: its Lidarr album, Sonarr season (VENC-02: album_id is the season) or Radarr movie.
   const pageOf = (j: EncodeJob) => j.app === 'radarr' ? `/radarr/${j.instance_id}/${j.artist_id}` : `/${j.app}/${j.instance_id}/${j.artist_id}/${j.album_id}`;
-  const toLabel = (j: EncodeJob) => (j.app === 'lidarr' ? `${j.format.toUpperCase()} ${j.quality}` : `${j.quality} (${j.format.toUpperCase()})`);
+  const jobLabel = (j: EncodeJob) => (isSubs(j) ? 'Remove non-English subtitles' : j.app === 'lidarr' ? `Encode to ${j.format.toUpperCase()} ${j.quality}` : `Encode to ${j.quality} (${j.format.toUpperCase()})`);
 
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
   const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
@@ -144,7 +146,7 @@
 {/snippet}
 
 <div class="page-head">
-  <h1>Encoder</h1>
+  <h1>Jobs</h1>
   <span class="tools"><IconButton plain icon={icons.settings} text="Encoding settings" label="Open the encoding settings" href="/settings#encoding" sameTab /></span><!-- ENC-22 -->
 </div>
 
@@ -154,16 +156,16 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {#if !queue.enabled && !queue.sonarr && !queue.radarr}
-    <p class="warning">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
+    <p class="muted small">Encoding is off, so nothing is encoded. Turn it on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
   {/if}
-  <Tabs {tabs} bind:active={tab} label="Encoder" prefix="enc-" counts={{ queue: total, history: queue.finished }} />
+  <Tabs {tabs} bind:active={tab} label="Jobs" prefix="enc-" counts={{ queue: total, history: queue.finished }} />
 
   <div role="tabpanel" id={`enc-panel-${tab}`} aria-labelledby={`enc-tab-${tab}`}>
   {#if tab === 'queue'}
   <section class="card">
     <div class="head">
       <span class="muted small" role="status">
-        {total} to encode{queue.held ? ` (${queue.held} held)` : ''}{queue.paused ? ' · paused' : ''}
+        {total} {total === 1 ? 'job' : 'jobs'}{queue.held ? ` (${queue.held} held)` : ''}{queue.paused ? ' · paused' : ''}
       </span>
       <div class="actions">
         {#if queue.paused}
@@ -174,14 +176,14 @@
         <button type="button" class="danger" disabled={busy || total === 0} onclick={() => (cancelling = true)}>Cancel all</button>
       </div>
     </div>
-    {#if queue.paused}<p class="muted small">Paused: the file encoding now finishes, the rest wait until you resume.</p>
+    {#if queue.paused}<p class="muted small">Paused: what runs now finishes, the rest wait until you resume.</p>
     {:else if queue.low_memory}<p class="muted small">There isn't enough free memory, or there are too few threads left, to encode another file at the same time. The next one waits.</p>{/if}
     {#if queue.active.length === 0}
-      <p class="muted small">Nothing to encode. Queue an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}.</p>
+      <p class="muted small">No jobs. Encode an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}, or remove subtitles on Sonarr's or Radarr's Non-EN Subs tab.</p>
     {:else}
       <div class="table-wrap">
         <table class="small stack">
-          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>File</th><th>Folder</th><th>To</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
+          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
           <tbody>
             {#each queue.active as j (j.id)}
               {@const waiting = j.status !== 'running'}
@@ -196,19 +198,19 @@
                 <td class="act grip" aria-hidden="true">{#if waiting}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
                 <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.source_path)}</a>{@render command(j)}</td>
                 <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
-                <td data-label="To">{toLabel(j)}</td>
+                <td data-label="Job">{jobLabel(j)}</td>
                 <td data-label="Size" class="num">{j.size_before === null ? '' : bytes(j.size_before)}</td>
                 <td>
                   {#if j.status === 'running' && j.progress !== null}
                     {@const pct = Math.round(j.progress * 100)}
                     <span class="progress">
-                      <span class="bar" role="progressbar" aria-label={`Encoding ${file(j.source_path)}`} aria-valuemin="0" aria-valuemax="100"
+                      <span class="bar" role="progressbar" aria-label={`${labelOf(j)}: ${file(j.source_path)}`} aria-valuemin="0" aria-valuemax="100"
                         aria-valuenow={pct}><span style:width={`${pct}%`}></span></span>
                       <span class="muted">{pct}%{#if j.eta_seconds !== null} · {eta(j.eta_seconds)} left{/if}</span>
                     </span>
                   {:else}
                     {#if j.status === 'running'}<span class="spinner" aria-hidden="true"></span>{/if}
-                    <span class="badge {tone[j.status]}">{label[j.status]}</span>
+                    <span class="badge {tone[j.status]}">{labelOf(j)}</span>
                   {/if}
                 </td>
                 <td class="act">
@@ -255,13 +257,13 @@
       </div>
     </div>
     {#if queue.finished === 0}
-      <p class="muted small">No files encoded yet.</p>
+      <p class="muted small">No finished jobs yet.</p>
     {:else}
       <div class="section-head">
         <input type="search" class="filter" placeholder="Filter files or folders" aria-label="Filter finished files" bind:value={hFilter} oninput={() => (hPage = 1)} />
         <select aria-label="Result" bind:value={hStatus} onchange={() => (hPage = 1)}>
           <option value="">All results</option>
-          {#each ['done', 'failed', 'skipped', 'cancelled', 'restored'] as const as s (s)}<option value={s}>{label[s]}</option>{/each}
+          {#each ['done', 'failed', 'skipped', 'cancelled', 'restored'] as const as s (s)}<option value={s}>{s === 'done' ? 'Done' : label[s]}</option>{/each}
         </select>
         {#if history && (hFilter.trim() || hStatus)}<span class="muted small" role="status">{history.total.toLocaleString()} of {queue.finished.toLocaleString()}</span>{/if}
       </div>
@@ -273,7 +275,7 @@
           <table class="small stack">
             <thead>
               <tr>
-                {#each [['file', 'File'], ['status', 'Result'], ['before', 'Original'], ['after', 'Encoded'], ['saved', 'Saved'], ['finished', 'Finished']] as [column, text] (column)}
+                {#each [['file', 'File'], ['status', 'Result'], ['before', 'Original'], ['after', 'New'], ['saved', 'Saved'], ['finished', 'Finished']] as [column, text] (column)}
                   <th aria-sort={ariaSort(column as HistoryColumn)} class:num={column === 'before' || column === 'after' || column === 'saved'}>
                     <button type="button" class="link" onclick={() => sortHistory(column as HistoryColumn)}>{text}</button>
                   </th>
@@ -285,9 +287,9 @@
               {#each history.items as j (j.id)}
                 <tr>
                   <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.output_path ?? j.source_path)}</a><a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
-                  <td class="full"><span class="badge {tone[j.status]}">{label[j.status]}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
+                  <td class="full"><span class="badge {tone[j.status]}">{labelOf(j)}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
                   <td data-label="Original" class="num">{j.size_before ? bytes(j.size_before) : ''}</td>
-                  <td data-label="Encoded" class="num">{j.size_after ? bytes(j.size_after) : ''}</td>
+                  <td data-label="New" class="num">{j.size_after ? bytes(j.size_after) : ''}</td>
                   <td data-label="Saved" class="num" class:bigger={!!j.size_before && j.size_after !== null && j.size_after > j.size_before}>{saved(j)}</td>
                   <td class="muted">{when(j.finished_at)}</td>
                   <td class="act">
@@ -334,12 +336,12 @@
   </div>
 {/if}
 
-<Modal bind:open={cancelling} title="Cancel encoding">
+<Modal bind:open={cancelling} title="Cancel all jobs">
   <form onsubmit={cancelAll}>
-    <p>Cancel every queued file{queue?.running ? ', and stop the one encoding now' : ''}?</p>
-    <p class="muted small">Originals are left as they are. You can queue the albums again later.</p>
+    <p>Cancel every waiting job{queue?.running ? ', and stop what runs now' : ''}?</p>
+    <p class="muted small">Originals are left as they are. You can queue them again later.</p>
     <div class="actions">
-      <button type="button" onclick={() => (cancelling = false)}>Keep encoding</button>
+      <button type="button" onclick={() => (cancelling = false)}>Keep them</button>
       <button class="danger">Cancel all</button>
     </div>
   </form>

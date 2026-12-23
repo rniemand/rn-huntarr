@@ -2,8 +2,8 @@
 
 [← Back to the README](../../README.md)
 
-Make your files smaller or easier to play. Everything is off until you turn it on under **Settings → Encoding**, which then
-adds the **Encoder** page to the side panel.
+Make your files smaller or easier to play. Everything is off until you turn it on under **Settings → Encoding**.
+The **Jobs** page in the side panel shows what's being encoded.
 
 | | [Music](#music) | [Video](#video) |
 |---|---|---|
@@ -82,9 +82,11 @@ HandBrake runs at low priority, and a file isn't started without at least its ow
 With a [graphics card](installation.md#graphics-card), HandBrake's NVENC or QSV presets appear in the list by themselves. They are
 much faster than the others. An NVENC preset also reads the original on the graphics card, which helps most with 4K.
 
-## The Encoder page
+## The Jobs page
 
-- **Queue:** progress and time left. Pause, cancel, hold a file or drag it to another place. Holding the file being encoded stops
-  it; it starts over when resumed. Music and video encode side by side.
-- **History:** every finished file, with its size before and after.
+It lists encodes and [subtitle removals](library.md#non-english-subtitles).
+
+- **Queue:** progress and time left. Pause, cancel, hold a file or drag it to another place. Holding a running job stops
+  it; it starts over when resumed. Music, video and subtitle removals run side by side.
+- **History:** every finished job, with its size before and after.
 - **Reporting:** how much space encoding music has saved.

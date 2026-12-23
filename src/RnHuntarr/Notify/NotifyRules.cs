@@ -49,14 +49,14 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
             var lines = failed.Take(Listed).Select(f => $"{f.File}: {f.Message}").ToList();
             if (failed.Count > Listed) lines.Add($"and {failed.Count - Listed} more");
             await Raise(NotifyEvents.EncodeFailed, NotifyLevel.Error,
-                failed.Count == 1 ? "1 file failed to encode" : $"{failed.Count} files failed to encode", string.Join("\n", lines), "/encoder");
+                failed.Count == 1 ? "1 file failed to encode" : $"{failed.Count} files failed to encode", string.Join("\n", lines), "/jobs");
         });
     }
 
     /// <summary>The encode queue ran dry after encoding at least one file.</summary>
     public void EncodeFinished(int encoded, int failed, long savedBytes) => Fire(() => Raise(NotifyEvents.EncodeFinished,
         failed > 0 ? NotifyLevel.Warning : NotifyLevel.Info, "Encoding finished",
-        $"{encoded} encoded, {failed} failed" + (savedBytes > 0 ? $", {Size(savedBytes)} saved." : "."), "/encoder"));
+        $"{encoded} encoded, {failed} failed" + (savedBytes > 0 ? $", {Size(savedBytes)} saved." : "."), "/jobs"));
 
     // ---- hunting
 

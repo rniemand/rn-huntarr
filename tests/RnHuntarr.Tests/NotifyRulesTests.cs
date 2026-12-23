@@ -87,7 +87,7 @@ public sealed class NotifyRulesTests : IAsyncLifetime
         Assert.StartsWith("01 Track.flac: ffmpeg exited with 1.", body);
         Assert.DoesNotContain("/music", body); // file names only
         Assert.EndsWith("and 2 more", body);
-        Assert.Equal("https://rn.example/encoder", m["link"]!.GetValue<string>());
+        Assert.Equal("https://rn.example/jobs", m["link"]!.GetValue<string>());
         Assert.Equal("error", m["level"]!.GetValue<string>());
     }
 

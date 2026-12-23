@@ -211,7 +211,7 @@ tbody tr:last-child td { border-bottom: none; }
 .sidebar .lib-row .lib { display: flex; }
 .sidebar :is(.app-row.browsing, .lib-row .lib.active) .icon-btn { color: var(--accent); }
 .sidebar a.item { display: flex; align-items: center; gap: 0.5rem; }
-.sidebar a.item .count { margin-left: auto; color: var(--accent); } /* ENC-07: the encoder queue count */
+.sidebar a.item .count { margin-left: auto; color: var(--accent); } /* ENC-07: the job queue count */
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */
 /* Bootstrap Icons via lib/icons.ts; the URL is set as mask-image inline. */
 .icon { display: inline-block; flex: none; width: 1rem; height: 1rem; background: currentColor; mask: no-repeat center / contain; }

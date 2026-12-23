@@ -6,7 +6,7 @@
   import { mySongs } from './lib/playlists.svelte';
   import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup, calendar, add } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, logs, scheduling, settings, user, users, playlist, jobs, library, media, cleanup, calendar, add } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -91,11 +91,11 @@
     ['https://github.com/rniemand/rn-huntarr', 'GitHub', github],
     ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
   ];
-  // ENC-07: the encoder queue's link and count, only while encoding is on
-  const encoderPoll = poller(() => loadEncoding(), 15000);
-  if (admin) encoderPoll.run();
-  $effect(() => (admin ? encoderPoll.start() : undefined));
-  const encoderCount = $derived(encoding.queued + encoding.running);
+  // ENC-07: the job queue's count
+  const jobsPoll = poller(() => loadEncoding(), 15000);
+  if (admin) jobsPoll.run();
+  $effect(() => (admin ? jobsPoll.start() : undefined));
+  const jobCount = $derived(encoding.queued + encoding.running);
   // HEALTH-05: the apps' own problems; the server checks every 5 minutes, so a minute here is plenty.
   const healthPoll = poller(() => loadHealth(), 60000);
   if (admin) healthPoll.run();
@@ -107,7 +107,7 @@
     songs,
     ...myMedia,
     ...(mediaPath === '/media' ? [['/cleanup', 'Clean up', cleanup]] : []), // CLEAN-01
-    ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
+    ['/jobs', 'Jobs', jobs],
   ]);
   const configLinks = $derived([ // UI-58
     ['/settings', 'Settings', settings],
@@ -232,7 +232,7 @@
     {/each}
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
-      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/encoder' && encoderCount > 0}<span class="badge count" aria-label={`${encoderCount} to encode`}>{encoderCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${jobCount} waiting or running`}>{jobCount}</span>{/if}</a>
     {/snippet}
     {#each links as [href, label, icon] (href)}
       {#if href === mySongs.path}
