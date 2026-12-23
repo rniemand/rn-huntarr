@@ -93,4 +93,4 @@ upgrade, age, or text. Entries are kept for 90 days unless you change that in Se
 | Nothing found | Nothing was grabbed within an hour. |
 
 Searches from before RnHuntarr kept results show a dash. **Home** shows the share of the last 30 days' searches that ended in an
-import, under Hunted and Upgraded.
+import, under Hunted and Upgrade searches.

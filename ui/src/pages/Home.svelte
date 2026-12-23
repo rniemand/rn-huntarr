@@ -516,7 +516,7 @@
         <dl class="summary" aria-label={`${i.name} in numbers`}>
           <!-- HOME-07: each tile opens the tab (or page) with its items -->
           <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'history')}>Hunted</button></dt><dd>{count(counts.hunted)}</dd>{#if results}{@render rate(results.missing_imported, results.missing)}{/if}</div>
-          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgraded</button></dt><dd>{count(counts.upgraded)}</dd>{#if results}{@render rate(results.upgrades_imported, results.upgrades)}{/if}</div>
+          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrade searches</button></dt><dd>{count(counts.upgraded)}</dd>{#if results}{@render rate(results.upgrades_imported, results.upgrades)}{/if}</div>
           {#if lib}
             <div class="warn" title={`Monitored ${units[app]} not downloaded yet`}><dt><button type="button" onclick={() => (cardTab[app] = 'missing')}>Wanted</button></dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
             <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrades</button></dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>
