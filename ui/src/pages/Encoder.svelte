@@ -174,7 +174,8 @@
         <button type="button" class="danger" disabled={busy || total === 0} onclick={() => (cancelling = true)}>Cancel all</button>
       </div>
     </div>
-    {#if queue.paused}<p class="muted small">Paused: the file encoding now finishes, the rest wait until you resume.</p>{/if}
+    {#if queue.paused}<p class="muted small">Paused: the file encoding now finishes, the rest wait until you resume.</p>
+    {:else if queue.low_memory}<p class="muted small">There isn't enough free memory to encode another video at the same time, so the next one waits.</p>{/if}
     {#if queue.active.length === 0}
       <p class="muted small">Nothing to encode. Queue an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}.</p>
     {:else}

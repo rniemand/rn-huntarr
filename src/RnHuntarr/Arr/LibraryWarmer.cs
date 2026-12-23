@@ -41,7 +41,7 @@ public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory 
             {
                 var client = arr.Create(instance, settings);
                 await LibraryEndpoints.AllAlbums(cache, instance, client, false, ct);
-                if (settings.EncodingEnabled) await LibraryEndpoints.AllFiles(cache, instance, client, true, true, ct, parallel: 2);
+                if (settings.EncodingEnabled) await LibraryEndpoints.AllFiles(cache, instance, client, true, true, use: null, ct, parallel: 2);
                 else await LibraryEndpoints.Artists(cache, instance, client, false, ct);
                 _failing.Remove(instance.Id);
             }

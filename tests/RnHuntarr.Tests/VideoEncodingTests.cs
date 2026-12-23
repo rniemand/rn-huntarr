@@ -56,12 +56,20 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         }
     }
 
+    /// <summary>VENC-21: as much memory as a test says; null: unknown.</summary>
+    private sealed class FakeMemory() : EncodeMemory(TimeProvider.System)
+    {
+        public long? Bytes { get; set; }
+        protected override long? Free() => Bytes;
+    }
+
     // Bigger than any encode the fake writes, so VENC-11 keeps the copies.
     private const string Original = "original-original-original-original-original-original-original-original";
 
     private readonly string _media = Directory.CreateTempSubdirectory("rnh-media-").FullName;
     private readonly string _video = Directory.CreateTempSubdirectory("rnh-video-").FullName;
     private readonly FakeHandBrake _handBrake = new();
+    private readonly FakeMemory _memory = new();
     private readonly TestApp _app;
     private readonly HttpClient _http;
 
@@ -72,6 +80,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         _app = new(s =>
         {
             s.Replace(ServiceDescriptor.Singleton<HandBrake>(_handBrake));
+            s.Replace(ServiceDescriptor.Singleton<EncodeMemory>(_memory));
             s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(new FakeFfmpeg()));
         }, settings: new() { ["VIDEO_DIR"] = _video });
         _http = _app.Api();
@@ -311,6 +320,40 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.True(File.Exists(Tv("Season 1/Show - S01E02.mkv")));
         await Post("/api/encoding/cancel");
         await Until(q => q["running"]!.GetValue<int>() == 0);
+    }
+
+    [Fact] // VENC-21
+    public async Task Another_video_waits_for_free_memory()
+    {
+        _memory.Bytes = 100;
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_parallel = 2 });
+        await Post($"/api/instances/{id}/series/7/seasons/2/encode"); // "slow": started although memory is short, as nothing else encodes
+        await Until(q => q["running"]!.GetValue<int>() == 1 && !q["low_memory"]!.GetValue<bool>());
+        await Post($"/api/instances/{id}/series/7/seasons/1/encode");
+        await Until(q => q["low_memory"]!.GetValue<bool>());
+        Assert.Single(_handBrake.Runs);
+
+        _memory.Bytes = 64L << 30;
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent); // looks again at once
+        await Until(q => q["queued"]!.GetValue<int>() == 0 && q["running"]!.GetValue<int>() == 1 && !q["low_memory"]!.GetValue<bool>());
+        await Post("/api/encoding/cancel");
+        await Until(q => q["running"]!.GetValue<int>() == 0);
+    }
+
+    [Fact] // VENC-21
+    public void Memory_is_counted_per_encode_and_against_the_containers_limit()
+    {
+        const long gb = 1L << 30;
+        Assert.Equal((gb * 3 / 2, gb * 2, gb * 5), (EncodeMemory.Need("/tv/Show 1080p.mkv", "Fast 1080p30"),
+            EncodeMemory.Need("/movies/Film (2020)/Film.2160p.WEB.mkv", "Fast 1080p30"), EncodeMemory.Need("/movies/x.mkv", "H.265 MKV 2160p60 4K")));
+        Assert.Null(EncodeMemory.Left("max\n", "5\n", "", "inactive_file"));
+        Assert.Equal(60, EncodeMemory.Left("100\n", "70\n", "anon 40\ninactive_file 30\n", "inactive_file"));
+
+        // Just started encodes count in full: 4.5 GB is enough for a second one, not for a third at the same moment.
+        var memory = new FakeMemory { Bytes = gb * 9 / 2 };
+        Assert.Equal((true, true, false), (memory.Enter(1, "a", "x"), memory.Enter(2, "b", "x"), memory.Enter(3, "c", "x")));
+        memory.Leave(1);
+        Assert.True(memory.Enter(3, "c", "x"));
     }
 
     [Fact]

@@ -58,6 +58,7 @@ public static class EncodingEndpoints
                 Radarr = settings.VideoEncodingRadarr,
                 Format = settings.EncodingFormat, // ENC-11: the artist page offers Encode for albums not in it
                 encoder.Paused,
+                LowMemory = encoder.LowMemory && counts.GetValueOrDefault(EncodeStatus.Queued) > 0, // VENC-21
                 encoder.Progress, // ENC-10
                 Queued = counts.GetValueOrDefault(EncodeStatus.Queued),
                 Running = counts.GetValueOrDefault(EncodeStatus.Running),
@@ -170,12 +171,14 @@ public static class EncodingEndpoints
             {
                 if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
                 var (files, artists) = await Candidates(db, encoder, cache, instance, client, settings, refresh == true, changed == true, response, ct);
-                return Results.Ok(files.Select(c => new
+                files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(artists.GetValueOrDefault(a.File.ArtistId), artists.GetValueOrDefault(b.File.ArtistId)) is not 0 and var by
+                    ? by : StringComparer.Ordinal.Compare(a.File.Path, b.File.Path));
+                return Results.Ok(files.Select(c => new // made one by one while sending: there can be 100,000
                 {
                     c.File.Id, c.File.Path, c.File.Size, c.File.AlbumId, c.File.ArtistId, Quality = c.File.Quality?.Quality?.Name,
                     ArtistName = artists.GetValueOrDefault(c.File.ArtistId), Folder = Path.GetFileName(Path.GetDirectoryName(c.File.Path)),
                     c.Lossy, FromBackup = c.Backup is not null, // ENC-26
-                }).OrderBy(f => f.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Path, StringComparer.Ordinal).ToList());
+                }));
             }));
 
         // ENC-18: queue every candidate at once.
@@ -226,9 +229,21 @@ public static class EncodingEndpoints
     private static async Task<(List<Encoder.Candidate> Files, Dictionary<int, string> Artists)> Candidates(HuntarrDb db, Encoder encoder, ArrCache cache, Instance instance,
         ArrClient client, GeneralSettings settings, bool refresh, bool changedOnly, HttpResponse response, CancellationToken ct)
     {
-        var (artists, files, reads) = await LibraryEndpoints.AllFiles(cache, instance, client, refresh, changedOnly, ct);
-        ArrCache.Describe(response, [.. reads]);
-        return (await encoder.ToEncode(db, instance.Id, files.Values.SelectMany(f => f), settings, ct), artists.Value.ToDictionary(a => a.Id, a => a.ArtistName));
+        var choose = await encoder.Chooser(db, instance.Id, null, settings, ct);
+        var found = new List<Encoder.Candidate>();
+        var qualities = new Dictionary<string, RadarrQuality>(); // one of each, not one per file
+        var (artists, reads) = await LibraryEndpoints.AllFiles(cache, instance, client, refresh, changedOnly,
+            (_, files) =>
+            {
+                foreach (var c in choose(files))
+                {
+                    var quality = c.File.Quality;
+                    if (quality?.Quality?.Name is { } name && !qualities.TryAdd(name, quality)) quality = qualities[name];
+                    found.Add(c with { File = c.File with { MediaInfo = null, Quality = quality } }); // the audio details aren't needed, and big
+                }
+            }, ct);
+        ArrCache.Describe(response, reads);
+        return (found, artists.ToDictionary(a => a.Id, a => a.ArtistName));
     }
 
     private static int Skip(int? page, int size) => (int)Math.Min(int.MaxValue, (Math.Max(page ?? 1, 1) - 1L) * size);
@@ -239,8 +254,11 @@ public static class EncodingEndpoints
         {
             Directory.CreateDirectory(dir);
             var probe = Path.Combine(dir, ".rnh-write-test");
-            File.WriteAllText(probe, "");
-            File.Delete(probe);
+            lock (Encoder.Probe)
+            {
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+            }
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

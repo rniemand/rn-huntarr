@@ -19,6 +19,9 @@ public interface ICacheResult
     string? Error { get; }
 }
 
+/// <summary>Where an answer came from, without the answer.</summary>
+public sealed record CacheInfo(CacheState State, TimeSpan Age, string? Error = null) : ICacheResult;
+
 public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset FetchedAt, TimeSpan Age, string? Error = null) : ICacheResult
 {
     /// <summary>CACHE-02/06: says where the answer came from, in headers, so bodies keep their shape.</summary>
@@ -137,23 +140,35 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         return new(json, row.FetchedAt);
     }
 
-    /// <summary>CACHE-14: every valid entry whose key starts with <paramref name="prefix"/>, in one read instead of one each.</summary>
-    public async Task<Dictionary<string, CacheResult<T>>> Stored<T>(Guid instanceId, string prefix, CancellationToken ct)
+    /// <summary>CACHE-14: the state of every valid entry whose key starts with <paramref name="prefix"/>, in one query, without what's in them:
+    /// a library's track files together can be more than the memory there is.</summary>
+    public async Task<Dictionary<string, CacheInfo>> States(Guid instanceId, string prefix, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-        var rows = await db.ArrCache.AsNoTracking()
-            .Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix) && e.Shape == Shape && !e.Invalid).ToListAsync(ct);
+        var valid = db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix) && e.Shape == Shape && !e.Invalid);
+        var rows = await valid.Select(e => new { e.Key, e.FetchedAt, e.ReadAt }).ToListAsync(ct);
         var now = clock.GetUtcNow();
         var touch = now.UtcDateTime - TouchEvery;
         if (rows.Exists(r => r.ReadAt <= touch))
-            await db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix) && e.Shape == Shape && !e.Invalid && e.ReadAt <= touch)
-                .ExecuteUpdateAsync(u => u.SetProperty(e => e.ReadAt, now.UtcDateTime), ct);
-        return rows.AsParallel().Select(r => (Row: r, Value: Read<T>(r))).Where(r => r.Value is not null).ToDictionary(r => r.Row.Key, r =>
+            await valid.Where(e => e.ReadAt <= touch).ExecuteUpdateAsync(u => u.SetProperty(e => e.ReadAt, now.UtcDateTime), ct);
+        return rows.ToDictionary(r => r.Key, r =>
         {
-            var at = new DateTimeOffset(r.Row.FetchedAt, TimeSpan.Zero);
-            return new CacheResult<T>(r.Value!, now - at < FreshFor ? CacheState.Fresh : CacheState.Stale, at, now - at);
+            var age = now - new DateTimeOffset(r.FetchedAt, TimeSpan.Zero);
+            return new CacheInfo(age < FreshFor ? CacheState.Fresh : CacheState.Stale, age);
         });
+    }
+
+    /// <summary>CACHE-14: what's in these entries, of those that are valid. For a few dozen at a time.</summary>
+    public async Task<Dictionary<string, T>> Values<T>(Guid instanceId, string[] keys, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<HuntarrDb>().ArrCache.AsNoTracking()
+            .Where(e => e.InstanceId == instanceId && keys.Contains(e.Key) && e.Shape == Shape && !e.Invalid).ToListAsync(ct);
+        var values = new Dictionary<string, T>();
+        foreach (var row in rows)
+            if (Read<T>(row) is { } value) values[row.Key] = value;
+        return values;
     }
 
     /// <summary>CACHE-12: the whole-library lists; when one goes, global search rebuilds its snapshot of that instance.</summary>

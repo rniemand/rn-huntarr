@@ -86,7 +86,7 @@
   let formats = $state<Record<string, boolean> | null>(null);
   let todoOnly = $state(false);
   $effect(() => {
-    if (!encoding.enabled || !artists) return;
+    if (!encoding.enabled || !artists || tab !== 'browser') return; // only the gallery shows them
     untrack(() => fmt.load().catch(() => {}));
   });
   const todo = (a: Artist) => formats?.[a.id] === false;

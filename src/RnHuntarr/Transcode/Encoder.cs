@@ -187,7 +187,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 /// folder (or deleted) and the temp file put in its place. When an album has nothing left queued, Lidarr rescans its folders.
 /// </summary>
 public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
-    ILogger<Encoder> log, ArrCache cache, Notify.NotifyRules? notify = null) : BackgroundService
+    ILogger<Encoder> log, ArrCache cache, EncodeMemory memory, Notify.NotifyRules? notify = null) : BackgroundService
 {
     /// <summary>
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
@@ -202,6 +202,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         public readonly int Index = index;
         public readonly SemaphoreSlim Wake = new(0);
         public readonly Lock Gate = new();
+        /// <summary>VENC-21: it has a file to encode but not the memory for it.</summary>
+        public volatile bool Waiting;
         private CancellationTokenSource? _current;
         private long _jobId;
         private bool _hold;
@@ -234,6 +236,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 8);
     private static Lane[] Kind(ArrApp[] apps, int n) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i))]; }
     private Lane[] Lanes => [.. _audio, .. _video];
+    private readonly SemaphoreSlim _pick = new(1);
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
 
     /// <summary>ENC-10: how far a file encoding now is, 0–1 (the audio one first); null when nothing is encoding or its length is unknown.</summary>
@@ -255,6 +258,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     public static int? Eta(TimeSpan elapsed, double from, double now) =>
         elapsed < TimeSpan.FromSeconds(3) || now - from < 0.01 || now >= 1 ? null
             : (int)Math.Ceiling(elapsed.TotalSeconds * (1 - now) / (now - from));
+
+    /// <summary>VENC-21: another video could be encoding, but there isn't enough free memory.</summary>
+    public bool LowMemory => _video.Any(l => l.Waiting);
 
     /// <summary>In memory: a restart resumes the queue.</summary>
     public bool Paused { get; private set; }
@@ -313,12 +319,19 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     public async Task<List<Candidate>> ToEncode(HuntarrDb db, Guid instanceId, IEnumerable<LidarrTrackFile> files, GeneralSettings s,
         CancellationToken ct, bool newOnly = false)
     {
+        var list = files.Where(f => f.Path is not null).ToList();
+        return list.Count == 0 ? [] : (await Chooser(db, instanceId, list, s, ct, newOnly))(list);
+    }
+
+    /// <summary><see cref="ToEncode"/> for files that come in parts: reads the jobs once (all the instance's when <paramref name="list"/>, the files
+    /// it will be asked about, is null), and returns what picks the files to encode. Not for several threads at once.</summary>
+    internal async Task<Func<IEnumerable<LidarrTrackFile>, List<Candidate>>> Chooser(HuntarrDb db, Guid instanceId, List<LidarrTrackFile>? list, GeneralSettings s,
+        CancellationToken ct, bool newOnly = false)
+    {
         var format = EncodeFormats.All[s.EncodingFormat];
         var lossless = EncodeFormats.IsLossless(format.Codec);
-        var list = files.Where(f => f.Path is not null).ToList();
-        if (list.Count == 0) return [];
         var query = db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == instanceId && j.App == ArrApp.Lidarr);
-        if (list.Count <= 500) // a whole library would be too many query parameters: read all its jobs instead
+        if (list?.Count <= 500) // a whole library would be too many query parameters: read all its jobs instead
         {
             var ids = list.Select(f => f.Id).ToList();
             var filePaths = list.Select(f => f.Path!).ToList();
@@ -334,22 +347,30 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             .Select(j => j.SourcePath).ToHashSet();
         var done = jobs.Where(j => j.Status == EncodeStatus.Done && j.OutputPath is not null).GroupBy(j => j.OutputPath!)
             .ToDictionary(g => g.Key, g => g.MaxBy(j => j.Id)!);
-        var todo = new List<Candidate>();
-        var disk = new Folders();
-        foreach (var f in list)
+        return Choose;
+
+        List<Candidate> Choose(IEnumerable<LidarrTrackFile> files)
+        {
+            var todo = new List<Candidate>();
+            var disk = new Folders(); // an artist's folders are only its own, so there's nothing to keep for the next part
+            foreach (var f in files.Where(f => f.Path is not null))
+                if (Judge(f, disk) is { } c) todo.Add(c);
+            return todo;
+        }
+
+        Candidate? Judge(LidarrTrackFile f, Folders disk)
         {
             var path = f.Path!;
-            if (active.Contains(f.Id) || skipped.Contains(path)) continue;
+            if (active.Contains(f.Id) || skipped.Contains(path)) return null;
             var name = f.Quality?.Quality?.Name;
             var earlier = done.GetValueOrDefault(path);
             if (earlier is null ? EncodeFormats.Matches(path, name, s.EncodingFormat, s.EncodingQuality)
-                : earlier.Format == s.EncodingFormat && (lossless || earlier.Quality == s.EncodingQuality)) continue;
+                : earlier.Format == s.EncodingFormat && (lossless || earlier.Quality == s.EncodingQuality)) return null;
             var lossy = EncodeFormats.IsLossyFile(path, name);
-            if ((newOnly && (lossy || earlier is not null)) || HasCopy(path, format, disk.Exists)) continue;
+            if ((newOnly && (lossy || earlier is not null)) || HasCopy(path, format, disk.Exists)) return null;
             var backup = Original(path, lossy, earlier, disk.Exists);
-            if (!lossy || !lossless || backup is not null) todo.Add(new(f, lossy, backup));
+            return !lossy || !lossless || backup is not null ? new(f, lossy, backup) : null;
         }
-        return todo;
     }
 
     /// <summary>ENC-18: which files exist, from one listing per folder instead of a look at the disk per file (slow on a network drive).</summary>
@@ -530,13 +551,44 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-        if (lane.Index >= (lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) return false; // ENC-15 / VENC-17: a spare lane
+        if (lane.Index >= (lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) // ENC-15 / VENC-17: a spare lane
+        {
+            lane.Waiting = false;
+            return false;
+        }
         List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled), (ArrApp.Sonarr, settings.VideoEncodingSonarr),
             (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => a.Item2 && lane.Apps.Contains(a.Item1)).Select(a => a.Item1)];
-        var job = apps.Count > 0 && !Paused
-            ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App))
-                .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
-            : null;
+        var video = !lane.Apps.Contains(ArrApp.Lidarr);
+        EncodeJob? job;
+        var (entered, claimed) = (false, false);
+        // VENC-21: one video lane at a time picks a file, so a lane is only short of memory for a file no other lane is taking.
+        if (video) await _pick.WaitAsync(ct);
+        try
+        {
+            job = apps.Count > 0 && !Paused
+                ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App))
+                    .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
+                : null;
+            if (job is not null)
+            {
+                if (video && !(entered = memory.Enter(lane.Index, job.SourcePath, job.Quality))) // looked at again in 30 s, or when an encode finishes
+                {
+                    if (!LowMemory) log.LogInformation("Not enough free memory to encode another video now; the next one waits");
+                    lane.Waiting = true;
+                    return false;
+                }
+                // ENC-15: claimed in one statement, so two lanes never take the same file; lost it → look again.
+                claimed = await db.EncodeJobs.Where(j => j.Id == job.Id && j.Status == EncodeStatus.Queued)
+                    .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running), ct) > 0;
+                if (!claimed) return true;
+            }
+            lane.Waiting = false;
+        }
+        finally
+        {
+            if (entered && !claimed) memory.Leave(lane.Index);
+            if (video) _pick.Release();
+        }
         if (job is null)
         {
             if (lane.Apps.Contains(ArrApp.Lidarr)) await FlushRescans(db, ct);
@@ -553,10 +605,25 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             return false;
         }
 
-        // ENC-15: claimed in one statement, so two lanes never take the same file; lost it → look again.
-        if (await db.EncodeJobs.Where(j => j.Id == job.Id && j.Status == EncodeStatus.Queued)
-                .ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, EncodeStatus.Running), ct) == 0)
+        try
+        {
+            await Run(lane, db, job, settings, ct);
             return true;
+        }
+        finally
+        {
+            if (video)
+            {
+                memory.Leave(lane.Index);
+                foreach (var other in _video)
+                    if (other.Waiting && other.Wake.CurrentCount == 0) other.Wake.Release();
+            }
+        }
+    }
+
+    /// <summary>Encodes the file the lane claimed.</summary>
+    private async Task Run(Lane lane, HuntarrDb db, EncodeJob job, GeneralSettings settings, CancellationToken ct)
+    {
         job.Status = EncodeStatus.Running;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         lane.Start(cts, job.Id);
@@ -610,7 +677,6 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             _rescan.GetOrAdd((job.InstanceId, job.AlbumId), _ => new())[Path.GetDirectoryName(job.OutputPath)!] = 0;
         }
         if (lane.Apps.Contains(ArrApp.Lidarr)) await FlushRescans(db, ct);
-        return true;
     }
 
     /// <summary>ENC-03: one file. Sets the job's outcome; throws <see cref="EncodeException"/> for a failure.</summary>
@@ -633,14 +699,19 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(d, File.GetUnixFileMode(like));
             }
             var probe = Path.Combine(dir, ".rnh-write-test");
-            File.Create(probe).Dispose();
-            File.Delete(probe);
+            lock (Probe) // several encodes may start in one folder: one would delete the other's file
+            {
+                File.Create(probe).Dispose();
+                File.Delete(probe);
+            }
         }
         catch (UnauthorizedAccessException)
         {
             throw NotWritable(dir, owner);
         }
     }
+
+    internal static readonly Lock Probe = new();
 
     private static string Uid() => OperatingSystem.IsWindows() ? "" : $" (uid {GetUid()}, gid {GetGid()})";
 

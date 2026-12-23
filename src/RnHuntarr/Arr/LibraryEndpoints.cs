@@ -462,9 +462,11 @@ public static partial class LibraryEndpoints
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 var ext = await FormatExtension(db, ct);
-                var (_, files, reads) = await AllFiles(cache, instance, client, refresh == true, changed == true, ct);
-                ArrCache.Describe(response, [.. reads]);
-                return Results.Ok(files.OrderBy(a => a.Key).ToDictionary(a => a.Key.ToString(), a => a.Value.Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext))));
+                var result = new SortedDictionary<int, bool>();
+                var (_, reads) = await AllFiles(cache, instance, client, refresh == true, changed == true,
+                    (artist, files) => result[artist] = files.Where(f => f.Path is not null).All(f => InFormat(f.Path!, ext)), ct);
+                ArrCache.Describe(response, reads);
+                return Results.Ok(result.ToDictionary(r => r.Key.ToString(), r => r.Value));
             }));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}", (Guid id, int artistId, bool? refresh, HttpResponse response, HuntarrDb db,
@@ -1159,36 +1161,52 @@ public static partial class LibraryEndpoints
     private static readonly TimeSpan FilesReadAgain = TimeSpan.FromDays(1);
 
     /// <summary>
-    /// CACHE-14: every artist, and the track files of each that has any. Lidarr lists files per artist only, so with <paramref name="changedOnly"/>
+    /// CACHE-14: goes through the track files of every artist that has any, handing them to <paramref name="use"/> one artist at a time. They
+    /// are never all in memory: a big library's don't fit in a small container. Lidarr lists files per artist only, so with <paramref name="changedOnly"/>
     /// just the artist list is asked for again, and the files of the artists whose file count or size changed or that were read over a day ago.
+    /// Returns the artists and what the answer was made from.
     /// </summary>
-    internal static async Task<(CacheResult<List<LidarrArtist>> Artists, Dictionary<int, List<LidarrTrackFile>> Files, List<ICacheResult> Reads)> AllFiles(
-        ArrCache cache, Instance instance, ArrClient client, bool refresh, bool changedOnly, CancellationToken ct, int parallel = 6)
+    internal static async Task<(List<LidarrArtist> Artists, ICacheResult[] Reads)> AllFiles(ArrCache cache, Instance instance, ArrClient client,
+        bool refresh, bool changedOnly, Action<int, List<LidarrTrackFile>>? use, CancellationToken ct, int parallel = 6)
     {
         const string prefix = "trackfiles/artist/", statsKey = "trackfiles/stats";
+        const int batch = 25;
         var artists = await Artists(cache, instance, client, refresh, ct);
-        var stored = refresh && !changedOnly ? [] : await cache.Stored<List<LidarrTrackFile>>(instance.Id, prefix, ct);
-        var known = (await cache.Stored<Dictionary<int, FileStats>>(instance.Id, statsKey, ct)).GetValueOrDefault(statsKey)?.Value ?? [];
-        var stats = new System.Collections.Concurrent.ConcurrentDictionary<int, FileStats>(known);
-        var files = new System.Collections.Concurrent.ConcurrentDictionary<int, List<LidarrTrackFile>>();
-        var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { artists };
-        await Parallel.ForEachAsync(artists.Value.Where(a => a.Statistics?.TrackFileCount > 0),
-            new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (a, token) =>
+        var stored = refresh && !changedOnly ? [] : await cache.States(instance.Id, prefix, ct);
+        var known = (await cache.Values<Dictionary<int, FileStats>>(instance.Id, [statsKey], ct)).GetValueOrDefault(statsKey) ?? [];
+        var now = artists.Value.Where(a => a.Statistics?.TrackFileCount > 0)
+            .ToDictionary(a => a.Id, a => new FileStats(a.Statistics!.TrackFileCount, a.Statistics.SizeOnDisk));
+        var stats = new System.Collections.Concurrent.ConcurrentDictionary<int, FileStats>(known.Where(k => now.ContainsKey(k.Key)));
+        // Only where each came from: the results themselves would keep every artist's files.
+        var reads = new System.Collections.Concurrent.ConcurrentBag<ICacheResult> { new CacheInfo(artists.State, artists.Age, artists.Error) };
+        var ask = new List<int>();
+        var keep = new List<int>();
+        foreach (var (id, s) in now)
+        {
+            var state = stored.GetValueOrDefault(prefix + id);
+            var current = state is not null && state.Age < FilesReadAgain && known.GetValueOrDefault(id) == s;
+            if (state is null || (refresh && !current)) { ask.Add(id); continue; }
+            keep.Add(id);
+            if (!current) reads.Add(state);
+        }
+        if (use is not null)
+            foreach (var ids in keep.Chunk(batch))
             {
-                var now = new FileStats(a.Statistics!.TrackFileCount, a.Statistics.SizeOnDisk);
-                var read = stored.GetValueOrDefault(prefix + a.Id);
-                var current = read is not null && read.Age < FilesReadAgain && known.GetValueOrDefault(a.Id) == now;
-                if (!current)
-                {
-                    if (read is null || refresh) read = await ArtistFiles(cache, instance, client, a.Id, refresh, token);
-                    reads.Add(read);
-                    if (read.State == CacheState.Live) stats[a.Id] = now;
-                }
-                files[a.Id] = read!.Value;
-            });
-        var keep = stats.Where(s => files.ContainsKey(s.Key)).ToDictionary();
-        if (keep.Count != known.Count || keep.Any(s => known.GetValueOrDefault(s.Key) != s.Value)) await cache.Put(instance.Id, statsKey, keep);
-        return (artists, files.ToDictionary(), [.. reads]);
+                var files = await cache.Values<List<LidarrTrackFile>>(instance.Id, [.. ids.Select(id => prefix + id)], ct);
+                foreach (var id in ids)
+                    if (files.TryGetValue(prefix + id, out var list)) use(id, list);
+                    else ask.Add(id); // changed just now, or unreadable
+            }
+        var one = new Lock();
+        await Parallel.ForEachAsync(ask, new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (id, token) =>
+        {
+            var read = await ArtistFiles(cache, instance, client, id, refresh, token);
+            reads.Add(new CacheInfo(read.State, read.Age, read.Error));
+            if (read.State == CacheState.Live) stats[id] = now[id];
+            if (use is not null) lock (one) use(id, read.Value);
+        });
+        if (stats.Count != known.Count || stats.Any(s => known.GetValueOrDefault(s.Key) != s.Value)) await cache.Put(instance.Id, statsKey, stats.ToDictionary());
+        return (artists.Value, [.. reads]);
     }
 
     internal static Task<CacheResult<LidarrTracksIn>> AlbumTracks(ArrCache cache, Instance instance, ArrClient client, int albumId, bool refresh,

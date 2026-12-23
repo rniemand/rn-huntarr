@@ -158,6 +158,28 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         Assert.Equal(4, Reads("trackfile?artistId=2")); // a day old
     }
 
+    [Fact] // CACHE-14: the stored files are gone through 25 artists at a time
+    public async Task Every_artist_is_there_when_the_files_come_in_parts()
+    {
+        var id = await Create();
+        using (var res = await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_enabled = true, encoding_format = "mp3" }))) Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var artists = Enumerable.Range(1, 60).ToList();
+        _app.Arr.Respond = (path, _) => Task.FromResult(path == "artist"
+            ? Json($"[{string.Join(',', artists.Select(a => $$$"""{"id": {{{a}}}, "artistName": "Artist {{{a:00}}}", "statistics": {"trackFileCount": 1}}"""))}]")
+            : int.TryParse(path.Replace("trackfile?artistId=", ""), out var n)
+                ? Json($$"""[{"id": {{n}}, "albumId": {{n}}, "artistId": {{n}}, "path": "/music/{{n}}/01.{{(n % 2 == 0 ? "mp3" : "flac")}}", "quality": {"quality": {"name": "{{(n % 2 == 0 ? "MP3-320" : "FLAC")}}"} } }]""")
+                : Json("[]"));
+        foreach (var state in new[] { "from Lidarr", "stored" })
+        {
+            var formats = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/artists/formats"))!.AsObject();
+            Assert.Equal(artists.Select(a => (a.ToString(), a % 2 == 0)), formats.Select(f => (f.Key, f.Value!.GetValue<bool>())));
+            var todo = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/encoding/candidates"))!.AsArray();
+            Assert.Equal(artists.Where(a => a % 2 == 1).Select(a => ($"Artist {a:00}", "FLAC")),
+                todo.Where(t => t!["path"]!.GetValue<string>().EndsWith("flac")).Select(t => (t!["artist_name"]!.GetValue<string>(), t["quality"]!.GetValue<string>())));
+            Assert.True(artists.All(a => Reads($"trackfile?artistId={a}") == 1), state); // each asked for once
+        }
+    }
+
     [Fact] // CACHE-14, UI-54
     public async Task Only_the_long_lists_are_compressed()
     {

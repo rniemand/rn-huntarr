@@ -65,7 +65,7 @@ Sonarr and Radarr don't see the copies.
 | Keep every audio track | on | Not only the first. |
 | Keep subtitles | on | Never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
 | Keep only if smaller | on | Discard a copy that is no smaller than its original. Encoding stops as soon as the copy gets that big. |
-| Parallel video encoders | `1` | Files encoded at the same time, 1 to 8. HandBrake uses every CPU core for one file, so more mostly helps with a graphics card preset. |
+| Parallel video encoders | `1` | Files encoded at the same time, 1 to 8. HandBrake uses every CPU core for one file, so more mostly helps with a graphics card preset. Each takes 1 to 5 GB of memory (4K the most). Another one only starts while enough is free, and the Encoder page says when one waits for that. |
 
 ### Using it
 
