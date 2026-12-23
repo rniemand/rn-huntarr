@@ -7,7 +7,7 @@
   import { getCached, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { matches } from '../lib/library';
-  import { fetchSubtitles, job, label, languageKey, languageName, languages, savedLanguage, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
+  import { fetchSubtitles, job, label, languageKey, languageName, languages, plexNote, savedLanguage, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
   import { toast } from '../lib/toast.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
@@ -77,7 +77,7 @@
     current = 0;
     const n = job.outcomes.filter((o) => o.saved).length;
     if (which.length > 1) toast(`Fetched ${n} of ${plural(which.length, 'subtitle')}.${job.stopped ? ` ${job.stopped}` : ''}`, !job.stopped);
-    else if (n) toast(`Saved ${job.outcomes[0].saved} (${fits[job.outcomes[0].match!]}).`);
+    else if (n) toast(`Saved ${job.outcomes[0].saved} (${fits[job.outcomes[0].match!]}).${plexNote(job.outcomes[0].plex)}`);
     else toast(`${label(which[0])}: ${job.outcomes[0]?.error}`, false);
   }
 </script>
@@ -127,7 +127,7 @@
           <summary class="small">Results</summary>
           <ul class="small">
             {#each job.outcomes as o (o.file.file_id)}
-              <li><strong>{label(o.file)}</strong> <span class={o.saved ? 'muted' : 'error'}>{o.saved ? `${o.source}, ${fits[o.match!]}` : o.error}</span></li>
+              <li><strong>{label(o.file)}</strong> <span class={o.saved ? 'muted' : 'error'}>{o.saved ? `${o.source}, ${fits[o.match!]}.${plexNote(o.plex)}` : o.error}</span></li>
             {/each}
           </ul>
         </details>

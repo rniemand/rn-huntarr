@@ -40,7 +40,7 @@ public static class SubtitleEndpoints
 
         // SUBS-02/03: finds a subtitle and saves it beside the video. 404: no source has one. Errors say whether to stop fetching others.
         app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles", (Guid id, int fileId, string? language, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
-                ArrCache cache, SubtitleSources sources, ILogger<SubtitleSources> log, CancellationToken ct) =>
+                ArrCache cache, Plex.PlexArt plex, SubtitleSources sources, ILogger<SubtitleSources> log, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
@@ -48,14 +48,14 @@ public static class SubtitleEndpoints
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 string? path, scene, group, quality;
                 MediaIds ids;
-                int season = 0, episodes = 1;
-                int? episode = null;
+                var season = 0;
+                List<int> episodes = [];
                 if (instance.App == ArrApp.Sonarr)
                 {
                     var f = await client.Get<SonarrEpisodeFile>($"episodefile/{fileId}", ct);
                     (path, scene, group, quality, season) = (f.Path, f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name, f.SeasonNumber);
                     var held = await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={fileId}", ct);
-                    (episodes, episode) = (held.Count, held.Count == 1 ? held[0].EpisodeNumber : null);
+                    episodes = held.ConvertAll(e => e.EpisodeNumber);
                     ids = await client.Get<MediaIds>($"series/{f.SeriesId}", ct);
                 }
                 else
@@ -73,14 +73,15 @@ public static class SubtitleEndpoints
                 {
                     var release = $"{Path.GetFileNameWithoutExtension(path)} {scene} {quality} {(string.IsNullOrEmpty(group) ? "" : $"-{group}")}";
                     // no source has one subtitle for several episodes, unless someone timed it for this very file
-                    var found = await sources.Find(instance.App, new(wanted, ids.TvdbId, ids.TmdbId, ids.ImdbId, season, episode, release,
-                        await SubtitleFiles.Hash(path, ct), ExactOnly: episodes != 1), s, ct);
+                    var found = await sources.Find(instance.App, new(wanted, ids.TvdbId, ids.TmdbId, ids.ImdbId, season, episodes.Count == 1 ? episodes[0] : null, release,
+                        await SubtitleFiles.Hash(path, ct), ExactOnly: instance.App == ArrApp.Sonarr && episodes.Count != 1), s, ct);
                     if (found is null) return Results.Json(new { error = "No subtitle found." }, statusCode: StatusCodes.Status404NotFound);
                     var name = await SubtitleFiles.Save(path, wanted, found.HearingImpaired, found.Text, ct);
                     log.LogInformation("Saved {Name} from {Source} ({Match} match)", name, found.Source, found.Match);
                     if ((await cache.Values<MissingSubtitles>(id, [Key(wanted)], ct)).GetValueOrDefault(Key(wanted)) is { } last) // SUBS-05: off the list
                         await cache.Put(id, Key(wanted), last with { Files = [.. last.Files.Where(f => f.FileId != fileId)] });
-                    return Results.Ok(new { Name = name, found.Source, found.Match });
+                    var movie = instance.App == ArrApp.Radarr;
+                    return Results.Ok(new { Name = name, found.Source, found.Match, Plex = await plex.NewSubtitle(movie, movie ? ids.TmdbId : ids.TvdbId, season, episodes) });
                 }
                 catch (SubtitleException e)
                 {

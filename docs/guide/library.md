@@ -106,3 +106,6 @@ list shows at once and is checked again while you look at it.
 
 They're saved beside the video as `Name.en.srt`, where Plex, VLC and others find them. So `/tv` and `/movies` must be mounted
 [read-write](installation.md#folders).
+
+With [Plex](video.md#plex) connected, RnHuntarr also asks it to refresh that movie or episode, so the subtitle shows up there. Plex must see the same
+file, and **Local Media Assets** must be on for the library if it uses an older agent.

@@ -189,6 +189,40 @@ public sealed class SubtitleTests : IAsyncLifetime
         Assert.All(sent.Where(r => r.Url.EndsWith(".srt")), r => Assert.DoesNotContain("Api-Key", r.Headers.Keys)); // the key stays with the API
     }
 
+    [Fact] // SUBS-06
+    public async Task Plex_is_told_about_a_new_subtitle()
+    {
+        var sonarr = await Instance("sonarr");
+        var down = false;
+        _source = path => path switch
+        {
+            "/shows/external/tvdb/77" => Json("""{"shows": [{"id": "abc"}]}"""),
+            "/subtitles/get/abc/1/1/en" => Json("""{"matchingSubtitles": [{"subtitleId": "ours", "version": "GRP", "completed": true}]}"""),
+            "/subtitles/download/ours" => new(HttpStatusCode.OK) { Content = new StringContent(Srt) },
+            "/library/sections" => Json("""{"MediaContainer": {"Directory": [{"key": "2", "type": "show"}, {"key": "3", "type": "show"} ] } }"""),
+            _ when path.StartsWith("/library/sections/") && path.Contains("type=2&") =>
+                Json($$"""{"MediaContainer": {"Metadata": [{"ratingKey": "{{path[18]}}0", "Guid": [{"id": "tvdb://77"} ] } ] } }"""),
+            _ when path.StartsWith("/library/sections/") => Json("""{"MediaContainer": {}}"""),
+            _ when path.Contains("/allLeaves?") => Json($$"""{"MediaContainer": {"Metadata": [{"ratingKey": "{{path[18]}}1", "parentIndex": 1, "index": 1}, {"ratingKey": "{{path[18]}}2", "parentIndex": 1, "index": 2} ] } }"""),
+            _ when path.EndsWith("/refresh") => Status(down ? HttpStatusCode.InternalServerError : HttpStatusCode.OK),
+            _ => null,
+        };
+        async Task<string?> Told()
+        {
+            var (status, body) = await Fetch(sonarr, 11);
+            Assert.Equal(HttpStatusCode.OK, status);
+            File.Delete(Path.Combine(_media, "Show/S1/Show - S01E01.en.srt"));
+            return body["plex"]?.ToJsonString();
+        }
+        Assert.Null(await Told()); // not connected
+        (await _http.PutAsJsonAsync("/api/plex/settings", new { api_url = "http://plex:32400", api_key = "token" })).EnsureSuccessStatusCode();
+        Assert.Equal("true", await Told());
+        Assert.Equal(["PUT http://plex:32400/library/metadata/21/refresh", "PUT http://plex:32400/library/metadata/31/refresh"], // both copies, that episode only
+            _app.Arr.Requests.Where(r => r.Url.EndsWith("/refresh")).Select(r => $"{r.Method} {r.Url}"));
+        down = true;
+        Assert.Equal("false", await Told()); // the subtitle is saved all the same
+    }
+
     [Fact] // SUBS-02
     public async Task A_used_up_quota_stops_and_isnt_asked_again_until_it_resets()
     {

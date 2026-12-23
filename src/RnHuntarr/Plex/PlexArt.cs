@@ -19,7 +19,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
     /// <summary>A page has the *arr's to show, so it doesn't wait long for Plex, nor for each picture of a server that doesn't answer.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5), RetryAfter = TimeSpan.FromMinutes(1);
 
-    private sealed record Library(PlexSettings Plex, GeneralSettings General, Dictionary<int, PlexTitle> Movies, Dictionary<int, PlexTitle> Shows, HashSet<string> Paths);
+    private sealed record Library(PlexSettings Plex, GeneralSettings General, Dictionary<int, PlexTitle> Movies, Dictionary<int, PlexTitle> Shows, HashSet<string> Paths,
+        ILookup<int, long> MovieKeys, ILookup<int, long> ShowKeys);
 
     private readonly SemaphoreSlim _slots = new(6);
     private Library? _library;
@@ -44,7 +45,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
             // the same title can be in two libraries (4K)
             static Dictionary<int, PlexTitle> ById(List<PlexTitle> titles) => titles.Where(t => t.Id > 0).GroupBy(t => t.Id!.Value)
                 .ToDictionary(g => g.Key, g => g.FirstOrDefault(t => t.Thumb.Length > 0) ?? g.First());
-            var library = new Library(plex, general, ById(movies), ById(shows), []);
+            static ILookup<int, long> Keys(List<PlexTitle> titles) => titles.Where(t => t.Id > 0).ToLookup(t => t.Id!.Value, t => t.Key);
+            var library = new Library(plex, general, ById(movies), ById(shows), [], Keys(movies), Keys(shows));
             foreach (var t in library.Movies.Values.Concat(library.Shows.Values)) library.Paths.UnionWith([t.Thumb, t.Art, .. t.Seasons.Values]);
             (_library, _readAt, _retryAt) = (library, clock.GetUtcNow(), default);
         }
@@ -111,6 +113,38 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
             }, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested) { Failed(e); return null; }
+    }
+
+    /// <summary>SUBS-06: has Plex pick up a subtitle saved beside a movie (its TMDB number) or episodes (their show's TVDB number); it often doesn't by itself.
+    /// Null: Plex isn't connected or doesn't have it; false: it couldn't be told.</summary>
+    public async Task<bool?> NewSubtitle(bool movie, int id, int season, List<int> episodes)
+    {
+        try { return await Tell().WaitAsync(Patience, clock); } // a slow one goes on by itself
+        catch (Exception e)
+        {
+            log.LogWarning("Couldn't tell Plex about a new subtitle: {Error}", PlexApi.Describe(e));
+            Failed(e);
+            return false;
+        }
+
+        async Task<bool?> Tell()
+        {
+            if (Down) return false;
+            bool Known() => _library is { } l && (movie ? l.MovieKeys : l.ShowKeys).Contains(id);
+            if (!Known() && clock.GetUtcNow() - _readAt > RetryAfter) await Refresh(true, CancellationToken.None); // it may be new there
+            if (!Known() || _library is not { } library) return null;
+            var keys = (movie ? library.MovieKeys : library.ShowKeys)[id].ToList(); // every copy: the same title can be in two libraries
+            if (!movie)
+            {
+                var shows = keys;
+                keys = [];
+                foreach (var show in shows)
+                    keys.AddRange((await api.GetEpisodes(library.Plex, library.Plex.ApiKey, show, library.General, CancellationToken.None))
+                        .Where(e => e.Season == season && episodes.Contains(e.Episode)).Select(e => e.Key));
+            }
+            foreach (var key in keys) await api.Reread(library.Plex, key, library.General, CancellationToken.None);
+            return keys.Count > 0 ? true : null;
+        }
     }
 
     private void Failed(Exception e)

@@ -120,6 +120,10 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
         return Items(await GetJson(plex, token, $"/library/metadata/{key}", general, ct), "Metadata").Select(i => Num(i, "lastViewedAt")).FirstOrDefault();
     }
 
+    /// <summary>SUBS-06: has Plex look at a movie or episode again, with the subtitle files beside it.</summary>
+    public Task Reread(PlexSettings plex, long key, GeneralSettings general, CancellationToken ct) => Send(Client(general), $"{plex.ApiUrl}/library/metadata/{key}/refresh",
+        plex.ApiKey, TimeSpan.FromSeconds(general.ApiTimeout), (c, t) => c.ReadAsStringAsync(t), ct, HttpMethod.Put);
+
     private static PlexItem Item(JsonElement i, bool movie, int? id) =>
         new(Key(i), movie, id, (int)Num(i, "parentIndex"), (int)Num(i, "index"), Num(i, "lastViewedAt"), Num(i, "viewCount") > 0);
 
@@ -152,11 +156,12 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
     private Task<string> Send(string client, string url, string token, GeneralSettings general, CancellationToken ct) =>
         Send(client, url, token, TimeSpan.FromSeconds(general.ApiTimeout), (c, t) => c.ReadAsStringAsync(t), ct);
 
-    private async Task<T> Send<T>(string client, string url, string token, TimeSpan timeout, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
+    private async Task<T> Send<T>(string client, string url, string token, TimeSpan timeout, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct,
+        HttpMethod? method = null)
     {
         using var timeoutCts = new CancellationTokenSource(timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        using var req = new HttpRequestMessage(method ?? HttpMethod.Get, url);
         req.Headers.Add("X-Plex-Token", token); // a header, so it's in no log or address
         req.Headers.Add("X-Plex-Client-Identifier", "rn-huntarr");
         req.Headers.Add("Accept", "application/json"); // plex.tv's shared_servers answers in XML all the same

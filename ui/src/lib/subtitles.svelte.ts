@@ -18,7 +18,7 @@ export function savedLanguage() {
   return codes.includes(saved) ? saved : 'en';
 }
 
-export interface Fetched { name: string; source: string; match: Outcome['match'] }
+export interface Fetched { name: string; source: string; match: Outcome['match']; plex: Outcome['plex'] }
 export const fetchSubtitle = (instance: string, file: number, language: string) => post<Fetched>(`/api/instances/${instance}/videofiles/${file}/subtitles?language=${language}`);
 
 // SUBS-01/02: fetching missing subtitles, one file at a time. Kept here, not in the tab, so it goes on while other pages are open.
@@ -27,9 +27,13 @@ export interface MissingFile {
   name: string; size: number; audio: string[]; embedded: string[] | null; local: string[];
 }
 export interface MissingReport { checked: number; unseen: number; unseen_help: string | null; open_subtitles: boolean; files: MissingFile[] }
-export interface Outcome { file: MissingFile; saved?: string; source?: string; match?: 'title' | 'release' | 'exact'; error?: string }
+export interface Outcome { file: MissingFile; saved?: string; source?: string; match?: 'title' | 'release' | 'exact'; error?: string;
+  /** SUBS-06: Plex was told; false: it couldn't be; null: not connected, or it doesn't have the video. */
+  plex?: boolean | null }
 
 export const job = $state({ instance: '', language: '', running: false, cancelled: false, total: 0, stopped: '', outcomes: [] as Outcome[] });
+
+export const plexNote = (plex?: boolean | null) => (plex ? ' Plex is adding it too.' : plex === false ? " Plex couldn't be told: refresh its metadata there." : '');
 
 /** "Show S01E02-E03", or "Film (2020)". */
 export function label(f: MissingFile) {
@@ -45,7 +49,7 @@ export async function fetchSubtitles(instance: string, language: string, files: 
       if (job.cancelled) break;
       try {
         const r = await fetchSubtitle(instance, file.file_id, language);
-        job.outcomes.push({ file, saved: r.name, source: r.source, match: r.match });
+        job.outcomes.push({ file, saved: r.name, source: r.source, match: r.match, plex: r.plex });
       } catch (e) {
         job.outcomes.push({ file, error: message(e) });
         // the next one would fail the same way: no account, the day's downloads used up, RnHuntarr gone
