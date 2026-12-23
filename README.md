@@ -45,7 +45,7 @@ and movies. It runs as a single Docker container, and everything is set up in th
    **Login** if you're not sure.
 
 4. Connect your apps, under **Apps** in the side panel: enter the URL and API key, press **Test connection**, then **Save**.
-   Add only the apps you use.
+   Add only the apps you use; the others then move behind **Connect more apps**.
 
 That's it. Hunting starts by itself, gently: one missing item every 15 minutes for each app, and at most 20 searches an hour. Watch
 it on **Home**, and [raise the numbers](docs/guide/hunting.md#settings-for-each-instance) once you're happy.

@@ -6,7 +6,7 @@
   import { mySongs } from './lib/playlists.svelte';
   import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup, calendar } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, history, logs, scheduling, settings, user, users, playlist, encoder, library, media, cleanup, calendar, add } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -66,6 +66,18 @@
       mediaPath = mediaHome(all.filter((i) => i.enabled).map((i) => i.app));
     }).catch(() => {});
   });
+  // UI-63: the apps set up so far; the others wait behind "Connect more apps". Null until known, or if that can't be read: all show.
+  let connected = $state<string[] | null>(null);
+  let moreApps = $state(false);
+  $effect(() => {
+    route.path; // read again on navigation, as above
+    moreApps = false;
+    if (admin) Promise.all([get<{ app: string }[]>('/api/status'), get<unknown[]>('/api/sabnzbd/instances'),
+      get<{ api_url: string }>('/api/profilarr/settings'), get<{ api_url: string }>('/api/prowlarr/settings')])
+      .then(([arrs, sab, profilarr, prowlarr]) => (connected = [...arrs.map((i) => i.app), ...(sab.length ? ['sabnzbd'] : []),
+        ...(profilarr.api_url ? ['profilarr'] : []), ...(prowlarr.api_url ? ['prowlarr'] : [])])).catch(() => {});
+  });
+  const unconnected = $derived(connected?.length ? apps.filter(([href]) => !connected!.includes(href.slice('/apps/'.length)) && route.path !== href) : []);
   // UI-61: an app's library pages (its shows, movies or artists and its calendar) belong to its row
   const browsing = (href: string) => route.path.startsWith(`${href.slice('/apps'.length)}/`);
   const projectLinks = [
@@ -171,10 +183,7 @@
         <button type="button" class="group group-toggle" aria-expanded={!collapsed[group]} onclick={() => toggleGroup(group)}>{label}<span class="chev" aria-hidden="true"></span></button>
       {/if}
     {/snippet}
-    {@render heading('apps', 'Apps')}
-    {#each apps as [href, label, icon] (href)}
-      <!-- collapsed: the app you're on still shows -->
-      {#if narrow.current || !collapsed.apps || route.path === href}
+    {#snippet appRow(href: string, label: string, icon: string)}
         {@const level = appLevel(href.slice('/apps/'.length))}
         {@const lib = libraries[href]}
         <div class="app-row" class:linked={!!lib} class:browsing={browsing(href)}>
@@ -183,11 +192,21 @@
           <!-- beside the link: a link can't sit inside a link -->
           {#if lib}<IconButton plain icon={library} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
         </div>
+    {/snippet}
+    {@render heading('apps', 'Apps')}
+    {#each apps.filter((a) => !unconnected.includes(a)) as [href, label, icon] (href)}
+      <!-- collapsed: the app you're on still shows -->
+      {#if narrow.current || !collapsed.apps || route.path === href}
+        {@render appRow(href, label, icon)}
       {/if}
     {/each}
     <!-- LIB-67: every app's releases, so it sits with the apps -->
     {#if mediaPath && (narrow.current || !collapsed.apps)}
       <a class="sub" href="/calendar" class:active={route.path === '/calendar'}><span class="icon" aria-hidden="true" style:mask-image={`url("${calendar}")`}></span>Calendar</a>
+    {/if}
+    {#if unconnected.length && (narrow.current || !collapsed.apps)}
+      <button type="button" class="more-apps" aria-expanded={moreApps} onclick={() => (moreApps = !moreApps)}><span class="icon" aria-hidden="true" style:mask-image={`url("${add}")`}></span>Connect more apps</button>
+      {#if moreApps}{#each unconnected as [href, label, icon] (href)}{@render appRow(href, label, icon)}{/each}{/if}
     {/if}
     <!-- UI-19: with the apps folded away, their media browsers and the calendar stay one click away -->
     {#if !narrow.current && collapsed.apps && Object.keys(libraries).length}

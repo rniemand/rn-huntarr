@@ -2,7 +2,7 @@
 
 [← Back to the README](../../README.md)
 
-All three are optional. Connect them under **Apps** in the side panel; each then gets a tile on Home.
+All three are optional. Connect them under **Apps** in the side panel (**Connect more apps**, once you have one); each then gets a tile on Home.
 
 ## SABnzbd
 
