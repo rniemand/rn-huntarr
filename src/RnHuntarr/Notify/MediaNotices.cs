@@ -1,0 +1,245 @@
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Watch;
+
+namespace RnHuntarr.Notify;
+
+/// <summary>A Sonarr or Radarr history record with its title (<c>includeSeries</c>, <c>includeEpisode</c>, <c>includeMovie</c>).</summary>
+public sealed record MediaEvent(string? EventType = null, DateTimeOffset Date = default, int SeriesId = 0, int EpisodeId = 0, int MovieId = 0,
+    MediaEventTitle? Series = null, MediaEventEpisode? Episode = null, MediaEventTitle? Movie = null, Dictionary<string, string?>? Data = null);
+public sealed record MediaEventTitle(string? Title, int Year = 0);
+public sealed record MediaEventEpisode(int SeasonNumber, int EpisodeNumber, string? Title);
+
+/// <summary>NOTIFY-12: an episode or movie that wasn't there before. Id: the episode's or movie's; GroupId: the show's or movie's.</summary>
+public sealed record Arrival(int Id, int GroupId, string Title, int Season = 0, int Episode = 0, string? EpisodeTitle = null)
+{
+    public string Code => WatchEndpoints.Code(Season, Episode);
+}
+
+/// <summary>
+/// NOTIFY-12: "ready to watch", sent once a Sonarr or Radarr instance's imports have paused. NOTIFY-13: "new this week", at the
+/// chosen day and hour. The imports are noted by <see cref="HistoryWatcher"/>; what they were is asked when a message is due.
+/// </summary>
+public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, TimeProvider clock, ILogger<MediaNotices> log)
+    : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+    /// <summary>A season arrives over several minutes: the message waits for a pause this long, but no longer than <see cref="Longest"/>.</summary>
+    public static readonly TimeSpan Pause = TimeSpan.FromMinutes(5), Longest = TimeSpan.FromMinutes(30);
+    /// <summary>How long an app that can't be asked is tried again.</summary>
+    public static readonly TimeSpan GiveUp = TimeSpan.FromHours(1);
+    /// <summary>An upgrade deletes the old file, then imports the new one; copying a large file takes a while.</summary>
+    public static readonly TimeSpan UpgradeTakes = TimeSpan.FromHours(1);
+    /// <summary>How late the weekly message may still go out, when RnHuntarr was down at its hour.</summary>
+    public static readonly TimeSpan Late = TimeSpan.FromHours(24);
+    private const int Listed = 10, WeeklyListed = 30;
+
+    private sealed class Pending(DateTimeOffset at)
+    {
+        public readonly DateTimeOffset First = at;
+        public DateTimeOffset Last = at, From = DateTimeOffset.MaxValue;
+        public readonly HashSet<int> Ids = [];
+    }
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<Guid, DateTimeOffset> _started = []; // imports from before the first look aren't news
+    private readonly Dictionary<Guid, Pending> _pending = [];
+    private readonly Dictionary<(Guid, int, DateTimeOffset), DateTimeOffset> _seen = []; // a look can be repeated → when it was noted
+    private (int Day, int Hour)? _schedule;
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Check(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) { log.LogError(e, "Preparing the new-media notifications failed"); }
+            try { await Task.Delay(Interval, clock, ct); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
+    /// <summary>Notes what an instance imported. Only remembers, so it can't hold up or fail the history look.</summary>
+    public void Handle(Instance instance, List<HistoryEvent> events, DateTimeOffset now)
+    {
+        if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr) || !instance.Enabled) return;
+        lock (_gate)
+        {
+            if (_started.TryAdd(instance.Id, now)) return;
+            foreach (var old in _seen.Where(s => now - s.Value > HistoryWatcher.CatchUp).Select(s => s.Key).ToList()) _seen.Remove(old);
+            foreach (var e in events.Where(e => e.EventType == "downloadFolderImported" && e.Date >= _started[instance.Id]))
+            {
+                var id = instance.App == ArrApp.Sonarr ? e.EpisodeId : e.MovieId;
+                if (id <= 0 || !_seen.TryAdd((instance.Id, id, e.Date), now)) continue;
+                if (!_pending.TryGetValue(instance.Id, out var p)) _pending[instance.Id] = p = new(now);
+                p.Last = now;
+                p.Ids.Add(id);
+                if (e.Date < p.From) p.From = e.Date;
+            }
+        }
+    }
+
+    public async Task Check(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        await SendReady(db, ct);
+        await SendWeekly(db, ct);
+    }
+
+    // ---- NOTIFY-12
+
+    private async Task SendReady(HuntarrDb db, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        List<(Guid Id, Pending Batch)> due;
+        lock (_gate)
+        {
+            due = [.. _pending.Where(p => now - p.Value.Last >= Pause || now - p.Value.First >= Longest).Select(p => (p.Key, p.Value))];
+            foreach (var (id, _) in due) _pending.Remove(id); // what arrives from here on is the next message
+        }
+        if (due.Count == 0 || !await Wanted(db, NotifyEvents.MediaReady, ct)) return;
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        foreach (var (id, batch) in due)
+        {
+            if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
+            List<Arrival> arrived;
+            try { arrived = [.. (await Arrived(instance, settings, batch.From, DateTimeOffset.MaxValue, ct)).Where(a => batch.Ids.Contains(a.Id))]; }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                if (now - batch.First >= GiveUp)
+                    log.LogWarning("Couldn't ask {Instance} what it imported, so no notification: {Error}", instance.Name, ArrErrors.Describe(e, instance.App));
+                else lock (_gate) // again at the next check, with whatever arrived meanwhile
+                {
+                    if (_pending.TryGetValue(id, out var more))
+                    {
+                        batch.Ids.UnionWith(more.Ids);
+                        batch.Last = more.Last;
+                    }
+                    _pending[id] = batch;
+                }
+                continue;
+            }
+            if (Ready(instance, arrived) is { } m)
+                await rules.Raise(NotifyEvents.MediaReady, NotifyLevel.Info, m.Title, m.Body, m.Page, new(instance.Id, instance.App.ToString().ToLowerInvariant(), instance.Name));
+        }
+    }
+
+    /// <summary>The message for what one instance imported; null when it was only upgrades.</summary>
+    public static (string Title, string Body, string Page)? Ready(Instance instance, List<Arrival> arrived)
+    {
+        var movies = instance.App == ArrApp.Radarr;
+        var groups = arrived.GroupBy(a => a.GroupId).Select(g => g.OrderBy(a => a.Season).ThenBy(a => a.Episode).ToList()).ToList();
+        if (groups.Count == 0) return null;
+        var by = $"Downloaded by {instance.Name}.";
+        if (groups is not [var only])
+            return (movies ? $"{groups.Count} movies are ready to watch" : $"{arrived.Count} episodes are ready to watch",
+                Lines(groups.Select(g => g is [var one] && !movies ? $"{one.Title} {Named(one)}" : Line(g)), Listed), "/media");
+        var page = $"/media/{(movies ? "movie" : "show")}/{instance.Id}/{only[0].GroupId}";
+        if (movies) return ($"{only[0].Title} is ready to watch", by, page);
+        return only is [var e]
+            ? ($"{e.Title} {e.Code} is ready to watch", string.IsNullOrWhiteSpace(e.EpisodeTitle) ? by : e.EpisodeTitle, page)
+            : ($"{only[0].Title}: {only.Count} episodes are ready to watch", Lines(only.Select(Named), Listed), page);
+    }
+
+    private static string Named(Arrival a) => string.IsNullOrWhiteSpace(a.EpisodeTitle) ? a.Code : $"{a.Code}: {a.EpisodeTitle}";
+    private static string Line(List<Arrival> group) => group[0].Episode == 0 && group[0].Season == 0 ? group[0].Title : $"{group[0].Title}: {Count(group.Count, "episode")}";
+    private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
+    private static string Lines(IEnumerable<string> all, int most)
+    {
+        var lines = all.ToList();
+        return string.Join("\n", lines.Count <= most ? lines : [.. lines.Take(most), $"and {lines.Count - most} more"]);
+    }
+
+    // ---- NOTIFY-13
+
+    private async Task SendWeekly(HuntarrDb db, CancellationToken ct)
+    {
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        var now = clock.GetUtcNow();
+        var due = LastDue(now, settings.WeeklySummaryDay, settings.WeeklySummaryHour, clock.LocalTimeZone);
+        var moved = _schedule is { } was && was != (settings.WeeklySummaryDay, settings.WeeklySummaryHour);
+        _schedule = (settings.WeeklySummaryDay, settings.WeeklySummaryHour);
+        if (now - due >= Late || settings.WeeklySummaryAt is { } sent && DateTime.SpecifyKind(sent, DateTimeKind.Utc) >= due.UtcDateTime) return;
+        // Moved to an hour that has just passed: the first one is next week's.
+        if (moved || !await Wanted(db, NotifyEvents.WeeklySummary, ct)) { await Done(); return; }
+
+        List<string> movies = [], silent = [];
+        List<(string Show, int Count)> shows = [];
+        foreach (var i in await db.Instances.AsNoTracking().Where(i => (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr) && i.Enabled
+                     && i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "").OrderBy(i => i.Name).ToListAsync(ct))
+            try
+            {
+                var arrived = await Arrived(i, settings, due.AddDays(-7), due, ct);
+                if (i.App == ArrApp.Radarr) movies.AddRange(arrived.Select(a => a.Title));
+                else shows.AddRange(arrived.GroupBy(a => a.GroupId).Select(g => (g.First().Title, g.Count())));
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                if (now - due < GiveUp) return; // again at the next check
+                log.LogWarning("The weekly summary leaves out {Instance}: {Error}", i.Name, ArrErrors.Describe(e, i.App));
+                silent.Add(i.Name);
+            }
+        await Done(); // first, so a failure below can't send it every minute
+        movies = [.. movies.Distinct().Order(StringComparer.CurrentCultureIgnoreCase)];
+        var episodes = shows.Sum(s => s.Count);
+        if (movies.Count + episodes == 0) return;
+        string[] counts = [.. episodes > 0 ? [Count(episodes, "episode")] : Array.Empty<string>(), .. movies.Count > 0 ? [Count(movies.Count, "movie")] : Array.Empty<string>()];
+        var body = Lines([.. movies, .. shows.OrderBy(s => s.Show, StringComparer.CurrentCultureIgnoreCase).Select(s => $"{s.Show}: {Count(s.Count, "episode")}")], WeeklyListed);
+        if (silent.Count > 0) body += $"\nWithout {string.Join(", ", silent)}, which couldn't be reached.";
+        await rules.Raise(NotifyEvents.WeeklySummary, NotifyLevel.Info, $"New this week: {string.Join(", ", counts)}", body, "/media");
+
+        Task Done() => db.GeneralSettings.ExecuteUpdateAsync(s => s.SetProperty(g => g.WeeklySummaryAt, now.UtcDateTime), ct);
+    }
+
+    /// <summary>The latest time, up to now, that it was this day and hour here.</summary>
+    public static DateTimeOffset LastDue(DateTimeOffset now, int day, int hour, TimeZoneInfo zone)
+    {
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        var date = today.AddDays(-(((int)today.DayOfWeek - day + 7) % 7));
+        var due = At(date);
+        return due <= now ? due : At(date.AddDays(-7));
+
+        DateTimeOffset At(DateTime d)
+        {
+            var local = d.AddHours(hour);
+            return new(local, zone.GetUtcOffset(local));
+        }
+    }
+
+    // ---- what arrived
+
+    private static async Task<bool> Wanted(HuntarrDb db, string ev, CancellationToken ct) =>
+        (await db.NotificationTargets.AsNoTracking().Where(t => t.Enabled).ToListAsync(ct)).Any(t => t.Events.Contains(ev));
+
+    private async Task<List<Arrival>> Arrived(Instance instance, GeneralSettings settings, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        var include = instance.App == ArrApp.Sonarr ? "includeSeries=true&includeEpisode=true" : "includeMovie=true";
+        var since = Uri.EscapeDataString((from - UpgradeTakes).UtcDateTime.ToString("o"));
+        return New(await arr.Create(instance, settings).Get<List<MediaEvent>>($"history/since?date={since}&{include}", ct), from, to);
+    }
+
+    /// <summary>The episodes or movies imported from <paramref name="from"/> until <paramref name="to"/>, each once, without those that
+    /// only replaced a file (an upgrade) or whose file was deleted again.</summary>
+    public static List<Arrival> New(List<MediaEvent> events, DateTimeOffset from, DateTimeOffset to)
+    {
+        var arrived = new List<Arrival>();
+        foreach (var item in events.GroupBy(e => e.EpisodeId > 0 ? e.EpisodeId : e.MovieId).Where(g => g.Key > 0))
+        {
+            var deleted = item.Where(e => e.EventType is "episodeFileDeleted" or "movieFileDeleted").ToList();
+            var upgraded = deleted.Where(IsUpgrade).ToList();
+            var imports = item.Where(e => e.EventType == "downloadFolderImported").ToList();
+            var fresh = imports.Where(i => i.Date >= from && i.Date < to && !upgraded.Any(d => d.Date <= i.Date && i.Date - d.Date <= UpgradeTakes)).ToList();
+            if (fresh.Count == 0 || deleted.Except(upgraded).Any(d => d.Date > imports.Max(i => i.Date))) continue;
+            var e = fresh.MaxBy(i => i.Date)!;
+            arrived.Add(e.EpisodeId > 0
+                ? new(item.Key, e.SeriesId, e.Series?.Title ?? "A show", e.Episode?.SeasonNumber ?? 0, e.Episode?.EpisodeNumber ?? 0, e.Episode?.Title)
+                : new(item.Key, e.MovieId, e.Movie is { Title: { } t } m ? m.Year > 0 ? $"{t} ({m.Year})" : t : "A movie"));
+        }
+        return arrived;
+
+        static bool IsUpgrade(MediaEvent e) => e.Data?.Any(d => d.Key.Equals("reason", StringComparison.OrdinalIgnoreCase)
+            && "upgrade".Equals(d.Value, StringComparison.OrdinalIgnoreCase)) == true;
+    }
+}

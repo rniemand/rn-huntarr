@@ -22,7 +22,7 @@
     let n = 1;
     while (names.has(`target ${n}`)) n++;
     newDraft = { id: null, name: `Target ${n}`, kind: 'discord', has_url: false, has_token: false, enabled: true,
-      events: ['encode_failed', 'encode_finished', 'download_limit', 'app_offline', 'health_issue', 'sign_in_failed'],
+      events: ['media_ready', 'encode_failed', 'encode_finished', 'download_limit', 'app_offline', 'health_issue', 'sign_in_failed'],
       quiet_start: null, quiet_end: null, last_error: null, last_error_at: null };
   }
   const time = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -35,7 +35,7 @@
 {:else}
   <div class="targets">
     {#if targets.length === 0 && !newDraft}
-      <p class="muted">No notification targets. Add one to be told about failed encodes, apps going down, health issues and more.</p>
+      <p class="muted">No notification targets. Add one to be told about new episodes and movies, failed encodes, apps going down, health issues and more.</p>
     {/if}
     {#each targets as target (target.id)}
       <NotifyTargetCard {target} ontested={() => recentPoll.run()} onsaved={(s) => (targets = targets!.map((t) => (t.id === s.id ? s : t)))} onremoved={load} />

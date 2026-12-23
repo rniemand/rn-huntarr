@@ -165,7 +165,7 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
 
     // ---- plumbing
 
-    private async Task Raise(string ev, NotifyLevel level, string title, string body, string page, NotifyInstance? instance = null)
+    internal async Task Raise(string ev, NotifyLevel level, string title, string body, string page, NotifyInstance? instance = null)
     {
         var url = await Setting(s => s.PublicUrl);
         notifier.Raise(new(ev, level, title, body, url.Length > 0 ? url + page : null, instance, clock.GetUtcNow()));

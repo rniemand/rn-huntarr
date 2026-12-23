@@ -556,6 +556,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(200)")
                         .HasColumnName("video_preset_sonarr");
 
+                    b.Property<DateTime?>("WeeklySummaryAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("weekly_summary_at");
+
+                    b.Property<int>("WeeklySummaryDay")
+                        .HasColumnType("int")
+                        .HasColumnName("weekly_summary_day");
+
+                    b.Property<int>("WeeklySummaryHour")
+                        .HasColumnType("int")
+                        .HasColumnName("weekly_summary_hour");
+
                     b.HasKey("Id");
 
                     b.ToTable("general_settings", (string)null);

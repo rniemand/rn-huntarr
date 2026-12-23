@@ -44,11 +44,17 @@ as "a new version is available" are left out unless you turn them on in Settings
 - **Discord**, **ntfy**, any **Webhook** (JSON), or **Apprise**, which reaches Telegram, Pushover, Slack, email and 100+
   more through your own Apprise API server.
 
-Each picks what it hears about: encodes failed or finished, the daily download limit, an app down for a while, new health
+Each picks what it hears about: new episodes and movies, encodes failed or finished, the daily download limit, an app down for a while, new health
 issues, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
 errors. Set **Public URL** to have messages link back to RnHuntarr.
 
-"Downloaded" and "imported" messages are left to the apps' own Settings → Connect.
+- **Ready to watch** says when new episodes or movies have arrived. A season is one message, sent a few minutes after
+  its last episode. Replacing a file with a better one doesn't count as new.
+- **New this week** lists the last 7 days' new episodes and movies once a week, on Fridays at 17:00 unless you pick
+  another day and hour under **All targets**. Nothing new, no message. It's off until you tick it.
+
+Targets you already had get neither until you tick them. If Sonarr or Radarr already send you "imported" messages
+(their Settings → Connect), turn those off or leave **Ready to watch** unticked, or you'll hear everything twice.
 
 ## Logs
 

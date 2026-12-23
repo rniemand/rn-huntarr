@@ -15,6 +15,8 @@ export interface General {
   disk_space_low_gb: number;
   public_url: string;
   notify_offline_minutes: number;
+  weekly_summary_day: number;
+  weekly_summary_hour: number;
   history_retention_days: number;
   daily_download_limit_gb: number;
   has_tmdb_api_key: boolean;
@@ -81,6 +83,13 @@ export const notify: Field<Key>[] = [
     help: 'RnHuntarr\'s address as you open it, so notifications can link to the right page. Leave empty for no links.' },
   { key: 'notify_offline_minutes', label: 'Offline delay (minutes)', type: 'int', min: 5, max: 120,
     help: 'How long an app must be unreachable before "App offline" is sent (5 to 120), so a restart doesn\'t notify.' },
+  // NOTIFY-13
+  { key: 'weekly_summary_day', label: 'New this week: day', type: 'select',
+    help: 'The day the weekly "New this week" message is sent, to targets that have it ticked.',
+    options: [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']] },
+  { key: 'weekly_summary_hour', label: 'New this week: hour', type: 'select',
+    help: 'The hour it is sent, in the server\'s time. Pick one outside a target\'s quiet hours.',
+    options: Array.from({ length: 24 }, (_, h) => [h, `${String(h).padStart(2, '0')}:00`] as [number, string]) },
 ];
 export const retention: Field<Key>[] = [
   { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,

@@ -541,6 +541,18 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("video_preset_sonarr");
 
+                    b.Property<DateTime?>("WeeklySummaryAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("weekly_summary_at");
+
+                    b.Property<int>("WeeklySummaryDay")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("weekly_summary_day");
+
+                    b.Property<int>("WeeklySummaryHour")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("weekly_summary_hour");
+
                     b.HasKey("Id");
 
                     b.ToTable("general_settings", (string)null);

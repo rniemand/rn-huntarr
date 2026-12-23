@@ -1,0 +1,258 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Notify;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>NOTIFY-12/13: "ready to watch" and "new this week", seen as webhook posts, on a fake clock.</summary>
+public sealed class MediaNoticesTests : IAsyncLifetime
+{
+    private const string Hook = "https://hooks.example/in", Key = "0123456789abcdef0123456789abcdef";
+    // a Wednesday
+    private static readonly DateTimeOffset Start = new(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+    private readonly FakeTimeProvider _clock = new(Start);
+    private readonly TestApp _app;
+    private readonly HttpClient _http;
+    private readonly List<JsonObject> _sonarr = [], _radarr = [];
+    private bool _down;
+
+    public MediaNoticesTests()
+    {
+        _app = new TestApp(clock: _clock);
+        _http = _app.Api();
+        _app.Arr.Respond = (path, _) => Task.FromResult(!path.StartsWith("history/since?", StringComparison.Ordinal) ? Status(HttpStatusCode.NoContent)
+            : _down && path.Contains("include") ? Status(HttpStatusCode.ServiceUnavailable)
+            : Json(new JsonArray([.. (path.Contains("includeMovie") ? _radarr : path.Contains("includeSeries") ? _sonarr : [.. _sonarr, .. _radarr]).Select(e => e.DeepClone())]).ToJsonString()));
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+    public async Task DisposeAsync() => await _app.DisposeAsync();
+
+    private MediaNotices Notices => _app.Services.GetRequiredService<MediaNotices>();
+    private HistoryWatcher Watcher => _app.Services.GetServices<IHostedService>().OfType<HistoryWatcher>().Single();
+
+    /// <summary>A target for both events and the apps; the loops are stopped, so only the test looks.</summary>
+    private async Task Setup(params string[] apps)
+    {
+        await Watcher.StopAsync(CancellationToken.None);
+        await Notices.StopAsync(CancellationToken.None);
+        using (var res = await _http.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = Hook, events = new[] { "media_ready", "weekly_summary" } }))
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        await Save(new { public_url = "https://rn.example/" });
+        foreach (var app in apps)
+            using (var res = await _http.PostAsJsonAsync($"/api/apps/{app}/instances", new { name = app == "sonarr" ? "TV" : "Films", api_url = $"http://{app}:1234", api_key = Key }))
+                Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        await Look();
+    }
+
+    private async Task Save(object general)
+    {
+        using var res = await _http.PutAsJsonAsync("/api/settings/general", general);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    private async Task Look()
+    {
+        await Watcher.Check(CancellationToken.None);
+        await Notices.Check(CancellationToken.None);
+    }
+
+    private async Task Pass(int minutes)
+    {
+        for (var i = 0; i < minutes; i++)
+        {
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            await Look();
+        }
+    }
+
+    private List<JsonNode> Sent() => [.. _app.Arr.Requests.Where(r => r.Url == Hook).Select(r => JsonNode.Parse(r.Body!)!)];
+
+    private async Task<List<JsonNode>> Sent(int count)
+    {
+        for (var until = DateTime.UtcNow.AddSeconds(10); Sent().Count < count && DateTime.UtcNow < until;) await Task.Delay(20);
+        await Task.Delay(100); // nor any more than that
+        Assert.Equal(count, Sent().Count);
+        return Sent();
+    }
+
+    private static string Text(JsonNode m, string key) => m[key]!.GetValue<string>();
+
+    private JsonObject Episode(int id, int number, string type = "downloadFolderImported", string? reason = null, int series = 1, string show = "Severance", DateTimeOffset? at = null)
+    {
+        var e = new JsonObject
+        {
+            ["eventType"] = type, ["date"] = (at ?? _clock.GetUtcNow()).ToString("o"), ["seriesId"] = series, ["episodeId"] = id,
+            ["series"] = new JsonObject { ["title"] = show }, ["episode"] = new JsonObject { ["seasonNumber"] = 2, ["episodeNumber"] = number, ["title"] = $"Part {number}" },
+            ["data"] = reason is null ? new JsonObject() : new JsonObject { ["reason"] = reason },
+        };
+        _sonarr.Add(e);
+        return e;
+    }
+
+    private void Movie(int id, string title, string type = "downloadFolderImported", string? reason = null, DateTimeOffset? at = null) => _radarr.Add(new JsonObject
+    {
+        ["eventType"] = type, ["date"] = (at ?? _clock.GetUtcNow()).ToString("o"), ["movieId"] = id, ["movie"] = new JsonObject { ["title"] = title, ["year"] = 2021 },
+        ["data"] = reason is null ? new JsonObject() : new JsonObject { ["reason"] = reason },
+    });
+
+    [Fact]
+    public async Task One_episode_is_named_and_sent_once_after_a_pause()
+    {
+        await Setup("sonarr");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Episode(10, 1);
+        await Look();
+        await Pass(4);
+        await Sent(0);
+        await Pass(10); // the history keeps answering with it
+        var m = (await Sent(1))[0];
+        Assert.Equal(("media_ready", "Severance S02E01 is ready to watch", "Part 1"), (Text(m, "event"), Text(m, "title"), Text(m, "body")));
+        Assert.StartsWith("https://rn.example/media/show/", Text(m, "link"));
+        Assert.EndsWith("/1", Text(m, "link"));
+        Assert.Equal("TV", m["instance"]!["name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_season_arriving_slowly_is_one_message_but_waits_no_longer_than_half_an_hour()
+    {
+        await Setup("sonarr");
+        for (var n = 1; n <= 12; n++) // one every 4 minutes: never a pause
+        {
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            Episode(10 + n, n);
+            await Look();
+            await Pass(3);
+        }
+        var first = (await Sent(1))[0];
+        Assert.Equal("Severance: 8 episodes are ready to watch", Text(first, "title"));
+        Assert.StartsWith("S02E01: Part 1\nS02E02: Part 2", Text(first, "body"));
+        await Pass(6);
+        Assert.Equal("Severance: 4 episodes are ready to watch", Text((await Sent(2)).Single(m => !Text(m, "title").Contains('8')), "title"));
+    }
+
+    [Fact]
+    public async Task Upgrades_and_files_deleted_again_are_not_new()
+    {
+        await Setup("radarr");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Movie(5, "Dune", "movieFileDeleted", "Upgrade", _clock.GetUtcNow().AddMinutes(-10));
+        Movie(5, "Dune");
+        Movie(6, "Arrival");
+        await Look();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Movie(6, "Arrival", "movieFileDeleted", "Manual");
+        await Pass(8);
+        await Sent(0);
+
+        Movie(7, "Amélie");
+        await Pass(8);
+        var m = (await Sent(1))[0];
+        Assert.Equal(("Amélie (2021) is ready to watch", "Downloaded by Films."), (Text(m, "title"), Text(m, "body")));
+        Assert.Contains("/media/movie/", Text(m, "link"));
+    }
+
+    [Fact]
+    public async Task An_app_that_cannot_be_asked_is_tried_again()
+    {
+        await Setup("radarr");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Movie(5, "Dune");
+        Movie(6, "Arrival");
+        await Look();
+        _down = true;
+        await Pass(10);
+        await Sent(0);
+        _down = false;
+        await Pass(1);
+        var m = (await Sent(1))[0];
+        Assert.Equal(("2 movies are ready to watch", "Dune (2021)\nArrival (2021)", "https://rn.example/media"), (Text(m, "title"), Text(m, "body"), Text(m, "link")));
+    }
+
+    private async Task<DateTimeOffset> Friday()
+    {
+        var due = MediaNotices.LastDue(Start.AddDays(7), 5, 17, _clock.LocalTimeZone);
+        _clock.Advance(due - _clock.GetUtcNow() - TimeSpan.FromMinutes(1));
+        await Notices.Check(CancellationToken.None);
+        return due;
+    }
+
+    [Fact]
+    public async Task The_week_is_sent_once_at_its_hour_without_upgrades_or_older_ones()
+    {
+        await Setup("sonarr", "radarr");
+        Episode(10, 1);
+        Episode(11, 2);
+        Episode(20, 1, series: 2, show: "Andor");
+        Episode(30, 1, series: 3, show: "Old show", at: Start.AddDays(-9));
+        Movie(5, "Dune");
+        Movie(6, "Upgraded", "movieFileDeleted", "Upgrade");
+        Movie(6, "Upgraded");
+        await Friday();
+        await Sent(0);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await Notices.Check(CancellationToken.None);
+        var m = (await Sent(1))[0];
+        Assert.Equal(("weekly_summary", "New this week: 3 episodes, 1 movie", "Dune (2021)\nAndor: 1 episode\nSeverance: 2 episodes"),
+            (Text(m, "event"), Text(m, "title"), Text(m, "body")));
+
+        await Save(new { weekly_summary_day = 5 }); // a save keeps when it was last sent
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await Notices.Check(CancellationToken.None);
+        await Save(new { weekly_summary_hour = 16 }); // moved to an hour that has passed
+        await Notices.Check(CancellationToken.None);
+        await Sent(1);
+    }
+
+    [Fact]
+    public async Task An_unreachable_app_is_left_out_of_the_week_after_an_hour_and_an_empty_week_is_not_sent()
+    {
+        await Setup("sonarr");
+        await Friday();
+        _down = true;
+        _clock.Advance(TimeSpan.FromMinutes(30));
+        await Notices.Check(CancellationToken.None);
+        using (var scope = _app.Services.CreateScope())
+            Assert.Null((await scope.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.AsNoTracking().SingleAsync()).WeeklySummaryAt); // still to do
+        _clock.Advance(TimeSpan.FromMinutes(40));
+        await Notices.Check(CancellationToken.None);
+        using (var scope = _app.Services.CreateScope())
+            Assert.NotNull((await scope.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.AsNoTracking().SingleAsync()).WeeklySummaryAt);
+        await Sent(0);
+    }
+
+    [Theory]
+    [InlineData("2026-12-18T17:00:00Z", 5, 17, "2026-12-18T17:00:00Z")]
+    [InlineData("2026-12-18T16:59:00Z", 5, 17, "2026-12-11T17:00:00Z")]
+    [InlineData("2026-12-20T00:30:00Z", 0, 0, "2026-12-20T00:00:00Z")]
+    [InlineData("2026-12-19T12:00:00Z", 0, 0, "2026-12-13T00:00:00Z")]
+    public void The_last_due_time_is_never_ahead(string now, int day, int hour, string due) =>
+        Assert.Equal(DateTimeOffset.Parse(due), MediaNotices.LastDue(DateTimeOffset.Parse(now), day, hour, TimeZoneInfo.Utc));
+
+    [Theory]
+    [InlineData("weekly_summary_day", 7)]
+    [InlineData("weekly_summary_hour", 24)]
+    public async Task The_day_and_hour_are_checked(string key, int value)
+    {
+        using var res = await _http.PutAsJsonAsync("/api/settings/general", new Dictionary<string, int> { [key] = value });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact] // a header takes only ASCII
+    public void An_accented_title_reaches_ntfy()
+    {
+        using var req = NotifySenders.Request(new() { Kind = NotifyKind.Ntfy, Url = "https://ntfy.sh/t" },
+            new(NotifyEvents.MediaReady, NotifyLevel.Info, "Amélie is ready to watch", "x", null, null, Start));
+        var title = req.Headers.GetValues("Title").Single();
+        Assert.StartsWith("=?UTF-8?B?", title);
+        Assert.Equal("Amélie is ready to watch", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(title[10..^2])));
+    }
+}

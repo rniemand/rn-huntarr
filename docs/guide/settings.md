@@ -23,6 +23,7 @@ to one. Settings for a feature are on its own page:
 | Low disk space | `50` GB | Warn when the disk of a Sonarr, Radarr or Lidarr root folder has less than this free. `0` turns it off. |
 | Public URL | empty | The address you open RnHuntarr at, so notifications can link back. |
 | Offline delay | `10` minutes | How long an app must be down before a notification says so. |
+| New this week: day, hour | Friday, `17:00` | When the weekly [notification](dashboard.md#notifications) of new episodes and movies is sent. |
 | TMDB API key | empty | [Show suggestions](library.md#discover-and-add) (Discover tab). |
 | OpenSubtitles.com account | empty | [Subtitles for movies](library.md#missing-subtitles) (Subtitles tab). |
 

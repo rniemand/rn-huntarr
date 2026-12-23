@@ -40,7 +40,7 @@ public static class NotifySenders
                 break;
             case NotifyKind.Ntfy:
                 req.Content = new StringContent(m.Body);
-                req.Headers.Add("Title", m.Title);
+                req.Headers.Add("Title", Header(m.Title));
                 req.Headers.Add("Priority", m.Level switch { NotifyLevel.Error => "5", NotifyLevel.Warning => "4", _ => "3" });
                 req.Headers.Add("Tags", m.Level switch { NotifyLevel.Error => "rotating_light", NotifyLevel.Warning => "warning", _ => "information_source" });
                 if (m.Link is not null) req.Headers.Add("Click", m.Link);
@@ -71,6 +71,9 @@ public static class NotifySenders
         HttpRequestException { StatusCode: { } c } when (int)c is >= 400 and < 500 => $"Rejected ({(int)c}).",
         _ => ArrErrors.Describe(e, Title(kind)),
     };
+
+    /// <summary>A header takes only ASCII; ntfy reads anything else ("Amélie") as RFC 2047.</summary>
+    private static string Header(string s) => System.Text.Ascii.IsValid(s) ? s : $"=?UTF-8?B?{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s))}?=";
 
     private static string Cut(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 }

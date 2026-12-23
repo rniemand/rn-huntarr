@@ -9,6 +9,8 @@ export interface SentNotification { at: string; event: string; title: string; ta
 export const MAX_TARGETS = 5;
 
 export const events: [string, string, string][] = [
+  ['media_ready', 'Ready to watch', 'New episodes and movies have arrived, sent once a batch has finished. Better-quality replacements are left out.'],
+  ['weekly_summary', 'New this week', 'Once a week, the episodes and movies that arrived in the last 7 days. The day and hour are under All targets.'],
   ['encode_failed', 'Encode failed', 'Files that failed to encode, grouped over 2 minutes.'],
   ['encode_finished', 'Encoding finished', 'The encode queue ran dry: how many were encoded or failed, and the space saved.'],
   ['download_limit', 'Daily download limit', 'Hunting stopped for the day because SABnzbd reached the limit.'],

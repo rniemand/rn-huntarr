@@ -39,6 +39,11 @@ public sealed class GeneralSettings : IValidatableObject
     public string PublicUrl { get; set => field = Instance.NormalizeUrl(value); } = "";
     /// <summary>NOTIFY-05: how long an app must be unreachable before <c>app_offline</c> is sent.</summary>
     [Range(5, 120, ErrorMessage = RangeMsg)] public int NotifyOfflineMinutes { get; set; } = 10;
+    /// <summary>NOTIFY-13: the day (0 = Sunday) and hour, local time, of the weekly "new this week" message.</summary>
+    [Range(0, 6, ErrorMessage = RangeMsg)] public int WeeklySummaryDay { get; set; } = 5;
+    [Range(0, 23, ErrorMessage = RangeMsg)] public int WeeklySummaryHour { get; set; } = 17;
+    /// <summary>NOTIFY-13: when the last one was dealt with, so a restart doesn't repeat it.</summary>
+    [JsonIgnore] public DateTime? WeeklySummaryAt { get; set; }
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }

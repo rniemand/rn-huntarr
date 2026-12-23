@@ -34,6 +34,7 @@ public static class SettingsEndpoints
             string Secret(string name, string saved) => body[name] is JsonValue v && v.TryGetValue<string>(out var given) ? given : saved;
             if (Merge(current, body, json, out var merged, m =>
                 {
+                    m.WeeklySummaryAt = current.WeeklySummaryAt; // NOTIFY-13: not a setting
                     m.TmdbApiKey = Secret("tmdb_api_key", current.TmdbApiKey).Trim();
                     m.OpenSubtitlesApiKey = Secret("open_subtitles_api_key", current.OpenSubtitlesApiKey).Trim();
                     m.OpenSubtitlesPassword = Secret("open_subtitles_password", current.OpenSubtitlesPassword);

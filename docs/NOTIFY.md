@@ -11,7 +11,8 @@ download limit cutting hunting off, an app going down or reporting a problem, an
 them to the services people already use (Discord, ntfy, Telegram, Pushover, email…) without one integration each.
 
 Not a goal: "downloaded" or "imported" messages. Sonarr, Radarr and Lidarr already send those through their own
-Connect settings, and doubling them is noise.
+Connect settings, and doubling them is noise. (Later, at the user's request: `media_ready` and `weekly_summary`,
+which group what is new instead of reporting every import. See NOTIFY-12 and NOTIFY-13 in the spec.)
 
 ## 2. Event sources (audit)
 

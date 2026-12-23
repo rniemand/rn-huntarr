@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
+using RnHuntarr.Notify;
 using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Arr;
@@ -11,9 +12,9 @@ public sealed record HistoryEvent(string? EventType = null, DateTimeOffset Date 
 /// <summary>
 /// CACHE-05 (§7): every minute, asks each Sonarr, Radarr and Lidarr instance for its history since the last look and
 /// invalidates the cache entries of whatever was imported, deleted or renamed outside RnHuntarr. The same events feed
-/// auto-encode (ENC-06, VENC-12), so the *arr is asked once.
+/// auto-encode (ENC-06, VENC-12) and the "ready to watch" notifications (NOTIFY-12), so the *arr is asked once.
 /// </summary>
-public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, EncodeWatcher encode, TimeProvider clock,
+public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, EncodeWatcher encode, MediaNotices notices, TimeProvider clock,
     ILogger<HistoryWatcher> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -70,6 +71,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
                 {
                     if (oldest is not null) await cache.InvalidatePrefix(instance.Id, ""); // too long ago to catch up: all of it
                     _since[instance.Id] = now;
+                    notices.Handle(instance, [], now);
                     await encode.Handle(db, client, instance, settings, [], now, now, ct); // auto-encode starts from now
                     continue;
                 }
@@ -79,6 +81,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
             {
                 var events = await client.Get<List<HistoryEvent>>(
                     $"history/since?date={Uri.EscapeDataString(since.UtcDateTime.ToString("o"))}", ct);
+                notices.Handle(instance, events, now);
                 await Invalidate(instance, client, events);
                 await encode.Handle(db, client, instance, settings, events, since, now, ct);
                 _since[instance.Id] = now; // only once both worked: a failed look is repeated from the same point
