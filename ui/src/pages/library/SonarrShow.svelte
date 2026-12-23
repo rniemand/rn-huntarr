@@ -11,6 +11,7 @@
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import * as icons from '../../lib/icons';
+  import TitleSwitcher, { type Choice } from '../../components/TitleSwitcher.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -43,6 +44,11 @@
   $effect(() => {
     loadContinue(id, seriesId).then((n) => (goOn = n)).catch(() => {}); // only its button depends on it
   });
+
+  // LIB-64: the library's shows, to switch to another from the breadcrumb; read when it's first opened.
+  let shows = $state<Choice[] | null>(null);
+  const library = new Cached<{ id: number; title: string; year: number; images: ArrImage[] | null }[]>(() => `/api/instances/${id}/series`,
+    (all) => (shows = all.map((s) => ({ id: s.id, title: s.title, year: s.year, image: cover(id, s.images, 'poster'), href: `/sonarr/${id}/${s.id}` }))));
 
   // LIB-61
   let profileOpen = $state(false);
@@ -122,6 +128,9 @@
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
     </dl>
     {#if series.overview}<Overview text={series.overview} />{/if}
+    {#snippet current()}
+      {#if series}<TitleSwitcher title={series.title} current={series.id} choices={shows} load={() => library.load()} noun="show" />{/if}
+    {/snippet}
     {#snippet actions()}
       {#if series}
         {#if goOn}<IconButton labelled sameTab icon={icons.play} tone="primary" text={`Continue ${goOn.code}`} label={`Continue ${series.title} with ${goOn.code}`} href={`/watch/sonarr/${id}/${goOn.item_id}`} />{/if}
@@ -145,12 +154,14 @@
           title={name}
           subtitle={s.statistics ? `${s.statistics.episode_file_count} / ${s.statistics.total_episode_count} episodes` : ''}
           badge={s.monitored ? null : ['Unmonitored', 'warn']} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
-        {#if encoding.sonarr && s.statistics?.episode_file_count}
-          <div class="encode">
+        <div class="season-actions">
+          <!-- LIB-65 -->
+          <MonitorToggle bind:monitored={s.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${s.season_number}/monitored`} item={name} />
+          {#if encoding.sonarr && s.statistics?.episode_file_count}
             <IconButton labelled icon={icons.encodeVideo} text="Encode" label={`Encode every downloaded episode of ${name}`}
               busy={encodingSeason === s.season_number} onclick={() => encodeSeason(s)} />
-          </div>
-        {/if}
+          {/if}
+        </div>
       </div>
     {/each}
   </div>
@@ -170,5 +181,5 @@
 
 <style>
   .season { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
-  .encode { display: grid; }
+  .season-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; }
 </style>

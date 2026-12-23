@@ -31,13 +31,15 @@ Each library also has tabs:
 
 From a show, season, episode, movie, artist or album you can:
 
-- turn **monitoring** on or off;
+- turn **monitoring** on or off (a show's page has a bookmark under each season, an artist's under each album);
 - **search**, and let the app grab the best release;
 - **pick a release** yourself from a list you can sort and filter;
 - change the **quality profile** of a show or artist;
 - **delete** files, or a whole show or movie (with a confirmation);
 - **download** a file to your computer;
 - open it in the app itself.
+
+On a show's page, click its name at the top to jump to another show: type part of the name and press Enter.
 
 ## Release calendars
 

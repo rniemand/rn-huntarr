@@ -1280,12 +1280,29 @@ public static partial class LibraryEndpoints
     private static IResult MonitoredRequired() =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["monitored"] = ["Required."] });
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, string), SemaphoreSlim> Turns = [];
+
+    /// <summary>LIB-65: an item is read, changed and put back whole, so two changes at once (two seasons of a show) would undo one
+    /// another: each waits for the one before it.</summary>
+    private static async Task<IDisposable> Turn(Guid id, string path, CancellationToken ct)
+    {
+        var gate = Turns.GetOrAdd((id, path), _ => new(1, 1));
+        await gate.WaitAsync(ct);
+        return new TurnEnd(gate);
+    }
+
+    private sealed class TurnEnd(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
     private static Task<IResult> SetMonitored(ArrApp kind, Guid id, string path, MonitoredBody body, HuntarrDb db, ArrClientFactory arr,
         CancellationToken ct, Func<JsonObject, JsonObject?>? part = null, Func<JsonObject, Task>? changed = null)
     {
         if (body.Monitored is not { } monitored) return Task.FromResult(MonitoredRequired());
         return With(kind, id, db, arr, ct, async (client, _) =>
         {
+            using var turn = await Turn(id, path, ct);
             var item = await client.Get<JsonObject>(path, ct);
             if ((part is null ? item : part(item)) is not { } target) return Results.NotFound();
             target["monitored"] = monitored;
@@ -1375,6 +1392,7 @@ public static partial class LibraryEndpoints
         ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }))
         : With(app, id, db, arr, ct, async (client, _) =>
         {
+            using var turn = await Turn(id, path, ct);
             var item = await client.Get<JsonObject>(path, ct);
             item["qualityProfileId"] = body.QualityProfileId;
             try { await client.Put(path, item, ct); }

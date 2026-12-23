@@ -53,6 +53,18 @@ export const bySeason = <T extends { season_number: number }>(seasons: T[] | nul
   [...(seasons ?? [])].sort((a, b) => (a.season_number === 0 ? 1 : b.season_number === 0 ? -1 : a.season_number - b.season_number));
 export const matches = (text: string, filter: string) => text.toLowerCase().includes(filter.trim().toLowerCase());
 
+/** LIB-64: the titles with every word typed, accents and punctuation aside ("swat" finds S.W.A.T.); those that start with it first. */
+export function findTitles<T extends { title: string }>(all: T[], query: string): T[] {
+  const spaced = (s: string) => s.normalize('NFD').replace(/[\p{M}'’]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const q = spaced(query);
+  if (!q) return all;
+  const words = q.split(' ');
+  const hits = all.map((item) => ({ item, text: spaced(item.title) }))
+    .filter(({ text }) => { const joined = text.replaceAll(' ', ''); return words.every((w) => text.includes(w) || joined.includes(w)); });
+  const [first, rest] = [hits.filter((h) => h.text.startsWith(q)), hits.filter((h) => !h.text.startsWith(q))];
+  return [...first, ...rest].map((h) => h.item);
+}
+
 export interface LidarrStats { album_count: number; track_file_count: number; track_count: number; size_on_disk: number }
 export interface Album {
   id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean; link?: string | null;

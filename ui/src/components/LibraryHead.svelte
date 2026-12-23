@@ -16,6 +16,7 @@
     next = null,
     children,
     actions,
+    current,
   }: {
     crumbs: [string, string][]; title: string; src?: string | null; square?: boolean; link?: [string, string | null | undefined] | null;
     /** CACHE-09: reload the page from the *arr (named by link[0]), skipping the cache. */
@@ -27,6 +28,8 @@
     children?: Snippet;
     /** UI-56: the page's actions, as a bar of labelled buttons under the details; the head is then a card and Open joins the bar. */
     actions?: Snippet;
+    /** LIB-64: in place of the title as the last breadcrumb. */
+    current?: Snippet;
   } = $props();
 
   let failed = $state(false);
@@ -35,7 +38,7 @@
 <div class="top">
   <nav class="crumbs small" aria-label="Breadcrumbs">
     {#each crumbs as [label, href] (href)}<a {href}>{label}</a><span class="sep muted" aria-hidden="true">›</span>{/each}
-    <span aria-current="page">{title}</span>
+    {#if current}{@render current()}{:else}<span aria-current="page">{title}</span>{/if}
   </nav>
   <div class="tools">
     {#if reload}<IconButton icon={icons.refresh} label={`Reload from ${link?.[0] ?? 'Lidarr'}`} busy={reload.busy} onclick={reload.run} />{/if}
@@ -67,7 +70,7 @@
 </div>
 
 <style>
-  .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+  .top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
   .sep { margin: 0 0.4rem; }
   .tools { display: flex; gap: 0.5rem; }
   .detail { display: flex; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; }

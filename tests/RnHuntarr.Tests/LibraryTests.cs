@@ -344,6 +344,29 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(original, sent), sent.ToJsonString()); // only the flag changes
     }
 
+    [Fact] // LIB-65: each toggle puts the whole show back
+    public async Task Two_seasons_toggled_at_once_both_stick()
+    {
+        var id = await Create("sonarr");
+        var show = JsonNode.Parse(Show)!;
+        foreach (var s in show["seasons"]!.AsArray()) s!["monitored"] = true;
+        var saved = show.ToJsonString();
+        _app.Arr.Respond = async (path, _) =>
+        {
+            if (path != "series/7") return Status(HttpStatusCode.NotFound);
+            if (_app.Arr.Requests.Last(r => r.Url.EndsWith("/series/7")) is { Method: var m, Body: { } body } && m == HttpMethod.Put) saved = body;
+            var answer = saved;
+            await Task.Delay(50); // long enough for both to have read it
+            return Json(answer);
+        };
+
+        var both = await Task.WhenAll(new[] { 0, 1 }.Select(n => _http.PutAsync($"/api/instances/{id}/series/7/seasons/{n}/monitored",
+            System.Net.Http.Json.JsonContent.Create(new { monitored = false }))));
+
+        Assert.All(both, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
+        Assert.All(JsonNode.Parse(saved)!["seasons"]!.AsArray().Where(s => (int)s!["seasonNumber"]! < 2), s => Assert.False((bool)s!["monitored"]!));
+    }
+
     [Theory] // LIB-55, LIB-61
     [InlineData("lidarr", "artists/2", "artist/2")]
     [InlineData("sonarr", "series/7", "series/7")]
