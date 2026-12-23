@@ -84,10 +84,15 @@ docker compose pull && docker compose up -d
 Database changes are applied on start, and an older version can't read a newer database. **Back up first** if you may want
 to go back: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
 
+For automatic backups, add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
+`./config/backups`, and the last 7 are kept. To have them on another disk, mount a folder at `/config/backups`; use one of its own,
+as RnHuntarr takes ownership of everything in it. A backup
+is missed if RnHuntarr isn't running at that time; the page's History tab shows whether each one worked.
+
 To restore it:
 
 1. Stop the container.
-2. Move everything out of `./config`, including `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. Left behind, those
+2. Move everything out of `./config` (keep the backups), including `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. Left behind, those
    two would damage the restored database.
 3. Unzip the backup into `./config`.
 4. Start the version the backup was made with (its number is in the file's name) or a newer one.

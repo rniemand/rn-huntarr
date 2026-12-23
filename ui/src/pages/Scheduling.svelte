@@ -11,7 +11,7 @@
   interface Schedule { id: string; hour: number; minute: number; days: string[]; action: string; target: string; enabled: boolean; last_fired_on: string | null }
   interface Run { timestamp: string; id: string | null; action: string; target: string; status: 'success' | 'error' | 'skipped' | 'info'; message: string }
   interface Cap { instance_id: string; app: AppName; hourly_cap: number; cap_override: number | null }
-  interface SystemInfo { server_time: string; timezone: string }
+  interface SystemInfo { server_time: string; timezone: string; database: 'sqlite' | 'mariadb' }
 
   const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   const dayShort = (d: string) => d[0].toUpperCase() + d.slice(1, 3);
@@ -21,6 +21,7 @@
     ['resume', 'Enable hunting'],
     ...limits.map((n): [string, string] => [`api-${n}`, `API limit ${n}`]),
     ['restore-cap', 'Restore configured API limit'],
+    ['backup', 'Back up RnHuntarr'], // OPS-09
   ];
   const actionLabel = (a: string) => actions.find(([v]) => v === a)?.[1] ?? (a.startsWith('api-') ? `API limit ${a.slice(4)}` : a);
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
@@ -52,7 +53,8 @@
   let editing = $state<Schedule | null>(null);
   const formTitle = $derived(editing ? 'Edit schedule' : 'Add a schedule');
   // an API limit set outside this page (D-25: any from 1 to 500) is offered as it is
-  const formActions = $derived(editing && !actions.some(([v]) => v === editing!.action) ? [...actions, [editing.action, actionLabel(editing.action)]] : actions);
+  const formActions = $derived([...actions.filter(([v]) => v !== 'backup' || info?.database !== 'mariadb' || editing?.action === v),
+    ...(editing && !actions.some(([v]) => v === editing!.action) ? [[editing.action, actionLabel(editing.action)]] : [])]);
   function openAdd() {
     if (editing) [hour, minute, picked, action, target] = [(serverNow.getUTCHours() + 1) % 24, 0, [], 'pause', 'global'];
     open(null);
@@ -120,7 +122,7 @@
     busy = true;
     [errors, formError] = [{}, ''];
     try {
-      const body = { hour, minute, days: picked, action, target };
+      const body = { hour, minute, days: picked, action, target: action === 'backup' ? 'global' : target };
       await (editing ? put(`/api/schedules/${editing.id}`, body) : post('/api/schedules', body));
       toast(`${editing ? 'Saved' : 'Added'}: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`);
       closeAdd();
@@ -186,7 +188,7 @@
                   <td class="lead">{pad(s.hour)}:{pad(s.minute)}</td>
                   <td class="primary">{dayLabel(s.days)}</td>
                   <td>{actionLabel(s.action)}</td>
-                  <td>{targetLabel(s.target)}</td>
+                  <td>{s.action === 'backup' ? '—' : targetLabel(s.target)}</td>
                   <td data-label="Last run">{s.last_fired_on ?? '—'}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
                   <td class="row-acts"><button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>
@@ -231,7 +233,7 @@
                 <tr>
                   <td>{when(r.timestamp)}</td>
                   <td>{actionLabel(r.action)}</td>
-                  <td>{targetLabel(r.target)}</td>
+                  <td>{r.action === 'backup' ? '—' : targetLabel(r.target)}</td>
                   <td><span class="badge" class:good={r.status === 'success'} class:bad={r.status === 'error'} class:muted={r.status === 'skipped' || r.status === 'info'}>{r.status}</span></td>
                   <td class="full">{r.message}</td>
                 </tr>
@@ -264,7 +266,7 @@
           {#each formActions as [value, label] (value)}<option {value}>{label}</option>{/each}
         </select>
       </label>
-      <label>Applies to
+      {#if action !== 'backup'}<label>Applies to
         <select bind:value={target}>
           <option value="global">All instances</option>
           {#if configuredApps.length > 0}
@@ -277,8 +279,11 @@
           {/if}
           {#if editing && targetLabel(editing.target) === 'Deleted instance'}<option value={editing.target}>Deleted instance</option>{/if}
         </select>
-      </label>
+      </label>{/if}
     </div>
+    {#if action === 'backup'}
+      <p class="muted small">Saved in the <code>backups</code> folder of RnHuntarr's config folder; the last 7 are kept. Keep them private: they hold the API keys and passwords of your apps.</p>
+    {/if}
     <fieldset class="days">
       <legend>Days <span class="muted">(none = every day)</span></legend>
       {#each days as d (d)}
@@ -313,6 +318,7 @@
   .days legend { margin-bottom: 0.1rem; font-size: 0.85rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
   .row-acts { white-space: nowrap; }
   .heading { display: flex; align-items: center; gap: 0.75rem; }
+  td.full { overflow-wrap: anywhere; } /* a backup's path */
   tr.off td { opacity: 0.55; }
   .overrides { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; }
 </style>

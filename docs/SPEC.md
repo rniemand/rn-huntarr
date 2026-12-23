@@ -370,7 +370,7 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 ## 12. Scheduler — `SCHED`
 
 - **SCHED-01** Schedule entries: `{id, hour, minute, days:[monday…sunday] (empty = every day), action, target, enabled}` with `target` = `global`, `app:<type>` or `instance:<id>`.
-- **SCHED-02** Actions: `resume` (UI "Enable hunting"), `pause` (UI "Disable hunting"), `restore-cap`, `api-N` / "API Limits N" (UI offers 5, 10, 20, 30, 50, 100) which sets a **cap override** on the targeted instance(s) (D-11). The configured `hourly_cap` is never changed; the override stays until another schedule entry sets a new one or a `restore-cap` action clears it. The UI shows both values ("5 (scheduled) · configured 20") and a button to clear the override.
+- **SCHED-02** Actions: `backup` (OPS-09), `resume` (UI "Enable hunting"), `pause` (UI "Disable hunting"), `restore-cap`, `api-N` / "API Limits N" (UI offers 5, 10, 20, 30, 50, 100) which sets a **cap override** on the targeted instance(s) (D-11). The configured `hourly_cap` is never changed; the override stays until another schedule entry sets a new one or a `restore-cap` action clears it. The UI shows both values ("5 (scheduled) · configured 20") and a button to clear the override.
 - **SCHED-03** Targets: `global` (all instances), one app (all its instances), or one instance (upstream UI offered instance targets the engine ignored — DEF-03).
 - **SCHED-04** Engine checks every 60 s; an entry fires if enabled, today matches, and now is within [time, time+4 min). Each entry fires at most once per day; the last-fired date is persisted so a restart inside the window doesn't fire it twice. Missed windows (app down) are not caught up.
 - **SCHED-05** Enable/disable MUST NOT destroy the user's own per-instance `enabled` choices (upstream flips every instance's `enabled` flag, so "enable" re-enables instances the user had deliberately disabled — DEF-02). Use the separate `paused` flag (§5.1); the dashboard also offers Pause/Resume per instance.
@@ -595,6 +595,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
   /config/rn-huntarr.db        SQLite: settings, instances, state, stats, caps, history, schedules, sabnzbd, user, sessions
   /config/data-protection/     ASP.NET Core key ring (cookie/session signing, SEC-01)
   /config/logs/*.log           rotating logs (§13)
+  /config/backups/*.zip        scheduled backups, the last 7 (OPS-09)
   ```
 - **OPS-03** No import of newtarr/Huntarr config (D-7). A fresh start opens the setup wizard.
 - **OPS-04** Resource use: idle CPU ≈ 0; memory SHOULD stay < 150 MB with 4 apps × 9 instances.
@@ -602,6 +603,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-06** xUnit tests for every selection strategy, the cap/state logic, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr containers (Testcontainers) in CI.
 - **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
 - **OPS-08** (at the user's request) Settings → General → **Backup** downloads a zip of `rn-huntarr.db` and `data-protection/` (OPS-02), named after the version and date: `GET /api/system/backup`, admins only, `no-store`. The database is copied with `VACUUM INTO`, so it is consistent while the app runs, and stays in WAL mode. Covers and logs are left out. It holds API keys and passwords, which the page says. Unzipped into an empty config folder it is the same install; restoring is done by hand (docs/guide/installation.md). On MariaDB it answers 409 and the page points to `mariadb-dump`.
+- **OPS-09** (at the user's request) The schedule action `backup` (UI "Back up RnHuntarr"; target `global` only) saves the zip of OPS-08 to `/config/backups/rn-huntarr-<version>-<date>-<HHmm>.zip`. It is written under a temporary name and renamed once whole; then the oldest past 7 are deleted, going by the date in the name and touching no other files. A failure deletes nothing, and is an `error` in the schedule's history (SCHED-06) and a warning in the log. Not offered on MariaDB, where it is an error.
 
 ## 19. Decisions
 

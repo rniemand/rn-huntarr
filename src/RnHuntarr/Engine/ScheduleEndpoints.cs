@@ -64,9 +64,10 @@ public static class ScheduleEndpoints
         if (body.Minute is < 0 or > 59) errors["minute"] = ["Must be between 0 and 59."];
         var days = body.Days?.Select(d => d.Trim().ToLowerInvariant()).Distinct().ToList();
         if (days?.FirstOrDefault(d => !Scheduler.WeekDays.Contains(d)) is { } bad) errors["days"] = [$"'{bad}' is not a weekday name."];
-        if (body.Action is { } action && action is not ("pause" or "resume" or "restore-cap") && Scheduler.ParseApiLimit(action) is null)
-            errors["action"] = ["Use pause, resume, restore-cap or api-N (N from 1 to 500)."];
+        if (body.Action is { } action && action is not ("pause" or "resume" or "restore-cap" or "backup") && Scheduler.ParseApiLimit(action) is null)
+            errors["action"] = ["Use pause, resume, restore-cap, backup or api-N (N from 1 to 500)."];
         if (body.Target is { } target && TargetError(target, db) is { } targetError) errors["target"] = [targetError];
+        else if ((body.Action ?? s.Action) == "backup" && (body.Target ?? s.Target) != "global") errors["target"] = ["A backup is of everything: use global."];
         if (errors.Count > 0) return errors;
 
         s.Hour = body.Hour ?? s.Hour;

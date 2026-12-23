@@ -6,7 +6,7 @@ namespace RnHuntarr.Engine;
 
 /// <summary>
 /// §13 scheduler: every 60 s, fires each enabled entry whose [time, time + 4 min) window contains the local time,
-/// at most once per day (SCHED-04). Actions change <c>paused</c> and <c>cap_override</c>, never <c>enabled</c> (SCHED-05).
+/// at most once per day (SCHED-04). Actions change <c>paused</c> and <c>cap_override</c>, never <c>enabled</c> (SCHED-05), or save a backup (OPS-09).
 /// </summary>
 public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChanged changed, TimeProvider clock, ILogger<Scheduler> log)
     : BackgroundService
@@ -44,7 +44,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
                 if (local < start || local >= start + Window || schedule.LastFiredOn >= day) continue;
                 if (schedule.Days.Count > 0 && !schedule.Days.Contains(WeekDayName(day))) continue;
                 schedule.LastFiredOn = day;
-                await Fire(db, schedule, ct);
+                await Fire(db, schedule, scope.ServiceProvider, ct);
                 break;
             }
         }
@@ -52,9 +52,12 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
 
     public static string WeekDayName(DateOnly day) => WeekDays[((int)day.DayOfWeek + 6) % 7];
 
-    private async Task Fire(HuntarrDb db, Schedule schedule, CancellationToken ct)
+    private async Task Fire(HuntarrDb db, Schedule schedule, IServiceProvider services, CancellationToken ct)
     {
-        var (status, message) = Apply(db, schedule.Action, schedule.Target);
+        var backup = schedule.Action == "backup";
+        var (status, message) = backup
+            ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock)
+            : Apply(db, schedule.Action, schedule.Target);
         db.ScheduleRuns.Add(new ScheduleRun
         {
             Timestamp = clock.GetUtcNow().UtcDateTime, ScheduleId = schedule.Id, Action = schedule.Action, Target = schedule.Target,
@@ -66,7 +69,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
 
         if (status == "error") log.LogWarning("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
         else log.LogInformation("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
-        if (status == "success") changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
+        if (status == "success" && !backup) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
     }
 
     /// <summary>Changes the targeted instances (tracked, saved by the caller). Returns the run status and message.</summary>

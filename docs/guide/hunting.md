@@ -61,7 +61,8 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 instance:
 
 - pause or resume hunting;
-- change the hourly search cap, and put it back.
+- change the hourly search cap, and put it back;
+- [back up](installation.md#updating-and-backups) RnHuntarr itself.
 
 Times use the container's `TZ`. A History tab shows what ran.
 

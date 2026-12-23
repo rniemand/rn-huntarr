@@ -294,6 +294,7 @@
           <p class="muted small">A zip of the database (settings, accounts, history, playlists) and the keys that keep you signed in. Media, covers and logs aren't in it.</p>
           <p class="warning small">Keep it private: it holds the API keys and passwords of your apps.</p>
           <div class="actions"><IconButton labelled icon={saveFile} text="Download backup" label="Download a backup of RnHuntarr's database and keys" href="/api/system/backup" /></div>
+          <p class="muted small">For automatic backups, add a schedule in <a href="/scheduling">Scheduling</a>.</p>
         {/if}
       </fieldset>
     {/if}

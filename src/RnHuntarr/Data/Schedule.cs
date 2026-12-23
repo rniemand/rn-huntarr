@@ -8,7 +8,7 @@ public sealed class Schedule
     public int Minute { get; set; }
     /// <summary>Lower-case weekday names; empty = every day.</summary>
     public List<string> Days { get; set; } = [];
-    /// <summary>pause, resume, restore-cap or api-N.</summary>
+    /// <summary>pause, resume, restore-cap, backup or api-N.</summary>
     public string Action { get; set; } = "";
     /// <summary>global, app:&lt;type&gt; or instance:&lt;id&gt;.</summary>
     public string Target { get; set; } = "";
