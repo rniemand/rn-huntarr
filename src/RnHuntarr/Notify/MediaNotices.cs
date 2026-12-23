@@ -33,7 +33,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
     public static readonly TimeSpan UpgradeTakes = TimeSpan.FromHours(1);
     /// <summary>How late the weekly message may still go out, when RnHuntarr was down at its hour.</summary>
     public static readonly TimeSpan Late = TimeSpan.FromHours(24);
-    private const int Listed = 10, WeeklyListed = 30;
+    private const int Listed = 10, WeeklyListed = 30, FailedListed = 5;
 
     private sealed class Pending(DateTimeOffset at)
     {
@@ -184,13 +184,31 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         await Done(); // first, so a failure below can't send it every minute
         movies = [.. movies.Distinct().Order(StringComparer.CurrentCultureIgnoreCase)];
         var episodes = shows.Sum(s => s.Count);
-        if (movies.Count + episodes == 0) return;
+        var hunting = await Hunted(db, due.AddDays(-7).UtcDateTime, due.UtcDateTime, ct);
+        if (movies.Count + episodes == 0 && hunting is null) return;
         string[] counts = [.. episodes > 0 ? [Count(episodes, "episode")] : Array.Empty<string>(), .. movies.Count > 0 ? [Count(movies.Count, "movie")] : Array.Empty<string>()];
         var body = Lines([.. movies, .. shows.OrderBy(s => s.Show, StringComparer.CurrentCultureIgnoreCase).Select(s => $"{s.Show}: {Count(s.Count, "episode")}")], WeeklyListed);
         if (silent.Count > 0) body += $"\nWithout {string.Join(", ", silent)}, which couldn't be reached.";
-        await rules.Raise(NotifyEvents.WeeklySummary, NotifyLevel.Info, $"New this week: {string.Join(", ", counts)}", body, "/media");
+        if (hunting is not null) body += $"\n\n{hunting}";
+        await rules.Raise(NotifyEvents.WeeklySummary, NotifyLevel.Info,
+            counts.Length == 0 ? "Nothing new this week" : $"New this week: {string.Join(", ", counts)}", body.Trim(), counts.Length == 0 ? "/history" : "/media");
 
         Task Done() => db.GeneralSettings.ExecuteUpdateAsync(s => s.SetProperty(g => g.WeeklySummaryAt, now.UtcDateTime), ct);
+    }
+
+    /// <summary>NOTIFY-14: what the hunts of every app searched for in this time and what came of it (HIST-10/11); null when they didn't search.</summary>
+    private static async Task<string?> Hunted(HuntarrDb db, DateTime from, DateTime to, CancellationToken ct)
+    {
+        var rows = await db.History.AsNoTracking().Where(h => h.Timestamp >= from && h.Timestamp < to && (h.Operation == "missing" || h.Operation == "upgrade"))
+            .OrderByDescending(h => h.Timestamp).Select(h => new { h.Operation, h.DisplayName, Imported = h.ImportedAt != null, Failed = h.FailedAt != null }).ToListAsync(ct);
+        if (rows.Count == 0) return null;
+        var text = "Hunting: " + string.Join(", ", new[] { (Op: "missing", For: "missing items"), (Op: "upgrade", For: "upgrades") }
+            .Select(o => (o.For, Rows: rows.Where(r => r.Operation == o.Op).ToList())).Where(o => o.Rows.Count > 0)
+            .Select(o => $"{o.Rows.Count} {(o.Rows.Count == 1 ? "search" : "searches")} for {o.For} ({o.Rows.Count(r => r.Imported)} imported)")) + ".";
+        var failed = rows.Where(r => r.Failed && !r.Imported).Select(r => r.DisplayName).Distinct().ToList();
+        if (failed.Count > 0)
+            text += $"\nFailed downloads: {string.Join(", ", failed.Take(FailedListed))}{(failed.Count > FailedListed ? $" and {failed.Count - FailedListed} more" : "")}.";
+        return text;
     }
 
     /// <summary>The latest time, up to now, that it was this day and hour here.</summary>

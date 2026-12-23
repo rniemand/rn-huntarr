@@ -212,6 +212,40 @@ public sealed class MediaNoticesTests : IAsyncLifetime
         await Sent(1);
     }
 
+    [Theory] // NOTIFY-14
+    [InlineData(true, "New this week: 1 movie", "Dune (2021)\n\n", "https://rn.example/media")]
+    [InlineData(false, "Nothing new this week", "", "https://rn.example/history")]
+    public async Task The_week_tells_what_the_hunts_did(bool arrived, string title, string before, string link)
+    {
+        await Setup("radarr");
+        await Friday();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var now = _clock.GetUtcNow();
+        if (arrived) Movie(1, "Dune", at: now.AddDays(-1));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            void Searched(string name, double daysAgo, string operation = "missing", bool imported = false, bool failed = false) => db.History.Add(new()
+            {
+                DisplayName = name, EntityKey = "movie:1", App = "radarr", Operation = operation, ResultTracked = true, Timestamp = now.UtcDateTime.AddDays(-daysAgo),
+                GrabbedAt = imported || failed ? now.UtcDateTime : null, ImportedAt = imported ? now.UtcDateTime : null, FailedAt = failed ? now.UtcDateTime : null,
+            });
+            Searched("Too old", 7.5, failed: true);
+            Searched("Dune", 2, imported: true);
+            Searched("Saved in the end", 3, imported: true, failed: true);
+            for (var i = 1; i <= 7; i++) Searched($"F{i}", i / 10.0, failed: true);
+            Searched("F1", 1, failed: true); // the same one again
+            Searched("Heat", 4, "upgrade");
+            await db.SaveChangesAsync();
+        }
+
+        await Notices.Check(CancellationToken.None);
+
+        var m = (await Sent(1)).Single();
+        Assert.Equal((title, before + "Hunting: 10 searches for missing items (2 imported), 1 search for upgrades (0 imported).\nFailed downloads: F1, F2, F3, F4, F5 and 2 more.", link),
+            (Text(m, "title"), Text(m, "body"), Text(m, "link")));
+    }
+
     [Fact]
     public async Task An_unreachable_app_is_left_out_of_the_week_after_an_hour_and_an_empty_week_is_not_sent()
     {

@@ -56,7 +56,8 @@ errors. Set **Public URL** to have messages link back to RnHuntarr.
 - **Ready to watch** says when new episodes or movies have arrived. A season is one message, sent a few minutes after
   its last episode. Replacing a file with a better one doesn't count as new.
 - **New this week** lists the last 7 days' new episodes and movies once a week, on Fridays at 17:00 unless you pick
-  another day and hour under **All targets**. Nothing new, no message. It's off until you tick it.
+  another day and hour under **All targets**. It ends with what the hunts did: how many searches, how many led to an
+  import, and which downloads failed. With nothing new and nothing searched, there is no message. It's off until you tick it.
 
 Targets you already had get neither until you tick them. If Sonarr or Radarr already send you "imported" messages
 (their Settings → Connect), turn those off or leave **Ready to watch** unticked, or you'll hear everything twice.
