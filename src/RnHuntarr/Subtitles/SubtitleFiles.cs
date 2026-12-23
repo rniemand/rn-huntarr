@@ -38,6 +38,24 @@ public static partial class SubtitleFiles
     public static List<string> All(string? list) => [.. (list ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(l => Code(l) ?? l.ToLowerInvariant()).Distinct()];
 
+    /// <summary>SUBS-07: a language that isn't English; not when nothing says which it is.</summary>
+    public static bool Foreign(string? language) => Code(language) is { } code ? code != "en"
+        : (language ?? "").Trim().ToLowerInvariant() is not ("" or "und" or "unk" or "unknown" or "undetermined" or "mis" or "mul" or "zxx");
+
+    /// <summary>The same for a file beside the video. ".hi" alone stays: it can mean Hindi, but often English for the hearing impaired.</summary>
+    public static bool Foreign(Local file) => file.Language is not (null or "en" or "hi");
+
+    /// <summary>SUBS-08: the non-English subtitle files of <paramref name="video"/>, without those of another video whose name starts the same ("Film.Extended.mkv").</summary>
+    public static List<string> ForeignBeside(string video)
+    {
+        var folder = Path.GetDirectoryName(video)!;
+        var name = Path.GetFileNameWithoutExtension(video) + ".";
+        var others = Directory.EnumerateFiles(folder).Where(f => Transcode.EncodePaths.VideoExtensions.Contains(Path.GetExtension(f)))
+            .Select(f => Path.GetFileNameWithoutExtension(f) + ".").Where(n => n.Length > name.Length && n.StartsWith(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        return [.. For(video, In(folder) ?? []).Where(Foreign).Select(l => l.File)
+            .Where(f => !others.Exists(o => Path.GetFileName(f).StartsWith(o, StringComparison.OrdinalIgnoreCase)))];
+    }
+
     /// <summary>The subtitle files in a video folder and its subtitle folders; null when RnHuntarr can't see the folder.</summary>
     public static List<string>? In(string folder)
     {

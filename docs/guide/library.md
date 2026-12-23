@@ -24,6 +24,7 @@ Each library also has tabs:
 | Recently added | Lidarr | Newest albums first. |
 | Missing | Lidarr | Missing albums. |
 | Missing Subs | Sonarr, Radarr | See [missing subtitles](#missing-subtitles). |
+| Non-EN Subs | Sonarr, Radarr | See [non-English subtitles](#non-english-subtitles). |
 | Encoded | Sonarr, Radarr | Your [encoded copies](encoding.md#video), to download or delete. |
 | Encode candidates | Lidarr | With music encoding on: music that isn't in your chosen [format](encoding.md#music) yet. |
 
@@ -109,3 +110,12 @@ They're saved beside the video as `Name.en.srt`, where Plex, VLC and others find
 
 With [Plex](video.md#plex) connected, RnHuntarr also asks it to refresh that movie or episode, so the subtitle shows up there. Plex must see the same
 file, and **Local Media Assets** must be on for the library if it uses an older agent.
+
+## Non-English subtitles
+
+The **Non-EN Subs** tab of Sonarr and Radarr lists files with subtitles in other languages than English. The bin beside a file removes those,
+inside the video and beside it, after asking. The English ones and any without a language stay, and the picture and sound aren't touched.
+
+- It can't be undone: there is no backup. The new file is checked before it replaces the old one.
+- It works for `.mkv` and `.mp4`, needs `/tv` and `/movies` mounted [read-write](installation.md#folders), and as much free space as the file is big.
+- A big file takes a few minutes. You can delete several; they're done one after another, also when you leave the page.

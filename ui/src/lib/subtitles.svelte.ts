@@ -24,7 +24,7 @@ export const fetchSubtitle = (instance: string, file: number, language: string) 
 // SUBS-01/02: fetching missing subtitles, one file at a time. Kept here, not in the tab, so it goes on while other pages are open.
 export interface MissingFile {
   file_id: number; media_id: number; title: string; year: number; season: number; episodes: number[]; episode_title: string | null;
-  name: string; size: number; audio: string[]; embedded: string[] | null; local: string[];
+  name: string; size: number; audio: string[]; embedded: string[] | null; local: string[]; remove: string[] | null;
 }
 export interface MissingReport { checked: number; unseen: number; unseen_help: string | null; open_subtitles: boolean; files: MissingFile[] }
 export interface Outcome { file: MissingFile; saved?: string; source?: string; match?: 'title' | 'release' | 'exact'; error?: string;

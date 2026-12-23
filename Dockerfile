@@ -19,11 +19,12 @@ RUN dotnet publish src/RnHuntarr -c Release -a $TARGETARCH --no-restore -o /app
 # The aspnet image ships tzdata and ICU; setpriv (util-linux) drops privileges in the entrypoint.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # ENC-01: ffmpeg/ffprobe re-encode Lidarr track files (Ubuntu's build has LAME, Opus, Vorbis, FLAC and AAC).
+# SUBS-09: mkvtoolnix's mkvmerge takes subtitle tracks out of .mkv files.
 # VENC-02: HandBrakeCLI encodes Sonarr and Radarr files, with its built-in presets. VENC-13: Ubuntu's build can use NVIDIA NVENC
 # (the driver comes from the host, via the NVIDIA runtime) and Intel Quick Sync (its runtime is added here on amd64, the only
 # platform Intel ships it for); a GPU is only used when passed to the container.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg handbrake-cli \
+    && apt-get install -y --no-install-recommends ffmpeg handbrake-cli mkvtoolnix \
     && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
         apt-get install -y --no-install-recommends intel-media-va-driver libvpl2 libmfx-gen1.2; fi \
     && rm -rf /var/lib/apt/lists/*

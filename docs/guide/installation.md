@@ -13,7 +13,7 @@ Only `/config` is required. The others switch on features, so add them when you 
 |---|---|---|
 | `/config` | Everything: database, settings, logs. | read-write |
 | `/music` | [Playing music](music.md) and [encoding it](encoding.md). | `:ro` to play, read-write to encode |
-| `/tv`, `/movies` | [Watching and downloading](video.md), [encoding video](encoding.md), [missing subtitles](library.md#missing-subtitles). | `:ro`, or read-write to save subtitles |
+| `/tv`, `/movies` | [Watching and downloading](video.md), [encoding video](encoding.md), [missing subtitles](library.md#missing-subtitles). | `:ro`, or read-write to save or delete subtitles |
 | `/backup` | Keeping the originals of encoded music. | read-write |
 | `/video` | Encoded episodes and movies. | read-write |
 
@@ -117,5 +117,5 @@ dotnet run --project src/RnHuntarr          # API and UI on http://localhost:970
 
 For UI work with hot reload, keep the app running, run `npm run dev` in `ui/` and open <http://localhost:5173> (it proxies
 `/api` to the app). To build the Docker image yourself, use the repository's [`docker-compose.yml`](../../docker-compose.yml)
-(`build: .`). Encoding and playing need ffmpeg and HandBrakeCLI, which the Docker image includes; elsewhere they are taken
-from the `PATH`, or from `FFMPEG_PATH`, `FFPROBE_PATH` and `HANDBRAKE_PATH`.
+(`build: .`). Encoding and playing need ffmpeg, HandBrakeCLI and mkvmerge (MKVToolNix), which the Docker image includes; elsewhere they are taken
+from the `PATH`, or from `FFMPEG_PATH`, `FFPROBE_PATH`, `HANDBRAKE_PATH` and `MKVMERGE_PATH`.

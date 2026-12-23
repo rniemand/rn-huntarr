@@ -115,14 +115,14 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
         catch (Exception e) when (!ct.IsCancellationRequested) { Failed(e); return null; }
     }
 
-    /// <summary>SUBS-06: has Plex pick up a subtitle saved beside a movie (its TMDB number) or episodes (their show's TVDB number); it often doesn't by itself.
-    /// Null: Plex isn't connected or doesn't have it; false: it couldn't be told.</summary>
-    public async Task<bool?> NewSubtitle(bool movie, int id, int season, List<int> episodes)
+    /// <summary>SUBS-06: has Plex pick up a subtitle saved or deleted beside a movie (its TMDB number) or episodes (their show's TVDB number); it often doesn't by itself.
+    /// <paramref name="inside"/>: the tracks in the file changed too. Null: Plex isn't connected or doesn't have it; false: it couldn't be told.</summary>
+    public async Task<bool?> SubtitlesChanged(bool movie, int id, int season, List<int> episodes, bool inside = false)
     {
         try { return await Tell().WaitAsync(Patience, clock); } // a slow one goes on by itself
         catch (Exception e)
         {
-            log.LogWarning("Couldn't tell Plex about a new subtitle: {Error}", PlexApi.Describe(e));
+            log.LogWarning("Couldn't tell Plex about changed subtitles: {Error}", PlexApi.Describe(e));
             Failed(e);
             return false;
         }
@@ -142,7 +142,9 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
                     keys.AddRange((await api.GetEpisodes(library.Plex, library.Plex.ApiKey, show, library.General, CancellationToken.None))
                         .Where(e => e.Season == season && episodes.Contains(e.Episode)).Select(e => e.Key));
             }
-            foreach (var key in keys) await api.Reread(library.Plex, key, library.General, CancellationToken.None);
+            foreach (var key in keys)
+                foreach (var what in inside ? new[] { "refresh", "analyze" } : ["refresh"])
+                    await api.Reread(library.Plex, key, what, library.General, CancellationToken.None);
             return keys.Count > 0 ? true : null;
         }
     }

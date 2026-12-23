@@ -4,7 +4,7 @@
   // Kept while the app is open, so coming back from an item keeps the search and filters (and the movie page's Prev/Next follows them).
   export interface Filter { text: string; rating: string; size: string; favorites: boolean }
   export const filters: Record<string, Filter> = {};
-  type Tab = 'browser' | 'collections' | 'monitored' | 'encoded' | 'subtitles';
+  type Tab = 'browser' | 'collections' | 'monitored' | 'encoded' | 'subtitles' | 'non-english';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
   // LIB-31: file-size bands, in GB (the tiles show GiB as GB too).
   const sizes: [string, string, number, number][] = [
@@ -47,6 +47,7 @@
   import Scrubber from '../../components/Scrubber.svelte';
   import RadarrCollections from '../../components/RadarrCollections.svelte';
   import MissingSubs from '../../components/MissingSubs.svelte';
+  import NonEnglishSubs from '../../components/NonEnglishSubs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
   import { byTitle } from '../../lib/titleSort';
 
@@ -130,7 +131,7 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['collections', 'Collections'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs']];
+  const tabs: [Tab, string][] = [['browser', 'Browser'], ['collections', 'Collections'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs'], ['non-english', 'Non-EN Subs']];
   const encoded = $derived((movies ?? []).filter((m) => m.encoded));
   const copies = $derived(encoded.flatMap((m) => m.files.map((f) => ({ m, f }))));
   // LIB-60: delete an encoded copy from the Encoded tab (VENC-06).
@@ -169,6 +170,7 @@
   let items = $state<HTMLElement>();
   const picker = new Picker(); // LIB-68
   let subs = $state<MissingSubs>(); // SUBS-01
+  let foreign = $state<NonEnglishSubs>(); // SUBS-07
   let series = $state<RadarrCollections>(); // LIB-69
 </script>
 
@@ -180,8 +182,8 @@
       <IconButton icon={libraryPrefs.radarrTable ? icons.posters : icons.table} label={libraryPrefs.radarrTable ? 'Show as posters' : 'Show as a table'}
         onclick={() => (libraryPrefs.radarrTable = !libraryPrefs.radarrTable)} />
     {/if}
-    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading || subs?.reloading() || series?.reloading()}
-      onclick={() => (tab === 'subtitles' ? subs?.load(true) : tab === 'collections' ? series?.load(true) : reload())} />
+    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading || subs?.reloading() || foreign?.reloading() || series?.reloading()}
+      onclick={() => (tab === 'subtitles' ? subs?.load(true) : tab === 'non-english' ? foreign?.load(true) : tab === 'collections' ? series?.load(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
   </div>
 </div>
@@ -293,6 +295,8 @@
   </div>
 {:else if tab === 'subtitles'}
   <div role="tabpanel" id="lib-panel-subtitles" aria-labelledby="lib-tab-subtitles"><MissingSubs bind:this={subs} {id} app="radarr" /></div>
+{:else if tab === 'non-english'}
+  <div role="tabpanel" id="lib-panel-non-english" aria-labelledby="lib-tab-non-english"><NonEnglishSubs bind:this={foreign} {id} app="radarr" /></div>
 {:else}
   <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>

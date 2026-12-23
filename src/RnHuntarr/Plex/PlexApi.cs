@@ -120,8 +120,8 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
         return Items(await GetJson(plex, token, $"/library/metadata/{key}", general, ct), "Metadata").Select(i => Num(i, "lastViewedAt")).FirstOrDefault();
     }
 
-    /// <summary>SUBS-06: has Plex look at a movie or episode again, with the subtitle files beside it.</summary>
-    public Task Reread(PlexSettings plex, long key, GeneralSettings general, CancellationToken ct) => Send(Client(general), $"{plex.ApiUrl}/library/metadata/{key}/refresh",
+    /// <summary>SUBS-06/10: has Plex look at a movie or episode again: "refresh" for the subtitle files beside it, "analyze" for the tracks inside.</summary>
+    public Task Reread(PlexSettings plex, long key, string what, GeneralSettings general, CancellationToken ct) => Send(Client(general), $"{plex.ApiUrl}/library/metadata/{key}/{what}",
         plex.ApiKey, TimeSpan.FromSeconds(general.ApiTimeout), (c, t) => c.ReadAsStringAsync(t), ct, HttpMethod.Put);
 
     private static PlexItem Item(JsonElement i, bool movie, int? id) =>

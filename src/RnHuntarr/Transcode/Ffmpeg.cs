@@ -148,6 +148,28 @@ public class Ffmpeg(IConfiguration config)
         if (code != 0) throw new EncodeException($"ffmpeg failed: {LastLine(error)}");
     }
 
+    /// <summary>SUBS-09: copies a video without some of its subtitle tracks; nothing is encoded. mkvmerge (MKVMERGE_PATH, else from PATH) does .mkv: ffmpeg would
+    /// make its cover a video track. An .mp4 is ffmpeg's.</summary>
+    public virtual async Task RemoveSubtitles(string path, string output, bool mkv, Watch.MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
+    {
+        if (!mkv)
+        {
+            // the first -disposition: without one, ffmpeg turns the first subtitle left on by default
+            await Encode(["-v", "error", "-nostdin", "-y", "-i", $"file:{path}", "-map", "0", .. tracks.SelectMany(t => new[] { "-map", $"-0:{t}" }), "-map", "-0:d", "-c", "copy",
+                "-disposition:v:0", probe.Video?.Default == false ? "0" : "default", "-strict", "unofficial", "-movflags", "+faststart", "-f", "mp4", $"file:{output}"],
+                t => { if (probe.Duration > 0) progress(Math.Clamp(t.TotalSeconds / probe.Duration, 0, 1)); }, ct);
+            return;
+        }
+        var error = "no details";
+        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", "--output", output, "--subtitle-tracks", $"!{string.Join(',', tracks)}", path], ct, line =>
+        {
+            const string at = "#GUI#progress ", wrong = "#GUI#error ";
+            if (line.StartsWith(at, StringComparison.Ordinal) && int.TryParse(line.AsSpan(at.Length).TrimEnd('%'), out var percent)) progress(percent / 100.0);
+            else if (line.StartsWith(wrong, StringComparison.Ordinal)) error = line[wrong.Length..];
+        });
+        if (code is not (0 or 1)) throw new EncodeException($"mkvmerge failed: {error}"); // 1: done, with warnings
+    }
+
     /// <summary>WATCH-11: starts ffmpeg without waiting for it.</summary>
     public virtual IFfmpegRun Start(IReadOnlyList<string> args) => new FfmpegRun(FfmpegExe, args);
 
@@ -204,6 +226,7 @@ public class Ffmpeg(IConfiguration config)
     {
         var start = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = System.Text.Encoding.UTF8 };
         foreach (var a in args) start.ArgumentList.Add(a);
+        if (!OperatingSystem.IsWindows()) start.Environment["LC_ALL"] = "C.UTF-8"; // mkvmerge reads file names in the locale's encoding, and the container has none
         using var p = Process.Start(start) ?? throw new Win32Exception($"Can't start {exe}.");
         var output = onLine is null ? p.StandardOutput.ReadToEndAsync(CancellationToken.None) : Lines(p.StandardOutput, onLine);
         var error = p.StandardError.ReadToEndAsync(CancellationToken.None);
