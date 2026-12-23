@@ -219,6 +219,27 @@
   let savedError = $state('');
   get<SavedBackup[]>('/api/system/backups').then((b) => (savedBackups = b)).catch((e) => (savedError = message(e)));
 
+  // OPS-12
+  let deletingBackup = $state<SavedBackup | null>(null);
+  let deletingNow = $state(false);
+  let deleteBackupError = $state('');
+  async function deleteBackup(e: SubmitEvent) {
+    e.preventDefault();
+    const name = deletingBackup!.name;
+    deletingNow = true;
+    deleteBackupError = '';
+    try {
+      await api('DELETE', `/api/system/backups/${encodeURIComponent(name)}`);
+      savedBackups = savedBackups.filter((b) => b.name !== name);
+      deletingBackup = null;
+      toast(`Deleted ${name}.`);
+    } catch (err) {
+      deleteBackupError = message(err);
+    } finally {
+      deletingNow = false;
+    }
+  }
+
   // OPS-10: the server checks the file, stops, and swaps the data as it starts again; then this page reloads.
   let backupInput = $state<HTMLInputElement>();
   let backupFile = $state<File | SavedBackup | null>(null);
@@ -352,6 +373,7 @@
                       <td><div class="actions">
                         <IconButton plain icon={saveFile} text="Download" label={`Download ${b.name}`} href={`/api/system/backups/${encodeURIComponent(b.name)}`} />
                         <button type="button" aria-label={`Restore ${b.name}`} onclick={() => { restoreError = ''; backupFile = b; }}>Restore</button>
+                        <button type="button" class="danger" aria-label={`Delete ${b.name}`} onclick={() => { deleteBackupError = ''; deletingBackup = b; }}>Delete</button>
                       </div></td>
                     </tr>
                   {/each}
@@ -611,6 +633,17 @@
         <button class="danger" disabled={!!restoring}>{restoring ? 'Checking…' : 'Restore'}</button>
       </div>
     {/if}
+  </form>
+</Modal>
+
+<Modal bind:open={() => deletingBackup !== null, (open) => { if (!open && !deletingNow) deletingBackup = null; }} title="Delete backup">
+  <form onsubmit={deleteBackup}>
+    <p>Delete <strong>{deletingBackup?.name}</strong> ({bytes(deletingBackup?.size ?? 0)})? This can't be undone.</p>
+    {#if deleteBackupError}<p class="error" role="alert">{deleteBackupError}</p>{/if}
+    <div class="actions">
+      <button type="button" disabled={deletingNow} onclick={() => (deletingBackup = null)}>Cancel</button>
+      <button class="danger" disabled={deletingNow}>{deletingNow ? 'Deleting…' : 'Delete'}</button>
+    </div>
   </form>
 </Modal>
 

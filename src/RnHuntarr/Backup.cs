@@ -58,6 +58,19 @@ public static partial class Backup
         return Results.File(path, "application/zip", name);
     }
 
+    /// <summary>OPS-12: deletes one of <see cref="Saved"/>.</summary>
+    public static IResult Delete(string name, AppPaths paths, ILoggerFactory logs)
+    {
+        if (Find(paths, name) is not { } path) return Gone();
+        try { File.Delete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Results.Json(new { error = $"Couldn't delete the backup: {e.Message}" }, statusCode: StatusCodes.Status500InternalServerError);
+        }
+        logs.CreateLogger("RnHuntarr.Backup").LogInformation("Backup {File} deleted", name);
+        return Results.NoContent();
+    }
+
     private static string Name => $"rn-huntarr-{SystemEndpoints.Version.Split('+')[0]}";
 
     /// <summary>OPS-09: writes a backup to CONFIG_DIR/backups, then deletes the oldest past <see cref="Keep"/>. Returns a schedule run's status and message.</summary>

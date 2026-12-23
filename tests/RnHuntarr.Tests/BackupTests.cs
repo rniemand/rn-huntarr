@@ -11,7 +11,7 @@ using RnHuntarr.Engine;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>OPS-08: GET /api/system/backup. OPS-09: the backup schedule. OPS-10: POST /api/system/restore. OPS-11: the saved backups.</summary>
+/// <summary>OPS-08: GET /api/system/backup. OPS-09: the backup schedule. OPS-10: POST /api/system/restore. OPS-11/12: the saved backups.</summary>
 public sealed class BackupTests
 {
     private static readonly Dictionary<string, string> Sqlite = new() { ["DB_ENGINE"] = "sqlite" };
@@ -190,8 +190,12 @@ public sealed class BackupTests
         {
             using var get = await http.GetAsync($"/api/system/backups/{name}");
             using var post = await http.PostAsync($"/api/system/backups/{name}/restore", null);
-            Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (get.StatusCode, post.StatusCode));
+            using var delete = await http.DeleteAsync($"/api/system/backups/{name}"); // OPS-12
+            Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound), (get.StatusCode, post.StatusCode, delete.StatusCode));
         }
+        Assert.True(File.Exists(Path.Combine(folder, "notes.txt")) && File.Exists(Path.Combine(app.ConfigDir, "outside.zip")));
+        using (var deleted = await http.DeleteAsync("/api/system/backups/old%20%231.zip")) Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode); // OPS-12
+        Assert.Equal(["new.zip"], Directory.GetFiles(folder, "*.zip").Select(Path.GetFileName));
         using (var anyone = await app.Api(signIn: false).GetAsync("/api/system/backups")) Assert.Equal(HttpStatusCode.Unauthorized, anyone.StatusCode);
 
         var stopping = app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping;

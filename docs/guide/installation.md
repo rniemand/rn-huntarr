@@ -90,11 +90,11 @@ as RnHuntarr takes ownership of everything in it. If RnHuntarr
 isn't running at that time, it makes one backup when it starts again. The page's History tab shows whether each one worked. To be told when one
 fails, tick **Backup failed** on a [notification target](dashboard.md#notifications).
 
-To restore a saved one, pick it under **Settings → General → Saved backups**, where you can also download it. For a file from
+To restore a saved one, pick it under **Settings → General → Saved backups**, where you can also download or delete it. For a file from
 elsewhere, or on a new install, use **Restore backup** there. Restoring replaces all of RnHuntarr's data, so
 you may have to sign in with the backup's password. RnHuntarr stops to do it, and Docker starts it again with the
 `restart: unless-stopped` line above; without a restart policy, start it yourself. Your current data is first saved in
-`./config/backups` as `before-restore-….zip`. Those aren't deleted automatically. A backup from a newer version is refused: update first.
+`./config/backups` as `before-restore-….zip`. Those aren't deleted automatically; delete the ones you don't need under Saved backups. A backup from a newer version is refused: update first.
 
 If RnHuntarr doesn't start, restore by hand:
 
