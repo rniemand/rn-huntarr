@@ -7,12 +7,15 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Plex;
 
 /// <summary>One title as an account left it. Id is the movie's TMDB or the show's TVDB number, null when Plex has none.</summary>
-public sealed record PlexPlay(bool Movie, int? Id, int Season, int Episode, string Title, long At, bool Watched, double Position, double Duration);
+public sealed record PlexPlay(long Key, bool Movie, int? Id, int Season, int Episode, string Title, long At, bool Watched, double Position, double Duration);
+
+/// <summary>PLEX-07: a movie, show or episode in Plex, as the account left it. Id as in <see cref="PlexPlay"/>; an episode has none.</summary>
+public sealed record PlexItem(long Key, bool Movie, int? Id, int Season, int Episode, long At, bool Watched);
 
 /// <summary>An account that can use the server; Token opens the server as that account.</summary>
 public sealed record PlexUser(long Id, string Name, string Token);
 
-/// <summary>PLEX-01..04: reads a Plex server, and from plex.tv who else uses it.</summary>
+/// <summary>PLEX-01..04: reads a Plex server and marks what was watched, and from plex.tv who else uses it.</summary>
 public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
 {
     /// <summary>The owner's account number on their own server.</summary>
@@ -53,29 +56,54 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
         {
             var (key, movies) = (Uri.EscapeDataString(Str(section, "key")), Str(section, "type") == "movie");
             if (!movies && Str(section, "type") != "show") continue;
-            var found = await Read($"/library/sections/{key}/all?type={(movies ? 1 : 4)}&includeGuids=1&sort=lastViewedAt:desc",
+            var found = await Read(plex, token, $"/library/sections/{key}/all?type={(movies ? 1 : 4)}&includeGuids=1&sort=lastViewedAt:desc", general, ct,
                 i => Num(i, "lastViewedAt") > since && (Num(i, "viewCount") > 0 || Num(i, "viewOffset") > 0));
             if (found.Count == 0) continue;
             // an episode's own ids aren't its show's
-            var shows = movies ? [] : (await Read($"/library/sections/{key}/all?type=2&includeGuids=1", _ => true))
+            var shows = movies ? [] : (await Read(plex, token, $"/library/sections/{key}/all?type=2&includeGuids=1", general, ct))
                 .GroupBy(s => Str(s, "ratingKey")).ToDictionary(g => g.Key, g => ExternalId(g.First(), "tvdb://"));
-            plays.AddRange(found.Select(i => new PlexPlay(movies, movies ? ExternalId(i, "tmdb://") : shows.GetValueOrDefault(Str(i, "grandparentRatingKey")),
+            plays.AddRange(found.Select(i => new PlexPlay(Key(i), movies, movies ? ExternalId(i, "tmdb://") : shows.GetValueOrDefault(Str(i, "grandparentRatingKey")),
                 (int)Num(i, "parentIndex"), (int)Num(i, "index"), Str(i, movies ? "title" : "grandparentTitle"), Num(i, "lastViewedAt"),
                 Num(i, "viewCount") > 0, Num(i, "viewOffset") / 1000.0, Num(i, "duration") / 1000.0)));
         }
         return [.. plays.OrderBy(p => p.At)];
+    }
 
-        // the wanted come first, so a page without any is the last worth reading
-        async Task<List<JsonElement>> Read(string path, Func<JsonElement, bool> wanted)
+    /// <summary>PLEX-07: every movie or show the token's account can see.</summary>
+    public async Task<List<PlexItem>> GetTitles(PlexSettings plex, string token, bool movies, GeneralSettings general, CancellationToken ct)
+    {
+        var titles = new List<PlexItem>();
+        foreach (var section in Items(await GetJson(plex, token, "/library/sections", general, ct), "Directory").Where(s => Str(s, "type") == (movies ? "movie" : "show")))
+            titles.AddRange((await Read(plex, token, $"/library/sections/{Uri.EscapeDataString(Str(section, "key"))}/all?type={(movies ? 1 : 2)}&includeGuids=1", general, ct))
+                .Select(i => Item(i, movies, ExternalId(i, movies ? "tmdb://" : "tvdb://"))));
+        return titles;
+    }
+
+    public async Task<List<PlexItem>> GetEpisodes(PlexSettings plex, string token, long show, GeneralSettings general, CancellationToken ct) =>
+        [.. (await Read(plex, token, $"/library/metadata/{show}/allLeaves?", general, ct)).Select(i => Item(i, false, null))];
+
+    /// <summary>PLEX-07: marks the item as watched, or saves the place in it. Returns the time Plex gave that.</summary>
+    public async Task<long> SendPlay(PlexSettings plex, string token, long key, double? position, GeneralSettings general, CancellationToken ct)
+    {
+        await Send(Client(general), position is { } seconds
+            ? $"{plex.ApiUrl}/:/progress?key={key}&identifier=com.plexapp.plugins.library&time={(long)(seconds * 1000)}&state=stopped"
+            : $"{plex.ApiUrl}/:/scrobble?key={key}&identifier=com.plexapp.plugins.library", token, general, ct);
+        return Items(await GetJson(plex, token, $"/library/metadata/{key}", general, ct), "Metadata").Select(i => Num(i, "lastViewedAt")).FirstOrDefault();
+    }
+
+    private static PlexItem Item(JsonElement i, bool movie, int? id) =>
+        new(Key(i), movie, id, (int)Num(i, "parentIndex"), (int)Num(i, "index"), Num(i, "lastViewedAt"), Num(i, "viewCount") > 0);
+
+    /// <summary>Every page of a list. With <paramref name="wanted"/>, only those, which come first: a page without any is the last worth reading.</summary>
+    private async Task<List<JsonElement>> Read(PlexSettings plex, string token, string path, GeneralSettings general, CancellationToken ct, Func<JsonElement, bool>? wanted = null)
+    {
+        var all = new List<JsonElement>();
+        for (var start = 0; ; start += Page)
         {
-            var all = new List<JsonElement>();
-            for (var start = 0; ; start += Page)
-            {
-                var page = Items(await GetJson(plex, token, $"{path}&X-Plex-Container-Start={start}&X-Plex-Container-Size={Page}", general, ct), "Metadata").ToList();
-                var kept = page.Where(wanted).ToList();
-                all.AddRange(kept);
-                if (page.Count != Page || kept.Count == 0) return all;
-            }
+            var page = Items(await GetJson(plex, token, $"{path}&X-Plex-Container-Start={start}&X-Plex-Container-Size={Page}", general, ct), "Metadata").ToList();
+            var kept = wanted is null ? page : page.Where(wanted).ToList();
+            all.AddRange(kept);
+            if (page.Count != Page || kept.Count == 0) return all;
         }
     }
 
@@ -85,10 +113,12 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
 
     private async Task<JsonElement> GetJson(PlexSettings plex, string token, string path, GeneralSettings general, CancellationToken ct)
     {
-        using var json = JsonDocument.Parse(await Send(general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified, plex.ApiUrl + path, token, general, ct));
+        using var json = JsonDocument.Parse(await Send(Client(general), plex.ApiUrl + path, token, general, ct));
         return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("MediaContainer", out var c) && c.ValueKind == JsonValueKind.Object
             ? c.Clone() : throw new JsonException("No MediaContainer.");
     }
+
+    private static string Client(GeneralSettings general) => general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified;
 
     private async Task<string> Send(string client, string url, string token, GeneralSettings general, CancellationToken ct)
     {
@@ -110,6 +140,8 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
             throw new TimeoutException($"No response within {general.ApiTimeout} s.");
         }
     }
+
+    private static long Key(JsonElement item) => long.TryParse(Str(item, "ratingKey"), out var key) ? key : 0;
 
     private static int? ExternalId(JsonElement item, string scheme) =>
         Items(item, "Guid").Select(g => Str(g, "id")).Where(g => g.StartsWith(scheme, StringComparison.Ordinal))

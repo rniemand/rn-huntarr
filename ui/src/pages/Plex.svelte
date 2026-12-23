@@ -4,10 +4,11 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { poller } from '../lib/poll';
   import ConnectionForm from '../components/ConnectionForm.svelte';
+  import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
 
   // PLEX-01/02: the connection, and whose Plex plays go to which RnHuntarr account.
-  interface Account { account_id: number; name: string; user_id: number | null }
+  interface Account { account_id: number; name: string; user_id: number | null; send: boolean }
   interface Accounts { accounts: Account[]; users: { id: number; username: string }[]; error: string | null }
   interface Status { syncing: boolean; synced_at: string | null; error: string | null }
 
@@ -20,7 +21,7 @@
   let note = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
 
-  const chosen = (d: Accounts) => d.accounts.filter((a) => a.user_id !== null).map(({ account_id, user_id }) => ({ account_id, user_id }));
+  const chosen = (d: Accounts) => d.accounts.filter((a) => a.user_id !== null).map(({ account_id, user_id, send }) => ({ account_id, user_id, send }));
   const dirty = $derived(!!data && JSON.stringify(chosen(data)) !== saved);
   $effect(() => setDirty('plex-accounts', dirty));
   onDestroy(() => setDirty('plex-accounts', false));
@@ -66,7 +67,7 @@
 <Tabs {tabs} bind:active={tab} label="Plex settings" />
 
 <div role="tabpanel" id="panel-connection" aria-labelledby="tab-connection" hidden={tab !== 'connection'}>
-  <p class="muted small">Copies what was watched in Plex to RnHuntarr, every 5 minutes. Nothing is changed in Plex. Save the connection, then choose whose
+  <p class="muted small">Copies what was watched in Plex to RnHuntarr, every 5 minutes, and if you choose so what is watched here to Plex. Save the connection, then choose whose
     plays to copy under Accounts.</p>
   <ConnectionForm slug="plex" name="Plex" placeholder="http://host:32400" onsaved={load} keyName="Plex token"
     keyHelp="The token of the server's owner. In Plex Web, open a movie's Get Info, then View XML: it's the X-Plex-Token at the end of the address. It is sent to your server, and to plex.tv to find the other accounts."
@@ -93,6 +94,13 @@
                   {#each data.users as u (u.id)}<option value={u.id}>{u.username}</option>{/each}
                 </select>
               </label>
+              {#if a.user_id !== null}
+                <label class="check" for={`plex-send-${a.account_id}`}>
+                  <input id={`plex-send-${a.account_id}`} type="checkbox" bind:checked={a.send} />
+                  <span>Also send plays to Plex</span>
+                  <Help text="Marks what this RnHuntarr account watches from now on as watched in Plex, with the place in what isn't finished. Earlier plays aren't sent, and marking as unwatched never is." />
+                </label>
+              {/if}
             </div>
           {/each}
         </div>

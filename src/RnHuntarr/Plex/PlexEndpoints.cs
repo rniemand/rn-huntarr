@@ -9,10 +9,10 @@ namespace RnHuntarr.Plex;
 public static class PlexEndpoints
 {
     public sealed record TestRequest(string? ApiUrl, string? ApiKey);
-    public sealed record AccountOut(long AccountId, string Name, int? UserId);
+    public sealed record AccountOut(long AccountId, string Name, int? UserId, bool Send);
     public sealed record UserOut(int Id, string Username);
     public sealed record AccountsOut(List<AccountOut> Accounts, List<UserOut> Users, string? Error);
-    public sealed record AccountIn(long AccountId, int UserId);
+    public sealed record AccountIn(long AccountId, int UserId, bool Send = false);
     public sealed record AccountsIn(List<AccountIn> Accounts);
 
     public static void MapPlexEndpoints(this IEndpointRouteBuilder app)
@@ -65,7 +65,7 @@ public static class PlexEndpoints
         {
             var plex = await db.PlexSettings.AsNoTracking().SingleAsync(ct);
             var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-            var chosen = await db.PlexAccounts.AsNoTracking().ToDictionaryAsync(a => a.AccountId, a => a.UserId, ct);
+            var chosen = await db.PlexAccounts.AsNoTracking().ToDictionaryAsync(a => a.AccountId, ct);
             var found = new List<(long Id, string Name)>();
             var names = new Dictionary<long, string>();
             string? error = null;
@@ -81,21 +81,30 @@ public static class PlexEndpoints
                 catch (Exception e) when (!ct.IsCancellationRequested) { error = PlexApi.Describe(e); }
             // one that can't be read now stays in the list, so saving doesn't drop it
             found.AddRange(chosen.Keys.Except(found.Select(f => f.Id)).Order().Select(id => (id, names.GetValueOrDefault(id) ?? (id == PlexApi.Owner ? "Server owner" : $"Account {id}"))));
-            return new AccountsOut([.. found.Select(f => new AccountOut(f.Id, f.Name, chosen.TryGetValue(f.Id, out var user) ? user : null))], await Users(db, ct), error);
+            return new AccountsOut([.. found.Select(f => new AccountOut(f.Id, f.Name, chosen.GetValueOrDefault(f.Id)?.UserId, chosen.GetValueOrDefault(f.Id)?.SendFrom is not null))], await Users(db, ct), error);
         });
 
         // PLEX-02: the whole list; an account that isn't in it stops syncing. What was synced stays.
-        g.MapPut("/accounts", async (AccountsIn body, HuntarrDb db, PlexSync sync, CancellationToken ct) =>
+        g.MapPut("/accounts", async (AccountsIn body, HuntarrDb db, PlexSync sync, TimeProvider clock, CancellationToken ct) =>
         {
             var users = (await Users(db, ct)).Select(u => u.Id).ToHashSet();
             if (body.Accounts.Any(a => a is null || a.AccountId <= 0 || !users.Contains(a.UserId)) || body.Accounts.DistinctBy(a => a.AccountId).Count() != body.Accounts.Count)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["Choose an existing RnHuntarr account for each Plex account, once."] });
+            if (body.Accounts.Where(a => a.Send).GroupBy(a => a.UserId).Any(g => g.Count() > 1)) // PLEX-07
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["The plays of an RnHuntarr account can be sent to one Plex account only."] });
+            var now = clock.GetUtcNow().UtcDateTime;
             var rows = await db.PlexAccounts.ToDictionaryAsync(a => a.AccountId, ct);
+            // everything is read for these, also what was sent for whoever had the account before (PLEX-08)
+            var anew = body.Accounts.Where(a => rows.GetValueOrDefault(a.AccountId)?.UserId != a.UserId).Select(a => a.AccountId).ToList();
             db.PlexAccounts.RemoveRange(rows.Values.Where(r => body.Accounts.All(a => a.AccountId != r.AccountId)));
             foreach (var a in body.Accounts)
-                if (!rows.TryGetValue(a.AccountId, out var row)) db.PlexAccounts.Add(new() { AccountId = a.AccountId, UserId = a.UserId });
-                else if (row.UserId != a.UserId) (row.UserId, row.SyncedTo) = (a.UserId, 0);
+            {
+                if (!rows.TryGetValue(a.AccountId, out var row)) db.PlexAccounts.Add(row = new() { AccountId = a.AccountId, UserId = a.UserId });
+                else if (row.UserId != a.UserId) (row.UserId, row.SyncedTo, row.SendFrom) = (a.UserId, 0, null);
+                row.SendFrom = a.Send ? row.SendFrom ?? now : null; // only plays from now on
+            }
             await db.SaveChangesAsync(ct);
+            await db.PlexSent.Where(s => anew.Contains(s.AccountId)).ExecuteDeleteAsync(ct);
             sync.Wake();
             return Results.NoContent();
         });

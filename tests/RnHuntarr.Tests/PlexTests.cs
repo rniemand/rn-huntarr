@@ -16,6 +16,8 @@ public sealed class PlexTests : IAsyncLifetime
     private readonly TestApp _app = new();
     private readonly HttpClient _http;
     private readonly Dictionary<string, (string Movies, string Episodes)> _watched = new() { [Token] = ("", ""), ["friend-token"] = ("", "") };
+    private static readonly long PlexNow = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
+    private readonly List<string> _sent = [];
     private bool _radarrDown, _plexTvDown, _namesDown;
 
     public PlexTests()
@@ -44,8 +46,18 @@ public sealed class PlexTests : IAsyncLifetime
                 """) };
         if (token is null || !_watched.TryGetValue(token, out var watched)) return path.StartsWith('/') ? Status(HttpStatusCode.Unauthorized) : Json("[]");
         string Container(string list, string items) => $$"""{"MediaContainer": {"{{list}}": [{{items}}] } }""";
+        if (path.StartsWith("/:/", StringComparison.Ordinal))
+        {
+            _sent.Add($"{token} {path.Replace("&identifier=com.plexapp.plugins.library", "")}");
+            if (path.Contains("key=10&")) _watched[token] = (Movie(PlexNow, views: path.StartsWith("/:/scrobble", StringComparison.Ordinal) ? 1 : 0), watched.Episodes);
+            return new(HttpStatusCode.OK);
+        }
         return path switch
         {
+            "/library/metadata/10" => Json(Container("Metadata", watched.Movies)),
+            "/library/metadata/33" => Json(Container("Metadata", Episode(3, PlexNow))),
+            _ when path.StartsWith("/library/metadata/20/allLeaves?", StringComparison.Ordinal) =>
+                Json(Container("Metadata", string.Join(",", Enumerable.Range(1, 3).Select(n => Episode(n, 0).Replace("\"viewCount\": 1", "\"viewCount\": 0"))))),
             "/" => Json("""{"MediaContainer": {"machineIdentifier": "abc", "version": "1.41", "myPlexUsername": "me"}}"""),
             "/accounts" => _namesDown ? Status(HttpStatusCode.NotFound) : Json(Container("Account", """{"id": 0, "name": ""}, {"id": 1, "name": "Me"}, {"id": 77, "name": "Kid"}""")),
             "/library/sections" => Json(Container("Directory", """{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, {"key": "3", "type": "artist"}""")),
@@ -149,6 +161,72 @@ public sealed class PlexTests : IAsyncLifetime
         _watched[Token] = (Movie(9000, tmdb: 1), "");
         Assert.Null((await Sync()).Error);
         Assert.Equal(1000, new DateTimeOffset((await Rows(1))[0].UpdatedAt, TimeSpan.Zero).ToUnixTimeSeconds());
+    }
+
+    private async Task Play(int item, int series, bool watched, double position) => await Db(async db =>
+    {
+        var instance = await db.Instances.Where(i => i.App == (series > 0 ? ArrApp.Sonarr : ArrApp.Radarr)).Select(i => i.Id).SingleAsync();
+        var row = await db.WatchProgress.SingleOrDefaultAsync(p => p.ItemId == item && p.UserId == 1);
+        if (row is null) db.WatchProgress.Add(row = new() { UserId = 1, InstanceId = instance, ItemId = item, SeriesId = series });
+        (row.Watched, row.Position, row.Duration, row.UpdatedAt) = (watched, position, 9000, DateTime.UtcNow);
+        return await db.SaveChangesAsync();
+    });
+    private async Task<HttpStatusCode> Send(params object[] accounts) => (await _http.PutAsJsonAsync("/api/plex/accounts", new { accounts })).StatusCode;
+
+    [Fact]
+    public async Task Plays_made_here_go_to_Plex_once_and_are_not_read_back()
+    {
+        _watched[Token] = (Movie(0, views: 0), "");
+        await Connect((1, 1));
+        await Play(5, 0, true, 0);
+        await Sync();
+        Assert.Empty(_sent); // off by default
+
+        Assert.Equal(HttpStatusCode.NoContent, await Send(new { account_id = 1, user_id = 1, send = true }));
+        await Sync();
+        Assert.Empty(_sent); // from before it was turned on
+
+        await Play(5, 0, true, 0);
+        await Play(73, 7, false, 600);
+        _radarrDown = true;
+        Assert.Contains("radarr", (await Sync()).Error);
+        Assert.Equal([$"{Token} /:/progress?key=33&time=600000&state=stopped"], _sent);
+        _radarrDown = false;
+        Assert.Null((await Sync()).Error);
+        Assert.Equal($"{Token} /:/scrobble?key=10", _sent[^1]);
+
+        await Db(db => db.WatchProgress.Where(p => p.ItemId == 5).ExecuteDeleteAsync()); // marked as unwatched before the next sync
+        await Sync();
+        await Sync();
+        Assert.Equal([73], (await Rows(1)).Select(r => r.ItemId));
+        Assert.Equal(2, _sent.Count);
+        Assert.Empty(await Db(db => db.PlexSent.Where(s => s.Key == 10).ToListAsync()));
+
+        _watched[Token] = (Movie(PlexNow + 60), ""); // played in Plex again
+        await Sync();
+        Assert.Equal([5, 73], (await Rows(1)).Select(r => r.ItemId));
+        Assert.Equal(2, _sent.Count); // what came from there isn't sent back
+    }
+
+    [Fact]
+    public async Task What_Plex_already_has_is_not_sent_and_one_account_gets_the_plays()
+    {
+        _watched[Token] = (Movie(1000), "");
+        await Connect();
+        Assert.Equal(HttpStatusCode.BadRequest, await Send(new { account_id = 1, user_id = 1, send = true }, new { account_id = 4242, user_id = 1, send = true }));
+        Assert.Equal(HttpStatusCode.NoContent, await Send(new { account_id = 1, user_id = 1, send = true }, new { account_id = 4242, user_id = 1 }));
+        var listed = await _http.GetFromJsonAsync<JsonObject>("/api/plex/accounts");
+        Assert.Equal([true, false], listed!["accounts"]!.AsArray().Where(a => a!["user_id"] is not null).Select(a => (bool)a!["send"]!));
+
+        await Sync();
+        await Play(5, 0, true, 0); // watched there already
+        await Play(6, 0, true, 0); // Radarr doesn't know it
+        await Sync();
+        Assert.Empty(_sent);
+        await Play(5, 0, true, 700); // begun again
+        await Sync();
+        await Sync();
+        Assert.Equal([$"{Token} /:/progress?key=10&time=700000&state=stopped"], _sent);
     }
 
     [Fact]

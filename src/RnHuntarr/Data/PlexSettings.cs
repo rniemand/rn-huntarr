@@ -28,4 +28,14 @@ public sealed class PlexAccount
     public int UserId { get; set; }
     /// <summary>PLEX-05: the latest play read so far, as Plex's unix seconds; 0 reads everything.</summary>
     public long SyncedTo { get; set; }
+    /// <summary>PLEX-07: plays made here after this are sent to Plex; null sends none.</summary>
+    public DateTime? SendFrom { get; set; }
+}
+
+/// <summary>PLEX-08: Plex dates what it is sent as watched just then. Kept until read back, so that isn't taken for a new play.</summary>
+public sealed class PlexSent
+{
+    public long AccountId { get; set; }
+    public long Key { get; set; } // Plex's ratingKey
+    public long At { get; set; } // Plex's unix seconds
 }

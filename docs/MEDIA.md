@@ -24,7 +24,7 @@ Playing itself is the existing player (`WATCH`, `docs/PLAYER.md`).
 | Cast, trailers, "more like this", collections | Radarr has some of it, Sonarr has none. A good second version. |
 | A child account, or hiding titles per user | RnHuntarr has one account. |
 | Merging the same title from two instances | Both are shown, each with its instance's name (MEDIA-04). |
-| Watched marks sent to Plex, or shared with Jellyfin or Trakt | Not asked for. What was watched in Plex is copied here (SPEC §33). |
+| Watched marks shared with Jellyfin or Trakt | Not asked for. Plex is synced (SPEC §33). |
 | TV remotes and apps, casting | Browser only. |
 
 ## 2. What exists

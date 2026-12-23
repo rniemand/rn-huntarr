@@ -13,4 +13,5 @@ public sealed class WatchProgress
     public bool Watched { get; set; }
     public DateTime UpdatedAt { get; set; }
     public bool Hidden { get; set; } // MEDIA-06: removed from Continue watching, until it's played again
+    public DateTime? PlexAt { get; set; } // PLEX-07: the UpdatedAt that came from Plex or went there; any other is a play Plex doesn't have
 }

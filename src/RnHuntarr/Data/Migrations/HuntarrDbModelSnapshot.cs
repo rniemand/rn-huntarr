@@ -1019,6 +1019,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("account_id");
 
+                    b.Property<DateTime?>("SendFrom")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("send_from");
+
                     b.Property<long>("SyncedTo")
                         .HasColumnType("INTEGER")
                         .HasColumnName("synced_to");
@@ -1030,6 +1034,25 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("AccountId");
 
                     b.ToTable("plex_accounts", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.PlexSent", b =>
+                {
+                    b.Property<long>("AccountId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("Key")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("key");
+
+                    b.Property<long>("At")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("at");
+
+                    b.HasKey("AccountId", "Key");
+
+                    b.ToTable("plex_sent", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PlexSettings", b =>
@@ -1706,6 +1729,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<int>("ItemId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("item_id");
+
+                    b.Property<DateTime?>("PlexAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plex_at");
 
                     b.Property<double>("Position")
                         .HasColumnType("REAL")

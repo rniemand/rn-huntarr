@@ -1059,6 +1059,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("bigint")
                         .HasColumnName("account_id");
 
+                    b.Property<DateTime?>("SendFrom")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("send_from");
+
                     b.Property<long>("SyncedTo")
                         .HasColumnType("bigint")
                         .HasColumnName("synced_to");
@@ -1070,6 +1074,27 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasKey("AccountId");
 
                     b.ToTable("plex_accounts", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.PlexSent", b =>
+                {
+                    b.Property<long>("AccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("Key")
+                        .HasColumnType("bigint")
+                        .HasColumnName("key");
+
+                    b.Property<long>("At")
+                        .HasColumnType("bigint")
+                        .HasColumnName("at");
+
+                    b.HasKey("AccountId", "Key");
+
+                    b.ToTable("plex_sent", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
@@ -1787,6 +1812,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<int>("ItemId")
                         .HasColumnType("int")
                         .HasColumnName("item_id");
+
+                    b.Property<DateTime?>("PlexAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("plex_at");
 
                     b.Property<double>("Position")
                         .HasColumnType("double")

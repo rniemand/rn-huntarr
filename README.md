@@ -79,7 +79,7 @@ Start with hunting; the rest is there when you want it. Each page explains one p
 | 📚 **[Library](docs/guide/library.md)** | Browse and manage shows, movies and music. Calendars, new things to add, missing subtitles. |
 | ⬇️ **[Downloads](docs/guide/downloads.md)** | SABnzbd's queue, Prowlarr search and Profilarr's sync status. |
 | 🎵 **[Music player](docs/guide/music.md)** | Play your Lidarr music, with playlists, radio and lyrics. |
-| 🎬 **[My Media](docs/guide/video.md)** | Watch your shows and movies in the browser, with subtitles, and carry on where you left off. Copies what you watched in Plex. |
+| 🎬 **[My Media](docs/guide/video.md)** | Watch your shows and movies in the browser, with subtitles, and carry on where you left off. Syncs with what you watched in Plex. |
 | 🗜️ **[Encoding](docs/guide/encoding.md)** | Shrink music and video, or make copies for other devices. |
 | 👥 **[Accounts and security](docs/guide/accounts.md)** | Sign-in modes, two-factor, and accounts for family and friends. |
 

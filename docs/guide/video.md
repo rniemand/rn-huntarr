@@ -19,12 +19,15 @@
 ## Plex
 
 Already watching in Plex? **Plex**, under **Apps** in the side panel, copies what was watched there to RnHuntarr every 5 minutes, with the place in
-what isn't finished. Nothing is changed in Plex.
+what isn't finished.
 
 1. Enter the server's URL and the token of the server's **owner**. In Plex Web, open a movie's **Get Info**, then **View XML**: the token is at the
    end of the address, after `X-Plex-Token=`. Treat it like a password.
 2. Under **Accounts**, choose which RnHuntarr account gets each Plex account's plays: yours, and those of the friends and family you share with.
    Give them an [account](accounts.md) here first.
+
+It can work both ways: tick **Also send plays to Plex** under an account, and what is watched here from then on is marked in Plex too. Earlier plays
+aren't sent, and marking something as unwatched is never copied, in either direction.
 
 Titles are matched by their TMDB and TVDB numbers, so libraries on Plex's old agents don't match. What isn't in Sonarr or Radarr is skipped and
 named in the logs.

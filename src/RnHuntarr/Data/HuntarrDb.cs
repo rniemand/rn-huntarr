@@ -30,6 +30,7 @@ public class HuntarrDb : DbContext
     public DbSet<ProwlarrSettings> ProwlarrSettings => Set<ProwlarrSettings>();
     public DbSet<PlexSettings> PlexSettings => Set<PlexSettings>();
     public DbSet<PlexAccount> PlexAccounts => Set<PlexAccount>();
+    public DbSet<PlexSent> PlexSent => Set<PlexSent>();
     public DbSet<ProwlarrGrab> ProwlarrGrabs => Set<ProwlarrGrab>();
     public DbSet<LikedTrack> LikedTracks => Set<LikedTrack>();
     public DbSet<DislikedTrack> DislikedTracks => Set<DislikedTrack>();
@@ -73,6 +74,7 @@ public class HuntarrDb : DbContext
             e.ToTable("plex_accounts").HasKey(a => a.AccountId);
             e.Property(a => a.AccountId).ValueGeneratedNever();
         });
+        b.Entity<PlexSent>().ToTable("plex_sent").HasKey(s => new { s.AccountId, s.Key });
         b.Entity<ProwlarrGrab>().ToTable("prowlarr_grabs").HasIndex(g => g.Title);
         b.Entity<ProwlarrGrab>().HasIndex(g => g.SentAt);
         b.Entity<LikedTrack>().ToTable("liked_tracks").HasIndex(l => new { l.UserId, l.InstanceId, l.TrackId }).IsUnique();
