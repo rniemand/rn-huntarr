@@ -13,12 +13,14 @@
   import IconButton from './IconButton.svelte';
   import LoadError from './LoadError.svelte';
   import Pager from './Pager.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // SUBS-01/02: the downloaded files without subtitles in a language, and fetching them.
   let { id, app }: { id: string; app: 'sonarr' | 'radarr' } = $props();
   const arr = $derived(app === 'sonarr' ? 'Sonarr' : 'Radarr');
   const noun = $derived(app === 'sonarr' ? 'episode file' : 'movie');
-  const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const plural = (n: number, what: string) => `${formatCount(n)} ${what}${n === 1 ? '' : 's'}`;
 
   let language = $state(savedLanguage());
   let report = $state.raw<MissingReport | null>(null);
@@ -76,7 +78,7 @@
     await fetchSubtitles(id, language, which);
     current = 0;
     const n = job.outcomes.filter((o) => o.saved).length;
-    if (which.length > 1) toast(`Fetched ${n} of ${plural(which.length, 'subtitle')}.${job.stopped ? ` ${job.stopped}` : ''}`, !job.stopped);
+    if (which.length > 1) toast(`Fetched ${formatCount(n)} of ${plural(which.length, 'subtitle')}.${job.stopped ? ` ${job.stopped}` : ''}`, !job.stopped);
     else if (n) toast(`Saved ${job.outcomes[0].saved} (${fits[job.outcomes[0].match!]}).${plexNote(job.outcomes[0].plex)}`);
     else toast(`${label(which[0])}: ${job.outcomes[0]?.error}`, false);
   }
@@ -95,7 +97,7 @@
         <button type="button" onclick={() => (job.cancelled = true)} disabled={job.cancelled}>{job.cancelled ? 'Stopping…' : 'Stop'}</button>
       {:else}
         <button type="button" class="primary" disabled={job.running || !shown.length || (app === 'radarr' && !report.open_subtitles)} onclick={() => run(shown)}>
-          {filter.trim() ? `Fetch the ${shown.length} shown` : `Fetch all ${shown.length}`}</button>
+          {filter.trim() ? `Fetch the ${formatCount(shown.length)} shown` : `Fetch all ${formatCount(shown.length)}`}</button>
       {/if}
     </span>
   {/if}
@@ -117,10 +119,10 @@
   {#if here && job.total > 1}
     <div class="card run">
       {#if job.running}
-        <p class="small" role="status">Fetching {Math.min(busyWith + 1, job.total)} of {job.total}… This goes on while you use other pages, as long as RnHuntarr stays open here.</p>
+        <p class="small" role="status">Fetching <Count n={Math.min(busyWith + 1, job.total)} /> of <Count n={job.total} />… This goes on while you use other pages, as long as RnHuntarr stays open here.</p>
         <progress max={job.total} value={busyWith} aria-label="Subtitles fetched"></progress>
       {:else}
-        <p class="small" role="status">{job.outcomes.filter((o) => o.saved).length} fetched, {job.outcomes.filter((o) => o.error).length} not, of {job.total}.{#if job.stopped} <strong>Stopped: {job.stopped}</strong>{/if}</p>
+        <p class="small" role="status"><Count n={job.outcomes.filter((o) => o.saved).length} /> fetched, <Count n={job.outcomes.filter((o) => o.error).length} /> not, of <Count n={job.total} />.{#if job.stopped} <strong>Stopped: {job.stopped}</strong>{/if}</p>
       {/if}
       {#if job.outcomes.length}
         <details>
@@ -135,7 +137,7 @@
     </div>
   {/if}
 
-  <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} without {languageName(language)} subtitles · {report.checked} checked{loading ? ' · checking again…' : ''}</p>
+  <p class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ` : ''}{plural(files.length, noun)} without {languageName(language)} subtitles · <Count n={report.checked} /> checked{loading ? ' · checking again…' : ''}</p>
   {#if shown.length}
     <div class="table-wrap">
       <table class="small stack">

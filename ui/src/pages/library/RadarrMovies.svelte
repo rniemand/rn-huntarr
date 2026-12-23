@@ -50,6 +50,8 @@
   import NonEnglishTracks from '../../components/NonEnglishTracks.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
   import { byTitle } from '../../lib/titleSort';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
@@ -286,7 +288,7 @@
   <div role="tabpanel" id="lib-panel-collections" aria-labelledby="lib-tab-collections"><RadarrCollections bind:this={series} {id} /></div>
 {:else if tab === 'encoded'}
   <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
-    <p class="muted small">{encoded.length} encoded {encoded.length === 1 ? 'movie' : 'movies'} · {copies.length} {copies.length === 1 ? 'version' : 'versions'}</p>
+    <p class="muted small"><Count n={encoded.length} /> encoded {encoded.length === 1 ? 'movie' : 'movies'} · <Count n={copies.length} /> {copies.length === 1 ? 'version' : 'versions'}</p>
     {#if encoded.length}
       <Scrubber names={copies.map(({ m }) => m.title)} {items} label="Jump to movies by letter">{@render copyTable()}</Scrubber>
     {:else}
@@ -301,7 +303,7 @@
   <div role="tabpanel" id="lib-panel-non-english-audio" aria-labelledby="lib-tab-non-english-audio"><NonEnglishTracks bind:this={foreign} {id} app="radarr" kind="audio" /></div>
 {:else}
   <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
-  <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${shown.length} of ${movies.length}` : movies.length} movies · {movies.filter((m) => m.has_file).length} downloaded{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(movies.length)}` : formatCount(movies.length)} movies · <Count n={movies.filter((m) => m.has_file).length} /> downloaded{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
   <BulkEdit {picker} app="Radarr" noun="movie" url={`/api/instances/${id}/movies`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((m) => m.title)} {items} label="Jump to movies by letter">
   {#if libraryPrefs.radarrTable}

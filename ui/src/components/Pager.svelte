@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import IconButton from './IconButton.svelte';
   import * as icons from '../lib/icons';
+  import Count from './Count.svelte';
 
   // ENC-12: every table's pager: first / previous / page n of m / next / last, then anything the table adds (children).
   // Client-paged tables bind page; server-paged ones pass onpage to load the page asked for, and disabled while loading.
@@ -14,7 +15,7 @@
 <div class="pager small">
   <IconButton icon={icons.first} label="First page" onclick={() => to(1)} disabled={disabled || current <= 1} />
   <IconButton icon={icons.previous} label="Previous page" onclick={() => to(current - 1)} disabled={disabled || current <= 1} />
-  <span class="muted" aria-live="polite">Page {current} of {pages}</span><!-- UI-35: announced as it changes -->
+  <span class="muted" aria-live="polite">Page <Count n={current} /> of <Count n={pages} /></span><!-- UI-35: announced as it changes -->
   <IconButton icon={icons.next} label="Next page" onclick={() => to(current + 1)} disabled={disabled || current >= pages} />
   <IconButton icon={icons.last} label="Last page" onclick={() => to(pages)} disabled={disabled || current >= pages} />
   {@render children?.()}

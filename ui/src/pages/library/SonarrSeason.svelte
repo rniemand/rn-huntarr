@@ -15,6 +15,8 @@
   import WatchMark from '../../components/WatchMark.svelte';
   import { loadProgress, type Progress } from '../../lib/watch';
   import { encoding } from '../../lib/encoding.svelte';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size. LIB-17: an interactive search, picking the release to grab.
   interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
@@ -87,7 +89,7 @@
     encodingBusy[key] = true;
     try {
       const r = await post<{ queued: number }>(url);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
       await loadEpisodes();
     } catch (err) {
       toast(message(err), false);
@@ -149,7 +151,7 @@
     reload={{ run: () => loadAll(true).catch((e) => toast(message(e), false)), busy: show.reloading || eps.reloading }}>
     {@const have = episodes.filter((e) => e.has_file)}
     <dl class="summary">
-      <div class={have.length >= episodes.length ? 'good' : 'warn'}><dt>Episodes</dt><dd>{have.length} / {episodes.length}</dd></div>
+      <div class={have.length >= episodes.length ? 'good' : 'warn'}><dt>Episodes</dt><dd><Count n={have.length} /> / <Count n={episodes.length} /></dd></div>
       <div><dt>Size</dt><dd>{gb(have.reduce((n, e) => n + (e.size ?? 0), 0))}</dd></div>
     </dl>
     {#snippet actions()}

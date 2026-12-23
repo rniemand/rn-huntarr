@@ -23,6 +23,8 @@
   import SongPager from './SongPager.svelte';
   import { Paged } from '../lib/paged.svelte';
   import SongSearch from './SongSearch.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   loadLikes(); // LIKE-03: Shuffle leaves disliked songs out
 
@@ -196,7 +198,7 @@
     const to = (label: string, target: Row | undefined): SongAction =>
       ({ label, disabled: !canReorder || !target || target === row, run: async () => {
         if (!target || !(await place(row, target))) return;
-        toast(`Moved ${row.song.title || 'the song'} to place ${rows!.indexOf(row) + 1}.`);
+        toast(`Moved ${row.song.title || 'the song'} to place ${formatCount(rows!.indexOf(row) + 1)}.`);
         await tick();
         [...document.querySelectorAll<HTMLElement>(`#song-${row.key} .icon-btn`)].at(-1)?.focus(); // moving the row dropped the focus
       } });
@@ -252,7 +254,7 @@
     </button>
     <input type="search" class="small" bind:value={query} placeholder="Search title, artist or album" aria-label="Search this playlist" />
     <label class="inline small"><input type="checkbox" bind:checked={art} /> Album art</label>
-    <span class="muted small">{query ? `${shown.length} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
+    <span class="muted small">{query ? `${formatCount(shown.length)} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
   </div>
 
   <SongBulk items={pickedRows.map((r) => toItem(r.song))} onclear={() => (picked = new Set())}>
@@ -291,7 +293,7 @@
               <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
             </td>
             <td class="act"><input type="checkbox" checked={picked.has(row.key)} onclick={(e) => pick(row, e)} aria-label={`Select ${s.title}`} /></td>
-            <td class="num muted">{rows.indexOf(row) + 1}</td>
+            <td class="num muted"><Count n={rows.indexOf(row) + 1} /></td>
             {#if art}
               <td class="art">{#if cover(s.instance_id, s.album_images, 'cover')}<img src={cover(s.instance_id, s.album_images, 'cover')} alt="" loading="lazy" />{/if}</td>
             {/if}

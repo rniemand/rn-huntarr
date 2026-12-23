@@ -15,6 +15,8 @@
   import MediaScan from '../components/MediaScan.svelte';
   import Pager from '../components/Pager.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import Count from '../components/Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // ENC-16: Queue (the default), History (the finished files) and Reporting tabs; ENC-28: Background.
   const tabs = [['queue', 'Queue'], ['history', 'History'], ['reporting', 'Reporting'], ['background', 'Background']] as const;
@@ -62,7 +64,7 @@
   function cancelAll(e: SubmitEvent) {
     e.preventDefault();
     cancelling = false;
-    act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${r.cancelled} waiting ${r.cancelled === 1 ? 'job' : 'jobs'}.`);
+    act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${formatCount(r.cancelled)} waiting ${r.cancelled === 1 ? 'job' : 'jobs'}.`);
   }
 
   // ENC-13: "1 h 5 min", "12 min", "40 s"
@@ -160,7 +162,7 @@
   <section class="card">
     <div class="head">
       <span class="muted small" role="status">
-        {total} {total === 1 ? 'job' : 'jobs'}{queue.held ? ` (${queue.held} held)` : ''}{queue.paused ? ' · paused' : ''}
+        <Count n={total} /> {total === 1 ? 'job' : 'jobs'}{queue.held ? ` (${formatCount(queue.held)} held)` : ''}{queue.paused ? ' · paused' : ''}
       </span>
       <div class="actions">
         {#if queue.paused}
@@ -236,7 +238,7 @@
           <Pager bind:page={activePage} pages={pagesOf(total)} />
           <label class="inline small">Per page
             <select bind:value={queueSize} onchange={() => { activePage = 1; localStorage.setItem(queueSizeKey, String(queueSize)); }}>
-              {#each queueSizes as n (n)}<option value={n}>{n}</option>{/each}
+              {#each queueSizes as n (n)}<option value={n}>{formatCount(n)}</option>{/each}
             </select>
           </label>
         </div>
@@ -248,10 +250,10 @@
   {:else if tab === 'history'}
   <section class="card">
     <div class="head">
-      <span class="muted small">{queue.finished} finished</span>
+      <span class="muted small"><Count n={queue.finished} /> finished</span>
       <div class="actions">
         <button type="button" disabled={busy || queue.finished === 0}
-          onclick={() => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${r.deleted} from the list. Files with a backup stay, so they can be restored.`)}>Clear</button>
+          onclick={() => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${formatCount(r.deleted)} from the list. Files with a backup stay, so they can be restored.`)}>Clear</button>
       </div>
     </div>
     {#if queue.finished === 0}
@@ -263,7 +265,7 @@
           <option value="">All results</option>
           {#each ['done', 'failed', 'skipped', 'cancelled', 'restored'] as const as s (s)}<option value={s}>{s === 'done' ? 'Done' : label[s]}</option>{/each}
         </select>
-        {#if history && (hFilter.trim() || hStatus)}<span class="muted small" role="status">{history.total.toLocaleString()} of {queue.finished.toLocaleString()}</span>{/if}
+        {#if history && (hFilter.trim() || hStatus)}<span class="muted small" role="status"><Count n={history.total} /> of <Count n={queue.finished} /></span>{/if}
       </div>
       {#if historyError}<p class="error small">{historyError}</p>{/if}
       {#if !history}
@@ -307,7 +309,7 @@
           <Pager bind:page={hPage} pages={Math.max(1, Math.ceil(history.total / hSize))} />
           <label class="inline small">Per page
             <select bind:value={hSize} onchange={() => { hPage = 1; localStorage.setItem(historySizeKey, String(hSize)); }}>
-              {#each historySizes as n (n)}<option value={n}>{n}</option>{/each}
+              {#each historySizes as n (n)}<option value={n}>{formatCount(n)}</option>{/each}
             </select>
           </label>
         </div>

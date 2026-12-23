@@ -15,6 +15,8 @@
   import { every, setRefresh } from '../lib/refresh.svelte';
   import * as icons from '../lib/icons';
   import { pickPage, pickRows } from '../lib/pick';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
   let { instance }: { instance: SabInstance } = $props();
@@ -301,7 +303,7 @@
     const parts = [`Online${queue.version ? ` (v${queue.version})` : ''}`, queue.paused ? 'Paused' : queue.status];
     const active = !queue.paused && queue.kb_per_sec > 0;
     if (active) parts.push(speed(queue.kb_per_sec));
-    if (queue.total_items > 0) parts.push(`${queue.total_items} in queue`);
+    if (queue.total_items > 0) parts.push(`${formatCount(queue.total_items)} in queue`);
     if (queue.size_left && queue.size_left !== '0 B') parts.push(`${queue.size_left} left`);
     if (active) parts.push(`ETA ${queue.time_left}`);
     return parts.join(' · ');
@@ -315,7 +317,7 @@
       <div class={tone}><dt><button type="button" onclick={() => (tab = 'history')}>{label}</button></dt><dd>{stats ? bytes(stats[key]) : '—'}</dd></div>
     {/each}
     <div class="upcoming" title="Left to download in the whole queue, paused downloads included"><dt><button type="button" onclick={() => (tab = 'queue')}>Remaining</button></dt><dd>{remaining === null ? '—' : bytes(remaining)}</dd></div>
-    <div class="upgrades" title="Categories set up in SABnzbd"><dt><button type="button" onclick={() => (tab = 'categories')}>Categories</button></dt><dd>{categoryCount ?? '—'}</dd></div>
+    <div class="upgrades" title="Categories set up in SABnzbd"><dt><button type="button" onclick={() => (tab = 'categories')}>Categories</button></dt><dd><Count n={categoryCount} /></dd></div>
     <div class={queueState.tone} title="What SABnzbd's queue is doing"><dt><button type="button" onclick={() => (tab = 'servers')}>Status</button></dt><dd>{queueState.text}</dd></div>
   </dl>
 </div>
@@ -374,7 +376,7 @@
     {#if queue.total_items > 1 || searchText}
       <div class="sort-bar">
         <input type="search" class="small" placeholder="Search names" aria-label="Search the queue" maxlength="200" bind:value={searchText} oninput={searchChanged} />
-        {#if shownSearch}<span class="muted small" role="status">{queue.matching_items} of {queue.total_items}</span>{/if}
+        {#if shownSearch}<span class="muted small" role="status"><Count n={queue.matching_items} /> of <Count n={queue.total_items} /></span>{/if}
         <span class="spacer"></span>
         <IconButton labelled icon={icons.pause} text="Pause all" label="Pause every download in the queue, on all pages, so you can resume them a few at a time" disabled={busy || allAre(true)} onclick={() => setAllPaused(true)} />
         <IconButton labelled icon={icons.play} text="Resume all" label="Resume every paused download in the queue, on all pages" disabled={busy || allAre(false)} onclick={() => setAllPaused(false)} />
@@ -389,9 +391,9 @@
     {:else}
       {#if picked.size}
         <div class="bulk" role="toolbar" aria-label="Selected downloads">
-          <strong class="small">{picked.size} selected</strong>
+          <strong class="small"><Count n={picked.size} /> selected</strong>
           {#if pagePicked && picked.size < queue.matching_items}
-            <button type="button" class="link small" disabled={busy} onclick={pickEvery}>Select all {queue.matching_items}{shownSearch ? ' matches' : ''}</button>
+            <button type="button" class="link small" disabled={busy} onclick={pickEvery}>Select all <Count n={queue.matching_items} />{shownSearch ? ' matches' : ''}</button>
           {/if}
           <IconButton labelled icon={icons.pause} text="Pause" label="Pause the selected downloads" disabled={busy || pickedAre(true)} onclick={() => pausePicked(true)} />
           <IconButton labelled icon={icons.play} text="Resume" label="Resume the selected downloads" disabled={busy || pickedAre(false)} onclick={() => pausePicked(false)} />
@@ -455,7 +457,7 @@
           <span class="spacer"></span>
           <label class="inline small">Per page
             <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); refresh(); }}>
-              {#each sizes as n (n)}<option value={n}>{n}</option>{/each}
+              {#each sizes as n (n)}<option value={n}>{formatCount(n)}</option>{/each}
             </select>
           </label>
         </Pager>
@@ -474,14 +476,14 @@
   {/if}
 </section>
 
-<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? `Delete ${deleting.length} downloads` : 'Delete download'}>
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? `Delete ${formatCount(deleting.length)} downloads` : 'Delete download'}>
   <form onsubmit={confirmDelete}>
-    <p>Delete <strong class="item-name">{deleting?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{deleting && deleting.length > 5 ? ` and ${deleting.length - 5} more` : ''} from {instance.name}'s queue?</p>
+    <p>Delete <strong class="item-name">{deleting?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{deleting && deleting.length > 5 ? ` and ${formatCount(deleting.length - 5)} more` : ''} from {instance.name}'s queue?</p>
     <p class="muted small">What {deleting?.length === 1 ? `it has downloaded so far (${deleting[0].percentage}% of ${deleting[0].size})` : 'they have downloaded so far'} is deleted too. This can't be undone.</p>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>{busy ? 'Deleting…' : deleting && deleting.length > 1 ? `Delete ${deleting.length}` : 'Delete'}</button>
+      <button class="danger" disabled={busy}>{busy ? 'Deleting…' : deleting && deleting.length > 1 ? `Delete ${formatCount(deleting.length)}` : 'Delete'}</button>
     </div>
   </form>
 </Modal>

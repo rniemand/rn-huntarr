@@ -7,6 +7,7 @@
   import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
   import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
+  import { formatCount } from '../lib/count';
 
   // DISC-01/02/03: the Discover tab of the Radarr card: Radarr's suggestions (import lists, recommendations, trending,
   // popular) not yet in Radarr; add one with the chosen quality profile, or ignore it (a Radarr import list exclusion).
@@ -74,7 +75,7 @@
     }
   }
 
-  const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? kind : `${kind}s`}`;
+  const plural = (n: number) => `${formatCount(n)} ${n === 1 ? kind : `${kind}s`}`;
 </script>
 
 {#if error}
@@ -148,7 +149,7 @@
   {/if}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
-    <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(movies.length)}` : plural(movies.length)}</span>
+    <span class="muted" role="status">{search.trim() ? `${formatCount(shown.length)} of ${plural(movies.length)}` : plural(movies.length)}</span>
   </Pager>
 {/if}
 

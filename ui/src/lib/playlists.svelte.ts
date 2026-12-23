@@ -1,4 +1,5 @@
 import { get, post, message } from './api';
+import { formatCount } from './count';
 
 // QUEUE-02: the playlists (saved queues), shared by My Songs' side panel and the album page's Add to playlist.
 export interface Playlist { id: number; name: string; track_count: number; updated_at: string }
@@ -19,7 +20,7 @@ export function rememberMySongs(path: string) {
   localStorage.setItem(lastKey, path);
 }
 
-export const songCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'song' : 'songs'}`;
+export const songCount = (n: number) => `${formatCount(n)} ${n === 1 ? 'song' : 'songs'}`;
 
 /** QUEUE-03: adds songs to the end of a playlist (ones it has already are skipped); says what happened. */
 export async function addToPlaylist(p: Pick<Playlist, 'id' | 'name'>, songs: SongIn[]): Promise<string> {

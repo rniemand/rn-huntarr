@@ -2,6 +2,7 @@
   import { get, message } from '../lib/api';
   import { fileName, jobLabel, pageOf, type EncodeJob } from '../lib/encoding.svelte';
   import { bytes } from '../lib/sabnzbd';
+  import Count from './Count.svelte';
 
   // ENC-16: what the jobs did, of all time or lately, from the sizes logged as each ran. Loaded each time the tab opens.
   interface Kind { kind: 'music' | 'episodes' | 'movies' | 'subtitles' | 'audio'; files: number; failed: number; tracks: number; size_before: number; size_after: number }
@@ -41,13 +42,13 @@
 {:else}
   <dl class="summary" aria-label="Jobs in numbers">
     <div class={freed < 0 ? 'warn' : 'good'} title="From encoding music and removing subtitles and audio"><dt>{freed < 0 ? 'Space added' : 'Space saved'}</dt><dd>{bytes(Math.abs(freed))}</dd></div>
-    <div title="Files that went well"><dt>Files done</dt><dd>{sum(kinds, (k) => k.files).toLocaleString()}</dd></div>
-    {#if tracks('subtitles')}<div title="Non-English subtitles removed"><dt>Subtitles removed</dt><dd>{tracks('subtitles').toLocaleString()}</dd></div>{/if}
-    {#if tracks('audio')}<div title="Non-English audio tracks removed"><dt>Audio removed</dt><dd>{tracks('audio').toLocaleString()}</dd></div>{/if}
+    <div title="Files that went well"><dt>Files done</dt><dd><Count n={sum(kinds, (k) => k.files)} /></dd></div>
+    {#if tracks('subtitles')}<div title="Non-English subtitles removed"><dt>Subtitles removed</dt><dd><Count n={tracks('subtitles')} /></dd></div>{/if}
+    {#if tracks('audio')}<div title="Non-English audio tracks removed"><dt>Audio removed</dt><dd><Count n={tracks('audio')} /></dd></div>{/if}
     {#if copies.length}<div class="quiet" title="Encoded episodes and movies are copies beside the originals"><dt>Video copies</dt><dd>{bytes(sum(copies, (k) => k.size_after))}</dd></div>{/if}
     {#if report.backups}<div class="quiet" title="Music originals kept in the backup folder"><dt>Backups</dt><dd>{bytes(report.backup_size)}</dd></div>{/if}
     <div class={failed ? 'bad' : 'quiet'} title="Failed jobs still in History">
-      <dt>{#if failed}<button type="button" onclick={onfailed}>Failed</button>{:else}Failed{/if}</dt><dd>{failed.toLocaleString()}</dd></div>
+      <dt>{#if failed}<button type="button" onclick={onfailed}>Failed</button>{:else}Failed{/if}</dt><dd><Count n={failed} /></dd></div>
   </dl>
 
   <section class="card">
@@ -58,8 +59,8 @@
         {#each kinds as k (k.kind)}
           <tr>
             <td class="primary">{names[k.kind]}</td>
-            <td class="num" data-label="Done">{k.files.toLocaleString()}</td>
-            <td class="num" data-label="Failed">{k.failed.toLocaleString()}</td>
+            <td class="num" data-label="Done"><Count n={k.files} /></td>
+            <td class="num" data-label="Failed"><Count n={k.failed} /></td>
             <td class="num" data-label="Before">{bytes(k.size_before)}</td>
             <td class="num" data-label="After">{bytes(k.size_after)}</td>
             <td>{change(k.size_before, k.size_after)}</td>
@@ -93,7 +94,7 @@
       <div class="table-wrap"><table class="small stack">
         <thead><tr><th>Reason</th><th class="num">Files</th></tr></thead>
         <tbody>
-          {#each report.failures as f, i (i)}<tr><td class="primary name">{f.message ?? 'Unknown'}</td><td class="num" data-label="Files">{f.files.toLocaleString()}</td></tr>{/each}
+          {#each report.failures as f, i (i)}<tr><td class="primary name">{f.message ?? 'Unknown'}</td><td class="num" data-label="Files"><Count n={f.files} /></td></tr>{/each}
         </tbody>
       </table></div>
       <div class="actions"><button type="button" onclick={onfailed}>Show them in History</button></div>

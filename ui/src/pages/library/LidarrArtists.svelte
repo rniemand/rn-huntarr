@@ -37,6 +37,8 @@
   import LidarrEncodeCandidates from '../../components/LidarrEncodeCandidates.svelte';
   import SongPicker from '../../components/SongPicker.svelte';
   import type { InstanceStatus } from '../../lib/settings';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
   interface Artist { id: number; artist_name: string; monitored: boolean; quality_profile_id: number; statistics: LidarrStats | null; images: ArrImage[] | null }
@@ -91,7 +93,7 @@
   });
   const todo = (a: Artist) => formats?.[a.id] === false;
   const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a)) && (!missing || gaps(a) > 0)), sorts[sort]?.[1], (a) => a.artist_name));
-  const albums = (n: number) => `${n} album${n === 1 ? '' : 's'}`;
+  const albums = (n: number) => `${formatCount(n)} album${n === 1 ? '' : 's'}`;
 
   // LIB-40: the library in numbers, above the gallery.
   const stats = $derived.by(() => {
@@ -104,7 +106,7 @@
   let gallery = $state<HTMLDivElement>();
   const picker = new Picker(); // LIB-68
   // LIB-30: the downloaded songs and their size on disk, under the album count.
-  const songs = (s: LidarrStats | null) => (s?.track_file_count ? `${s.track_file_count} song${s.track_file_count === 1 ? '' : 's'} · ${bytes(s.size_on_disk)}` : '');
+  const songs = (s: LidarrStats | null) => (s?.track_file_count ? `${formatCount(s.track_file_count)} song${s.track_file_count === 1 ? '' : 's'} · ${bytes(s.size_on_disk)}` : '');
 
   // PLAY-04: Shuffle adds this many random downloaded tracks, from random artists, to the queue. The count is remembered.
   const countKey = 'rn-huntarr.shuffle-count';
@@ -118,7 +120,7 @@
     try {
       const tracks = await randomTracks(id, n);
       enqueue(tracks);
-      if (tracks.length) toast(`Added ${tracks.length} random ${tracks.length === 1 ? 'track' : 'tracks'} to the queue.`);
+      if (tracks.length) toast(`Added ${formatCount(tracks.length)} random ${tracks.length === 1 ? 'track' : 'tracks'} to the queue.`);
       else toast('No downloaded tracks to shuffle.', false);
     } catch (e) {
       toast(message(e), false);
@@ -189,10 +191,10 @@
     onclick={() => (libraryPrefs.lidarrExtras = !libraryPrefs.lidarrExtras)}>{playable ? 'Stats and shuffle' : 'Stats'}<span class="chev" aria-hidden="true"></span></button>
   <div id="lidarr-extras" class:folded={!libraryPrefs.lidarrExtras}>
   <dl class="stats card">
-    <div><dt>Artists</dt><dd>{stats.artists.toLocaleString()}</dd><dd class="muted small">{stats.monitored.toLocaleString()} monitored</dd></div>
-    <div><dt>Albums</dt><dd>{stats.albums.toLocaleString()}</dd></div>
-    <div><dt>Songs</dt><dd>{stats.songs.toLocaleString()}</dd><dd class="muted small">of {stats.tracks.toLocaleString()} tracks</dd></div>
-    <div><dt>Missing</dt><dd>{Math.max(0, stats.tracks - stats.songs).toLocaleString()}</dd><dd class="muted small">tracks</dd></div>
+    <div><dt>Artists</dt><dd><Count n={stats.artists} /></dd><dd class="muted small"><Count n={stats.monitored} /> monitored</dd></div>
+    <div><dt>Albums</dt><dd><Count n={stats.albums} /></dd></div>
+    <div><dt>Songs</dt><dd><Count n={stats.songs} /></dd><dd class="muted small">of <Count n={stats.tracks} /> tracks</dd></div>
+    <div><dt>Missing</dt><dd><Count n={Math.max(0, stats.tracks - stats.songs)} /></dd><dd class="muted small">tracks</dd></div>
     <div><dt>Size</dt><dd>{bytes(stats.size)}</dd></div>
   </dl>
   {#if playable}
@@ -209,7 +211,7 @@
     </div>
   {/if}
   </div>
-  <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(artists.length)}` : formatCount(artists.length)} artists{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
   <BulkEdit {picker} app="Lidarr" noun="artist" url={`/api/instances/${id}/artists`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
   <div class="gallery" bind:this={gallery}>

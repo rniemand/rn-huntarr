@@ -8,6 +8,8 @@
   import Pager from './Pager.svelte';
   import Modal from './Modal.svelte';
   import HistoryTable, { type HistoryPage as Page } from './HistoryTable.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // HOME-17: Home's History tab.
   // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history. HIST-06: one tab per app.
@@ -106,7 +108,7 @@
     clearing = false;
     try {
       const r = await api<{ deleted: number }>('DELETE', `/api/history?${listed.query}`);
-      toast(`Cleared ${r.deleted} ${r.deleted === 1 ? 'entry' : 'entries'}.`);
+      toast(`Cleared ${formatCount(r.deleted)} ${r.deleted === 1 ? 'entry' : 'entries'}.`);
     } catch (e) {
       toast(message(e), false);
     }
@@ -160,7 +162,7 @@
   <label>
     <span class="small muted">Per page</span>
     <select bind:value={pageSize} onchange={() => { localStorage.setItem(sizeKey, String(pageSize)); refilter(); }}>
-      {#each sizes as size (size)}<option value={size}>{size}</option>{/each}
+      {#each sizes as size (size)}<option value={size}>{formatCount(size)}</option>{/each}
     </select>
   </label>
 </div>
@@ -182,7 +184,7 @@
     <HistoryTable entries={data.entries} />
   </div>
   <Pager page={data.current_page} pages={data.total_pages} onpage={go} disabled={loading}>
-    <span class="muted">{data.total_entries} {data.total_entries === 1 ? 'entry' : 'entries'}</span>
+    <span class="muted"><Count n={data.total_entries} /> {data.total_entries === 1 ? 'entry' : 'entries'}</span>
   </Pager>
 {/if}
 </div>
@@ -191,7 +193,7 @@
 <Modal bind:open={clearing} title="Clear history">
   <form onsubmit={clear}>
     {#if listed.filtered}
-      <p>Clear the {data?.total_entries === 1 ? '1' : data?.total_entries.toLocaleString()} {appName}{data?.total_entries === 1 ? 'entry that matches' : 'entries that match'} the filters? The rest is kept. This cannot be undone.</p>
+      <p>Clear the {data?.total_entries === 1 ? '1' : formatCount(data?.total_entries)} {appName}{data?.total_entries === 1 ? 'entry that matches' : 'entries that match'} the filters? The rest is kept. This cannot be undone.</p>
     {:else}
       <p>Clear all {appName}history? This cannot be undone.</p>
     {/if}

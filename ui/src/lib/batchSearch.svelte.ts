@@ -1,5 +1,6 @@
 import { message } from './api';
 import { toast } from './toast.svelte';
+import { formatCount } from './count';
 
 /** MISS-04, LIB-63, CLEAN-04: searches (or, as `did` says, deletes) ticked rows one after another. What fails is counted, and named in the closing toast. */
 export class BatchSearch {
@@ -22,7 +23,7 @@ export class BatchSearch {
       }
     }
     this.progress = null;
-    const all = `${done - failed} of ${count(rows.length)} ${did}`;
-    toast(failed ? `${all}; ${failed} failed: ${reason}` : `${all}.`, !failed);
+    const all = `${formatCount(done - failed)} of ${count(rows.length)} ${did}`;
+    toast(failed ? `${all}; ${formatCount(failed)} failed: ${reason}` : `${all}.`, !failed);
   }
 }

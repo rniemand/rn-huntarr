@@ -30,6 +30,8 @@
   import type { EncodeJob } from '../lib/encoding.svelte';
   import { poller, scrollFade } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
+  import Count from '../components/Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one tab per app (HOME-03), showing one instance (HOME-15); refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
@@ -196,8 +198,6 @@
     return () => stops.forEach((stop) => stop());
   });
 
-  const count = (n: number | null) => (n === null ? '—' : n.toLocaleString());
-
   async function act(action: () => Promise<unknown>, done: string) {
     try {
       await action();
@@ -265,7 +265,7 @@
     return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const plural = (n: number, word: string) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 
   /** CAP-06: the hour's searches split by operation, each a share of the bar with its own tooltip. */
   function segments(cap: Cap) {
@@ -285,7 +285,7 @@
 
   function splitCaption(cap: Cap) {
     const upgrades = cap.upgrade_commands_this_hour;
-    return `Searches: ${cap.commands_this_hour - upgrades} missing · ${upgrades} ${upgrades === 1 ? 'upgrade' : 'upgrades'}`; // what is left follows from the count beside it
+    return `Searches: ${formatCount(cap.commands_this_hour - upgrades)} missing · ${formatCount(upgrades)} ${upgrades === 1 ? 'upgrade' : 'upgrades'}`; // what is left follows from the count beside it
   }
 
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
@@ -351,7 +351,7 @@
     for (const h of health.list) {
       const issues = h.online ? h.issues.filter((x) => x.level !== 'notice') : [];
       if (issues.length) out.push({ key: `health-${h.instance_id}`, tone: issues.some((x) => x.level === 'error') ? 'bad' : 'warn',
-        text: `${h.name}: ${issues.length === 1 ? issues[0].message : `${issues.length} health problems`}`, open: () => (health.open = h.instance_id) });
+        text: `${h.name}: ${issues.length === 1 ? issues[0].message : `${formatCount(issues.length)} health problems`}`, open: () => (health.open = h.instance_id) });
     }
     if (failedJobs)
       out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedJobs, 'job')} failed in the last day`, open: () => navigate('/jobs?enc=history&status=failed') });
@@ -405,7 +405,7 @@
       <h2 class="small">Needs attention</h2>
       {#if attention.length > 1}<!-- HOME-18: only on a phone; elsewhere they always show -->
         <button type="button" class="small fold" class:bad={attention.some((a) => a.tone === 'bad')} aria-expanded={alertsOpen} aria-controls="home-alerts" onclick={() => (alertsOpen = !alertsOpen)}>
-          <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.warning}")`}></span><span>{attention.length} things need attention</span><span class="chev" aria-hidden="true"></span></button>
+          <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.warning}")`}></span><span><Count n={attention.length} /> things need attention</span><span class="chev" aria-hidden="true"></span></button>
       {/if}
       <div id="home-alerts" class="alerts" class:folded={attention.length > 1 && !alertsOpen}>
       {#each attention as a (a.key)}
@@ -428,14 +428,14 @@
         <div class="numbers">
           <dl class="summary" aria-label="Profilarr databases and synced apps">
               {#each profilarr.databases ?? [] as d (d.name)}
-                <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd>{count(d.quality_profiles)}</dd><dd class="sub muted">database profiles</dd></div>
+                <div title={`Quality profiles in the ${d.name} database${d.enabled ? '' : ' (disabled)'}`} class:off={!d.enabled}><dt>{d.name}</dt><dd><Count n={d.quality_profiles} /></dd><dd class="sub muted">database profiles</dd></div>
               {/each}
               {#each profilarr.arrs ?? [] as a (a.name)}
                 {@const sync = arrSync(a)}
                 {@const synced = lastSync(a)}
                 <div class={sync ? syncTones[sync] : ''} title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
                   <dt>{a.name}</dt>
-                  <dd>{count(a.quality_profiles)}{#if sync}{' '}<span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
+                  <dd><Count n={a.quality_profiles} />{#if sync}{' '}<span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
                   <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{sync ? (synced ? `synced ${syncedAt(synced)}` : 'never synced') : 'quality profiles'}</dd>
                 </div>
               {/each}
@@ -496,9 +496,9 @@
           <div class="numbers">
             <dl class="summary" aria-label="Prowlarr in numbers">
               {#if known}
-                <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd>{count(p.indexers)}</dd></div>
-                <div class="good" title="Indexers Prowlarr searches"><dt>Enabled</dt><dd>{count(p.enabled_indexers)}</dd></div>
-                <div class="quiet" title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd>{count(p.indexers! - p.enabled_indexers!)}</dd></div>
+                <div title="Indexers set up in Prowlarr"><dt>Indexers</dt><dd><Count n={p.indexers} /></dd></div>
+                <div class="good" title="Indexers Prowlarr searches"><dt>Enabled</dt><dd><Count n={p.enabled_indexers} /></dd></div>
+                <div class="quiet" title="Indexers turned off in Prowlarr"><dt>Disabled</dt><dd><Count n={p.indexers! - p.enabled_indexers!} /></dd></div>
               {/if}
               {@render extra?.()}
             </dl>
@@ -521,19 +521,19 @@
       {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
       {@const results = stats.results[i.instance_id]}
       {#snippet rate(imported: number, searches: number)}
-        {#if searches}<dd class="sub muted" title={`${imported.toLocaleString()} of ${searches.toLocaleString()} searches in the last 30 days ended in an import`}>{Math.round((100 * imported) / searches)}% imported</dd>{/if}
+        {#if searches}<dd class="sub muted" title={`${formatCount(imported)} of ${formatCount(searches)} searches in the last 30 days ended in an import`}>{Math.round((100 * imported) / searches)}% imported</dd>{/if}
       {/snippet}
       <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
       <div class="numbers brief">
         <dl class="summary" aria-label={`${i.name} in numbers`}>
           <!-- HOME-07: each tile opens the tab (or page) with its items -->
-          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'history')}>Hunted</button></dt><dd>{count(counts.hunted)}</dd>{#if results}{@render rate(results.missing_imported, results.missing)}{/if}</div>
-          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrade searches</button></dt><dd>{count(counts.upgraded)}</dd>{#if results}{@render rate(results.upgrades_imported, results.upgrades)}{/if}</div>
+          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'history')}>Hunted</button></dt><dd><Count n={counts.hunted} /></dd>{#if results}{@render rate(results.missing_imported, results.missing)}{/if}</div>
+          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrade searches</button></dt><dd><Count n={counts.upgraded} /></dd>{#if results}{@render rate(results.upgrades_imported, results.upgrades)}{/if}</div>
           {#if lib}
-            <div class="warn" title={`Monitored ${units[app]} not downloaded yet`}><dt><button type="button" onclick={() => (cardTab[app] = 'missing')}>Wanted</button></dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
-            <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrades</button></dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>
-            <div class="upcoming" title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt><a href={`/${app}/${i.instance_id}/calendar`}>Upcoming</a></dt><dd>{count(lib.upcoming)}</dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
-            <div class="quiet" title="Items in the download queue"><dt><button type="button" onclick={() => (cardTab[app] = 'overview')}>Queued</button></dt><dd>{count(lib.queue)}</dd></div>
+            <div class="warn" title={`Monitored ${units[app]} not downloaded yet`}><dt><button type="button" onclick={() => (cardTab[app] = 'missing')}>Wanted</button></dt><dd><Count n={lib.missing} /></dd><dd class="sub muted">missing</dd></div>
+            <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrades</button></dt><dd><Count n={lib.cutoff_unmet} /></dd><dd class="sub muted">below cutoff</dd></div>
+            <div class="upcoming" title={`Monitored ${units[app]} releasing in the next ${lib.upcoming_days} days`}><dt><a href={`/${app}/${i.instance_id}/calendar`}>Upcoming</a></dt><dd><Count n={lib.upcoming} /></dd><dd class="sub muted">next {lib.upcoming_days} days</dd></div>
+            <div class="quiet" title="Items in the download queue"><dt><button type="button" onclick={() => (cardTab[app] = 'overview')}>Queued</button></dt><dd><Count n={lib.queue} /></dd></div>
           {/if}
         </dl>
       </div>
@@ -586,15 +586,15 @@
         {#if cap}
           <div class="cap hour small">
             <span class="used" class:error={cap.commands_this_hour >= cap.limit}>
-              {cap.commands_this_hour} / {cap.limit} searches this hour
+              <Count n={cap.commands_this_hour} /> / <Count n={cap.limit} /> searches this hour
               {#if cap.cap_override !== null}
-                <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
+                <span class="badge warn" title="Set by a schedule (SCHED-02)"><Count n={cap.cap_override} /> (scheduled) · configured <Count n={cap.hourly_cap} /></span>
                 <IconButton icon={icons.clear} label="Clear the scheduled limit" onclick={() => clearOverride(i)} />
               {/if}
             </span>
             <div class="bar split" role="meter" aria-label="Searches this hour" aria-valuemin="0"
               aria-valuemax={cap.limit} aria-valuenow={cap.commands_this_hour}
-              aria-valuetext={`${cap.commands_this_hour - cap.upgrade_commands_this_hour} missing and ${cap.upgrade_commands_this_hour} upgrade searches of ${cap.limit}`}>
+              aria-valuetext={`${formatCount(cap.commands_this_hour - cap.upgrade_commands_this_hour)} missing and ${formatCount(cap.upgrade_commands_this_hour)} upgrade searches of ${formatCount(cap.limit)}`}>
               {#each segments(cap) as seg (seg.kind)}
                 <span class={seg.kind} style:width={`${seg.width}%`} use:tip={seg.tip}></span>
               {/each}

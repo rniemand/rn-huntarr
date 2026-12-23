@@ -5,6 +5,7 @@
   import * as icons from '../lib/icons';
   import { poller } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
+  import Count from './Count.svelte';
 
   // PSRCH-06: what was sent to SABnzbd from a Prowlarr search, newest first (the search's Sent tab).
   // Reloaded every prowlarr_sent_refresh seconds (REFRESH-01), as well as when remounted after a send.
@@ -56,7 +57,7 @@
       </tbody>
     </table>
   </div>
-  <p class="muted small">The latest {sent.length} sends. Search results with the same title are marked as sent.</p>
+  <p class="muted small">The latest <Count n={sent.length} /> sends. Search results with the same title are marked as sent.</p>
 {:else if sent}
   <p class="muted small">Nothing sent yet. Releases sent from a search are listed here, and marked as sent in later searches.</p>
 {/if}

@@ -5,6 +5,8 @@
   import { tip } from '../lib/tooltip';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIB-17/19/21: an interactive search in a modal: the *arr's releases for one episode, movie or album, in its order, and a grab per row.
   interface Release {
@@ -112,8 +114,8 @@
     <div class="filters small">
       <input type="search" bind:value={words} placeholder="Filter by name or indexer" aria-label="Filter releases by name or indexer" />
       <select bind:value={quality} aria-label="Quality"><option value="">Every quality</option>{#each qualities as q (q)}<option value={q}>{q}</option>{/each}</select>
-      <label class="check"><input type="checkbox" bind:checked={hideRejected} /> Hide rejected ({rejected})</label>
-      <span class="muted" role="status">{shown!.length === releases.length ? releases.length : `${shown!.length} of ${releases.length}`} {releases.length === 1 ? 'release' : 'releases'}</span>
+      <label class="check"><input type="checkbox" bind:checked={hideRejected} /> Hide rejected (<Count n={rejected} />)</label>
+      <span class="muted" role="status">{shown!.length === releases.length ? formatCount(releases.length) : `${formatCount(shown!.length)} of ${formatCount(releases.length)}`} {releases.length === 1 ? 'release' : 'releases'}</span>
     </div>
     <label class="sort-select inline small">Sort
       <select value={sort ?? ''} onchange={(e) => sortTo(e.currentTarget.value)}>
@@ -143,7 +145,7 @@
               <td>{r.quality ?? ''}</td>
               <td class="muted">{gb(r.size)}</td>
               <td class="muted">{age(r.age_hours)}</td>
-              <td class="muted" data-label="Peers">{r.protocol === 'torrent' ? `${r.seeders ?? 0} / ${r.leechers ?? 0}` : ''}</td>
+              <td class="muted" data-label="Peers">{r.protocol === 'torrent' ? `${formatCount(r.seeders ?? 0)} / ${formatCount(r.leechers ?? 0)}` : ''}</td>
               <td class="muted" data-label="Score">{r.custom_format_score}</td>
               <td class="grab">
                 <IconButton plain icon={icons.download} disabled={grabbing !== null}
@@ -152,7 +154,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="8" class="muted">No release matches. <button type="button" class="link" onclick={showAll}>Show all {releases.length}</button></td></tr>
+            <tr><td colspan="8" class="muted">No release matches. <button type="button" class="link" onclick={showAll}>Show all <Count n={releases.length} /></button></td></tr>
           {/each}
         </tbody>
       </table>

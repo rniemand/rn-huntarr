@@ -13,6 +13,8 @@
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import Scrubber from './Scrubber.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIB-56: the episodes with an encoded copy as a file tree (show, season, episode), each with download and delete of that copy; a show or season can be deleted whole.
   let { id, shows, reload }: { id: string; shows: EncodedShow[]; reload: () => Promise<unknown> } = $props();
@@ -21,7 +23,7 @@
   const all = (s: EncodedShow) => s.seasons.flatMap((x) => x.episodes);
   // a file can hold several episodes; it counts once
   const size = (list: EncodedEpisode[]) => bytes([...new Map(list.map((e) => [e.episode_file_id, e.size])).values()].reduce((a, b) => a + b, 0));
-  const facts = (list: EncodedEpisode[]) => `${list.length} ${list.length === 1 ? 'episode' : 'episodes'} · ${size(list)}`;
+  const facts = (list: EncodedEpisode[]) => `${formatCount(list.length)} ${list.length === 1 ? 'episode' : 'episodes'} · ${size(list)}`;
   const code = (season: number, e: EncodedEpisode) => `S${String(season).padStart(2, '0')}E${String(e.episode_number).padStart(2, '0')}`;
   const total = $derived(shows.flatMap(all));
 
@@ -71,8 +73,8 @@
       failed = message(err);
     }
     const done = job.total - job.files.length;
-    const some = `Deleted ${done} of ${job.total} encoded copies of ${job.what}.`;
-    if (!job.files.length) toast(job.total > 1 ? `Deleted the ${job.total} encoded copies of ${job.what}.` : `Deleted the encoded copy of ${job.what}.`);
+    const some = `Deleted ${formatCount(done)} of ${formatCount(job.total)} encoded copies of ${job.what}.`;
+    if (!job.files.length) toast(job.total > 1 ? `Deleted the ${formatCount(job.total)} encoded copies of ${job.what}.` : `Deleted the encoded copy of ${job.what}.`);
     else if (removing !== job) toast(`${some} ${failed}`.trim(), !failed);
     else removeError = job.total > 1 ? `${some} ${failed}` : failed;
     if (!job.files.length && removing === job) removing = null;
@@ -88,7 +90,7 @@
 
 {#if shows.length}
   <div class="head">
-    <p class="muted small">{shows.length} {shows.length === 1 ? 'show' : 'shows'} · {facts(total)}</p>
+    <p class="muted small"><Count n={shows.length} /> {shows.length === 1 ? 'show' : 'shows'} · {facts(total)}</p>
     <IconButton icon={icons.expand} label="Expand all" onclick={() => setAll(true)} />
     <IconButton icon={icons.collapse} label="Collapse all" onclick={() => setAll(false)} />
   </div>
@@ -134,9 +136,9 @@
 <Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title={removing && removing.total > 1 ? 'Delete encoded copies' : 'Delete encoded copy'}>
   <form onsubmit={remove}>
     {#if removing && removing.total > 1}
-      <p>Delete all {removing.total} encoded copies of <strong>{removing.what}</strong> ({removing.facts})?</p>
+      <p>Delete all <Count n={removing.total} /> encoded copies of <strong>{removing.what}</strong> ({removing.facts})?</p>
       <p class="muted small">Only the encoded files in the video folder are deleted; the originals stay in Sonarr. This can't be undone.</p>
-      {#if busy}<p class="muted small" role="status">{removing.total - left} of {removing.total} deleted. Cancel stops after the current file.</p>{/if}
+      {#if busy}<p class="muted small" role="status"><Count n={removing.total - left} /> of <Count n={removing.total} /> deleted. Cancel stops after the current file.</p>{/if}
     {:else}
       <p>Delete the encoded copy of <strong>{removing?.what}</strong>?</p>
       <p class="muted small">Only the encoded file in the video folder is deleted; the original stays in Sonarr. This can't be undone.</p>
@@ -144,7 +146,7 @@
     {#if removeError}<p class="error small" role="alert">{removeError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (removing = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>{removing && removing.total > 1 ? `Delete ${left} encoded ${left === 1 ? 'copy' : 'copies'}` : 'Delete encoded copy'}</button>
+      <button class="danger" disabled={busy}>{removing && removing.total > 1 ? `Delete ${formatCount(left)} encoded ${left === 1 ? 'copy' : 'copies'}` : 'Delete encoded copy'}</button>
     </div>
   </form>
 </Modal>

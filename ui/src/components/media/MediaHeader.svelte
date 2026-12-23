@@ -6,6 +6,7 @@
   import { loadSources, sources, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import MediaTiles from './MediaTiles.svelte';
+  import { formatCount } from '../../lib/count';
 
   // MEDIA-02/10: My Media's links and search box. While something is searched, the results stand in for the page.
   let { children }: { children: Snippet } = $props();
@@ -47,7 +48,7 @@
 
 {#if searching && titles.data}
   <h1>Search</h1>
-  <p class="muted small" role="status">{found.length ? `${found.length} ${found.length === 1 ? 'title' : 'titles'}` : `No movie or show has “${text.trim()}” in its title.`}</p>
+  <p class="muted small" role="status">{found.length ? `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}` : `No movie or show has “${text.trim()}” in its title.`}</p>
   <MediaTiles titles={found} kinds />
 {:else}
   {@render children()}

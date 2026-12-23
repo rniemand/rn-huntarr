@@ -23,6 +23,7 @@
   import Toasts from './components/Toasts.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
+  import { formatCount } from './lib/count';
 
   let { children }: { children: Snippet } = $props();
   let menuOpen = $state(false);
@@ -232,7 +233,7 @@
     {/each}
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
-      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${jobCount} waiting or running`}>{jobCount}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{/if}</a>
     {/snippet}
     {#each links as [href, label, icon] (href)}
       {#if href === mySongs.path}

@@ -6,6 +6,8 @@
   import { bytes } from '../lib/sabnzbd';
   import { appTitles, type InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // HOME-13: the content of the Fix import modal: a stuck download's files, what the *arr takes each for, and importing them anyway.
   let { instance, download, close }: { instance: InstanceStatus; download: { title: string; download_id: string }; close: () => void } = $props();
@@ -106,12 +108,12 @@
     error = '';
     try {
       const r = await post<{ imported: number | null; of: number; running: boolean }>(`${base}/manual-import`, { download_id, files: chosen.map(choice) });
-      const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+      const count = (n: number) => `${formatCount(n)} ${n === 1 ? 'file' : 'files'}`;
       if (r.running) toast(`${arr} is still importing ${count(r.of)}; the queue shows when it's done.`);
       else if (r.imported === null) toast(`${arr} has finished; the queue shows whether it worked.`);
       else if (r.imported >= r.of) toast(`${arr} imported ${count(r.of)}.`);
       else {
-        const short = `${arr} imported ${r.imported} of ${count(r.of)}. Its log says why.`;
+        const short = `${arr} imported ${formatCount(r.imported)} of ${count(r.of)}. Its log says why.`;
         if (!open) return toast(short, false);
         await load();
         error ||= short;
@@ -136,7 +138,7 @@
     <p>{arr} finds no files for this download. It may have been imported or moved already, or {arr} can't see the folder it was downloaded to.</p>
   {:else}
     <div class="bulk">
-      <strong class="small">{chosen.length} of {files.length} ticked</strong>
+      <strong class="small"><Count n={chosen.length} /> of <Count n={files.length} /> ticked</strong>
       <button type="button" disabled={!chosen.length || !!busy} onclick={startPicking}>{app === 'lidarr' ? 'Set album' : `Set ${noun}`}</button>
       <label class="small">Quality
         <select disabled={!chosen.length || !!busy} value={chosen.length && chosen.every((f) => f.quality_id === chosen[0].quality_id) ? chosen[0].quality_id : -1}
@@ -191,12 +193,12 @@
         </li>
       {/each}
     </ul>
-    <p class="muted small">The ticked files are imported even if {arr} gives a reason against it. {unready.length ? `${unready.length === 1 ? 'One ticked file isn’t' : `${unready.length} ticked files aren’t`} ready yet: set what's missing, or untick.` : ''}</p>
+    <p class="muted small">The ticked files are imported even if {arr} gives a reason against it. {unready.length ? `${unready.length === 1 ? 'One ticked file isn’t' : `${formatCount(unready.length)} ticked files aren’t`} ready yet: set what's missing, or untick.` : ''}</p>
   {/if}
   <div class="actions">
     {#if busy}<span class="muted small" role="status"><span class="spinner" aria-hidden="true"></span> {busy}</span>{/if}
     <button type="button" onclick={close}>{busy ? 'Close' : 'Cancel'}</button>
-    <button class="primary" disabled={!chosen.length || !!unready.length || !!busy || picking}>Import{chosen.length ? ` ${chosen.length} ${chosen.length === 1 ? 'file' : 'files'}` : ''}</button>
+    <button class="primary" disabled={!chosen.length || !!unready.length || !!busy || picking}>Import{chosen.length ? ` ${formatCount(chosen.length)} ${chosen.length === 1 ? 'file' : 'files'}` : ''}</button>
   </div>
 </form>
 

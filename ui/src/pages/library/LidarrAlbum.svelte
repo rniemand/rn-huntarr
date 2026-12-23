@@ -24,6 +24,8 @@
   import { encoding, loadEncoding } from '../../lib/encoding.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
@@ -69,7 +71,7 @@
     encodingBusy = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${albumId}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: every track matches the encoding settings or is queued already.');
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: every track matches the encoding settings or is queued already.');
       loadEncoding().catch(() => {});
     } catch (err) {
       toast(message(err), false);
@@ -85,7 +87,7 @@
     encodingBusy = true;
     try {
       const r = await post<{ restored: number }>(`/api/instances/${id}/albums/${albumId}/restore`);
-      toast(`Restored ${r.restored} original ${r.restored === 1 ? 'file' : 'files'}. Lidarr is rescanning the folder.`);
+      toast(`Restored ${formatCount(r.restored)} original ${r.restored === 1 ? 'file' : 'files'}. Lidarr is rescanning the folder.`);
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -197,10 +199,10 @@
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
-      {#if rated.n}<span class="small rated">★ {rated.avg.toFixed(1)} <span class="muted">average · {rated.n} of {downloaded.length} rated</span></span>{/if}<!-- RATE-02 -->
+      {#if rated.n}<span class="small rated">★ {rated.avg.toFixed(1)} <span class="muted">average · <Count n={rated.n} /> of <Count n={downloaded.length} /> rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     <dl class="summary">
-      <div class={tracks.every((t) => t.has_file) ? 'good' : 'warn'}><dt>Tracks</dt><dd>{tracks.filter((t) => t.has_file).length} / {tracks.length}</dd></div>
+      <div class={tracks.every((t) => t.has_file) ? 'good' : 'warn'}><dt>Tracks</dt><dd><Count n={tracks.filter((t) => t.has_file).length} /> / <Count n={tracks.length} /></dd></div>
       {#if album.statistics?.size_on_disk}<div><dt>Size</dt><dd>{bytes(album.statistics.size_on_disk)}</dd></div>{/if}
     </dl>
     {#snippet actions()}
@@ -214,15 +216,15 @@
         <MonitorToggle button bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
         {#if playable.length}
           <IconButton labelled icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
-            onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
+            onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${formatCount(playable.length)} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
           <AddToPlaylist labelled text="Add to playlist" label={`Add ${album.title} to a playlist`} songs={() => playable.map((t) => toSaved(toItem(t))!)} />
           <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${album.title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
           {#if encoding.enabled}
-            <IconButton labelled icon={icons.encode} text="Encode" label={`Encode ${album.title}${encodeInfo?.queued ? ` (${encodeInfo.queued} queued)` : ''}`} busy={encodingBusy} onclick={encodeAlbum} />
+            <IconButton labelled icon={icons.encode} text="Encode" label={`Encode ${album.title}${encodeInfo?.queued ? ` (${formatCount(encodeInfo.queued)} queued)` : ''}`} busy={encodingBusy} onclick={encodeAlbum} />
           {/if}
         {/if}
         {#if encodeInfo?.restorable}
-          <IconButton labelled icon={icons.restore} text="Restore" label={`Restore the ${encodeInfo.restorable} original files of ${album.title}`} disabled={encodingBusy}
+          <IconButton labelled icon={icons.restore} text="Restore" label={`Restore the ${formatCount(encodeInfo.restorable)} original files of ${album.title}`} disabled={encodingBusy}
             onclick={() => (restoring = true)} />
         {/if}
         <IconButton labelled on={skipping} tone="warn" icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), album!.title, Number(artistId), artistName)}
@@ -306,7 +308,7 @@
 
 <Modal bind:open={restoring} title="Restore original files">
   <form onsubmit={confirmRestore}>
-    <p>Put back the {encodeInfo?.restorable ?? 0} original files of <strong>{artistName} – {album?.title}</strong> from the backup folder?</p>
+    <p>Put back the <Count n={encodeInfo?.restorable ?? 0} /> original files of <strong>{artistName} – {album?.title}</strong> from the backup folder?</p>
     <p class="muted small">The encoded files are deleted, and Lidarr rescans the album's folder.</p>
     <div class="actions">
       <button type="button" onclick={() => (restoring = false)}>Cancel</button>
@@ -317,7 +319,7 @@
 
 <Modal bind:open={deleting} title="Delete album files">
   <form onsubmit={confirmDelete}>
-    <p>Delete the files for <strong>{artistName} – {album?.title}</strong> ({tracks?.filter((t) => t.has_file).length ?? 0} tracks)?</p>
+    <p>Delete the files for <strong>{artistName} – {album?.title}</strong> (<Count n={tracks?.filter((t) => t.has_file).length ?? 0} /> tracks)?</p>
     <p class="muted small">Lidarr deletes the files from disk (or moves them to its recycle bin, if one is set). The album stays in Lidarr. This cannot be undone here.</p>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">

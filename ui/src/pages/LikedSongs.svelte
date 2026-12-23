@@ -18,6 +18,7 @@
   import { Paged } from '../lib/paged.svelte';
   import { ratingOf, loadRatings } from '../lib/ratings.svelte';
   import LikeButton from '../components/LikeButton.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIKE-02: the Liked songs playlist, newest like first. Songs whose track has no file (or whose Lidarr didn't answer) are
   // listed but can't be played.
@@ -105,7 +106,7 @@
   {#each errors as e (e)}<p class="error small">{e}</p>{/each}
   {#if songs.length}
     <p class="muted small count">
-      <span>{filter === 'all' && !query.trim() ? songs.length : `${shown.length} of ${songs.length}`} {songs.length === 1 ? 'song' : 'songs'}</span>
+      <span>{filter === 'all' && !query.trim() ? formatCount(songs.length) : `${formatCount(shown.length)} of ${formatCount(songs.length)}`} {songs.length === 1 ? 'song' : 'songs'}</span>
       <select bind:value={filter} aria-label="Which liked songs to show">{#each filters as [f, text] (f)}<option value={f}>{text}</option>{/each}</select>
       <input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search liked songs" bind:value={query} />
     </p>
@@ -121,7 +122,7 @@
       <IconButton plain icon={icons.continuous} text={player.continuous === LIKED ? 'Restart continuous' : 'Continuous play'} busy={starting}
         label="Continuous play: random liked songs, non-stop, until you turn it off in the player" disabled={!playable.length} onclick={continuous} />
       <IconButton plain icon={icons.queue} text="Queue" label="Add the liked songs to the queue" disabled={!playable.length}
-        onclick={() => { enqueue(fresh(playable)); toast(`Added ${playable.length} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
+        onclick={() => { enqueue(fresh(playable)); toast(`Added ${formatCount(playable.length)} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
     </div>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">

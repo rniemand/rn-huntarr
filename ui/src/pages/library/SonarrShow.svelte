@@ -19,6 +19,8 @@
   import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import QualityProfile from '../../components/QualityProfile.svelte';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // LIB-02: one show: its poster and details, then its seasons as a gallery.
   interface Stats { episode_file_count: number; episode_count: number; total_episode_count: number; size_on_disk?: number }
@@ -57,7 +59,7 @@
   const whatGoes = $derived.by(() => {
     const st = series?.statistics;
     if (!st) return "The show's folder and every file in it";
-    return `${st.episode_file_count} episode files${st.size_on_disk ? ` (${gb(st.size_on_disk)})` : ''} and the show's folder`;
+    return `${formatCount(st.episode_file_count)} episode files${st.size_on_disk ? ` (${gb(st.size_on_disk)})` : ''} and the show's folder`;
   });
 
   // VENC-02: encode every downloaded episode of a season, from its tile.
@@ -67,7 +69,7 @@
     encodingSeason = s.season_number;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/seasons/${s.season_number}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -80,7 +82,7 @@
     encodingShow = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.` : `Nothing to encode in ${series?.title}: already encoded or queued.`);
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.` : `Nothing to encode in ${series?.title}: already encoded or queued.`);
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -137,7 +139,7 @@
     <dl class="summary">
       {#if series.statistics}
         {@const st = series.statistics}
-        <div class={st.episode_file_count >= st.episode_count ? 'good' : 'warn'}><dt>Episodes</dt><dd>{st.episode_file_count} / {st.episode_count}</dd></div>
+        <div class={st.episode_file_count >= st.episode_count ? 'good' : 'warn'}><dt>Episodes</dt><dd><Count n={st.episode_file_count} /> / <Count n={st.episode_count} /></dd></div>
         <div><dt>Size</dt><dd>{gb(st.size_on_disk ?? 0)}</dd></div>
       {/if}
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
@@ -170,7 +172,7 @@
       <div class="season">
         <PosterTile href={`/sonarr/${id}/${series.id}/${s.season_number}`} src={cover(id, s.images, 'poster') ?? poster}
           title={name}
-          subtitle={s.statistics ? `${s.statistics.episode_file_count} / ${s.statistics.total_episode_count} episodes` : ''}
+          subtitle={s.statistics ? `${formatCount(s.statistics.episode_file_count)} / ${formatCount(s.statistics.total_episode_count)} episodes` : ''}
           badge={s.monitored ? null : ['Unmonitored', 'warn']} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
         <div class="season-actions">
           <!-- LIB-65 -->

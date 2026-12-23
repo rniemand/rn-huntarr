@@ -13,6 +13,8 @@
   import LoadError from './LoadError.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIB-69: the Radarr library's Collections tab: film series, what's missing from each, and adding it.
   let { id }: { id: string } = $props();
@@ -85,7 +87,7 @@
     event.preventDefault();
     const movies = toAdd;
     adding = null;
-    await batch.run(movies, add, (n) => `${n} ${n === 1 ? 'movie' : 'movies'}`, 'added');
+    await batch.run(movies, add, (n) => `${formatCount(n)} ${n === 1 ? 'movie' : 'movies'}`, 'added');
     await load();
   }
 
@@ -136,7 +138,7 @@
   {#if batch.progress}
     <div class="bulk" role="status">
       <span class="spinner" aria-hidden="true"></span>
-      <span class="small">Adding {batch.progress.at} of {batch.progress.of}…</span>
+      <span class="small">Adding <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</span>
       <button type="button" class="link small" onclick={batch.stop}>Stop after this one</button>
     </div>
   {/if}
@@ -146,7 +148,7 @@
       <div class="head">
         <div class="what"><h2>{c.title}</h2><p class="muted small">{tally(c)}</p></div>
         <label class="check small"><input type="checkbox" checked={c.monitored} disabled={switching} onchange={(e) => toggle(c, e.currentTarget)} /> Add new films automatically</label>
-        {#if missing > 1}<button type="button" disabled={!profile || !!batch.progress} onclick={() => (adding = c)}>Add all {missing} missing</button>{/if}
+        {#if missing > 1}<button type="button" disabled={!profile || !!batch.progress} onclick={() => (adding = c)}>Add all <Count n={missing} /> missing</button>{/if}
       </div>
       <ul>
         {#each c.movies as m (m.tmdb_id)}
@@ -175,18 +177,18 @@
   {/each}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
-    <span class="muted" role="status">{shown.length === collections.length ? collections.length : `${shown.length} of ${collections.length}`} collections</span>
+    <span class="muted" role="status">{shown.length === collections.length ? formatCount(collections.length) : `${formatCount(shown.length)} of ${formatCount(collections.length)}`} collections</span>
   </Pager>
 {/if}
 
 <Modal bind:open={() => adding !== null, (v) => { if (!v) adding = null; }} title="Add all missing">
   <form onsubmit={addAll}>
-    <p>Add {toAdd.length} movies from <strong>{adding?.title}</strong> to Radarr and search for them?</p>
+    <p>Add <Count n={toAdd.length} /> movies from <strong>{adding?.title}</strong> to Radarr and search for them?</p>
     <ul class="names small">{#each toAdd as m (m.tmdb_id)}<li>{name(m)}</li>{/each}</ul>
     <p class="muted small">With the {profileName(profile)} profile{folder ? `, in ${folder}` : ''}.</p>
     <div class="actions">
       <button type="button" onclick={() => (adding = null)}>Cancel</button>
-      <button class="primary">Add {toAdd.length} movies</button>
+      <button class="primary">Add <Count n={toAdd.length} /> movies</button>
     </div>
   </form>
 </Modal>
@@ -196,7 +198,7 @@
     {@const c = turningOn}
     {@const n = c.movies.filter(isMissing).length}
     <form onsubmit={(e) => { e.preventDefault(); automatic(c, true); }}>
-      <p>Radarr will also add the {n === 1 ? 'film' : `${n} films`} missing from <strong>{c.title}</strong>, within a day{c.search_on_add ? ', and search for them' : ''}.</p>
+      <p>Radarr will also add the {n === 1 ? 'film' : `${formatCount(n)} films`} missing from <strong>{c.title}</strong>, within a day{c.search_on_add ? ', and search for them' : ''}.</p>
       <p class="muted small">It uses the collection's own settings in Radarr: the {profileName(c.quality_profile_id)} profile{c.root_folder ? `, in ${c.root_folder}` : ''}. Ignore a film first if you don't want it.</p>
       <div class="actions">
         <button type="button" onclick={() => (turningOn = null)}>Cancel</button>

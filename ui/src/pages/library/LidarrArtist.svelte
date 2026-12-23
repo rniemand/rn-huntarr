@@ -21,6 +21,8 @@
   import { filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleArtist } from '../../lib/skipped.svelte';
   import { loadRatings, ratedIn, summary } from '../../lib/ratings.svelte';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
   interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null; quality_profile_id: number }
@@ -69,7 +71,7 @@
       if (!items.length) toast('No downloaded tracks to play.', false);
       else if (add) {
         enqueue(items);
-        toast(`Added ${items.length} ${items.length === 1 ? 'track' : 'tracks'} to the queue.`);
+        toast(`Added ${formatCount(items.length)} ${items.length === 1 ? 'track' : 'tracks'} to the queue.`);
       } else playNow(items);
     } catch (e) {
       toast(message(e), false);
@@ -91,7 +93,7 @@
   const artistRating = $derived(summary(id, (ratedTracks ?? []).map((t) => t.id)));
   const albumRating = (a: Album) => {
     const r = summary(id, (ratedTracks ?? []).filter((t) => t.album_id === a.id).map((t) => t.id));
-    return r.n ? `★ ${r.avg.toFixed(1)} · ${r.n} rated` : '';
+    return r.n ? `★ ${r.avg.toFixed(1)} · ${formatCount(r.n)} rated` : '';
   };
 
   // Downloaded is the usual case, so only the others get a badge on the cover.
@@ -102,7 +104,7 @@
     encodingId = a.id;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${a.id}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.` : `Nothing to encode in ${a.title}: every track matches the encoding settings or is queued already.`);
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.` : `Nothing to encode in ${a.title}: every track matches the encoding settings or is queued already.`);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -116,7 +118,7 @@
     encodingArtist = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/artists/${artistId}/encode`);
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.` : `Nothing to encode for ${artist?.artist_name}: every track matches the encoding settings or is queued already.`);
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.` : `Nothing to encode for ${artist?.artist_name}: every track matches the encoding settings or is queued already.`);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -174,11 +176,11 @@
     <div class="facts">
       {#if artist.status}<span class="badge {showStatus(artist.status)[1]}">{showStatus(artist.status)[0]}</span>{/if}
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
-      {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
+      {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · <Count n={artistRating.n} /> songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     <dl class="summary">
       {#if artist.statistics}
-        <div class={artist.statistics.track_file_count >= artist.statistics.track_count ? 'good' : 'warn'}><dt>Tracks</dt><dd>{artist.statistics.track_file_count} / {artist.statistics.track_count}</dd></div>
+        <div class={artist.statistics.track_file_count >= artist.statistics.track_count ? 'good' : 'warn'}><dt>Tracks</dt><dd><Count n={artist.statistics.track_file_count} /> / <Count n={artist.statistics.track_count} /></dd></div>
         <div><dt>Size</dt><dd>{artist.statistics.size_on_disk ? bytes(artist.statistics.size_on_disk) : '—'}</dd></div>
       {/if}
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>

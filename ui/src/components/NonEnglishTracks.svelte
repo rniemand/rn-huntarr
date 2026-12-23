@@ -16,13 +16,15 @@
   import LoadError from './LoadError.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // SUBS-07/08: the files with subtitles that aren't English, and removing those. SUBS-11: or with other audio beside the English.
   let { id, app, kind }: { id: string; app: 'sonarr' | 'radarr'; kind: 'subtitles' | 'audio' } = $props();
   const audio = $derived(kind === 'audio');
   const base = $derived(`/api/instances/${id}/non-english-${kind}`);
   const noun = $derived(app === 'sonarr' ? 'episode file' : 'movie');
-  const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const plural = (n: number, what: string) => `${formatCount(n)} ${what}${n === 1 ? '' : 's'}`;
   interface Removal { file_id: number; status: 'queued' | 'running' | 'held' | 'done' | 'failed'; progress: number | null; error: string | null }
 
   let report = $state.raw<MissingReport | null>(null);
@@ -130,13 +132,13 @@
   {#if report.unseen}
     <p class="warning small">RnHuntarr can't see the folders of {plural(report.unseen, noun)}, so it can't remove anything there. {report.unseen_help} Removing {kind} needs it read-write.</p>
   {/if}
-  <p class="muted small" role="status">{filter.trim() ? `${shown.length} of ` : ''}{plural(files.length, noun)} with {audio ? 'English and other audio' : 'non-English subtitles'} · {report.checked} checked{loading ? ' · checking again…' : ''}</p>
+  <p class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ` : ''}{plural(files.length, noun)} with {audio ? 'English and other audio' : 'non-English subtitles'} · <Count n={report.checked} /> checked{loading ? ' · checking again…' : ''}</p>
   {#if pickedFiles.length}
     <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
-      <strong class="small" role="status">{pickedFiles.length} selected</strong>
+      <strong class="small" role="status"><Count n={pickedFiles.length} /> selected</strong>
       <IconButton labelled icon={icons.trash} tone="danger" text={`Delete ${kind}`} label={`Delete the non-English ${kind} of the selected ${noun}s`} onclick={() => ask(pickedFiles)} />
       {#if shown.some((f) => free(f) && !picked.has(f.file_id))}
-        <button type="button" class="link small" onclick={() => (picked = new Set([...picked, ...shown.map((f) => f.file_id)]))}>Select all {shown.length}</button>
+        <button type="button" class="link small" onclick={() => (picked = new Set([...picked, ...shown.map((f) => f.file_id)]))}>Select all <Count n={shown.length} /></button>
       {/if}
       <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
     </div>
@@ -155,7 +157,7 @@
                 {#if f.episode_title}<span class="muted">{f.episode_title}</span>{/if}
                 {#if r?.status === 'failed'}<span class="error">{r.error}</span>{/if}</td>
               {#if !audio}<td data-label="Audio">{list(f.audio) || '—'}</td>{/if}
-              <td data-label="Non-English" class="muted" title={list(f.remove ?? [])}>{(f.remove?.length ?? 0) > 6 ? `${list(f.remove!.slice(0, 5))} and ${f.remove!.length - 5} more` : list(f.remove ?? [])}</td>
+              <td data-label="Non-English" class="muted" title={list(f.remove ?? [])}>{(f.remove?.length ?? 0) > 6 ? `${list(f.remove!.slice(0, 5))} and ${formatCount(f.remove!.length - 5)} more` : list(f.remove ?? [])}</td>
               <td data-label="Stays">{list(kept(f)) || 'None'}</td>
               <td data-label="Size" class="num">{bytes(f.size)}</td>
               <td class="act">
@@ -183,7 +185,7 @@
         <p>Delete the non-English {kind} of <strong>{plural(asking.length, noun)}</strong>: {list([...new Set(asking.flatMap((f) => f.remove ?? []))])}?</p>
       {/if}
       {#if bare}
-        <p class="warning small">{asking.length === 1 ? 'It has' : `${bare} of them ${bare === 1 ? 'has' : 'have'}`} no English subtitles, so none will be left there. This can't be undone.</p>
+        <p class="warning small">{asking.length === 1 ? 'It has' : `${formatCount(bare)} of them ${bare === 1 ? 'has' : 'have'}`} no English subtitles, so none will be left there. This can't be undone.</p>
       {:else}
         <p class="muted small">{asking.length === 1 ? `What stays: ${list(kept(asking[0]))}.` : `English ${kind} and any without a language stay.`} {audio ? "The picture and subtitles aren't touched. If the English is a dub, the original sound goes." : "The picture and sound aren't touched."} This can't be undone.</p>
       {/if}

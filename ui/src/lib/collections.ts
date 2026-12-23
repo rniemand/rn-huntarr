@@ -1,4 +1,5 @@
 import { matches } from './library';
+import { formatCount } from './count';
 
 // LIB-69: a Radarr collection (film series) and its movies, in the library or not.
 export interface CollectionMovie {
@@ -21,5 +22,5 @@ export const listed = (all: MovieCollection[], text: string, missingOnly: boolea
 export function tally(c: MovieCollection): string {
   const n = (test: (m: CollectionMovie) => boolean) => c.movies.filter(test).length;
   const rest: [number, string][] = [[n(isMissing), 'missing'], [n((m) => m.movie_id === null && !m.out && !m.ignored), 'not out yet'], [n((m) => m.ignored), 'ignored']];
-  return [`${n((m) => m.movie_id !== null)} of ${c.movies.length} in your library`, ...rest.filter(([k]) => k).map(([k, what]) => `${k} ${what}`)].join(' · ');
+  return [`${formatCount(n((m) => m.movie_id !== null))} of ${formatCount(c.movies.length)} in your library`, ...rest.filter(([k]) => k).map(([k, what]) => `${k} ${what}`)].join(' · ');
 }

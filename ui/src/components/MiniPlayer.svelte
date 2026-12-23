@@ -22,6 +22,7 @@
   import { isAlbumSkipped, isArtistSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RadioChoices from './RadioChoices.svelte';
   import RatingStars from './RatingStars.svelte';
+  import Count from './Count.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
   // shares the app's player state; the music keeps playing in the RnHuntarr tab. Plain buttons with titles: the app's
@@ -165,7 +166,7 @@
         {#if playlists.list?.length === 0}<p class="muted small">No playlists yet: make one in My Songs.</p>{/if}
         <ul>
           {#each playlists.list ?? [] as p (p.id)}
-            <li><button type="button" onclick={() => addTo(p)}>{p.name} <span class="muted">{p.track_count}</span></button></li>
+            <li><button type="button" onclick={() => addTo(p)}>{p.name} <span class="muted"><Count n={p.track_count} /></span></button></li>
           {/each}
         </ul>
       </div>

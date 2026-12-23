@@ -5,6 +5,7 @@
   import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
   import { urlParam, setUrlParam } from '../lib/url';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
+  import Count from './Count.svelte';
 
   // FIND-01/02: the Search tab of the Lidarr, Sonarr and Radarr cards: find an artist, show or movie by name with the *arr's own
   // lookup; open it if it is in the library, or add it with the chosen quality profile.
@@ -111,7 +112,7 @@
         </select>
       </label>
     {/if}
-    <span class="muted" role="status">{results.length} {results.length === 1 ? 'result' : 'results'} for “{searched}”</span>
+    <span class="muted" role="status"><Count n={results.length} /> {results.length === 1 ? 'result' : 'results'} for “{searched}”</span>
   </div>
   <ul class="found small" aria-busy={busy}>
     {#each results as r (r.key)}

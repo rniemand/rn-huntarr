@@ -2,6 +2,7 @@
   import type { MediaTitle } from '../../lib/media';
   import { filesOf } from '../../lib/titles.svelte';
   import PosterTile from '../PosterTile.svelte';
+  import { formatCount } from '../../lib/count';
 
   // MEDIA-09: posters of movies and shows.
   let { titles, kinds = false, items = $bindable() }: { titles: MediaTitle[]; kinds?: boolean; items?: HTMLElement } = $props();
@@ -12,7 +13,7 @@
 <div class="gallery" bind:this={items}>
   {#each titles as t (`${t.instance_id}/${t.id}`)}
     {@const files = filesOf(t)?.codecs ?? []}
-    <PosterTile corner={files.length > 1 ? `${files[0]} +${files.length - 1}` : files[0]} cornerTitle={files.join(', ')} size={filesOf(t)?.uhd ?? ''} href={href(t)} src={t.poster} title={t.title} subtitle={line(t)} check={t.watched ? 'Watched' : ''} left={t.unwatched}
+    <PosterTile corner={files.length > 1 ? `${files[0]} +${formatCount(files.length - 1)}` : files[0]} cornerTitle={files.join(', ')} size={filesOf(t)?.uhd ?? ''} href={href(t)} src={t.poster} title={t.title} subtitle={line(t)} check={t.watched ? 'Watched' : ''} left={t.unwatched}
       progress={t.position > 0 ? { item_id: t.id, position: t.position, duration: t.duration, watched: false } : undefined} />
   {/each}
 </div>

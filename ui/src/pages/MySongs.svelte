@@ -14,6 +14,7 @@
   import RatedSongs from './RatedSongs.svelte';
   import RecentSongs from './RecentSongs.svelte';
   import PlaylistView from '../components/PlaylistView.svelte';
+  import Count from '../components/Count.svelte';
 
   // LIKE-04 / QUEUE-02: My Songs: a side panel of the fixed lists (Liked songs to Skipped albums, always first) and the playlists, and the
   // one picked in the main panel. The pick is the path (/liked, /skipped-artists, /queues/{id}…); /queues alone saves the current queue.
@@ -130,7 +131,7 @@
           ondrop={(e) => drop(e, p)}>
           <a href={`/queues/${p.id}`} title={songCount(p.track_count)}>
             <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.queue}")`}></span><span class="name">{p.name}</span>
-            <span class="count muted">{p.track_count}</span>
+            <span class="count muted"><Count n={p.track_count} /></span>
           </a>
           <span class="acts">
             <IconButton plain icon={icons.play} label={`Replace the queue with “${p.name}”`} disabled={busy || !p.track_count}

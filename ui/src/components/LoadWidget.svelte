@@ -4,6 +4,7 @@
   import { poller } from '../lib/poll';
   import { bytes } from '../lib/sabnzbd';
   import { load, loadLoad, pct, level } from '../lib/load.svelte';
+  import { formatCount } from '../lib/count';
 
   const poll = poller(loadLoad, () => (route.path === '/performance' ? 1000 : 3000));
   poll.run();
@@ -30,7 +31,7 @@
     <span class="row muted">Measuring…</span>
   {/each}
   {#if load.encodes.length}
-    <span class="row"><span>Jobs</span><span class="value">{load.encodes.length > 1 ? `${load.encodes.length} files · ` : ''}{pct(encoded)}</span></span>
+    <span class="row"><span>Jobs</span><span class="value">{load.encodes.length > 1 ? `${formatCount(load.encodes.length)} files · ` : ''}{pct(encoded)}</span></span>
     <span class="bar"><span style:width="{encoded ?? 0}%" style:background="var(--good)"></span></span>
   {/if}
 </a>

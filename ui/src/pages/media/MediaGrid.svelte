@@ -18,6 +18,7 @@
   import MediaTiles from '../../components/media/MediaTiles.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
+  import Count from '../../components/Count.svelte';
 
   // MEDIA-09: every movie or show that can be played, as posters. MEDIA-14: or both, on My List.
   let { kind }: { kind: 'movie' | 'show' | 'list' } = $props(); // the page is built again for each
@@ -71,7 +72,7 @@
 <MediaHeader>
   <div class="page-head">
     <!-- beside the heading, which is also the browser tab's title -->
-    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted">{shown.length}</span>{/if}</div>
+    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted"><Count n={shown.length} /></span>{/if}</div>
     <div class="tools">
       {#if all.length}
         {@render choose('Genre', 'All genres', genres, genre, (v) => (genre = v))}

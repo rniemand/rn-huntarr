@@ -15,6 +15,7 @@
   import WideCard from '../../components/media/WideCard.svelte';
   import Overview from '../../components/Overview.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
+  import { formatCount } from '../../lib/count';
 
   // MEDIA-05..08: what to go on with, and what's new.
   const data = $derived(home.data);
@@ -45,10 +46,10 @@
     }
   }
   const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}`;
-  const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${c.new} new episodes`,
+  const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${formatCount(c.new)} new episodes`,
     c.kind === 'movie' && c.year, data?.continue.includes(c) && upNext(c), c.instance_name].filter(Boolean).map(String);
   const airedOn = (c: MediaCard) => new Date(c.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); // MEDIA-22
-  const added = (c: MediaCard) => [c.kind === 'movie' || !c.new ? c.year || null : (c.code ?? `${c.new} new episodes`), c.instance_name].filter(Boolean).join(' · ');
+  const added = (c: MediaCard) => [c.kind === 'movie' || !c.new ? c.year || null : (c.code ?? `${formatCount(c.new)} new episodes`), c.instance_name].filter(Boolean).join(' · ');
 </script>
 
 {#snippet aired(c: MediaCard)}

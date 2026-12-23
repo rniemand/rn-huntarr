@@ -3,6 +3,7 @@
   import type { Progress } from '../lib/watch';
   import * as icons from '../lib/icons';
   import WatchMark from './WatchMark.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIB-07: one gallery tile: cover art (or the title on a blank card when there is none), the title and a line under it.
   let {
@@ -56,13 +57,13 @@
     {#if badge}<span class="badge {badge[1]} on-art">{badge[0]}</span>{/if}
     {#if corner}<span class="badge muted corner" class:left={!!size} title={cornerTitle}>{corner}</span>{/if}
     {#if size}<span class="badge muted corner">{size}</span>{/if}
-    {#if left}<span class="badge on-art left-to-watch" role="img" aria-label={`${left} not watched`} title={`${left} not watched`}>{left}</span>{/if}
+    {#if left}<span class="badge on-art left-to-watch" role="img" aria-label={`${formatCount(left)} not watched`} title={`${formatCount(left)} not watched`}>{formatCount(left)}</span>{/if}
     {#if onpick}<span class="tick" class:on={picked} aria-hidden="true"></span>{:else if check}<span class="check" role="img" aria-label={check} title={check} style:mask-image={`url("${icons.inFormat}")`}></span>{/if}
     {#if progress}<span class="watching"><WatchMark {progress} /></span>{/if}
     {#if favorite && !onpick}<span class="fav" role="img" aria-label="Favourite" style:mask-image={`url("${icons.liked}")`}></span>{/if}
   </span>
   {#if total}
-    <span class="bar good thin" role="meter" aria-label={`${title}: ${have} of ${total}`} aria-valuemin="0" aria-valuemax={total}
+    <span class="bar good thin" role="meter" aria-label={`${title}: ${formatCount(have)} of ${formatCount(total)}`} aria-valuemin="0" aria-valuemax={total}
       aria-valuenow={have}><span style:width={`${Math.round((100 * (have ?? 0)) / total)}%`}></span></span>
   {/if}
   <span class="name">{title}</span>

@@ -11,6 +11,8 @@
   import { bytes } from '../lib/sabnzbd';
   import { encoding, loadEncoding } from '../lib/encoding.svelte';
   import * as icons from '../lib/icons';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // ENC-18: the library's Encode candidates tab: every file not in the encoding format and quality (files
   // with a copy in the format beside them, queued or skipped ones are left out), to queue one by one, by album or all.
@@ -42,7 +44,7 @@
     try {
       const r = await post<{ queued: number }>(url);
       files = files?.filter((f) => !gone(f)) ?? null;
-      toast(r.queued ? `Queued ${r.queued} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.');
+      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.');
       loadEncoding().catch(() => {});
     } catch (e) {
       toast(message(e), false);
@@ -68,7 +70,7 @@
   <div class="section-head">
     <input type="search" class="filter" placeholder="Filter files, albums or artists" aria-label="Filter encode candidates" bind:value={filter} oninput={() => (page = 1)} />
     <span class="row">
-      <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${files.length}` : files.length} files · {bytes(size)}</span>
+      <span class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ${formatCount(files.length)}` : formatCount(files.length)} files · {bytes(size)}</span>
       <button type="button" class="primary" disabled={busy !== null} onclick={() => (lossy ? (asking = true) : encodeAll())}>
         {busy === 'all' ? 'Queuing…' : `Encode all to ${fmt}`}
       </button>
@@ -103,11 +105,11 @@
 {/if}
 
 <Modal bind:open={asking} title="Encode lossy files too?">
-  <p>{lossy} of the {files?.length ?? 0} files {lossy === 1 ? 'is' : 'are'} lossy with no better original in the backup folder. Re-encoding {lossy === 1 ? 'it' : 'them'} loses a little quality, whatever the new setting.</p>
+  <p><Count n={lossy} /> of the <Count n={files?.length ?? 0} /> files {lossy === 1 ? 'is' : 'are'} lossy with no better original in the backup folder. Re-encoding {lossy === 1 ? 'it' : 'them'} loses a little quality, whatever the new setting.</p>
   <p class="muted small">The files as they are now are backed up first only if <a href="/settings#encoding">Back up originals</a> is on; otherwise they are replaced. To leave them out, encode the other files one by one or by album.</p>
   <div class="actions">
     <button type="button" onclick={() => (asking = false)}>Cancel</button>
-    <button type="button" class="primary" onclick={encodeAll}>Encode all {files?.length ?? 0}</button>
+    <button type="button" class="primary" onclick={encodeAll}>Encode all <Count n={files?.length ?? 0} /></button>
   </div>
 </Modal>
 

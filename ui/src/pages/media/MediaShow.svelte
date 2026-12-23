@@ -20,6 +20,8 @@
   import Modal from '../../components/Modal.svelte';
   import Overview from '../../components/Overview.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
+  import Count from '../../components/Count.svelte';
+  import { formatCount } from '../../lib/count';
 
   // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
   interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
@@ -70,7 +72,7 @@
   }
 
   const facts = $derived(show ? [show.year || null, lasts(show.runtime), show.certification, show.ratings?.value && `★ ${Math.round(show.ratings.value * 10) / 10}`,
-    show.genres?.slice(0, 3).join(', '), here.length && `${here.length} ${here.length === 1 ? 'episode' : 'episodes'}`].filter(Boolean).map(String) : []);
+    show.genres?.slice(0, 3).join(', '), here.length && `${formatCount(here.length)} ${here.length === 1 ? 'episode' : 'episodes'}`].filter(Boolean).map(String) : []);
 
   // MEDIA-13
   let marking = $state<string | null>(null); // what is being marked: an episode's id, 'season' or 'show'
@@ -151,15 +153,15 @@
         {/each}
       </ol>
       {#if missing}
-        <p class="muted small">{missing} {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
+        <p class="muted small"><Count n={missing} /> {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
       {/if}
     {/if}
   {/if}
 </MediaHeader>
 
 <Modal bind:open={asking} title={done(here) ? 'Mark show as not watched' : 'Mark show as watched'}>
-  <p>{#if done(here)}Mark all {here.length} episodes of <strong>{show?.title}</strong> as not watched? Where you were in each is forgotten.
-    {:else}Mark all {here.length} downloaded episodes of <strong>{show?.title}</strong> as watched? Where you were in each is forgotten.{/if}</p>
+  <p>{#if done(here)}Mark all <Count n={here.length} /> episodes of <strong>{show?.title}</strong> as not watched? Where you were in each is forgotten.
+    {:else}Mark all <Count n={here.length} /> downloaded episodes of <strong>{show?.title}</strong> as watched? Where you were in each is forgotten.{/if}</p>
   <div class="buttons">
     <button type="button" onclick={() => (asking = false)}>Cancel</button>
     <button type="button" class="primary" disabled={marking !== null} onclick={() => mark('show', !done(here))}>{done(here) ? 'Mark as not watched' : 'Mark as watched'}</button>

@@ -15,6 +15,7 @@
   import SongPager from '../components/SongPager.svelte';
   import { Paged } from '../lib/paged.svelte';
   import LikeButton from '../components/LikeButton.svelte';
+  import { formatCount } from '../lib/count';
 
   // RATE-03: Top rated, a list that keeps itself: the songs rated at least `min` stars, best first, then the latest rated.
   interface Song extends SavedTrack { rating: number; rated_at: string }
@@ -70,7 +71,7 @@
   <IconButton plain icon={icons.shuffle} text="Shuffle" label="Play the top rated songs in random order" disabled={!playable.length}
     onclick={() => shufflePlay(fresh(playable))} />
   <IconButton plain icon={icons.queue} text="Queue" label="Add the top rated songs to the queue" disabled={!playable.length}
-    onclick={() => { enqueue(fresh(playable)); toast(`Added ${playable.length} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
+    onclick={() => { enqueue(fresh(playable)); toast(`Added ${formatCount(playable.length)} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
 </div>
 
 {#if error}
@@ -83,7 +84,7 @@
     <p class="muted">No songs rated {min === 5 ? '5 stars' : `${min} stars or more`} yet. Rate songs with the stars in the player, an album page or your lists.</p>
     <p><a href="/liked">Go to Liked songs</a></p>
   {:else}
-    <p class="muted small count"><span>{query.trim() ? `${shown.length} of ${songs.length}` : songs.length} {songs.length === 1 ? 'song' : 'songs'}</span> <input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search top rated songs" bind:value={query} /></p>
+    <p class="muted small count"><span>{query.trim() ? `${formatCount(shown.length)} of ${formatCount(songs.length)}` : formatCount(songs.length)} {songs.length === 1 ? 'song' : 'songs'}</span> <input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search top rated songs" bind:value={query} /></p>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>

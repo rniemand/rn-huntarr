@@ -15,6 +15,7 @@
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import Overview from '../../components/Overview.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
+  import Count from '../../components/Count.svelte';
 
   // USERS-27: an artist to play. What is missing, and the files, are in the Lidarr library.
   let { id, artistId }: { id: string; artistId: string } = $props(); // the page is built again for each
@@ -56,7 +57,7 @@
   {:else}
     {@const { name, albums } = artist}
     <LibraryHead crumbs={[['Music', '/media/music']]} title={name} src={artist.poster} square reload={{ run: () => load(true), busy: data.reloading }}>
-      <p class="muted facts">{albums.length} {albums.length === 1 ? 'album' : 'albums'} · {songCount(albums.reduce((n, a) => n + a.songs, 0))}{skipping ? ' · Skipped in shuffle' : ''}</p>
+      <p class="muted facts"><Count n={albums.length} /> {albums.length === 1 ? 'album' : 'albums'} · {songCount(albums.reduce((n, a) => n + a.songs, 0))}{skipping ? ' · Skipped in shuffle' : ''}</p>
       {#if artist.overview}<Overview text={artist.overview} />{/if}
       {#snippet actions()}
         {#if albums.length}

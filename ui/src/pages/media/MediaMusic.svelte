@@ -16,6 +16,7 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
+  import Count from '../../components/Count.svelte';
 
   // USERS-26: every artist with something downloaded, from all enabled Lidarrs.
   const data = $derived(artists.data);
@@ -34,7 +35,7 @@
 
 <MediaHeader>
   <div class="page-head">
-    <div class="title"><h1>Music</h1>{#if data}<span class="muted" role="status">{shown.length}</span>{/if}</div>
+    <div class="title"><h1>Music</h1>{#if data}<span class="muted" role="status"><Count n={shown.length} /></span>{/if}</div>
     <div class="tools">
       {#if all.length}
         <input type="search" placeholder="Search artists" aria-label="Search artists" bind:value={filter} onkeydown={(e) => { if (e.key === 'Escape') filter = ''; }} />

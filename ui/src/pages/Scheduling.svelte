@@ -6,6 +6,8 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
+  import Count from '../components/Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // SCHED-08: add/list/delete schedules, execution history; SCHED-09 server time and zone; SCHED-02 active overrides.
   interface Schedule { id: string; hour: number; minute: number; days: string[]; action: string; target: string; enabled: boolean; last_fired_on: string | null }
@@ -19,7 +21,7 @@
   const actions: [string, string][] = [
     ['pause', 'Disable hunting'],
     ['resume', 'Enable hunting'],
-    ...limits.map((n): [string, string] => [`api-${n}`, `API limit ${n}`]),
+    ...limits.map((n): [string, string] => [`api-${n}`, `API limit ${formatCount(n)}`]),
     ['restore-cap', 'Restore configured API limit'],
     ['backup', 'Back up RnHuntarr'], // OPS-09
   ];
@@ -210,7 +212,7 @@
         <ul class="overrides small">
           {#each caps.filter((c) => c.cap_override !== null) as c (c.instance_id)}
             <li>
-              {targetLabel(`instance:${c.instance_id}`)}: <strong>{c.cap_override} (scheduled)</strong> · configured {c.hourly_cap}
+              {targetLabel(`instance:${c.instance_id}`)}: <strong><Count n={c.cap_override} /> (scheduled)</strong> · configured <Count n={c.hourly_cap} />
               <button type="button" class="link" onclick={() => clearOverride(c)}>Clear</button>
             </li>
           {/each}

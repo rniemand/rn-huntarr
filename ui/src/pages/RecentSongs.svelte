@@ -11,6 +11,7 @@
   import LikeButton from '../components/LikeButton.svelte';
   import { loadRatings } from '../lib/ratings.svelte';
   import { matches } from '../lib/library';
+  import { formatCount } from '../lib/count';
 
   // UI-40: Recently played, newest first.
   loadRatings();
@@ -31,7 +32,7 @@
 <div class="icon-row tight">
   <IconButton plain icon={icons.play} text="Play" label="Play the recently played songs again" disabled={!items.length} onclick={() => playNow(fresh(items))} />
   <IconButton plain icon={icons.queue} text="Queue" label="Add the recently played songs to the queue" disabled={!items.length}
-    onclick={() => { enqueue(fresh(items)); toast(`Added ${items.length} ${items.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
+    onclick={() => { enqueue(fresh(items)); toast(`Added ${formatCount(items.length)} ${items.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
   <IconButton plain icon={icons.clear} text="Clear" label="Clear the recently played list" disabled={!items.length}
     onclick={() => toast('Cleared the recently played list.', true, { label: 'Undo', run: clearRecent() })} />
   {#if all.length}<input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search recently played songs" bind:value={query} />{/if}

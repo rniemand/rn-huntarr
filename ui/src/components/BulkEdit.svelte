@@ -6,6 +6,8 @@
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import QualityProfile from './QualityProfile.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIB-68: the bar shown while selecting in a library: changes the ticked shows, movies or artists together.
   let { picker, id, app, noun, url, items, reload }: {
@@ -18,7 +20,7 @@
   } = $props();
 
   const picked = $derived(items.filter((i) => picker.ids.has(i.id)));
-  const count = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  const count = (n: number) => `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`;
   const profile = $derived(picked.length && picked.every((i) => i.quality_profile_id === picked[0].quality_profile_id) ? picked[0].quality_profile_id : 0);
   const all = $derived(items.length > 0 && picked.length === items.length);
   let busy = $state(false);
@@ -52,7 +54,7 @@
 
 {#if picker.on}
   <div class="bulk edit" bind:offsetHeight={height} role="toolbar" aria-label={`Selected ${noun}s`}>
-    <strong class="small" role="status">{picked.length} selected</strong>
+    <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
     <button type="button" class="link small" disabled={busy || !items.length} onclick={() => (picker.ids = pickPage(picker.ids, items.map((i) => i.id)))}>{all ? 'Select none' : 'Select all'}</button>
     <IconButton labelled icon={icons.monitored} text="Monitor" label={`Monitor the selected ${noun}s`} disabled={busy || picked.every((i) => i.monitored)} onclick={() => monitor(true)} />
     <IconButton labelled icon={icons.unmonitored} text="Unmonitor" label={`Stop monitoring the selected ${noun}s`} disabled={busy || !picked.some((i) => i.monitored)} onclick={() => monitor(false)} />

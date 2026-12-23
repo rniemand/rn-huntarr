@@ -3,6 +3,7 @@
   import { enqueue, player, playNow, randomTracks, save, setContinuous, type Picked } from '../lib/player.svelte';
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
+  import { formatCount } from '../lib/count';
 
   // PLAY-30: random songs of a genre, an artist and / or under a length, to play now or add to the queue. `playing`: the artist of the
   // song in the player, a click away. The choices stay for the next time it's opened.
@@ -45,7 +46,7 @@
       open = false;
       if (add) {
         enqueue(songs);
-        toast(`Added ${songs.length} ${songs.length === 1 ? 'song' : 'songs'} to the queue.`);
+        toast(`Added ${formatCount(songs.length)} ${songs.length === 1 ? 'song' : 'songs'} to the queue.`);
         if (keep && !player.continuous) setContinuous(id, picked);
       } else {
         playNow(songs);
@@ -73,13 +74,13 @@
       <label>Genre
         <select bind:value={genre} disabled={!filters.genres.length}>
           <option value="">{filters.genres.length ? 'Any genre' : 'Lidarr has no genres for these songs'}</option>
-          {#each filters.genres as g (g.name)}<option value={g.name}>{g.name} ({g.songs.toLocaleString()})</option>{/each}
+          {#each filters.genres as g (g.name)}<option value={g.name}>{g.name} ({formatCount(g.songs)})</option>{/each}
         </select>
       </label>
       <label>Artist
         <select bind:value={artistId}>
           <option value={0}>Any artist</option>
-          {#each filters.artists as a (a.id)}<option value={a.id}>{a.name} ({a.songs.toLocaleString()})</option>{/each}
+          {#each filters.artists as a (a.id)}<option value={a.id}>{a.name} ({formatCount(a.songs)})</option>{/each}
         </select>
       </label>
       {#if playing && playing.id !== artistId && filters.artists.some((a) => a.id === playing.id)}

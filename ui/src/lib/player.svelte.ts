@@ -4,6 +4,7 @@ import { get, message } from './api';
 import { cover, type ArrImage } from './library';
 import { toast } from './toast.svelte';
 import { isArtistSkipped, isSkipped, loadSkipped } from './skipped.svelte';
+import { formatCount } from './count';
 
 export interface QueueItem {
   key: string; // unique per queue entry: the same track can be queued twice
@@ -99,7 +100,7 @@ export function playNow(items: QueueItem[], start = 0) {
   };
   const same = (a: QueueItem) => (b: QueueItem) => a.instanceId === b.instanceId && a.trackFileId === b.trackFileId;
   const loses = player.queue.length > 1 && player.queue.some((q) => !items.some(same(q)));
-  if (loses) undoable(replace, `Replaced the queue (${player.queue.length} songs).`);
+  if (loses) undoable(replace, `Replaced the queue (${formatCount(player.queue.length)} songs).`);
   else replace();
 }
 

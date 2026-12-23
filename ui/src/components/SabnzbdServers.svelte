@@ -1,5 +1,6 @@
 <script lang="ts">
   // SAB-13: each news server's downloads per day over a chosen range, its totals and how many requested articles it had.
+  import Count from './Count.svelte';
   import { bytes, type SabStats, type SabServer } from '../lib/sabnzbd';
 
   let { stats }: { stats: SabStats | null } = $props();
@@ -17,7 +18,6 @@
   });
   const step = $derived(Math.ceil(days / 10)); // about ten date labels
   const label = (d: Date) => (days > 62 ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : String(d.getDate()));
-  const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
   function view(s: SabServer) {
     const by = new Map(s.daily.map((d) => [d.date, d]));
@@ -55,7 +55,7 @@
           <div><dt>Last {days} days</dt><dd>{bytes(v.sum)}</dd></div>
         </dl>
         {#if v.tried}
-          <p class="small muted">Articles: {(Math.floor((1000 * v.success) / v.tried) / 10).toLocaleString()}% available of {compact.format(v.tried)} requested</p>
+          <p class="small muted">Articles: {(Math.floor((1000 * v.success) / v.tried) / 10).toLocaleString()}% available of <Count n={v.tried} /> requested</p>
         {/if}
       </div>
       <div class="chart" role="img" aria-label={`${s.name}: ${bytes(v.sum)} downloaded over the last ${days} days, most in a day ${bytes(v.max)}`}>

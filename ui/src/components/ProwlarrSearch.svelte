@@ -7,6 +7,7 @@
   import ProwlarrSent from './ProwlarrSent.svelte';
   import * as icons from '../lib/icons';
   import { toast } from '../lib/toast.svelte';
+  import Count from './Count.svelte';
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
@@ -278,7 +279,7 @@
               </td>
               <td class="muted">{r.indexer}</td>
               <td class="muted nowrap">{bytes(r.size)}</td>
-              <td class="muted">{r.grabs ?? '—'}</td>
+              <td class="muted"><Count n={r.grabs} /></td>
               <td class="muted nowrap" title={r.publish_date ? new Date(r.publish_date).toLocaleString() : ''}>{age(r.publish_date)}</td>
               <td class="row-action">
                 {#if sent[r.id]}
@@ -293,7 +294,7 @@
         </tbody>
       </table>
     </div>
-    <p class="muted small">{results.length} usenet {results.length === 1 ? 'result' : 'results'} for {searched}</p>
+    <p class="muted small"><Count n={results.length} /> usenet {results.length === 1 ? 'result' : 'results'} for {searched}</p>
   {/if}
 {/if}
 </div>
@@ -313,7 +314,7 @@
               <td class="title">{h.query || '(latest)'}</td>
               <td class="muted">{h.category || 'All'}</td>
               <td class="muted">{h.indexer ? h.indexer_name || `#${h.indexer}` : 'All'}</td>
-              <td class="muted">{h.results}</td>
+              <td class="muted"><Count n={h.results} /></td>
               <td class="muted nowrap" title={new Date(h.at).toLocaleString()}>{age(new Date(h.at).toISOString())}</td>
               <td class="row-action">
                 <IconButton icon={icons.search} label={`Search again for ${h.query || `the latest in ${h.category}`}`}
@@ -334,8 +335,8 @@
 {/snippet}
 
 {#snippet tiles()}
-  <div class="warn" title="Releases sent to SABnzbd from a search"><dt><button type="button" onclick={() => (searchTab = 'sent')}>Sent</button></dt><dd>{sentCount?.toLocaleString() ?? '—'}</dd></div>
-  <div class="upgrades" title="Searches kept in this browser"><dt><button type="button" onclick={() => (searchTab = 'history')}>History</button></dt><dd>{history.length}</dd></div>
+  <div class="warn" title="Releases sent to SABnzbd from a search"><dt><button type="button" onclick={() => (searchTab = 'sent')}>Sent</button></dt><dd><Count n={sentCount} /></dd></div>
+  <div class="upgrades" title="Searches kept in this browser"><dt><button type="button" onclick={() => (searchTab = 'history')}>History</button></dt><dd><Count n={history.length} /></dd></div>
 {/snippet}
 
 {#if children}

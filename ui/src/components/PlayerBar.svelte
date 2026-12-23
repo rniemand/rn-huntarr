@@ -26,6 +26,8 @@
   import { played } from '../lib/recent.svelte';
   import { countPlay } from '../lib/plays.svelte';
   import { swipe, type Swipe } from '../lib/swipe';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // PLAY-02/05: the app-wide player, the first card of every page while the queue has tracks. It sits in the layout,
   // so navigating doesn't stop the music.
@@ -216,7 +218,7 @@
   const repeat = () => toast(repeatNames[cycleRepeat()]);
   function shuffleRest() {
     const n = shuffleUpcoming();
-    toast(n > 1 ? `Shuffled the next ${n} songs.` : 'Nothing to shuffle: no songs after this one.', n > 1);
+    toast(n > 1 ? `Shuffled the next ${formatCount(n)} songs.` : 'Nothing to shuffle: no songs after this one.', n > 1);
   }
   // PLAY-22: sleep timer: off, 15, 30 or 60 minutes, or the end of this song; then the music pauses.
   type Sleep = number | 'end' | null;
@@ -598,7 +600,7 @@
     {#if expanded}
       <header>
         <IconButton plain icon={icons.minimise} label="Minimise the player" onclick={() => (expanded = false)} />
-        <span class="small muted">Now playing · {player.index + 1} of {player.queue.length}</span>
+        <span class="small muted">Now playing · <Count n={player.index + 1} /> of <Count n={player.queue.length} /></span>
         <IconButton plain icon={icons.clear} label="Close the player" onclick={clearQueue} />
       </header>
       {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{:else}{@render cover('art')}{/if}
@@ -660,7 +662,7 @@
 <AddToPlaylist bind:this={saver} button={false} songs={() => savable} />
 
 <!-- The queue, in a modal. -->
-<Modal bind:open={showQueue} title={`Queue · ${player.queue.length} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
+<Modal bind:open={showQueue} title={`Queue · ${formatCount(player.queue.length)} ${player.queue.length === 1 ? 'song' : 'songs'}`} wide>
   <div class="queue-head">
     <span class="muted small">Click a song to play it, or drag it to move it. A song leaves the queue once it has played.{#if player.continuous} Continuous play is on: when the queue runs out, a random song is added.{/if}</span>
     <span class="head-actions">

@@ -11,6 +11,7 @@
   import PlayCount from '../components/PlayCount.svelte';
   import SongPager from '../components/SongPager.svelte';
   import { Paged } from '../lib/paged.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIKE-03: the disliked songs, newest first, as saved (no Lidarr call); each can have its dislike removed.
   interface Song { instance_id: string; track_id: number; title: string; artist: string; album: string; artist_id: number; album_id: number; disliked_at: string }
@@ -70,7 +71,7 @@
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
   </div>
-  <p class="muted small">{search.trim() ? `${shown.length} of ${songs.length}` : songs.length} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
+  <p class="muted small">{search.trim() ? `${formatCount(shown.length)} of ${formatCount(songs.length)}` : formatCount(songs.length)} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
   <div class="card table-wrap">
     <table>
       <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>

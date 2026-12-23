@@ -36,6 +36,7 @@
   import SonarrEncoded, { type EncodedShow } from '../../components/SonarrEncoded.svelte';
   import { bytes } from '../../lib/sabnzbd';
   import { byTitle } from '../../lib/titleSort';
+  import { formatCount } from '../../lib/count';
 
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
   interface Season { season_number: number; monitored: boolean; statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null }
@@ -47,7 +48,7 @@
 
   function seasonCount(s: Series) {
     const n = s.seasons?.filter((x) => x.season_number > 0).length ?? 0;
-    return n ? `${n} season${n === 1 ? '' : 's'}` : '';
+    return n ? `${formatCount(n)} season${n === 1 ? '' : 's'}` : '';
   }
 
   let { id }: { id: string } = $props();
@@ -114,7 +115,7 @@
     // LIB-54: whether more episodes are coming, to decide on monitoring
     { id: 'show-status', label: 'Show status', text: (r) => (r.show.status ? showStatus(r.show.status)[0] : '—'), tone: (r) => showStatus(r.show.status ?? '')[1] },
     { id: 'season', label: 'Season', text: seasonName, by: (r) => r.season.season_number, href: (r) => `/sonarr/${id}/${r.show.id}/${r.season.season_number}` },
-    { id: 'episodes', label: 'Episodes', num: true, text: ({ season: { statistics: s } }) => (s ? `${s.episode_file_count} / ${s.episode_count}` : '—'),
+    { id: 'episodes', label: 'Episodes', num: true, text: ({ season: { statistics: s } }) => (s ? `${formatCount(s.episode_file_count)} / ${formatCount(s.episode_count)}` : '—'),
       by: (r) => r.season.statistics?.episode_file_count ?? -1 },
     { id: 'size', label: 'Size', num: true, text: (r) => (r.season.statistics?.size_on_disk ? bytes(r.season.statistics.size_on_disk) : '—'),
       by: (r) => r.season.statistics?.size_on_disk ?? -1 },
@@ -178,7 +179,7 @@
   <div role="tabpanel" id="lib-panel-non-english-audio" aria-labelledby="lib-tab-non-english-audio"><NonEnglishTracks bind:this={foreign} {id} app="sonarr" kind="audio" /></div>
 {:else}
   <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
-  <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${shown.length} of ${series.length}` : series.length} shows{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(series.length)}` : formatCount(series.length)} shows{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
   <BulkEdit {picker} app="Sonarr" noun="show" url={`/api/instances/${id}/series`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
   <div class="gallery" bind:this={gallery}>

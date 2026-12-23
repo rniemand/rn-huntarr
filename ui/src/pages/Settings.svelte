@@ -17,6 +17,8 @@
   import NotifyTargets from '../components/NotifyTargets.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
   import { loadEncoding } from '../lib/encoding.svelte';
+  import Count from '../components/Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // UI-04: one form over GET/PUT /api/settings/general, plus the STATE-06 summary and STATE-05 reset all.
   interface EncodingStatus {
@@ -110,7 +112,7 @@
     leftoverBusy = true;
     try {
       const r = await api<{ deleted: number; freed: number }>('DELETE', '/api/encoding/leftovers');
-      leftoverNote = { ok: true, text: `Deleted ${r.deleted} leftover ${r.deleted === 1 ? 'copy' : 'copies'}, freeing ${bytes(r.freed)}.` };
+      leftoverNote = { ok: true, text: `Deleted ${formatCount(r.deleted)} leftover ${r.deleted === 1 ? 'copy' : 'copies'}, freeing ${bytes(r.freed)}.` };
       leftoverConfirm = false;
       leftovers = null;
     } catch (err) {
@@ -206,7 +208,7 @@
     resettingState = false;
     try {
       const r = await post<{ deleted: number }>('/api/state/reset');
-      toast(`Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).`);
+      toast(`Search state reset (${formatCount(r.deleted)} ${r.deleted === 1 ? 'item' : 'items'} forgotten).`);
     } catch (e) {
       toast(message(e), false);
     }
@@ -522,14 +524,14 @@
       <div class="actions">
         <button type="button" disabled={leftoverBusy} onclick={findLeftovers}>Find leftover copies</button>
         {#if leftovers?.files.length}
-          <button type="button" class="danger" disabled={leftoverBusy} onclick={() => (leftoverConfirm = true)}>Delete {leftovers.files.length}</button>
+          <button type="button" class="danger" disabled={leftoverBusy} onclick={() => (leftoverConfirm = true)}>Delete <Count n={leftovers.files.length} /></button>
         {/if}
       </div>
       {#if leftovers?.files.length}
-        <p class="small">{leftovers.files.length} {leftovers.files.length === 1 ? 'copy' : 'copies'} ({bytes(leftovers.size)}) without an original:</p>
+        <p class="small"><Count n={leftovers.files.length} /> {leftovers.files.length === 1 ? 'copy' : 'copies'} ({bytes(leftovers.size)}) without an original:</p>
         <ul class="small muted leftovers">
           {#each leftovers.files.slice(0, 50) as f (f.path)}<li>{f.path} · {bytes(f.size)}</li>{/each}
-          {#if leftovers.files.length > 50}<li>… and {leftovers.files.length - 50} more</li>{/if}
+          {#if leftovers.files.length > 50}<li>… and <Count n={leftovers.files.length - 50} /> more</li>{/if}
         </ul>
       {/if}
       {#if leftoverNote}<p class="small" class:error={!leftoverNote.ok} class:ok={leftoverNote.ok} role="status">{leftoverNote.text}</p>{/if}
@@ -551,8 +553,8 @@
                 {#each summary.instances as row (row.instance_id)}
                   <tr>
                     <td class="primary">{appTitles[row.app] ?? row.app} · {row.name}</td>
-                    <td data-label="Tracked">{row.tracked}</td>
-                    <td data-label="In cool-down">{row.in_cooldown}</td>
+                    <td data-label="Tracked"><Count n={row.tracked} /></td>
+                    <td data-label="In cool-down"><Count n={row.in_cooldown} /></td>
                     <td data-label="Next eligible">{when(row.next_eligible_at)}</td>
                   </tr>
                 {/each}
@@ -649,7 +651,7 @@
 
 <Modal bind:open={leftoverConfirm} title="Delete leftover copies">
   <form onsubmit={deleteLeftovers}>
-    <p>Delete {leftovers?.files.length ?? 0} encoded {leftovers?.files.length === 1 ? 'copy' : 'copies'} ({bytes(leftovers?.size ?? 0)}) whose original is gone?</p>
+    <p>Delete <Count n={leftovers?.files.length ?? 0} /> encoded {leftovers?.files.length === 1 ? 'copy' : 'copies'} ({bytes(leftovers?.size ?? 0)}) whose original is gone?</p>
     <p class="muted small">Only copies in the video folder are deleted, never a Sonarr or Radarr file. This can't be undone.</p>
     <div class="actions">
       <button type="button" onclick={() => (leftoverConfirm = false)}>Cancel</button>

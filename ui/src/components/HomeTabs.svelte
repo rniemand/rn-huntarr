@@ -13,12 +13,13 @@
 <script lang="ts" generics="T extends string">
   import { tip } from '../lib/tooltip';
   import { open, library, warning } from '../lib/icons';
+  import { formatCount } from '../lib/count';
   // HOME-03: Home's app tabs, as tiles (WAI-ARIA tabs: arrow keys move between them). Each shows the app's icon and name, a
   // status dot, and corner links to its media browser and its own web page. Panels use id `home-panel-{id}`.
   let { tabs, active = $bindable() }: { tabs: HomeTab<T>[]; active: T } = $props();
 
   // what the tile says, read out as its name
-  const spoken = (t: HomeTab<T>) => [t.label, t.status, t.missing ? `${t.missing.toLocaleString()} missing` : '', t.problem?.text].filter(Boolean).join(', ');
+  const spoken = (t: HomeTab<T>) => [t.label, t.status, t.missing ? `${formatCount(t.missing)} missing` : '', t.problem?.text].filter(Boolean).join(', ');
 
   function key(e: KeyboardEvent) {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;

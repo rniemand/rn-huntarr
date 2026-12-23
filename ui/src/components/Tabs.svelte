@@ -1,5 +1,7 @@
 <script lang="ts" generics="T extends string">
   import { untrack } from 'svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
   // A tab strip (WAI-ARIA tabs: arrow keys move between tabs). Panels use id `{prefix}panel-{id}` and aria-labelledby
   // `{prefix}tab-{id}`; `prefix` keeps ids unique when a page has more than one strip.
   // `counts` shows a number pill on a tab while it is above zero; `alerts` turns a tab's pill red; `icons` puts an
@@ -50,7 +52,7 @@
   {#each tabs as [id, text] (id)}
     <button type="button" role="tab" id={`${prefix}tab-${id}`} aria-controls={`${prefix}panel-${id}`} aria-selected={active === id}
       tabindex={active === id ? 0 : -1} onclick={() => (active = id)} onkeydown={key}>
-      {#if icons[id]}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons[id]}")`}></span>{/if}{text}{#if flagged.includes(id)}<span class="flag" title="Has errors" aria-label="(has errors)">•</span>{/if}{#if counts[id]}<span class="count" class:alert={alerts.includes(id)} aria-label={alerts.includes(id) ? `(${counts[id].toLocaleString()}, with failures)` : `(${counts[id].toLocaleString()})`}>{counts[id].toLocaleString()}</span>{/if}
+      {#if icons[id]}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons[id]}")`}></span>{/if}{text}{#if flagged.includes(id)}<span class="flag" title="Has errors" aria-label="(has errors)">•</span>{/if}{#if counts[id]}<span class="count" class:alert={alerts.includes(id)} aria-label={alerts.includes(id) ? `(${formatCount(counts[id])}, with failures)` : `(${formatCount(counts[id])})`}><Count n={counts[id]} /></span>{/if}
     </button>
   {/each}
 </div>

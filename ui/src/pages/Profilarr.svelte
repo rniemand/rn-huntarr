@@ -7,6 +7,7 @@
   import RefreshForm from '../components/RefreshForm.svelte';
   import Tabs from '../components/Tabs.svelte';
   import * as icons from '../lib/icons';
+  import { formatCount } from '../lib/count';
 
   // The *arrs Profilarr syncs to, from its status (Profilarr's /api/v1/status).
   interface Sync { configured: boolean; status: string; last_synced_at: string | null }
@@ -64,7 +65,7 @@
               <tr>
                 <td class="primary">{a.name} <span class="muted small">{a.type}</span>{#if !a.enabled} <span class="badge muted">Disabled</span>{/if}</td>
                 <td data-label="Quality profiles">
-                  {@render state(a.quality_profiles > 0, a.sync_status, a.quality_profiles_synced_at, `${a.quality_profiles} synced`)}
+                  {@render state(a.quality_profiles > 0, a.sync_status, a.quality_profiles_synced_at, `${formatCount(a.quality_profiles)} synced`)}
                 </td>
                 <td data-label="Delay profiles">{@render state(a.delay_profiles.configured, a.delay_profiles.status, a.delay_profiles.last_synced_at)}</td>
                 <td data-label="Media management">{@render state(a.media_management.configured, a.media_management.status, a.media_management.last_synced_at)}</td>

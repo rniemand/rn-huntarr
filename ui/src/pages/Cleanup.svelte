@@ -16,6 +16,8 @@
   import Modal from '../components/Modal.svelte';
   import Pager from '../components/Pager.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import Count from '../components/Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // CLEAN-01..06: movies and shows to delete when space is short.
   const tabs = [['watched', 'Watched'], ['started', 'Stopped partway'], ['unplayed', 'Never played'], ['kept', 'Kept']] as const;
@@ -58,7 +60,7 @@
   const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
   const sum = (list: CleanupTitle[]) => bytes(list.reduce((n, t) => n + t.size, 0));
-  const titles = (n: number) => `${n} title${n === 1 ? '' : 's'}`;
+  const titles = (n: number) => `${formatCount(n)} title${n === 1 ? '' : 's'}`;
   $effect(() => {
     void [tab, kind, filter, months];
     page = 1;
@@ -124,7 +126,7 @@
 {:else}
   <MediaUnreachable list={data.unreachable} />
   {#if data.unchecked}
-    <p class="warning small" role="status">{data.unchecked === 1 ? "1 show isn't here, because its" : `${data.unchecked} shows aren't here, because their`} episodes couldn't be read from Sonarr. Reload to try again.</p>
+    <p class="warning small" role="status">{data.unchecked === 1 ? "1 show isn't here, because its" : `${formatCount(data.unchecked)} shows aren't here, because their`} episodes couldn't be read from Sonarr. Reload to try again.</p>
   {/if}
   <Tabs {tabs} bind:active={tab} label="Why they are suggested" {counts} />
   <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
@@ -147,10 +149,10 @@
       <div class="bulk" role="toolbar" aria-label="Selected titles">
         {#if batch.progress}
           <span class="spinner" aria-hidden="true"></span>
-          <strong class="small" role="status">Deleting {batch.progress.at} of {batch.progress.of}…</strong>
+          <strong class="small" role="status">Deleting <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
           <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
         {:else}
-          <strong class="small">{pickedRows.length} selected · {sum(pickedRows)}</strong>
+          <strong class="small"><Count n={pickedRows.length} /> selected · {sum(pickedRows)}</strong>
           <IconButton plain icon={icons.trash} tone="danger" text="Delete" label="Delete the selected titles and their files" onclick={() => (deleting = pickedRows)} />
           <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
         {/if}
@@ -173,7 +175,7 @@
             <tr>
               <td class="tick"><input type="checkbox" checked={picked.has(keyOf(t))} onclick={(e) => pick(keyOf(t), e)} aria-label={`Select ${t.title}`} /></td>
               <td class="title"><a href={open(t)}>{t.title}</a>{t.year ? ` (${t.year})` : ''}
-                <span class="muted">{[t.kind === 'movie' ? 'Movie' : `Show, ${t.files} episode${t.files === 1 ? '' : 's'}`, t.instance_name].filter(Boolean).join(' · ')}</span>
+                <span class="muted">{[t.kind === 'movie' ? 'Movie' : `Show, ${formatCount(t.files)} episode${t.files === 1 ? '' : 's'}`, t.instance_name].filter(Boolean).join(' · ')}</span>
                 {#if t.continuing}<span class="badge warn">New episodes coming</span>{/if}</td>
               <td class="num">{bytes(t.size)}</td>
               <td class="muted">{date(t.since)}</td>
@@ -193,7 +195,7 @@
   </div>
 {/if}
 
-<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting?.length === 1 ? 'Delete title' : `Delete ${deleting?.length ?? 0} titles`}>
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting?.length === 1 ? 'Delete title' : `Delete ${formatCount(deleting?.length ?? 0)} titles`}>
   {@const rows = deleting ?? []}
   {@const coming = rows.filter((t) => t.continuing).length}
   <form onsubmit={confirmDelete}>
@@ -201,11 +203,11 @@
     <ul class="names small">
       {#each rows as t (keyOf(t))}<li>{t.title}{t.year ? ` (${t.year})` : ''} <span class="muted">{bytes(t.size)}</span></li>{/each}
     </ul>
-    {#if coming}<p class="warning small">{coming === 1 ? 'One show still gets' : `${coming} shows still get`} new episodes. Sonarr won't download them once the show is deleted.</p>{/if}
+    {#if coming}<p class="warning small">{coming === 1 ? 'One show still gets' : `${formatCount(coming)} shows still get`} new episodes. Sonarr won't download them once the show is deleted.</p>{/if}
     <p class="muted small">Their folders are deleted too, or moved to the recycle bin if Sonarr or Radarr has one set. This can't be undone here.</p>
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
-      <button class="danger">Delete {rows.length === 1 ? 'it' : `all ${rows.length}`} and {rows.length === 1 ? 'its' : 'their'} files</button>
+      <button class="danger">Delete {rows.length === 1 ? 'it' : `all ${formatCount(rows.length)}`} and {rows.length === 1 ? 'its' : 'their'} files</button>
     </div>
   </form>
 </Modal>

@@ -14,6 +14,7 @@
   import Modal from './Modal.svelte';
   import HealthBadge from './HealthBadge.svelte';
   import { onlineOf } from '../lib/health.svelte';
+  import { formatCount } from '../lib/count';
 
   let {
     app,
@@ -158,7 +159,7 @@
     resetting = false;
     run(async () => {
       const r = await post<{ deleted: number }>('/api/state/reset', { instance_id: base.id });
-      note = { ok: true, text: `Search state reset (${r.deleted} ${r.deleted === 1 ? 'item' : 'items'} forgotten).` };
+      note = { ok: true, text: `Search state reset (${formatCount(r.deleted)} ${r.deleted === 1 ? 'item' : 'items'} forgotten).` };
     });
   }
 

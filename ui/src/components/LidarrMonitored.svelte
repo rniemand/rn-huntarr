@@ -7,6 +7,7 @@
   import { albumState, date, type Album } from '../lib/library';
   import { bytes } from '../lib/sabnzbd';
   import { byTitle } from '../lib/titleSort';
+  import { formatCount } from '../lib/count';
 
   // LIB-37: the library's Monitored tab: every monitored album, to search for, open or unmonitor.
   // `refresh` goes up when the page's Reload is pressed on this tab. LIB-47: `recent` makes it the Recently added tab: every
@@ -40,7 +41,7 @@
     untrack(() => recent) ? { id: 'added', label: 'Added', text: (a) => date(a.added ?? null), by: (a) => time(a.added) }
       : { id: 'quality', label: 'Artist quality', text: (a) => profiles[a.artist_quality_profile_id ?? 0] ?? '—' },
     { id: 'released', label: 'Released', text: (a) => date(a.release_date), by: (a) => time(a.release_date) },
-    { id: 'tracks', label: 'Tracks', num: true, text: (a) => (a.statistics ? `${a.statistics.track_file_count} / ${a.statistics.track_count}` : '—'),
+    { id: 'tracks', label: 'Tracks', num: true, text: (a) => (a.statistics ? `${formatCount(a.statistics.track_file_count)} / ${formatCount(a.statistics.track_count)}` : '—'),
       by: (a) => a.statistics?.track_file_count ?? -1 },
     { id: 'size', label: 'Size', num: true, text: (a) => (a.statistics?.size_on_disk ? bytes(a.statistics.size_on_disk) : '—'), by: (a) => a.statistics?.size_on_disk ?? -1 },
     { id: 'status', label: 'Status', text: (a) => albumState(a)[0], tone: (a) => albumState(a)[1],

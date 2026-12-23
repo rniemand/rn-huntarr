@@ -4,6 +4,8 @@
   import { refreshSession } from '../lib/session.svelte';
   import { appTitles, type InstanceStatus } from '../lib/settings';
   import { copyText } from '../lib/toast.svelte';
+  import Count from '../components/Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // LOG-04: live view of GET /api/logs/stream (LOG-03). Lines are plain text, never HTML.
   const sources: [string, string][] = [
@@ -120,7 +122,7 @@
 
   // LOG-07: the lines shown, to copy or save
   const shownText = () => shown.map((l) => l.text).join('\n');
-  const copyLines = () => copyText(shownText(), `Copied ${shown.length} ${shown.length === 1 ? 'line' : 'lines'}.`);
+  const copyLines = () => copyText(shownText(), `Copied ${formatCount(shown.length)} ${shown.length === 1 ? 'line' : 'lines'}.`);
   function saveLines() {
     const url = URL.createObjectURL(new Blob([shownText() + '\n'], { type: 'text/plain' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `rn-huntarr-logs-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.txt` });
@@ -181,7 +183,7 @@
     </select>
   </label>
   <label class="grow">
-    <span class="small muted">Search {#if needle}({shown.length} matching){/if}</span>
+    <span class="small muted">Search {#if needle}(<Count n={shown.length} /> matching){/if}</span>
     <span class="search">
       <input type="search" bind:value={search} placeholder="Filter lines" />
       {#if search}<button onclick={() => (search = '')}>Clear search</button>{/if}
@@ -189,7 +191,7 @@
   </label>
   <label class="check"><input type="checkbox" bind:checked={autoScroll} /> Auto-scroll</label>
   {#if paused}
-    <button class="primary" onclick={resume}>Resume{#if heldCount} ({heldCount} new){/if}</button>
+    <button class="primary" onclick={resume}>Resume{#if heldCount} (<Count n={heldCount} /> new){/if}</button>
   {:else}
     <button onclick={() => (paused = true)}>Pause</button>
   {/if}

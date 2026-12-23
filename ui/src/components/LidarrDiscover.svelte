@@ -6,6 +6,7 @@
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
+  import { formatCount } from '../lib/count';
 
   // LDISC-01/02/03: the Discover tab of the Lidarr card: ListenBrainz's artists similar to the ones last added to Lidarr; add
   // one with the chosen quality profile, or ignore it (a Lidarr import list exclusion).
@@ -67,8 +68,8 @@
 
   let noImage = $state<Record<string, true>>({}); // LDISC-04: Lidarr knows no picture, or it didn't load
 
-  const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'artist' : 'artists'}`;
-  const because = (a: Artist) => `Similar to ${a.similar_to.slice(0, 3).join(', ')}${a.similar_to.length > 3 ? ` and ${a.similar_to.length - 3} more` : ''}`;
+  const plural = (n: number) => `${formatCount(n)} ${n === 1 ? 'artist' : 'artists'}`;
+  const because = (a: Artist) => `Similar to ${a.similar_to.slice(0, 3).join(', ')}${a.similar_to.length > 3 ? ` and ${formatCount(a.similar_to.length - 3)} more` : ''}`;
 </script>
 
 {#if error}
@@ -129,7 +130,7 @@
   {/if}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
-    <span class="muted" role="status">{search.trim() ? `${shown.length.toLocaleString()} of ${plural(artists.length)}` : plural(artists.length)}</span>
+    <span class="muted" role="status">{search.trim() ? `${formatCount(shown.length)} of ${plural(artists.length)}` : plural(artists.length)}</span>
   </Pager>
 {/if}
 

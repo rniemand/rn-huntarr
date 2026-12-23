@@ -8,6 +8,8 @@
   import { rate } from '../lib/ratings.svelte';
   import { songCount } from '../lib/playlists.svelte';
   import { toast } from '../lib/toast.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // QUEUE-09/12: the bar over a song table while songs are ticked: Play next, Add to queue, Add to playlist and Rate them
   // all, then whatever the table adds (children), and Clear selection.
@@ -26,13 +28,13 @@
     const list = items;
     const results = await Promise.allSettled(list.map((i) => rate(i, n)));
     const failed = results.filter((r) => r.status === 'rejected').length;
-    toast(failed ? `${failed} of ${songCount(list.length)} couldn't be rated.` : `Rated ${songCount(list.length)} ${n} ${n === 1 ? 'star' : 'stars'}.`, !failed);
+    toast(failed ? `${formatCount(failed)} of ${songCount(list.length)} couldn't be rated.` : `Rated ${songCount(list.length)} ${n} ${n === 1 ? 'star' : 'stars'}.`, !failed);
   }
 </script>
 
 {#if items.length}
   <div class="bulk" role="toolbar" aria-label="Selected songs">
-    <strong class="small">{items.length} selected</strong>
+    <strong class="small"><Count n={items.length} /> selected</strong>
     <IconButton plain icon={icons.playNext} text="Play next" label="Play the selected songs next" disabled={!playable.length} onclick={next} />
     <IconButton plain icon={icons.queue} text="Queue" label="Add the selected songs to the queue" disabled={!playable.length} onclick={queue} />
     <AddToPlaylist text="Add to playlist" label="Add the selected songs to a playlist" songs={() => items.map(toSaved).filter((s) => s !== null)} />

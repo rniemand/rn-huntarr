@@ -18,6 +18,8 @@
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import * as icons from '../lib/icons';
   import { sortName } from '../lib/titleSort';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // LIB-37/46/53: the table of the library pages' Monitored tabs, to filter, sort, search for, open or unmonitor. `rows` come in the
   // order that ties keep. `item` names a row and gives its address in RnHuntarr's API, which its search, releases and monitored hang off; the filter looks in its `parts`.
@@ -89,21 +91,21 @@
     } finally {
       delete working[url];
     }
-  }, (n) => `${n} ${noun}${n === 1 ? '' : 's'}`);
+  }, (n) => `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`);
 </script>
 
 <div class="section-head">
   <input type="search" class="filter" {placeholder} aria-label={`Filter ${what}${noun}s`} bind:value={filter} oninput={() => (page = 1)} />
-  <span class="muted small" role="status">{filter.trim() ? `${shown.length} of ${rows.length}` : rows.length} {what}{noun}{rows.length === 1 ? '' : 's'}</span>
+  <span class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ${formatCount(rows.length)}` : formatCount(rows.length)} {what}{noun}{rows.length === 1 ? '' : 's'}</span>
 </div>
 {#if pickedRows.length || batch.progress}
   <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
     {#if batch.progress}
       <span class="spinner" aria-hidden="true"></span>
-      <strong class="small" role="status">Searching {batch.progress.at} of {batch.progress.of}…</strong>
+      <strong class="small" role="status">Searching <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
       <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
     {:else}
-      <strong class="small">{pickedRows.length} selected</strong>
+      <strong class="small"><Count n={pickedRows.length} /> selected</strong>
       <IconButton plain icon={icons.search} text="Search" label={`Search for the selected ${noun}s, one after another`} onclick={searchPicked} />
       <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
     {/if}
@@ -155,7 +157,7 @@
   <Pager bind:page pages={pages} />
   <label class="inline small">Per page
     <select bind:value={pageSize} onchange={() => { page = 1; localStorage.setItem(sizeKey, String(pageSize)); }}>
-      {#each sizes as n (n)}<option value={n}>{n}</option>{/each}
+      {#each sizes as n (n)}<option value={n}>{formatCount(n)}</option>{/each}
     </select>
   </label>
 </div>

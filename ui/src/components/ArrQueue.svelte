@@ -10,6 +10,7 @@
   import FixImport from './FixImport.svelte';
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
+  import Count from './Count.svelte';
 
   // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every {app}_queue_refresh seconds (REFRESH-01) while shown, so an
   // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
@@ -123,7 +124,7 @@
       </tbody>
     </table>
   </div>
-  {#if queue.total > queue.items.length}<p class="muted small">Showing the first {queue.items.length} of {queue.total} items.</p>{/if}
+  {#if queue.total > queue.items.length}<p class="muted small">Showing the first <Count n={queue.items.length} /> of <Count n={queue.total} /> items.</p>{/if}
 {:else if queue}
   <p class="muted small">Nothing is downloading.</p><!-- UI-34 -->
 {/if}

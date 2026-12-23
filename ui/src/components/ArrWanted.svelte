@@ -10,6 +10,8 @@
   import * as icons from '../lib/icons';
   import { pickPage, pickRows } from '../lib/pick';
   import { BatchSearch } from '../lib/batchSearch.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
 
   // UPG-01/02 and MISS-01/02: the Upgrades and Missing tabs of a Home app card (the card's primary instance, HOME-01):
   // every item that hunt will search at some point, searched, sorted and paged here (the API returns the whole list).
@@ -84,7 +86,7 @@
     page = 1;
   }
   const ariaSort = (column: Column) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
-  const plural = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}`;
+  const plural = (n: number) => `${formatCount(n)} ${n === 1 ? 'item' : 'items'}`;
 
   // UPG-02 / MISS-02: unmonitor one item, after a confirmation modal.
   let ignoring = $state<Item[] | null>(null); // one row's, or the ticked ones (MISS-04)
@@ -190,7 +192,7 @@
     aria-label={`Search ${words.what}s`} />
   {#if failing}
     <p class="small warning">
-      {failing === 1 ? '1 item keeps' : `${failing.toLocaleString()} items keep`} failing to download, so the hunt tries {failing === 1 ? 'it' : 'them'} less often. Pick another release by hand, or ignore {failing === 1 ? 'it' : 'them'}.
+      {failing === 1 ? '1 item keeps' : `${formatCount(failing)} items keep`} failing to download, so the hunt tries {failing === 1 ? 'it' : 'them'} less often. Pick another release by hand, or ignore {failing === 1 ? 'it' : 'them'}.
       <button type="button" class="link" aria-pressed={filtering && only === 'failing'} onclick={() => { only = only === 'failing' ? null : 'failing'; page = 1; }}>{only === 'failing' ? 'Show all' : 'Show only failing'}</button>
     </p>
   {/if}
@@ -204,10 +206,10 @@
     <div class="bulk" role="toolbar" aria-label="Selected items">
       {#if batch.progress}
         <span class="spinner" aria-hidden="true"></span>
-        <strong class="small" role="status">Searching {batch.progress.at} of {batch.progress.of}…</strong>
+        <strong class="small" role="status">Searching <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
         <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
       {:else}
-        <strong class="small">{pickedItems.length} selected</strong>
+        <strong class="small"><Count n={pickedItems.length} /> selected</strong>
         <IconButton plain icon={icons.search} text="Search" label={`Search for the selected ${words.what}s, one after another`} disabled={busy} onclick={searchPicked} />
         {#if pickedItems.every((i) => i.skipped)}
           <IconButton plain icon={icons.reset} text="Unskip" label="Let the hunts search for the selected items again" disabled={busy} onclick={() => setSkipped(pickedItems, false)} />
@@ -251,12 +253,12 @@
                 {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
                 {#if item.skipped}<span class="badge muted nr" title="You asked the hunts not to search for this">Don't search</span>{/if}
                 {#if item.off_tag}<span class="badge muted nr" title={`The tag settings on the ${appTitles[app]} page leave this out of the hunts`}>Off by tag</span>{/if}
-                {#if isFailing(item)}<span class="badge warn nr" title={`The last ${item.failing} searches that found a release ended in a failed download`}>Failed {item.failing}×</span>{/if}
+                {#if isFailing(item)}<span class="badge warn nr" title={`The last ${formatCount(item.failing)} searches that found a release ended in a failed download`}>Failed {formatCount(item.failing)}×</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
               {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
               {#if showQuality}<td class="muted">{item.quality ?? '—'}</td>{/if}
-              {#if showSearches}<td class="muted num" data-label="Searches" title={`Searched ${item.searches ?? 0} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}>{item.searches ?? 0}</td>
+              {#if showSearches}<td class="muted num" data-label="Searches" title={`Searched ${formatCount(item.searches ?? 0)} ${item.searches === 1 ? 'time' : 'times'} by the hunt`}><Count n={item.searches ?? 0} /></td>
                 <td class="muted" data-label="Next" title={item.skipped ? 'You asked the hunts not to search for this' : item.off_tag ? `The tag settings on the ${appTitles[app]} page leave this out of the hunts` : item.hunt_off ? `${list === 'upgrades' ? 'Upgrades' : 'Missing'} per cycle is 0, so the hunt doesn't search these` : waits(item) ? new Date(item.next_search!).toLocaleString() : undefined}>{never(item) ? 'Never' : item.not_released ? '—' : item.hunt_off ? 'Off' : waits(item) ? day(item.next_search!) : 'Due'}</td>{/if}
               <td class="row-action">
                 {#if working[item.id] === 'Ignoring…'}<span class="spinner" role="status" aria-label={`Ignoring… ${item.name}`} title="Ignoring…"></span>{/if}
@@ -285,7 +287,7 @@
   <Pager bind:page {pages}>
     <span class="spacer"></span>
     <span class="muted" role="status">
-      {search.trim() || filtering ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} {words.pending}
+      {search.trim() || filtering ? `${formatCount(shown.length)} of ${plural(items.length)}` : plural(items.length)} {words.pending}
     </span>
   </Pager>
 {/if}
@@ -294,7 +296,7 @@
 
 <Modal bind:open={() => ignoring !== null, (v) => { if (!v) ignoring = null; }} title={words.title}>
   <form onsubmit={confirmIgnore}>
-    <p>{words.ignore} <strong class="item-name">{ignoring?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{#if ignoring && ignoring.length > 5} and {ignoring.length - 5} more{/if}?</p>
+    <p>{words.ignore} <strong class="item-name">{ignoring?.slice(0, 5).map((i) => i.name).join(', ')}</strong>{#if ignoring && ignoring.length > 5} and <Count n={ignoring.length - 5} /> more{/if}?</p>
     <p class="muted small">This unmonitors {ignoring?.length === 1 ? 'it' : 'them'} in {instance.name}, so neither RnHuntarr nor {appTitles[app]} will search for {ignoring?.length === 1 ? 'it' : 'them'} again.
       Monitor {ignoring?.length === 1 ? 'it' : 'them'} in {appTitles[app]} to undo.</p>
     {#if ignoreError}<p class="error small" role="alert">{ignoreError}</p>{/if}

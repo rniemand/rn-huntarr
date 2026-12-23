@@ -4,6 +4,7 @@
   import Modal from './Modal.svelte';
   import IconButton from './IconButton.svelte';
   import * as icons from '../lib/icons';
+  import Count from './Count.svelte';
 
   // HEALTH-04: one instance's issues, worst first, each with the app's own help page. One dialog for the whole app,
   // opened by any HealthBadge.
@@ -48,7 +49,7 @@
       {#if h.issues.length === 0}<p class="muted">No issues.</p>{:else}{@render list(h.issues, false)}{/if}
       {#if h.hidden > 0}
         <button type="button" class="link small" aria-expanded={showHidden} onclick={() => (showHidden = !showHidden)}>
-          {showHidden ? 'Hide' : 'Show'} {h.hidden} hidden {h.hidden === 1 ? 'issue' : 'issues'}</button>
+          {showHidden ? 'Hide' : 'Show'} <Count n={h.hidden} /> hidden {h.hidden === 1 ? 'issue' : 'issues'}</button>
         {#if showHidden}<div class="hidden-list">{@render list(h.hidden_issues, true)}</div>{/if}
       {/if}
     {/if}
