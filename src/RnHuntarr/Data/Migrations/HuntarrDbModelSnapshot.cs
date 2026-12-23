@@ -104,6 +104,33 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("arr_cache", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.CleanupKeep", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("cleanup_keeps", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.DislikedTrack", b =>
                 {
                     b.Property<long>("Id")

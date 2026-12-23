@@ -1134,3 +1134,17 @@ Admin and user roles, so others can play your media with an account of their own
 - **USERS-29** A movie's page and each episode have **Download**, for the original file. "In Radarr", "In Sonarr" and the link to the missing
   episodes are for admins only.
 - **USERS-30** The new pages work from 360 px wide, by touch and by keyboard (MEDIA-16), and Music opens from the cache (CACHE-02).
+
+## 32. Clean up — `CLEAN` (at the user's request)
+
+Suggests movies and shows to delete when space is short. It never deletes by itself. For admins only (USERS-07).
+
+- **CLEAN-01** **Clean up** (`/cleanup`, in the side panel once a Sonarr or Radarr is enabled, and in Search) lists the movies and shows with files from every enabled Sonarr and Radarr, from `GET /api/cleanup`, each under one tab:
+  - **Watched**: everyone who played it finished it; for a show, every episode that has a file.
+  - **Stopped partway**: someone began it and hasn't finished it.
+  - **Never played**: nobody played it. The page says that only RnHuntarr's own player and watched marks (WATCH-06, MEDIA-13) count, not Plex or another player.
+- **CLEAN-02** A title that is on anyone's My List (MEDIA-14) or is a favourite movie (LIB-34) is not suggested. Neither is a show whose episodes can't be read, as nobody can tell whether it was finished; the page says how many of those there are. It isn't said who watched what.
+- **CLEAN-03** Each row has the title, its files, its size and a date: when it was last played by anyone, or for what was never played, when its file was added (a show: when it was added or an episode last aired, whichever is later). **Older than** keeps those before 1, 3 or 6 months or a year ago (default 1 month), or shows any age; a title without a date shows only under any age. Largest first, or by any column.
+- **CLEAN-04** Ticked titles, or one from its row, are deleted after a confirmation that names them, their size, and the shows that still get new episodes. They go one after another through LIB-27 and LIB-28, so a title leaves Sonarr or Radarr with its files. One that fails stays in the list and is counted in the closing message. Rows that a filter or tab hides are never part of it.
+- **CLEAN-05** **Keep** takes a title off the list for good, for every admin (`cleanup_keeps`; `PUT`/`DELETE /api/cleanup/{instance_id}/{item_id}/keep`, both idempotent). The **Kept** tab lists them, to suggest again.
+- **CLEAN-06** An instance that doesn't answer is named, as MEDIA-04, and the others are still listed. A low disk (DISK-02) on a Sonarr or Radarr card on Home links here.

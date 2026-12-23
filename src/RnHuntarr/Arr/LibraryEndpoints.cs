@@ -23,7 +23,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
     string? Link = null, string? Path = null, int QualityProfileId = 0, // LIB-61
     List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null, // MEDIA-09
-    string? Certification = null, int Runtime = 0); // MEDIA-12
+    string? Certification = null, int Runtime = 0, // MEDIA-12
+    DateTimeOffset? PreviousAiring = null); // CLEAN-03
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
@@ -691,6 +692,7 @@ public static partial class LibraryEndpoints
             {
                 try { await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct); }
                 finally { await SeriesChanged(cache, id, seriesId, gone: true); }
+                await db.CleanupKeeps.Where(k => k.InstanceId == id && k.ItemId == seriesId).ExecuteDeleteAsync(ct); // CLEAN-05
                 return Results.NoContent();
             }));
 
@@ -780,6 +782,7 @@ public static partial class LibraryEndpoints
                 try { await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct); }
                 finally { await MovieChanged(cache, id, movieId, gone: true); }
                 await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDeleteAsync(ct); // LIB-34
+                await db.CleanupKeeps.Where(k => k.InstanceId == id && k.ItemId == movieId).ExecuteDeleteAsync(ct); // CLEAN-05
                 return Results.NoContent();
             }));
 

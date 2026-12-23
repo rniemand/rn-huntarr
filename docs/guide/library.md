@@ -41,6 +41,23 @@ From a show, season, episode, movie, artist or album you can:
 
 On a show's page, click its name at the top to jump to another show: type part of the name and press Enter.
 
+## Clean up
+
+**Clean up** in the side panel helps when a disk fills up. It lists movies and shows you may not need any more, largest first:
+
+| Tab | Shows |
+|---|---|
+| Watched | Everyone who started it finished it. |
+| Stopped partway | Someone began it and never finished. |
+| Never played | Nobody has played it in RnHuntarr. |
+| Kept | What you chose to keep. |
+
+It only knows what's played or marked as watched in RnHuntarr, not in Plex or another player.
+
+**Older than** hides what was played or added recently. Tick what can go and press **Delete**: after you confirm, it's removed from
+Sonarr or Radarr with its files. **Keep** stops a title from being suggested. Favourite movies, and anything on someone's My List,
+aren't suggested at all.
+
 ## Release calendars
 
 Each library has a month calendar of what's coming out, and what you already have.

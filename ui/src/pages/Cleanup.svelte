@@ -1,0 +1,224 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { api, put, message } from '../lib/api';
+  import { BatchSearch } from '../lib/batchSearch.svelte';
+  import { Cached } from '../lib/cache.svelte';
+  import { keyOf, oldEnough, tabOf, type CleanupTab, type CleanupTitle, type CleanupTitles } from '../lib/cleanup';
+  import * as icons from '../lib/icons';
+  import { date, matches } from '../lib/library';
+  import { byTitle } from '../lib/media';
+  import { pickPage, pickRows } from '../lib/pick';
+  import { bytes } from '../lib/sabnzbd';
+  import { toast } from '../lib/toast.svelte';
+  import IconButton from '../components/IconButton.svelte';
+  import LoadError from '../components/LoadError.svelte';
+  import MediaUnreachable from '../components/media/MediaUnreachable.svelte';
+  import Modal from '../components/Modal.svelte';
+  import Pager from '../components/Pager.svelte';
+  import Tabs from '../components/Tabs.svelte';
+
+  // CLEAN-01..06: movies and shows to delete when space is short.
+  const tabs = [['watched', 'Watched'], ['started', 'Stopped partway'], ['unplayed', 'Never played'], ['kept', 'Kept']] as const;
+  const about: Record<CleanupTab, string> = {
+    watched: 'Everyone who started these finished them.',
+    started: 'Someone began these and hasn\'t finished them.',
+    unplayed: 'Nobody has played these in RnHuntarr. It can\'t see what you watch in Plex or another player.',
+    kept: 'You chose to keep these, so they aren\'t suggested.',
+  };
+  const ages = [[0, 'Any age'], [1, '1 month'], [3, '3 months'], [6, '6 months'], [12, '1 year']] as const;
+  const pageSize = 50;
+
+  let data = $state.raw<CleanupTitles | null>(null);
+  let error = $state('');
+  const read = new Cached<CleanupTitles>(() => '/api/cleanup', (d) => (data = d));
+  const failed = (e: unknown) => (data ? toast(message(e), false) : (error = message(e)));
+  function load(refresh = false) {
+    error = '';
+    return read.load(refresh).catch(failed);
+  }
+  $effect(() => { load(); });
+
+  let tab = $state<CleanupTab>('watched');
+  let kind = $state('');
+  let filter = $state('');
+  const ageKey = 'rn-huntarr.cleanup.months';
+  let months = $state(ages.find(([m]) => String(m) === localStorage.getItem(ageKey))?.[0] ?? 1);
+  let sort = $state<'title' | 'since' | 'size'>('size');
+  let desc = $state(true);
+  let page = $state(1);
+
+  const all = $derived((data?.titles ?? []).filter((t) => (!kind || t.kind === kind) && oldEnough(t.since, months) && matches(`${t.title} ${t.year}`, filter)));
+  const counts = $derived(Object.fromEntries(tabs.map(([id]) => [id, all.filter((t) => tabOf(t) === id).length])));
+  const orders = {
+    title: (a: CleanupTitle, b: CleanupTitle) => byTitle(a.title, b.title),
+    since: (a: CleanupTitle, b: CleanupTitle) => (a.since ? Date.parse(a.since) : 0) - (b.since ? Date.parse(b.since) : 0),
+    size: (a: CleanupTitle, b: CleanupTitle) => a.size - b.size,
+  };
+  const shown = $derived(all.filter((t) => tabOf(t) === tab).sort((a, b) => (desc ? -1 : 1) * orders[sort](a, b) || byTitle(a.title, b.title)));
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
+  const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
+  const sum = (list: CleanupTitle[]) => bytes(list.reduce((n, t) => n + t.size, 0));
+  const titles = (n: number) => `${n} title${n === 1 ? '' : 's'}`;
+  $effect(() => {
+    void [tab, kind, filter, months];
+    page = 1;
+  });
+
+  function sortBy(column: typeof sort) {
+    desc = sort === column ? !desc : column === 'size';
+    sort = column;
+    page = 1;
+  }
+  const ariaSort = (column: string) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
+
+  // Only what the tab and filters show counts as ticked, so nothing out of sight is deleted.
+  let picked = $state(new Set<string>());
+  let lastPick: string | null = null;
+  const pickedRows = $derived(shown.filter((t) => picked.has(keyOf(t))));
+  function pick(key: string, e: MouseEvent) {
+    [picked, lastPick] = [pickRows(picked, shown.map(keyOf), key, lastPick, e.shiftKey), key];
+  }
+
+  let keeping = $state('');
+  async function keep(t: CleanupTitle, on: boolean) {
+    keeping = keyOf(t);
+    const url = `/api/cleanup/${keyOf(t)}/keep`;
+    try {
+      await (on ? put(url) : api('DELETE', url));
+      data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === keyOf(t) ? { ...x, kept: on } : x)) };
+      toast(on ? `${t.title} won't be suggested again.` : `${t.title} can be suggested again.`, true, on ? { label: 'Undo', run: () => keep(t, false) } : undefined);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      keeping = '';
+    }
+  }
+
+  let deleting = $state.raw<CleanupTitle[] | null>(null);
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the page
+  async function confirmDelete(e: SubmitEvent) {
+    e.preventDefault();
+    const rows = deleting ?? [];
+    deleting = null;
+    await batch.run(rows, async (t) => {
+      await api('DELETE', `/api/instances/${t.instance_id}/${t.kind === 'movie' ? 'movies' : 'series'}/${t.id}`);
+      if (data) data = { ...data, titles: data.titles.filter((x) => keyOf(x) !== keyOf(t)) };
+      picked = new Set([...picked].filter((k) => k !== keyOf(t)));
+    }, titles, 'deleted');
+    await load();
+  }
+  const open = (t: CleanupTitle) => `/${t.kind === 'movie' ? 'radarr' : 'sonarr'}/${t.instance_id}/${t.id}`;
+</script>
+
+<div class="section-head">
+  <h1>Clean up</h1>
+  <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={read.reloading} onclick={() => load(true)} />
+</div>
+<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so. Favourite movies and anything on someone's My List aren't suggested.</p>
+
+{#if error}
+  <LoadError text={error} />
+{:else if !data}
+  <div class="skeleton" role="status" aria-label="Loading"></div>
+{:else}
+  <MediaUnreachable list={data.unreachable} />
+  {#if data.unchecked}
+    <p class="warning small" role="status">{data.unchecked === 1 ? "1 show isn't here, because its" : `${data.unchecked} shows aren't here, because their`} episodes couldn't be read from Sonarr. Reload to try again.</p>
+  {/if}
+  <Tabs {tabs} bind:active={tab} label="Why they are suggested" {counts} />
+  <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+    <p class="muted small">{about[tab]}</p>
+    <div class="filters">
+      <input type="search" placeholder="Filter by title…" aria-label="Filter by title" bind:value={filter} />
+      <select aria-label="Movies or shows" bind:value={kind}>
+        <option value="">Movies and shows</option>
+        <option value="movie">Movies</option>
+        <option value="show">Shows</option>
+      </select>
+      <label class="inline small">Older than
+        <select bind:value={months} onchange={() => localStorage.setItem(ageKey, String(months))}>
+          {#each ages as [m, text] (m)}<option value={m}>{text}</option>{/each}
+        </select>
+      </label>
+      <span class="muted small" role="status">{titles(shown.length)}{shown.length ? ` · ${sum(shown)}` : ''}</span>
+    </div>
+    {#if pickedRows.length || batch.progress}
+      <div class="bulk" role="toolbar" aria-label="Selected titles">
+        {#if batch.progress}
+          <span class="spinner" aria-hidden="true"></span>
+          <strong class="small" role="status">Deleting {batch.progress.at} of {batch.progress.of}…</strong>
+          <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
+        {:else}
+          <strong class="small">{pickedRows.length} selected · {sum(pickedRows)}</strong>
+          <IconButton plain icon={icons.trash} tone="danger" text="Delete" label="Delete the selected titles and their files" onclick={() => (deleting = pickedRows)} />
+          <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
+        {/if}
+      </div>
+    {/if}
+    <div class="card table-wrap">
+      <table class="small">
+        <thead>
+          <tr>
+            <th class="tick"><input type="checkbox" checked={paged.length > 0 && paged.every((t) => picked.has(keyOf(t)))} onclick={() => (picked = pickPage(picked, paged.map(keyOf)))}
+              aria-label="Select the titles on this page" /></th>
+            <th aria-sort={ariaSort('title')}><button type="button" class="link" onclick={() => sortBy('title')}>Title</button></th>
+            <th class="num" aria-sort={ariaSort('size')}><button type="button" class="link" onclick={() => sortBy('size')}>Size</button></th>
+            <th aria-sort={ariaSort('since')}><button type="button" class="link" onclick={() => sortBy('since')}>{tab === 'unplayed' ? 'Added' : tab === 'kept' ? 'Last played or added' : 'Last played'}</button></th>
+            <th aria-label="Actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each paged as t (keyOf(t))}
+            <tr>
+              <td class="tick"><input type="checkbox" checked={picked.has(keyOf(t))} onclick={(e) => pick(keyOf(t), e)} aria-label={`Select ${t.title}`} /></td>
+              <td class="title"><a href={open(t)}>{t.title}</a>{t.year ? ` (${t.year})` : ''}
+                <span class="muted">{[t.kind === 'movie' ? 'Movie' : `Show, ${t.files} episode${t.files === 1 ? '' : 's'}`, t.instance_name].filter(Boolean).join(' · ')}</span>
+                {#if t.continuing}<span class="badge warn">New episodes coming</span>{/if}</td>
+              <td class="num">{bytes(t.size)}</td>
+              <td class="muted">{date(t.since)}</td>
+              <td class="row-action">
+                <IconButton icon={t.kept ? icons.restore : icons.keep} text={t.kept ? 'Suggest again' : 'Keep'} label={t.kept ? `Suggest ${t.title} again` : `Keep ${t.title}: don't suggest it again`}
+                  busy={keeping === keyOf(t)} disabled={!!keeping || !!batch.progress} onclick={() => keep(t, !t.kept)} />
+                <IconButton icon={icons.trash} tone="danger" text="Delete" label={`Delete ${t.title} and its files`} disabled={!!batch.progress} onclick={() => (deleting = [t])} />
+              </td>
+            </tr>
+          {:else}
+            <tr><td colspan="5" class="muted">{data.titles.some((t) => tabOf(t) === tab) ? 'Nothing here matches the filters.' : 'Nothing here.'}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    {#if pages > 1}<Pager bind:page {pages} />{/if}
+  </div>
+{/if}
+
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting?.length === 1 ? 'Delete title' : `Delete ${deleting?.length ?? 0} titles`}>
+  {@const rows = deleting ?? []}
+  {@const coming = rows.filter((t) => t.continuing).length}
+  <form onsubmit={confirmDelete}>
+    <p>Delete {rows.length === 1 ? 'this' : 'these'} from Sonarr and Radarr, and {rows.length === 1 ? 'its' : 'their'} files from disk ({sum(rows)})?</p>
+    <ul class="names small">
+      {#each rows as t (keyOf(t))}<li>{t.title}{t.year ? ` (${t.year})` : ''} <span class="muted">{bytes(t.size)}</span></li>{/each}
+    </ul>
+    {#if coming}<p class="warning small">{coming === 1 ? 'One show still gets' : `${coming} shows still get`} new episodes. Sonarr won't download them once the show is deleted.</p>{/if}
+    <p class="muted small">Their folders are deleted too, or moved to the recycle bin if Sonarr or Radarr has one set. This can't be undone here.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (deleting = null)}>Cancel</button>
+      <button class="danger">Delete {rows.length === 1 ? 'it' : `all ${rows.length}`} and {rows.length === 1 ? 'its' : 'their'} files</button>
+    </div>
+  </form>
+</Modal>
+
+<style>
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
+  .filters input { flex: 1 1 14rem; min-width: 0; max-width: 24rem; }
+  .filters select { width: auto; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .tick { width: 1%; }
+  .title { min-width: 11rem; overflow-wrap: anywhere; }
+  .title .muted { display: block; }
+  .names { margin: 0; padding-left: 1.2rem; max-height: 14rem; overflow-y: auto; overflow-wrap: anywhere; }
+</style>

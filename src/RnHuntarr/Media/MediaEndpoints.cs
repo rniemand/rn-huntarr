@@ -276,10 +276,10 @@ public static class MediaEndpoints
             }));
     }
 
-    private sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
+    internal sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
 
     /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr, or for music Lidarr, at once. The name is null when it's the app's only one.</summary>
-    private static async Task<Read<T>[]> Every<T>(HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
+    internal static async Task<Read<T>[]> Every<T>(HuntarrDb db, ArrClientFactory arr, CancellationToken ct,
         Func<Instance, string?, ArrClient, Task<(IReadOnlyList<ICacheResult> Parts, T Value)>> read, bool music = false)
     {
         var instances = (await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && (music ? i.App == ArrApp.Lidarr : i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).ToListAsync(ct))
@@ -300,7 +300,7 @@ public static class MediaEndpoints
     }
 
     /// <summary>Those that don't answer; the others still say in the headers whether to ask again (CACHE-02).</summary>
-    private static List<MediaUnreachable> Unreachable<T>(HttpResponse response, Read<T>[] read)
+    internal static List<MediaUnreachable> Unreachable<T>(HttpResponse response, Read<T>[] read)
     {
         ArrCache.Describe(response, [.. read.Where(r => r.Error is null).SelectMany(r => r.Parts)]);
         return [.. read.Where(r => r.Error is not null).Select(r => new MediaUnreachable(r.Instance.Name, r.Error!, r.Parts.Count == 0 ? null : (long)r.Parts.Max(p => p.Age.TotalSeconds)))];
@@ -319,12 +319,12 @@ public static class MediaEndpoints
     }
 
     /// <summary>Radarr or Sonarr; null when it's neither, or gone.</summary>
-    private static Task<ArrApp?> App(HuntarrDb db, Guid id, CancellationToken ct) => db.Instances
+    internal static Task<ArrApp?> App(HuntarrDb db, Guid id, CancellationToken ct) => db.Instances
         .Where(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).Select(i => (ArrApp?)i.App).SingleOrDefaultAsync(ct);
 
-    private static Task<CacheResult<List<SonarrSeries>>> Series(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+    internal static Task<CacheResult<List<SonarrSeries>>> Series(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
         cache.Get(i, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
-    private static Task<CacheResult<List<RadarrMovieIn>>> Films(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+    internal static Task<CacheResult<List<RadarrMovieIn>>> Films(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
         cache.Get(i, "movies", refresh == true, t => client.Get<List<RadarrMovieIn>>("movie", t), ct);
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)

@@ -148,6 +148,7 @@ app.MapVideoEndpoints();
 RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
 RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);
 RnHuntarr.Media.MediaEndpoints.MapMediaEndpoints(app);
+RnHuntarr.Media.CleanupEndpoints.MapCleanupEndpoints(app);
 app.MapPages();
 
 app.Run();

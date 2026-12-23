@@ -38,6 +38,7 @@
     MediaMusic: () => import('./pages/media/MediaMusic.svelte'),
     MediaArtist: () => import('./pages/media/MediaArtist.svelte'),
     MediaAlbum: () => import('./pages/media/MediaAlbum.svelte'),
+    Cleanup: () => import('./pages/Cleanup.svelte'),
     Encoder: () => import('./pages/Encoder.svelte'),
     Performance: () => import('./pages/Performance.svelte'),
     SonarrShows: () => import('./pages/library/SonarrShows.svelte'),
@@ -217,6 +218,8 @@
       {#key route.path}{@render page(lazy.MediaMovie, { id: mediaMatch[1], movieId: mediaMatch[2] })}{/key}
     {:else if route.path === '/encoder'}
       {@render page(lazy.Encoder)}
+    {:else if route.path === '/cleanup'}
+      {@render page(lazy.Cleanup)}
     {:else if route.path === '/performance'}
       {@render page(lazy.Performance)}
     {:else if route.path === '/scheduling'}

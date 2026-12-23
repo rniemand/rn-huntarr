@@ -58,6 +58,8 @@ export { default as releases } from 'bootstrap-icons/icons/card-list.svg?url';
 export { default as trash } from 'bootstrap-icons/icons/trash3.svg?url';
 export { default as skipArtist } from 'bootstrap-icons/icons/person-slash.svg?url'; // SKIP-01
 export { default as skipAlbum } from 'bootstrap-icons/icons/vinyl.svg?url'; // SKIP-02
+export { default as keep } from 'bootstrap-icons/icons/shield-check.svg?url'; // CLEAN-05
+export { default as cleanup } from 'bootstrap-icons/icons/recycle.svg?url'; // CLEAN-01
 export { default as ignore } from 'bootstrap-icons/icons/eye-slash.svg?url';
 export { default as first } from 'bootstrap-icons/icons/chevron-double-left.svg?url';
 export { default as previous } from 'bootstrap-icons/icons/chevron-left.svg?url';

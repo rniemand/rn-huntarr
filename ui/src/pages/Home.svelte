@@ -561,6 +561,7 @@
             {#each disks as d (d.path)}
               <li class:low={d.low}><span class="muted">{d.path}</span> {bytes(d.free)} free{d.low ? ' (low)' : ''}{#if d.total}<span class="muted">{` of ${bytes(d.total)}`}</span>{/if}</li>
             {/each}
+            {#if app !== 'lidarr' && disks.some((d) => d.low)}<li><a href="/cleanup">Clean up</a></li>{/if}<!-- CLEAN-06 -->
           </ul>
         {/if}
         {#if cardTab[app] === 'overview'}
