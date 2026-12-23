@@ -239,8 +239,8 @@
   .global-search::backdrop { background: rgb(0 0 0 / 0.45); backdrop-filter: blur(6px); }
   .box { display: flex; flex-direction: column; }
   .field { display: flex; align-items: center; gap: 0.5rem; padding-right: 1rem; border-bottom: 1px solid var(--border); }
-  input { flex: 1; min-width: 0; border: none; border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
-  input:focus { outline: none; box-shadow: none; }
+  .field input { flex: 1; min-width: 0; border: none; border-radius: 0; font-size: 1.1rem; padding: 0.9rem 1rem; background: transparent; width: 100%; }
+  .field input:focus { outline: none; box-shadow: none; }
   .options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.5rem 1rem; border-bottom: 1px solid var(--border); }
   .scopes { display: flex; gap: 0.25rem; }
   .scopes label { display: inline-flex; flex-direction: row; align-items: center; color: var(--text); gap: 0.35rem; padding: 0.25rem 0.7rem; border: 1px solid var(--border);
