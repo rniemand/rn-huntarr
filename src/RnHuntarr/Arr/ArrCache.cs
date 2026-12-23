@@ -86,32 +86,45 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         }
     }
 
-    /// <summary>CACHE-12: the whole-library lists; when one goes, global search's snapshot of that instance goes too.</summary>
+    /// <summary>CACHE-12: the whole-library lists; when one goes, global search rebuilds its snapshot of that instance.</summary>
     private static readonly string[] ListKeys = ["movies", "series", "artists"];
+    private static readonly string[] ItemPrefixes = ["movie/", "series/", "artist/"];
+
+    /// <summary>LIB-70: the shows, movies or artists <paramref name="keys"/> name ("movie/42").</summary>
+    private static List<int> Items(string[] keys) =>
+        [.. keys.Where(k => ItemPrefixes.Any(p => k.StartsWith(p, StringComparison.Ordinal)))
+            .Select(k => int.TryParse(k.AsSpan(k.IndexOf('/') + 1), out var id) ? id : 0).Where(id => id > 0)];
 
     /// <summary>CACHE-04: the next read of these keys goes to the *arr.</summary>
-    public Task Invalidate(Guid instanceId, params string[] keys)
+    public async Task Invalidate(Guid instanceId, params string[] keys)
     {
         var seq = Interlocked.Increment(ref _seq);
-        if (keys.Any(ListKeys.Contains)) search?.Drop(instanceId); // CACHE-12
         foreach (var key in keys)
         {
             _invalidated[(instanceId, key)] = seq;
             _flights.TryRemove((instanceId, key), out _);
         }
-        return Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && keys.Contains(e.Key))
-            .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
+        // CACHE-12: after the write, or a search in between would rebuild from the old rows and keep that.
+        try
+        {
+            await Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && keys.Contains(e.Key))
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
+        }
+        finally { if (keys.Any(ListKeys.Contains)) search?.Refresh(instanceId, Items(keys)); }
     }
 
     /// <summary>CACHE-04: every key starting with <paramref name="prefix"/> ("calendar/").</summary>
-    public Task InvalidatePrefix(Guid instanceId, string prefix)
+    public async Task InvalidatePrefix(Guid instanceId, string prefix)
     {
         _prefixes[(instanceId, prefix)] = Interlocked.Increment(ref _seq);
-        if (ListKeys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal))) search?.Drop(instanceId); // CACHE-12
         foreach (var flight in _flights.Keys.Where(k => k.Item1 == instanceId && k.Item2.StartsWith(prefix, StringComparison.Ordinal)))
             _flights.TryRemove(flight, out _);
-        return Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix))
-            .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
+        try
+        {
+            await Write(db => db.ArrCache.Where(e => e.InstanceId == instanceId && e.Key.StartsWith(prefix))
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.Invalid, true)));
+        }
+        finally { if (ListKeys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal))) search?.Drop(instanceId); } // CACHE-12
     }
 
     /// <summary>CACHE-10: how long an entry may go unread before the daily prune deletes it.</summary>
@@ -129,15 +142,15 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
     }
 
     /// <summary>CACHE-08/09: deletes an instance's entries, or every entry when <paramref name="instanceId"/> is null.</summary>
-    public Task Drop(Guid? instanceId)
+    public async Task Drop(Guid? instanceId)
     {
         var seq = Interlocked.Increment(ref _seq);
         if (instanceId is { } id) _dropped[id] = seq; else Interlocked.Exchange(ref _droppedAll, seq);
-        search?.Drop(instanceId); // CACHE-12
         covers?.Drop(instanceId); // LIB-45
         foreach (var flight in _flights.Keys.Where(k => instanceId is null || k.Item1 == instanceId))
             _flights.TryRemove(flight, out _);
-        return Write(db => db.ArrCache.Where(e => instanceId == null || e.InstanceId == instanceId).ExecuteDeleteAsync());
+        try { await Write(db => db.ArrCache.Where(e => instanceId == null || e.InstanceId == instanceId).ExecuteDeleteAsync()); }
+        finally { search?.Drop(instanceId); } // CACHE-12
     }
 
     private async Task<Fetched> Flight(Guid instanceId, string key, Func<Task<string>> fetch)

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using RnHuntarr.Arr;
 using static RnHuntarr.Tests.FakeArr;
 
@@ -146,6 +147,73 @@ public sealed class SearchTests : IAsyncLifetime
 
         Assert.Equal("Serenity", (await Search("serenity"))[0]!["title"]!.GetValue<string>());
         Assert.Equal(1, _app.Arr.Requests.Count(r => r.Url.EndsWith("/movie"))); // LIB-44: the library page's entry, not a second read
+    }
+
+    private async Task<(string[] Titles, bool Partial)> Quick(string q)
+    {
+        using var res = await _http.GetAsync($"/api/search?q={Uri.EscapeDataString(q)}&quick=true");
+        return ([.. JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray().Select(h => h!["title"]!.GetValue<string>())], res.Headers.Contains("X-Search-Partial"));
+    }
+
+    [Fact] // LIB-70
+    public async Task A_quick_search_answers_without_the_library_still_being_read()
+    {
+        await Create("sonarr");
+        await Create("radarr");
+        var (respond, radarr) = (_app.Arr.Respond, new TaskCompletionSource());
+        _app.Arr.Respond = async (path, body) =>
+        {
+            if (path == "movie") await radarr.Task;
+            return await respond(path, body);
+        };
+
+        await Search("dark", "&library=sonarr"); // Sonarr is in
+        var first = await Quick("dark");
+        Assert.True(first.Partial);
+        Assert.Contains("Dark", first.Titles);
+        Assert.DoesNotContain("Dark City", first.Titles);
+
+        radarr.SetResult();
+        Assert.Contains("Dark City", (await Search("dark")).Select(h => h!["title"]!.GetValue<string>()));
+        Assert.False((await Quick("dark")).Partial);
+    }
+
+    [Fact] // LIB-70
+    public async Task While_a_changed_list_is_read_again_the_last_snapshot_answers_without_what_changed()
+    {
+        var radarr = Guid.Parse(await Create("radarr"));
+        Assert.Equal(2, (await Search("i")).Count);
+        var (respond, slow) = (_app.Arr.Respond, new TaskCompletionSource());
+        _app.Arr.Respond = async (path, body) =>
+        {
+            if (path != "movie") return await respond(path, body);
+            await slow.Task;
+            return Json("""[{"id": 4, "title": "Dark City", "year": 1998}, {"id": 5, "title": "Alien", "year": 1979}]""");
+        };
+        var cache = _app.Services.GetRequiredService<ArrCache>();
+
+        await cache.Invalidate(radarr, "movies", "movie/3"); // deleted: gone at once, the rest still found
+        var during = await Quick("i");
+        Assert.True(during.Partial);
+        Assert.Equal(["Dark City"], during.Titles);
+
+        slow.SetResult();
+        Assert.Equal(["Alien", "Dark City"], (await Search("i")).Select(h => h!["title"]!.GetValue<string>()));
+    }
+
+    [Fact] // LIB-70, CACHE-08/09
+    public async Task A_dropped_library_leaves_nothing_to_find_until_it_is_read_again()
+    {
+        var radarr = Guid.Parse(await Create("radarr"));
+        Assert.Single(await Search("serenity"));
+        var never = new TaskCompletionSource<HttpResponseMessage>();
+        _app.Arr.Respond = (_, _) => never.Task;
+
+        await _app.Services.GetRequiredService<ArrCache>().Drop(radarr);
+        var after = await Quick("serenity");
+        Assert.Empty(after.Titles);
+        Assert.True(after.Partial);
+        never.SetResult(Status(HttpStatusCode.NotFound));
     }
 
     [Theory]

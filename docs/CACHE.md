@@ -43,7 +43,7 @@ Two rules decide every design choice below:
 | CACHE-09 | Settings → General has **Clear library cache**, and each library page has a refresh button that reloads with `?refresh=true`. |
 | CACHE-10 | Entries not read for 30 days are deleted by the daily pruner. |
 | CACHE-11 | The cache never holds API keys or other secrets; only the trimmed records RnHuntarr already deserialises (§4). |
-| CACHE-12 | Global search (LIB-26) drops an instance's index on any invalidation of that instance's lists, so new or deleted items show up at once instead of after 10 minutes. |
+| CACHE-12 | Global search (LIB-26) rebuilds an instance's index after any invalidation of that instance's lists, so new or deleted items show up at the next search instead of after 10 minutes. Until it is rebuilt the last index answers, without the items the invalidation names (`movie/42`), which keeps rule 1 (LIB-70). |
 
 ## 4. Design
 
@@ -132,7 +132,7 @@ together.
 
 ## 6. Invalidation matrix (audit of every write)
 
-`I` = invalidate exact key; `P` = invalidate prefix; `S` = drop search index (CACHE-12). Where the endpoint lacks an id it
+`I` = invalidate exact key; `P` = invalidate prefix; `S` = rebuild search index (CACHE-12). Where the endpoint lacks an id it
 needs (e.g. episode → series), it reads it from the *arr response it already fetches or from the cached `episodes/*`
 rows; never guess.
 
@@ -275,6 +275,10 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
   ranges 2 days (not 1, since `ReadAt` is written at most daily), and every entry of another shape. ffprobe for the
   encoded copy is memoised in `Ffmpeg` by path, size and modified time (failures aren't). `Shape` = 4. **Not done:** the
   manual end-to-end check against real Sonarr/Radarr/Lidarr; only fakes were used (browser checks in C2–C4, C6).
+- **LIB-70 decisions.** `Invalidate` tells `SearchIndex` after its database write, not before: a search in between would
+  have rebuilt from the old rows and kept them for 10 minutes. `Invalidate` hands over the item ids in its keys
+  (`SearchIndex.Refresh`); a prefix covering a list names none, so it drops the snapshot (`SearchIndex.Drop`). Index
+  builds run on their own thread, since SQLite's async reads block the caller.
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 

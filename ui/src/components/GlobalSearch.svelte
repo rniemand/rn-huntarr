@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { get, message } from '../lib/api';
+  import { get, getSearch, message } from '../lib/api';
   import { navigate, openView } from '../lib/router.svelte';
   import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, encoder, cleanup, calendar, search as searchIcon } from '../lib/icons';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -133,16 +133,21 @@
     loading = true;
     timer = setTimeout(async () => {
       try {
-        const found = await get<Hit[]>(`/api/search?q=${encodeURIComponent(q)}${params}`);
-        if (mine !== seq) return; // a newer query is on its way
-        [hits, searched] = [found, q];
-        error = '';
+        // LIB-70: what is there at once, then again (the server waits up to 5 s) until every library is in.
+        for (let quick = '&quick=true', partial = true; partial; quick = '') {
+          const found = await getSearch<Hit>(`/api/search?q=${encodeURIComponent(q)}${params}${quick}`);
+          if (mine !== seq || !dialog.open) return; // a newer query is on its way, or nobody is looking
+          const chosen = selected ? rows[selected] : undefined; // stays chosen when later hits move it
+          [hits, searched, partial] = [found.hits, q, found.partial];
+          if (chosen) selected = Math.max(0, rows.findIndex((r) => r.path === chosen.path && r.title === chosen.title && r.about === chosen.about));
+          error = '';
+        }
       } catch (e) {
         if (mine === seq) error = message(e);
       } finally {
         if (mine === seq) loading = false;
       }
-    }, 200);
+    }, 100);
   }
 
   function go(row: Row | undefined) {

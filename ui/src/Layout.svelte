@@ -85,7 +85,6 @@
   const links = $derived(!admin ? [...myMedia, songs, ['/user', 'Account', user]] : [
     songs,
     ...myMedia,
-    ...(mediaPath ? [['/calendar', 'Calendar', calendar]] : []), // LIB-67
     ...(mediaPath === '/media' ? [['/cleanup', 'Clean up', cleanup]] : []), // CLEAN-01
     ...(encoding.enabled || encoding.sonarr || encoding.radarr ? [['/encoder', 'Encoder', encoder]] : []),
   ]);
@@ -184,13 +183,18 @@
         </div>
       {/if}
     {/each}
-    <!-- UI-19: with the apps folded away, their media browsers stay one click away -->
+    <!-- LIB-67: every app's releases, so it sits with the apps -->
+    {#if mediaPath && (narrow.current || !collapsed.apps)}
+      <a class="sub" href="/calendar" class:active={route.path === '/calendar'}><span class="icon" aria-hidden="true" style:mask-image={`url("${calendar}")`}></span>Calendar</a>
+    {/if}
+    <!-- UI-19: with the apps folded away, their media browsers and the calendar stay one click away -->
     {#if !narrow.current && collapsed.apps && Object.keys(libraries).length}
       <div class="lib-row">
         {#each [['Lidarr', music], ['Radarr', film], ['Sonarr', tv]] as [label, icon] (label)}
           {@const lib = libraries[`/apps/${label.toLowerCase()}`]}
           {#if lib}<IconButton plain {icon} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
         {/each}
+        {#if mediaPath}<span class="calendar" class:active={route.path === '/calendar'}><IconButton plain icon={calendar} label="Calendar" href="/calendar" sameTab /></span>{/if}
       </div>
     {/if}
     {@render heading('config', 'Configuration')}
