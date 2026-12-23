@@ -1,0 +1,107 @@
+using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+
+namespace RnHuntarr.Engine;
+
+/// <summary>STAT-07: how many searches of the last 30 days have a known result, and how many of those ended in an import.</summary>
+public sealed record SearchResultsDto(int Missing, int MissingImported, int Upgrades, int UpgradesImported);
+
+/// <summary>
+/// HIST-10: what came of each search, from the *arr's own history: a release grabbed soon after it, then that item's import.
+/// </summary>
+public static class SearchResults
+{
+    /// <summary>A grab this soon after a search counts as its result; a search with none by then found nothing.</summary>
+    public static readonly TimeSpan GrabWindow = TimeSpan.FromHours(1);
+    /// <summary>The *arr's clock may run behind RnHuntarr's.</summary>
+    private static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan RatePeriod = TimeSpan.FromDays(30);
+    private const int KeyBatch = 500;
+
+    private static readonly HashSet<string> Imports = ["downloadFolderImported", "trackFileImported", "downloadImported"];
+
+    /// <summary>imported, grabbed, none, waiting (searched less than an hour ago), or null for a row from before results were kept.</summary>
+    public static string? Of(HistoryEntry h, DateTime now) =>
+        !h.ResultTracked ? null
+        : h.ImportedAt is not null ? "imported"
+        : h.GrabbedAt is not null ? "grabbed"
+        : now - h.Timestamp < GrabWindow ? "waiting" : "none";
+
+    /// <summary>The rows <see cref="Of"/> gives this result.</summary>
+    public static IQueryable<HistoryEntry> Where(IQueryable<HistoryEntry> rows, string result, DateTime now)
+    {
+        var settled = now - GrabWindow;
+        return result switch
+        {
+            "imported" => rows.Where(h => h.ImportedAt != null),
+            "grabbed" => rows.Where(h => h.GrabbedAt != null && h.ImportedAt == null),
+            "waiting" => rows.Where(h => h.ResultTracked && h.GrabbedAt == null && h.Timestamp > settled),
+            "none" => rows.Where(h => h.ResultTracked && h.GrabbedAt == null && h.Timestamp <= settled),
+            _ => rows.Where(h => false),
+        };
+    }
+
+    /// <summary>STAT-07, per instance. A search under an hour old is left out even once imported: counting only the quick finds would flatter the rate. Those with no settled search have no entry.</summary>
+    public static Dictionary<Guid, SearchResultsDto> Rates(HuntarrDb db, DateTime now)
+    {
+        var (from, settled) = (now - RatePeriod, now - GrabWindow);
+        return db.History.AsNoTracking().Where(h => h.ResultTracked && h.Timestamp >= from && h.Timestamp <= settled)
+            .GroupBy(h => h.InstanceId)
+            .Select(g => new
+            {
+                g.Key,
+                Missing = g.Count(h => h.Operation == "missing"),
+                MissingImported = g.Count(h => h.Operation == "missing" && h.ImportedAt != null),
+                Upgrades = g.Count(h => h.Operation == "upgrade"),
+                UpgradesImported = g.Count(h => h.Operation == "upgrade" && h.ImportedAt != null),
+            })
+            .ToDictionary(g => g.Key, g => new SearchResultsDto(g.Missing, g.MissingImported, g.Upgrades, g.UpgradesImported));
+    }
+
+    /// <summary>Whether any search of this instance could still get a result.</summary>
+    public static Task<bool> AnyOpen(HuntarrDb db, Guid instanceId, CancellationToken ct) =>
+        db.History.AnyAsync(h => h.InstanceId == instanceId && h.ResultTracked && h.ImportedAt == null, ct);
+
+    /// <summary>Notes the grabs and imports among <paramref name="events"/> on the searches they belong to. Safe to repeat.</summary>
+    public static async Task Record(HuntarrDb db, Instance instance, IEnumerable<HistoryEvent> events, CancellationToken ct)
+    {
+        var relevant = events.Where(e => e.EventType is { } t && (t == "grabbed" || Imports.Contains(t)))
+            .Select(e => (Event: e, Keys: Keys(instance.App, e))).OrderBy(e => e.Event.Date).ToList();
+        var searches = new List<HistoryEntry>();
+        foreach (var keys in relevant.SelectMany(e => e.Keys).Distinct().Chunk(KeyBatch))
+            searches.AddRange(await db.History.AsNoTracking()
+                .Where(h => h.InstanceId == instance.Id && h.ResultTracked && keys.Contains(h.EntityKey)).ToListAsync(ct));
+        var byKey = searches.OrderByDescending(h => h.Timestamp).ThenByDescending(h => h.Id).ToLookup(h => h.EntityKey);
+
+        foreach (var (e, keys) in relevant)
+        {
+            var at = e.Date.UtcDateTime;
+            foreach (var key in keys)
+            {
+                // The newest that fits: an earlier search of the same item had its own chance.
+                if (e.EventType == "grabbed")
+                {
+                    if (byKey[key].FirstOrDefault(h => at - h.Timestamp >= -ClockSkew) is not { GrabbedAt: null } search
+                        || at - search.Timestamp > GrabWindow) continue;
+                    search.GrabbedAt = at;
+                    await db.History.Where(h => h.Id == search.Id).ExecuteUpdateAsync(s => s.SetProperty(h => h.GrabbedAt, at), ct);
+                }
+                else if (byKey[key].FirstOrDefault(h => h.GrabbedAt <= at) is { ImportedAt: null } search)
+                {
+                    search.ImportedAt = at;
+                    await db.History.Where(h => h.Id == search.Id).ExecuteUpdateAsync(s => s.SetProperty(h => h.ImportedAt, at), ct);
+                }
+            }
+        }
+    }
+
+    /// <summary>The history keys a search for this item may have been written under: its own, or its season's, show's or artist's.</summary>
+    private static string[] Keys(ArrApp app, HistoryEvent e) => app switch
+    {
+        ArrApp.Sonarr => [$"episode:{e.EpisodeId}", $"series:{e.SeriesId}", .. e.Episode is { } ep ? new[] { $"season:{e.SeriesId}_{ep.SeasonNumber}" } : []],
+        ArrApp.Radarr => [$"movie:{e.MovieId}"],
+        ArrApp.Lidarr => [$"album:{e.AlbumId}", $"artist:{e.ArtistId}"],
+        _ => [],
+    };
+}

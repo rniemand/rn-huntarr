@@ -127,6 +127,115 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
         Assert.Equal(urls[0], urls[1]);
     }
 
+    // ---- HIST-10: what came of a search
+
+    /// <summary>A search this many minutes from the clock's start.</summary>
+    private void Searched(Guid id, string app, string key, int minute, string operation = "missing", bool tracked = true)
+    {
+        var db = Db();
+        db.History.Add(new HistoryEntry
+        {
+            InstanceId = id, App = app, EntityKey = key, DisplayName = $"{key} at {minute}", Operation = operation, ItemsInCommand = 1,
+            Timestamp = new DateTime(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc).AddMinutes(minute), ResultTracked = tracked,
+        });
+        db.SaveChanges();
+    }
+
+    private static string Event(string type, int minute, string ids) =>
+        $$"""{"eventType": "{{type}}", "date": "{{new DateTime(2026, 12, 16, 10, 0, 0).AddMinutes(minute):s}}Z", {{ids}}}""";
+
+    private async Task Look(int minutes, params string[] events)
+    {
+        _history = $"[{string.Join(",", events)}]";
+        _clock.Advance(TimeSpan.FromMinutes(minutes));
+        await Watcher.Check(CancellationToken.None);
+    }
+
+    private async Task<Dictionary<string, string?>> Results(string query = "")
+    {
+        var page = JsonNode.Parse(await _http.GetStringAsync("/api/history" + query))!;
+        return page["entries"]!.AsArray().ToDictionary(e => e!["display_name"]!.GetValue<string>(), e => e!["result"]?.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("sonarr", "episode:10", "downloadFolderImported", "\"seriesId\": 1, \"episodeId\": 10, \"episode\": {\"seasonNumber\": 2}")]
+    [InlineData("sonarr", "season:1_2", "downloadFolderImported", "\"seriesId\": 1, \"episodeId\": 10, \"episode\": {\"seasonNumber\": 2}")]
+    [InlineData("sonarr", "series:1", "downloadFolderImported", "\"seriesId\": 1, \"episodeId\": 10, \"episode\": {\"seasonNumber\": 2}")]
+    [InlineData("radarr", "movie:5", "downloadFolderImported", "\"movieId\": 5")]
+    [InlineData("lidarr", "album:20", "trackFileImported", "\"artistId\": 2, \"albumId\": 20")]
+    [InlineData("lidarr", "artist:2", "trackFileImported", "\"artistId\": 2, \"albumId\": 20")]
+    public async Task A_search_goes_from_waiting_to_grabbed_to_imported(string app, string key, string imported, string ids)
+    {
+        var id = await Create(app);
+        await Look(0);
+        Searched(id, app, key, 0);
+        Assert.Equal("waiting", (await Results()).Values.Single());
+
+        await Look(2, Event("grabbed", 1, ids));
+        Assert.Equal("grabbed", (await Results()).Values.Single());
+
+        await Look(180, Event(imported, 170, ids)); // however long the download takes
+        Assert.Equal("imported", (await Results()).Values.Single());
+    }
+
+    [Fact]
+    public async Task Only_a_grab_soon_after_a_search_is_its_result()
+    {
+        var id = await Create("radarr");
+        await Look(0);
+        Searched(id, "radarr", "movie:1", 0); // grabbed two hours later, by something else
+        Searched(id, "radarr", "movie:2", 0); // imported without a grab: added by hand
+        Searched(id, "radarr", "movie:3", 0); // searched twice, found the second time
+        Searched(id, "radarr", "movie:3", 100);
+        Searched(id, "radarr", "movie:4", 0, tracked: false);
+
+        await Look(200, Event("grabbed", 120, "\"movieId\": 1"), Event("downloadFolderImported", 130, "\"movieId\": 1"),
+            Event("downloadFolderImported", 5, "\"movieId\": 2"), Event("downloadFolderImported", 110, "\"movieId\": 3"),
+            Event("grabbed", 101, "\"movieId\": 3"), Event("grabbed", 1, "\"movieId\": 4"));
+
+        Assert.Equal(new()
+        {
+            ["movie:1 at 0"] = "none", ["movie:2 at 0"] = "none", ["movie:3 at 0"] = "none", ["movie:3 at 100"] = "imported", ["movie:4 at 0"] = null,
+        }, await Results());
+        Assert.Equal(["movie:3 at 100"], (await Results("?result=imported")).Keys);
+        Assert.Equal(3, (await Results("?result=none")).Count);
+        Assert.Empty(await Results("?result=grabbed"));
+        Assert.Empty(await Results("?result=waiting"));
+    }
+
+    [Fact]
+    public async Task What_happened_while_RnHuntarr_was_down_still_counts()
+    {
+        var id = await Create("radarr");
+        Searched(id, "radarr", "movie:1", 0);
+        await Look(120); // the first look since the start: nothing cached, so it only notes the time
+
+        await Look(1, Event("grabbed", 1, "\"movieId\": 1"), Event("downloadFolderImported", 30, "\"movieId\": 1"));
+
+        Assert.Equal("imported", (await Results()).Values.Single());
+        Assert.Equal(2, HistoryUrls().Count); // the last day once, then what's new
+        await Look(1);
+        Assert.Equal(3, HistoryUrls().Count);
+    }
+
+    [Fact] // STAT-07
+    public async Task Stats_tell_how_many_searches_ended_in_an_import()
+    {
+        var id = await Create("radarr");
+        await Look(0);
+        foreach (var movie in new[] { 1, 2, 3 }) Searched(id, "radarr", $"movie:{movie}", 0);
+        Searched(id, "radarr", "movie:4", 0, "upgrade");
+        Searched(id, "radarr", "movie:5", 0, tracked: false);
+        Searched(id, "radarr", "movie:6", 85); // too recent to count, though already imported
+        Searched(id, "radarr", "movie:7", -60 * 24 * 31);
+        await Look(90, Event("grabbed", 1, "\"movieId\": 1"), Event("downloadFolderImported", 9, "\"movieId\": 1"),
+            Event("grabbed", 86, "\"movieId\": 6"), Event("downloadFolderImported", 88, "\"movieId\": 6"));
+
+        var r = JsonNode.Parse(await _http.GetStringAsync("/api/stats"))!["results"]![id.ToString()]!;
+        Assert.Equal((3, 1, 1, 0), (r["missing"]!.GetValue<int>(), r["missing_imported"]!.GetValue<int>(),
+            r["upgrades"]!.GetValue<int>(), r["upgrades_imported"]!.GetValue<int>()));
+    }
+
     [Fact] // CACHE-08
     public async Task Changing_the_url_or_key_or_deleting_the_instance_drops_its_entries()
     {

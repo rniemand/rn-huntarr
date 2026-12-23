@@ -25,14 +25,15 @@
   // HIST-09: by operation, instance and age
   const ages = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
   let operation = $state('');
+  let result = $state(''); // HIST-10
   let instance = $state('');
   let days = $state(0);
   let instances = $state<InstanceStatus[] | null>(null);
   const choices = $derived((instances ?? []).filter((i) => app === 'all' || i.app === app));
   get<InstanceStatus[]>('/api/status').then((s) => (instances = s)).catch(() => {});
-  const filtered = $derived(!!search.trim() || !!operation || !!instance || !!days);
+  const filtered = $derived(!!search.trim() || !!operation || !!result || !!instance || !!days);
   function showAll() {
-    [search, operation, instance, days] = ['', '', '', 0];
+    [search, operation, result, instance, days] = ['', '', '', '', 0];
     refilter();
   }
 
@@ -42,6 +43,7 @@
     if (withPaging) {
       if (search.trim()) q.set('search', search.trim());
       if (operation) q.set('operation', operation);
+      if (result) q.set('result', result);
       if (instance) q.set('instance_id', instance);
       if (days) q.set('since', new Date(Date.now() - days * 86_400_000).toISOString());
       q.set('page', String(pageNo));
@@ -130,6 +132,13 @@
     <span class="small muted">Operation</span>
     <select bind:value={operation} onchange={refilter}>
       <option value="">All</option><option value="missing">Missing</option><option value="upgrade">Upgrade</option>
+    </select>
+  </label>
+  <label>
+    <span class="small muted">Result</span>
+    <select bind:value={result} onchange={refilter}>
+      <option value="">All</option><option value="imported">Imported</option><option value="grabbed">Grabbed</option>
+      <option value="none">Nothing found</option><option value="waiting">Waiting</option>
     </select>
   </label>
   {#if choices.length > 1 || instance}

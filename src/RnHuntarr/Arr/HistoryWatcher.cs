@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
+using RnHuntarr.Engine;
 using RnHuntarr.Notify;
 using RnHuntarr.Transcode;
 
@@ -7,12 +8,14 @@ namespace RnHuntarr.Arr;
 
 /// <summary>One *arr history record: only the ids of its own app are set.</summary>
 public sealed record HistoryEvent(string? EventType = null, DateTimeOffset Date = default, int SeriesId = 0, int EpisodeId = 0, int MovieId = 0,
-    int AlbumId = 0, int ArtistId = 0);
+    int AlbumId = 0, int ArtistId = 0, HistoryEpisode? Episode = null);
+/// <summary>HIST-10: Sonarr's <c>includeEpisode</c>, for the season.</summary>
+public sealed record HistoryEpisode(int SeasonNumber);
 
 /// <summary>
 /// CACHE-05 (§7): every minute, asks each Sonarr, Radarr and Lidarr instance for its history since the last look and
 /// invalidates the cache entries of whatever was imported, deleted or renamed outside RnHuntarr. The same events feed
-/// auto-encode (ENC-06, VENC-12) and the "ready to watch" notifications (NOTIFY-12), so the *arr is asked once.
+/// auto-encode (ENC-06, VENC-12), the "ready to watch" notifications (NOTIFY-12) and the results of searches (HIST-10), so the *arr is asked once.
 /// </summary>
 public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, EncodeWatcher encode, MediaNotices notices, TimeProvider clock,
     ILogger<HistoryWatcher> log) : BackgroundService
@@ -30,6 +33,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
 
     private readonly Dictionary<Guid, DateTimeOffset> _since = [];
     private readonly HashSet<Guid> _failing = [];
+    private readonly HashSet<Guid> _resultsCaughtUp = [];
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -79,8 +83,15 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
             }
             try
             {
-                var events = await client.Get<List<HistoryEvent>>(
-                    $"history/since?date={Uri.EscapeDataString(since.UtcDateTime.ToString("o"))}", ct);
+                // HIST-10: what was grabbed or imported while RnHuntarr was down, once per start
+                if (!_resultsCaughtUp.Contains(instance.Id))
+                {
+                    if (await SearchResults.AnyOpen(db, instance.Id, ct))
+                        await SearchResults.Record(db, instance, await Since(client, instance, now - CatchUp, ct), ct);
+                    _resultsCaughtUp.Add(instance.Id);
+                }
+                var events = await Since(client, instance, since, ct);
+                await SearchResults.Record(db, instance, events, ct);
                 notices.Handle(instance, events, now);
                 await Invalidate(instance, client, events);
                 await encode.Handle(db, client, instance, settings, events, since, now, ct);
@@ -94,6 +105,10 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
             }
         }
     }
+
+    private static Task<List<HistoryEvent>> Since(ArrClient client, Instance instance, DateTimeOffset since, CancellationToken ct) =>
+        client.Get<List<HistoryEvent>>($"history/since?date={Uri.EscapeDataString(since.UtcDateTime.ToString("o"))}"
+            + (instance.App == ArrApp.Sonarr ? "&includeEpisode=true" : ""), ct);
 
     /// <summary>§6, outside RnHuntarr: what each file event touched. Grabs and failed downloads change no library data.</summary>
     private async Task Invalidate(Instance instance, ArrClient client, List<HistoryEvent> events)

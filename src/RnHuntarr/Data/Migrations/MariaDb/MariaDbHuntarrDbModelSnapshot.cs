@@ -648,6 +648,14 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("entity_key");
 
+                    b.Property<DateTime?>("GrabbedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("grabbed_at");
+
+                    b.Property<DateTime?>("ImportedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("imported_at");
+
                     b.Property<Guid>("InstanceId")
                         .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
@@ -668,6 +676,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("operation");
+
+                    b.Property<bool>("ResultTracked")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("result_tracked");
 
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("datetime(6)")

@@ -1,12 +1,14 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
+using RnHuntarr.Engine;
 
 namespace RnHuntarr;
 
 public sealed record HistoryEntryDto(
     long Id, DateTime Timestamp, string DisplayName, string EntityKey, Guid InstanceId, string InstanceName, string App,
-    string Operation, int ItemsInCommand, string HowLongAgo, string? Link, string? Library = null);
+    string Operation, int ItemsInCommand, string HowLongAgo, string? Link, string? Library = null,
+    string? Result = null, DateTime? ResultAt = null); // HIST-10
 
 public sealed record HistoryPageDto(List<HistoryEntryDto> Entries, int TotalEntries, int TotalPages, int CurrentPage);
 
@@ -19,11 +21,13 @@ public static class HistoryEndpoints
     public static void MapHistoryEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/history", (HuntarrDb db, TimeProvider clock, string? app, [FromQuery(Name = "instance_id")] Guid? instanceId, string? search, int? page,
-            [FromQuery(Name = "page_size")] int? pageSize, string? operation, DateTimeOffset? since) =>
+            [FromQuery(Name = "page_size")] int? pageSize, string? operation, DateTimeOffset? since, string? result) =>
         {
             if (Filter(db, app, instanceId) is not { } query) return Results.ValidationProblem(UnknownApp);
             if (!string.IsNullOrEmpty(operation)) query = query.Where(h => h.Operation == operation); // HIST-09
             if (since?.UtcDateTime is { } from) query = query.Where(h => h.Timestamp >= from);
+            var now = clock.GetUtcNow().UtcDateTime;
+            if (!string.IsNullOrEmpty(result)) query = SearchResults.Where(query, result, now); // HIST-10
 
             // CFG-05/07: names are joined at read time, so renames show up and deleted instances are marked.
             var instances = db.Instances.AsNoTracking().Select(i => new { i.Id, i.Name, i.DeletedAt, i.ApiUrl }).ToList();
@@ -42,13 +46,13 @@ public static class HistoryEndpoints
             var total = query.Count();
             var pages = Math.Max(1, (total + size - 1) / size);
             var current = Math.Clamp(page ?? 1, 1, pages);
-            var now = clock.GetUtcNow().UtcDateTime;
             var entries = query.OrderByDescending(h => h.Timestamp).ThenByDescending(h => h.Id)
                 .Skip((current - 1) * size).Take(size).AsEnumerable()
                 .Select(h => new HistoryEntryDto(h.Id, h.Timestamp, h.DisplayName, h.EntityKey, h.InstanceId,
                     names.GetValueOrDefault(h.InstanceId, "(unknown)"), h.App, h.Operation, h.ItemsInCommand, HowLongAgo(now - h.Timestamp),
                     h.LinkPath is { Length: > 0 } path && urls.TryGetValue(h.InstanceId, out var url) ? url + path : null,
-                    live.Contains(h.InstanceId) && LibraryPath(h) is { } library ? $"/{h.App}/{h.InstanceId}{library}" : null))
+                    live.Contains(h.InstanceId) && LibraryPath(h) is { } library ? $"/{h.App}/{h.InstanceId}{library}" : null,
+                    SearchResults.Of(h, now), h.ImportedAt ?? h.GrabbedAt))
                 .ToList();
             return Results.Ok(new HistoryPageDto(entries, total, pages, current));
         });

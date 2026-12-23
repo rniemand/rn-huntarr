@@ -11,6 +11,7 @@ Home shows one app at a time, under a row of tiles with each app's status and ho
 For **Sonarr, Radarr and Lidarr**:
 
 - Number tiles for hunted, upgraded, wanted, upgrades, upcoming and queued. Click one to see what it counts.
+  Hunted and Upgraded also say how many of the last 30 days' searches ended in an import.
 - How much of the hourly search cap is used, when the next cycle runs, and what the last one did.
 - Free space on the disks of its root folders, with a [warning when it runs low](settings.md).
 - Buttons to open the app, run a cycle now, pause, start an [import](hunting.md#importing-a-folder) or reset the counters.
@@ -19,7 +20,7 @@ For **Sonarr, Radarr and Lidarr**:
 | Tab | Shows |
 |---|---|
 | Queue | The app's downloads, why an import is stuck, and a way to fix or delete them. Deleting can also block a bad release and have the app find another. |
-| History | What was searched. |
+| History | What was searched, and [what came of it](hunting.md#history). |
 | Missing, Upgrades | Everything the hunt will get to. Search, pick a release or ignore; tick several to do them together. |
 | Discover | [Suggestions](library.md#discover-and-add) based on your library. |
 | Search | [Find and add](library.md#discover-and-add) something new. |

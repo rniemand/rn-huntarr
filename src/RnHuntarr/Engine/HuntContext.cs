@@ -190,7 +190,7 @@ public sealed class HuntContext(
         db.History.AddRange(history.Select(h => new HistoryEntry
         {
             Timestamp = now, DisplayName = h.DisplayName, EntityKey = h.EntityKey, LinkPath = h.Link, LibraryPath = h.Library, InstanceId = id,
-            App = app, Operation = operation, ItemsInCommand = items,
+            App = app, Operation = operation, ItemsInCommand = items, ResultTracked = true,
         }));
 
         var stats = db.Stats.Find(id) ?? db.Stats.Add(new() { InstanceId = id }).Entity;

@@ -11,7 +11,7 @@ public sealed record CountsDto(long Hunted, long Upgraded);
 
 public sealed record AppStatsDto(long Hunted, long Upgraded, Dictionary<Guid, CountsDto> Instances);
 
-public sealed record StatsDto(Dictionary<string, AppStatsDto> Apps);
+public sealed record StatsDto(Dictionary<string, AppStatsDto> Apps, Dictionary<Guid, SearchResultsDto> Results); // STAT-07
 
 public sealed record StatsResetRequest(string? App, Guid? InstanceId);
 
@@ -29,7 +29,7 @@ public static class StatsEndpoints
 {
     public static void MapStatsEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/stats", (HuntarrDb db) =>
+        app.MapGet("/api/stats", (HuntarrDb db, TimeProvider clock) =>
         {
             var instances = db.Instances.AsNoTracking().Where(i => i.DeletedAt == null).Select(i => new { i.Id, i.App }).ToList();
             var stats = db.Stats.AsNoTracking().ToDictionary(s => s.InstanceId);
@@ -39,7 +39,7 @@ public static class StatsEndpoints
                     i => stats.TryGetValue(i.Id, out var s) ? new CountsDto(s.Hunted, s.Upgraded) : new CountsDto(0, 0));
                 return new AppStatsDto(counts.Values.Sum(c => c.Hunted), counts.Values.Sum(c => c.Upgraded), counts);
             });
-            return new StatsDto(apps);
+            return new StatsDto(apps, SearchResults.Rates(db, clock.GetUtcNow().UtcDateTime));
         });
 
         // STAT-02: an instance, an app, or everything (no body fields).

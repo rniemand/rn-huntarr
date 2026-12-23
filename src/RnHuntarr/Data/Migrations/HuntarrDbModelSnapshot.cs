@@ -626,6 +626,14 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("entity_key");
 
+                    b.Property<DateTime?>("GrabbedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("grabbed_at");
+
+                    b.Property<DateTime?>("ImportedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("imported_at");
+
                     b.Property<Guid>("InstanceId")
                         .HasColumnType("TEXT")
                         .HasColumnName("instance_id");
@@ -646,6 +654,10 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("operation");
+
+                    b.Property<bool>("ResultTracked")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("result_tracked");
 
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("TEXT")

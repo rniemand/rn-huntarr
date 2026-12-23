@@ -45,6 +45,11 @@ public sealed class HistoryEntry
     /// <summary>missing or upgrade (swaparr_removed in older rows).</summary>
     public string Operation { get; set; } = "";
     public int ItemsInCommand { get; set; }
+    /// <summary>HIST-10: false in rows from before results were kept, whose result is unknown.</summary>
+    public bool ResultTracked { get; set; }
+    /// <summary>HIST-10: when the *arr grabbed a release after this search, and when it then imported the item.</summary>
+    public DateTime? GrabbedAt { get; set; }
+    public DateTime? ImportedAt { get; set; }
 }
 
 /// <summary>STAT-01: lifetime item counters per instance.</summary>

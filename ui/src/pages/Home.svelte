@@ -32,7 +32,9 @@
 
   // STAT-03/04, CAP-04, RESET-02, SCHED-05: one tab per app (HOME-03), showing its primary instance; refreshed every 30 s.
   interface Counts { hunted: number; upgraded: number }
-  interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }> }
+  // STAT-07: the last 30 days' searches with a known result, and how many ended in an import
+  interface Results { missing: number; missing_imported: number; upgrades: number; upgrades_imported: number }
+  interface Stats { apps: Record<AppName, Counts & { instances: Record<string, Counts> }>; results: Record<string, Results> }
   // STAT-05: live library counts per instance (null where one couldn't be read, or the *arr version has no endpoint for it).
   interface LibCounts { missing: number | null; cutoff_unmet: number | null; upcoming: number | null; upcoming_days: number; queue: number | null;
     queue_problem: 'error' | 'warning' | null } // HOME-05
@@ -483,12 +485,16 @@
     {#if i}
       {@const lib = library[i.instance_id]}
       {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
+      {@const results = stats.results[i.instance_id]}
+      {#snippet rate(imported: number, searches: number)}
+        {#if searches}<dd class="sub muted" title={`${imported.toLocaleString()} of ${searches.toLocaleString()} searches in the last 30 days ended in an import`}>{Math.round((100 * imported) / searches)}% imported</dd>{/if}
+      {/snippet}
       <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
       <div class="numbers brief">
         <dl class="summary" aria-label={`${i.name} in numbers`}>
           <!-- HOME-07: each tile opens the tab (or page) with its items -->
-          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'history')}>Hunted</button></dt><dd>{count(counts.hunted)}</dd></div>
-          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgraded</button></dt><dd>{count(counts.upgraded)}</dd></div>
+          <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'history')}>Hunted</button></dt><dd>{count(counts.hunted)}</dd>{#if results}{@render rate(results.missing_imported, results.missing)}{/if}</div>
+          <div class="good" title={`Upgrade searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgraded</button></dt><dd>{count(counts.upgraded)}</dd>{#if results}{@render rate(results.upgrades_imported, results.upgrades)}{/if}</div>
           {#if lib}
             <div class="warn" title={`Monitored ${units[app]} not downloaded yet`}><dt><button type="button" onclick={() => (cardTab[app] = 'missing')}>Wanted</button></dt><dd>{count(lib.missing)}</dd><dd class="sub muted">missing</dd></div>
             <div class="upgrades" title={`Monitored ${units[app]} below the quality cutoff, queued for upgrade searches`}><dt><button type="button" onclick={() => (cardTab[app] = 'upgrades')}>Upgrades</button></dt><dd>{count(lib.cutoff_unmet)}</dd><dd class="sub muted">below cutoff</dd></div>

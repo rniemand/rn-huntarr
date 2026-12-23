@@ -76,3 +76,15 @@ import it. Type the folder, or pick one of SABnzbd's categories to fill it in.
 
 **Configuration → History** lists every item searched, with a link to it in its app. Filter by app, instance, missing or
 upgrade, age, or text. Entries are kept for 90 days unless you change that in Settings.
+
+**Result** says what came of each search:
+
+| Result | Means |
+|---|---|
+| Imported | A release was found, downloaded and imported. |
+| Grabbed | A release went to the download client, but isn't imported yet. It stays like this if the download fails. |
+| Waiting | Searched less than an hour ago, nothing grabbed so far. |
+| Nothing found | Nothing was grabbed within an hour. |
+
+Searches from before RnHuntarr kept results show a dash. **Home** shows the share of the last 30 days' searches that ended in an
+import, under Hunted and Upgraded.
