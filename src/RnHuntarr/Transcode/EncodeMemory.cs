@@ -10,8 +10,9 @@ namespace RnHuntarr.Transcode;
 public partial class EncodeMemory(TimeProvider clock)
 {
     private const long Mb = 1024 * 1024;
-    /// <summary>Kept free for RnHuntarr itself and whatever else runs.</summary>
-    public const long Spare = 512 * Mb;
+    /// <summary>Kept free for RnHuntarr itself, now using <paramref name="own"/> bytes, and whatever else runs: room to grow to 1.5 GB, which it nears when
+    /// a big library's longest lists are open at once (1.3 GB measured), and never under 512 MB.</summary>
+    public static long Spare(long own) => Math.Max(512 * Mb, 1536 * Mb - own);
     /// <summary>An encode takes a while to grow to its full size: until then what it will need is counted, not what it has.</summary>
     private static readonly TimeSpan Growing = TimeSpan.FromSeconds(30);
 
@@ -32,7 +33,7 @@ public partial class EncodeMemory(TimeProvider clock)
             var need = new Take(video, preset is null ? SongMemory : Need(source, preset), Threads(video, Cores), clock.GetUtcNow());
             var growing = _running.Values.Where(r => need.At - r.At < Growing).ToList();
             if (_running.Values.Any(r => r.Video == video)
-                && (Free() is { } free && free < Spare + need.Memory + growing.Sum(r => r.Memory)
+                && (Free() is { } free && free < Spare(Own()) + need.Memory + growing.Sum(r => r.Memory)
                     || FreeThreads() is { } threads && threads < SpareThreads(Cores) + need.Threads + growing.Sum(r => r.Threads))) return false;
             _running[(video, lane)] = need;
             return true;
@@ -76,6 +77,18 @@ public partial class EncodeMemory(TimeProvider clock)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException) { return null; }
     }
+
+    /// <summary>The memory RnHuntarr itself uses now, without the files it only reads; 0 when unknown.</summary>
+    protected virtual long Own()
+    {
+        try { return File.Exists("/proc/self/status") ? OwnOf(File.ReadAllText("/proc/self/status")) : 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
+    /// <summary>The bytes in /proc/self/status's "RssAnon:	  123456 kB"; 0 without that line.</summary>
+    public static long OwnOf(string status) =>
+        status.Split('\n').FirstOrDefault(l => l.StartsWith("RssAnon:", StringComparison.Ordinal)) is { } line
+            && long.TryParse(line["RssAnon:".Length..].Replace("kB", "").Trim(), out var kb) ? kb * 1024 : 0;
 
     /// <summary>VENC-22: how many more threads the container may start (Docker's PIDs limit counts threads); null without a limit, or when unknown.</summary>
     protected virtual int? FreeThreads()

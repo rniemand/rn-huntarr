@@ -61,6 +61,8 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     {
         public long? Bytes { get; set; }
         protected override long? Free() => Bytes;
+        public long Used { get; set; } = 1L << 30;
+        protected override long Own() => Used;
         public int? ThreadsLeft { get; set; }
         protected override int? FreeThreads() => ThreadsLeft;
         protected override int Cores => 16;
@@ -381,6 +383,12 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.Equal((true, true, false), (memory.Enter(1, "a", "x"), memory.Enter(2, "b", "x"), memory.Enter(3, "c", "x")));
         memory.Leave(1, video: true);
         Assert.True(memory.Enter(3, "c", "x"));
+
+        // RnHuntarr may still grow to 1.5 GB: the less it uses now, the more stays free, and never under 512 MB.
+        Assert.Equal((gb * 3 / 2, gb / 2, gb / 2), (EncodeMemory.Spare(0), EncodeMemory.Spare(gb), EncodeMemory.Spare(2 * gb)));
+        Assert.Equal((123456L * 1024, 0L), (EncodeMemory.OwnOf("VmRSS:\t 200000 kB\nRssAnon:\t  123456 kB\n"), EncodeMemory.OwnOf("")));
+        var small = new FakeMemory { Bytes = gb * 4, Used = 0 };
+        Assert.Equal((true, false), (small.Enter(1, "a", "x"), small.Enter(2, "b", "x")));
 
         // VENC-22: on 16 cores a video is 174 threads and 128 stay free: 500 are enough for a second one, not a third; the first song always starts.
         var threads = new FakeMemory { ThreadsLeft = 500 };
