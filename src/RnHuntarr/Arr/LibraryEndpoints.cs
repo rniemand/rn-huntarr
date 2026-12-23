@@ -1130,6 +1130,16 @@ public static partial class LibraryEndpoints
                 return await Search(client, new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
             }));
 
+        // LIB-78: everything the artist is missing: monitored, released albums without all their tracks, one after another.
+        app.MapPost("/api/instances/{id:guid}/artists/{artistId:int}/search-missing", (Guid id, int artistId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                if (instance.QualityProfileId is not null)
+                    await SearchProfile.Apply(client, instance, LidarrStrategy.Profiles([await client.Get<LidarrStrategy.Artist>($"artist/{artistId}", ct)]), ct);
+                return await Search(client, new { name = "MissingAlbumSearch", artistId }, ct);
+            }));
+
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
         // The 500 px copy the *arr keeps first, then the original. MEDIA-06: size=360, fanart's own small copy.

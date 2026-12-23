@@ -32,7 +32,7 @@ Each library also has tabs:
 From a show, season, episode, movie, artist or album you can:
 
 - turn **monitoring** on or off (a show's page has a bookmark under each season, an artist's under each album);
-- **search**, and let the app grab the best release (a show has **Search missing**, for every episode it lacks);
+- **search**, and let the app grab the best release (a show or artist has **Search missing**, for every episode or album it lacks);
 - **pick a release** yourself from a list you can sort and filter;
 - change the **quality profile** of a show, movie or artist;
 - **delete** files, or a whole show or movie (with a confirmation);

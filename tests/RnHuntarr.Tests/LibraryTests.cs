@@ -676,6 +676,17 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/albums/20/search", null)).StatusCode);
     }
 
+    [Fact] // LIB-78
+    public async Task Search_missing_searches_only_that_artists_missing_albums()
+    {
+        var id = await Create("lidarr");
+        using var res = await _http.PostAsync($"/api/instances/{id}/artists/2/search-missing", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "MissingAlbumSearch", "artistId": 2}"""), JsonNode.Parse(post.Body!)), post.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("sonarr")}/artists/2/search-missing", null)).StatusCode);
+    }
+
     [Fact] // LPROF-01
     public async Task An_album_search_first_moves_its_artist_to_the_chosen_quality_profile()
     {
@@ -700,22 +711,25 @@ public sealed class LibraryTests : IAsyncLifetime
     }
 
     [Theory] // LPROF-01
-    [InlineData("sonarr", "episodes/101", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
-    [InlineData("sonarr", "series/7/seasons/1", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
-    [InlineData("radarr", "movies/1", "movie/editor", """{"movieIds":[1],"qualityProfileId":9}""")]
-    public async Task A_search_first_moves_its_show_or_movie_to_the_chosen_quality_profile(string app, string item, string editor, string body)
+    [InlineData("sonarr", "episodes/101/search", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
+    [InlineData("sonarr", "series/7/seasons/1/search", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
+    [InlineData("sonarr", "series/7/search-missing", "series/editor", """{"seriesIds":[7],"qualityProfileId":9}""")]
+    [InlineData("radarr", "movies/1/search", "movie/editor", """{"movieIds":[1],"qualityProfileId":9}""")]
+    [InlineData("lidarr", "artists/2/search-missing", "artist/editor", """{"artistIds":[2],"qualityProfileId":9}""")]
+    public async Task A_search_first_moves_what_it_searches_to_the_chosen_quality_profile(string app, string search, string editor, string body)
     {
         var old = _app.Arr.Respond;
         _app.Arr.Respond = (path, ct) => path == "qualityprofile" ? Task.FromResult(Json("""[{"id": 4, "name": "HD"}, {"id": 9, "name": "Small"}]"""))
             : path == "episode/101" ? Task.FromResult(Json("""{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "monitored": true}"""))
+            : path == "artist/2" ? Task.FromResult(Json("""{"id": 2, "monitored": true, "qualityProfileId": 4}"""))
             : path == editor ? Task.FromResult(Json("[]")) : old(path, ct);
         var id = await Create(app);
         Assert.Equal(HttpStatusCode.OK, (await Get($"/api/instances/{id}/quality-profiles")).Item1);
         using var saved = await _http.PutAsJsonAsync($"/api/instances/{id}", new { quality_profile_id = 9 });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
 
-        using var search = await _http.PostAsync($"/api/instances/{id}/{item}/search", null);
-        Assert.Equal(HttpStatusCode.NoContent, search.StatusCode);
+        using var res = await _http.PostAsync($"/api/instances/{id}/{search}", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
         var sent = _app.Arr.Requests.Where(r => r.Method != HttpMethod.Get).ToList();
         Assert.Equal([HttpMethod.Put, HttpMethod.Post], sent.Select(r => r.Method));
         Assert.EndsWith(editor, sent[0].Url);

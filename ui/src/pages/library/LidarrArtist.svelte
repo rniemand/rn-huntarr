@@ -142,6 +142,22 @@
     }
   }
 
+  // LIB-78: one search for everything the artist is missing. Lidarr skips an unmonitored artist, so there's no button then.
+  const lacking = $derived(!!artist?.monitored && !!albums?.some((a) => a.monitored && ['Missing', 'Partial'].includes(albumState(a)[0])));
+  let searchingAll = $state(false);
+  async function searchMissing() {
+    const name = artist?.artist_name;
+    searchingAll = true;
+    try {
+      const r = await post<{ running: boolean } | undefined>(`/api/instances/${id}/artists/${artistId}/search-missing`);
+      toast(r?.running ? `Lidarr is still searching for ${name}.` : `Search finished for ${name}.`);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      searchingAll = false;
+    }
+  }
+
   // ENC-08: the files' format in the corner, to spot albums worth re-encoding.
   const format = (a: Album) => (!a.qualities?.length ? '' : a.qualities.length === 1 ? a.qualities[0] : 'Mixed');
 </script>
@@ -177,6 +193,9 @@
             disabled={loadingTracks} onclick={() => playAll(false, true)} />
           <IconButton labelled icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
             disabled={loadingTracks} onclick={() => playAll(true)} />
+        {/if}
+        {#if lacking}
+          <IconButton labelled icon={icons.search} text="Search missing" label={`Search missing: ${artist.artist_name}'s monitored albums that are out and aren't complete`} busy={searchingAll} onclick={searchMissing} />
         {/if}
         <MonitorToggle button bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
         {#if artist.statistics?.track_file_count && albums.some((a) => a.encodable)}
