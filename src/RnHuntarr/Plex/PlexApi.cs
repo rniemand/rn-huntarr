@@ -39,6 +39,11 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
             .Select(s => new PlexUser(s.Id, string.IsNullOrEmpty(s.Name) ? $"Account {s.Id}" : s.Name, s.Token!))];
     }
 
+    /// <summary>PLEX-02: the server's own names for its accounts. Home members without a plex.tv account have a name only here.</summary>
+    public async Task<Dictionary<long, string>> GetNames(PlexSettings plex, GeneralSettings general, CancellationToken ct) =>
+        Items(await GetJson(plex, plex.ApiKey, "/accounts", general, ct), "Account").Where(a => Str(a, "name").Length > 0)
+            .GroupBy(a => Num(a, "id")).ToDictionary(g => g.Key, g => Str(g.First(), "name"));
+
     /// <summary>PLEX-03: what the token's account played or marked as watched after <paramref name="since"/>, oldest first. The play history
     /// (/status/sessions/history) isn't used: it also lists what was only started.</summary>
     public async Task<List<PlexPlay>> GetPlays(PlexSettings plex, string token, long since, GeneralSettings general, CancellationToken ct)

@@ -16,7 +16,7 @@ public sealed class PlexTests : IAsyncLifetime
     private readonly TestApp _app = new();
     private readonly HttpClient _http;
     private readonly Dictionary<string, (string Movies, string Episodes)> _watched = new() { [Token] = ("", ""), ["friend-token"] = ("", "") };
-    private bool _radarrDown, _plexTvDown;
+    private bool _radarrDown, _plexTvDown, _namesDown;
 
     public PlexTests()
     {
@@ -40,13 +40,14 @@ public sealed class PlexTests : IAsyncLifetime
         if (path.EndsWith("/shared_servers", StringComparison.Ordinal))
             return _plexTvDown || token != Token ? Status(HttpStatusCode.Unauthorized) : new(HttpStatusCode.OK) { Content = new StringContent("""
                 <?xml version="1.0" encoding="UTF-8"?>
-                <MediaContainer machineIdentifier="abc"><SharedServer id="1" username="friend" userID="4242" accessToken="friend-token"><Section id="1" key="1"/></SharedServer></MediaContainer>
+                <MediaContainer machineIdentifier="abc"><SharedServer id="1" username="friend" userID="4242" accessToken="friend-token"><Section id="1" key="1"/></SharedServer><SharedServer id="2" username="" userID="77" accessToken="kid-token"/></MediaContainer>
                 """) };
         if (token is null || !_watched.TryGetValue(token, out var watched)) return path.StartsWith('/') ? Status(HttpStatusCode.Unauthorized) : Json("[]");
         string Container(string list, string items) => $$"""{"MediaContainer": {"{{list}}": [{{items}}] } }""";
         return path switch
         {
             "/" => Json("""{"MediaContainer": {"machineIdentifier": "abc", "version": "1.41", "myPlexUsername": "me"}}"""),
+            "/accounts" => _namesDown ? Status(HttpStatusCode.NotFound) : Json(Container("Account", """{"id": 0, "name": ""}, {"id": 1, "name": "Me"}, {"id": 77, "name": "Kid"}""")),
             "/library/sections" => Json(Container("Directory", """{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, {"key": "3", "type": "artist"}""")),
             _ when path.StartsWith("/library/sections/1/all?type=1&", StringComparison.Ordinal) => Json(Container("Metadata", watched.Movies)),
             _ when path.StartsWith("/library/sections/2/all?type=4&", StringComparison.Ordinal) => Json(Container("Metadata", watched.Episodes)),
@@ -169,10 +170,13 @@ public sealed class PlexTests : IAsyncLifetime
         Assert.DoesNotContain(Token, saved);
         var listed = await _http.GetStringAsync("/api/plex/accounts");
         Assert.DoesNotContain("-token", listed);
-        Assert.Equal(["me (owner)", "friend"], JsonNode.Parse(listed)!["accounts"]!.AsArray().Select(a => (string)a!["name"]!));
+        static IEnumerable<string> Names(string json) => JsonNode.Parse(json)!["accounts"]!.AsArray().Select(a => (string)a!["name"]!);
+        Assert.Equal(["Me (owner)", "friend", "Kid"], Names(listed)); // a home member has no plex.tv username
+        _namesDown = true;
+        Assert.Equal(["me (owner)", "Account 77", "friend"], Names(await _http.GetStringAsync("/api/plex/accounts")));
 
         async Task<HttpResponseMessage> Test(object body) => await _http.PostAsJsonAsync("/api/plex/test-connection", body);
-        Assert.Contains("shared with 1 other account.", await (await Test(new { api_url = "http://plex:32400" })).Content.ReadAsStringAsync());
+        Assert.Contains("shared with 2 other accounts.", await (await Test(new { api_url = "http://plex:32400" })).Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.BadRequest, (await Test(new { api_url = "http://evil:32400" })).StatusCode);
         Assert.Contains("\"success\":false", await (await Test(new { api_url = "http://plex:32400", api_key = "friend-token" })).Content.ReadAsStringAsync());
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("-token"));

@@ -67,17 +67,20 @@ public static class PlexEndpoints
             var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
             var chosen = await db.PlexAccounts.AsNoTracking().ToDictionaryAsync(a => a.AccountId, a => a.UserId, ct);
             var found = new List<(long Id, string Name)>();
+            var names = new Dictionary<long, string>();
             string? error = null;
             if (plex.ApiUrl.Length > 0 && plex.HasApiKey)
                 try
                 {
                     var server = await api.GetServer(plex, general, ct);
-                    found.Add((PlexApi.Owner, server.OwnerName.Length > 0 ? $"{server.OwnerName} (owner)" : "Server owner"));
-                    found.AddRange((await api.GetShared(plex, server, general, ct)).OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).Select(u => (u.Id, u.Name)));
+                    try { names = await api.GetNames(plex, general, ct); }
+                    catch (Exception) when (!ct.IsCancellationRequested) { } // only names: the list works without
+                    found.Add((PlexApi.Owner, (names.GetValueOrDefault(PlexApi.Owner) ?? server.OwnerName) is { Length: > 0 } owner ? $"{owner} (owner)" : "Server owner"));
+                    found.AddRange((await api.GetShared(plex, server, general, ct)).Select(u => (u.Id, Name: names.GetValueOrDefault(u.Id) ?? u.Name)).OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase));
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested) { error = PlexApi.Describe(e); }
             // one that can't be read now stays in the list, so saving doesn't drop it
-            found.AddRange(chosen.Keys.Except(found.Select(f => f.Id)).Order().Select(id => (id, id == PlexApi.Owner ? "Server owner" : $"Account {id}")));
+            found.AddRange(chosen.Keys.Except(found.Select(f => f.Id)).Order().Select(id => (id, names.GetValueOrDefault(id) ?? (id == PlexApi.Owner ? "Server owner" : $"Account {id}"))));
             return new AccountsOut([.. found.Select(f => new AccountOut(f.Id, f.Name, chosen.TryGetValue(f.Id, out var user) ? user : null))], await Users(db, ct), error);
         });
 
