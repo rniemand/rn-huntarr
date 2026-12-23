@@ -96,3 +96,5 @@ It lists encodes and [subtitle and audio removals](library.md#non-english-subtit
 - **Reporting:** what your jobs did, of all time or lately: space saved, tracks removed, sizes per kind of job, the biggest
   savings, and why jobs failed. Clearing History keeps the figures, except for failures. Encoded episodes and movies are copies
   beside the originals, so they don't count as space saved.
+- **Background:** what RnHuntarr does by itself, such as checking your apps' health, syncing with Plex and scanning media files:
+  when each last ran, whether it went well, and when it runs next.

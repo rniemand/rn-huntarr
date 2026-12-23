@@ -21,7 +21,7 @@ public sealed record Arrival(int Id, int GroupId, string Title, int Season = 0, 
 /// NOTIFY-12: "ready to watch", sent once a Sonarr or Radarr instance's imports have paused. NOTIFY-13: "new this week", at the
 /// chosen day and hour. The imports are noted by <see cref="HistoryWatcher"/>; what they were is asked when a message is due.
 /// </summary>
-public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, TimeProvider clock, ILogger<MediaNotices> log)
+public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, TimeProvider clock, BackgroundJobs jobs, ILogger<MediaNotices> log)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -52,7 +52,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await Check(ct); }
+            try { await jobs.Run(BackgroundJobs.Notices, () => Check(ct), ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) { log.LogError(e, "Preparing the new-media notifications failed"); }
             try { await Task.Delay(Interval, clock, ct); }
@@ -108,6 +108,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
             try { arrived = [.. (await Arrived(instance, settings, batch.From, DateTimeOffset.MaxValue, ct)).Where(a => batch.Ids.Contains(a.Id))]; }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                jobs.Problem(BackgroundJobs.Notices, $"{instance.Name}: {ArrErrors.Describe(e, instance.App)}");
                 if (now - batch.First >= GiveUp)
                     log.LogWarning("Couldn't ask {Instance} what it imported, so no notification: {Error}", instance.Name, ArrErrors.Describe(e, instance.App));
                 else lock (_gate) // again at the next check, with whatever arrived meanwhile

@@ -7,7 +7,7 @@ namespace RnHuntarr;
 /// Daily clean-up, at start-up and then every 24 h: history past <c>history_retention_days</c> (HIST-05) and
 /// searched-item rows that no longer affect selection (STATE-07), and library cache entries nobody reads (CACHE-10).
 /// </summary>
-public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock, ILogger<DailyPruner> log) : BackgroundService
+public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock, BackgroundJobs jobs, ILogger<DailyPruner> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
     public static readonly TimeSpan StateGrace = TimeSpan.FromDays(30);
@@ -16,16 +16,7 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
     {
         while (!ct.IsCancellationRequested)
         {
-            try
-            {
-                using var scope = scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-                var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
-                var hidden = await Health.HealthMonitor.PruneHidden(db, ct);
-                if (history + state + cache + hidden > 0)
-                    log.LogInformation("Pruned {History} history entries, {State} searched-item rows, {Cache} library cache entries and {Hidden} hidden health issues",
-                        history, state, cache, hidden);
-            }
+            try { await jobs.Run(BackgroundJobs.Prune, () => Prune(ct), ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 log.LogError(e, "Daily prune failed; retrying in a day");
@@ -33,6 +24,17 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
             try { await Task.Delay(Interval, clock, ct); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    private async Task Prune(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
+        var hidden = await Health.HealthMonitor.PruneHidden(db, ct);
+        if (history + state + cache + hidden > 0)
+            log.LogInformation("Pruned {History} history entries, {State} searched-item rows, {Cache} library cache entries and {Hidden} hidden health issues",
+                history, state, cache, hidden);
     }
 
     public static async Task<int> PruneHistory(HuntarrDb db, TimeProvider clock, CancellationToken ct = default)

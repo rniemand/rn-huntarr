@@ -9,13 +9,14 @@
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
+  import BackgroundJobs from '../components/BackgroundJobs.svelte';
   import JobsReport from '../components/JobsReport.svelte';
   import MediaScan from '../components/MediaScan.svelte';
   import Pager from '../components/Pager.svelte';
   import Tabs from '../components/Tabs.svelte';
 
-  // ENC-16: Queue (the default), History (the finished files) and Reporting tabs.
-  const tabs = [['queue', 'Queue'], ['history', 'History'], ['reporting', 'Reporting']] as const;
+  // ENC-16: Queue (the default), History (the finished files) and Reporting tabs; ENC-28: Background.
+  const tabs = [['queue', 'Queue'], ['history', 'History'], ['reporting', 'Reporting'], ['background', 'Background']] as const;
   let tab = $state<(typeof tabs)[number][0]>('queue');
 
   // ENC-07: the job queue (files to encode, and SUBS-08: to remove subtitles or audio from): what's running and waiting (pause, resume, cancel all), then the latest finished files,
@@ -304,6 +305,8 @@
       {/if}
     {/if}
   </section>
+  {:else if tab === 'background'}
+  <BackgroundJobs />
   {:else}
   <JobsReport onfailed={() => { [hFilter, hStatus, hPage] = ['', 'failed', 1]; tab = 'history'; }} />
   {/if}

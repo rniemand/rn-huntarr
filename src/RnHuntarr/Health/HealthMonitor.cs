@@ -33,7 +33,7 @@ public sealed class HealthChanged
 /// own list of problems, and keeps the answers in memory. Woken early when an instance is added or changed.
 /// </summary>
 public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory arr, IHttpClientFactory http, HealthChanged changed,
-    SettingsChanged settings, IConfiguration config, TimeProvider clock, ILogger<HealthMonitor> log) : BackgroundService
+    SettingsChanged settings, IConfiguration config, TimeProvider clock, BackgroundJobs jobs, ILogger<HealthMonitor> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     /// <summary>HEALTH-03: "Check now" asks the apps at most this often; a sooner call gets the current results.</summary>
@@ -89,7 +89,7 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
             while (!ct.IsCancellationRequested)
             {
                 await _gate.WaitAsync(ct);
-                try { await Check(ct); }
+                try { await jobs.Run(BackgroundJobs.Health, () => Check(ct), ct); }
                 catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Checking app health failed"); }
                 finally { _gate.Release(); }
                 try { await _wake.Wait(Interval, clock, ct); }

@@ -63,7 +63,7 @@ public sealed class BackupTests
         // An older version whose name sorts last; six of these eight stay beside the new one.
         for (var day = 1; day <= 8; day++) File.WriteAllText(Path.Combine(folder, $"rn-huntarr-0.2.99-2026-12-0{day}-0300.zip"), "");
 
-        using var scheduler = new Scheduler(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock,
+        using var scheduler = new Scheduler(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock, app.Services.GetRequiredService<BackgroundJobs>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Scheduler>.Instance);
         await scheduler.Tick();
 
@@ -104,7 +104,7 @@ public sealed class BackupTests
         (await http.PostAsJsonAsync("/api/schedules", new { hour = 3, minute = 0, action = "backup", target = "global" })).EnsureSuccessStatusCode();
         File.WriteAllText(Path.Combine(app.ConfigDir, "backups"), ""); // a file where the folder goes
 
-        using var scheduler = new Scheduler(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock,
+        using var scheduler = new Scheduler(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock, app.Services.GetRequiredService<BackgroundJobs>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Scheduler>.Instance);
         await scheduler.Tick();
 
@@ -123,7 +123,7 @@ public sealed class BackupTests
         var http = app.Api();
         async Task Add(int hour, string action, params string[] days) =>
             (await http.PostAsJsonAsync("/api/schedules", new { hour, minute = 0, action, target = "global", days })).EnsureSuccessStatusCode();
-        Scheduler Started() => new(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock,
+        Scheduler Started() => new(app.Services.GetRequiredService<IServiceScopeFactory>(), new SettingsChanged(), clock, app.Services.GetRequiredService<BackgroundJobs>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Scheduler>.Instance);
         async Task<List<string>> Runs() => [.. System.Text.Json.Nodes.JsonNode.Parse(await http.GetStringAsync("/api/schedules/history"))!.AsArray()
             .Select(r => r!["action"]!.GetValue<string>() + ": " + r["message"]!.GetValue<string>())];

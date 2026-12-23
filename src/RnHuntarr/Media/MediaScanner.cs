@@ -29,13 +29,15 @@ public sealed class MediaScanner : BackgroundService
     private readonly Ffmpeg _ffmpeg;
     private readonly TimeProvider _clock;
     private readonly IConfiguration _config;
+    private readonly BackgroundJobs _jobs;
     private readonly ILogger<MediaScanner> _log;
     private readonly HashSet<(Guid Instance, int Media)> _changed = [];
     private readonly SemaphoreSlim _wake = new(0);
     private readonly HashSet<Guid> _failing = [];
 
-    public MediaScanner(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, Ffmpeg ffmpeg, TimeProvider clock, IConfiguration config, ILogger<MediaScanner> log)
+    public MediaScanner(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, Ffmpeg ffmpeg, TimeProvider clock, IConfiguration config, BackgroundJobs jobs, ILogger<MediaScanner> log)
     {
+        _jobs = jobs;
         (_scopes, _arr, _ffmpeg, _clock, _config, _log) = (scopes, arr, ffmpeg, clock, config, log);
         if (Enabled) cache.FilesChanged += Changed;
     }
@@ -63,7 +65,7 @@ public sealed class MediaScanner : BackgroundService
             await Task.Delay(After, _clock, ct);
             while (true)
             {
-                try { await Pass(ct); }
+                try { await _jobs.Run(BackgroundJobs.MediaScan, () => Pass(ct), ct); }
                 catch (Win32Exception) { _log.LogWarning("ffprobe isn't installed, so media files can't be scanned. RnHuntarr's Docker image has it."); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { _log.LogError(e, "Scanning the media files failed; trying again in a day"); }
                 var next = _clock.GetUtcNow() + Interval;
@@ -99,6 +101,7 @@ public sealed class MediaScanner : BackgroundService
                 }
                 catch (Exception e) when (e is not Win32Exception && !ct.IsCancellationRequested)
                 {
+                    _jobs.Problem(BackgroundJobs.MediaScan, $"{instance.Name}: {ArrErrors.Describe(e, instance.App)}");
                     if (_failing.Add(instance.Id)) // once per outage
                         _log.LogWarning("Couldn't scan all of {Instance}'s files, trying again in a day: {Error}", instance.Name, ArrErrors.Describe(e, instance.App));
                 }

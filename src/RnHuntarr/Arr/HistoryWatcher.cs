@@ -18,7 +18,7 @@ public sealed record HistoryEpisode(int SeasonNumber);
 /// auto-encode (ENC-06, VENC-12), the "ready to watch" notifications (NOTIFY-12) and the results of searches (HIST-10), so the *arr is asked once.
 /// </summary>
 public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, EncodeWatcher encode, MediaNotices notices, NotifyRules notify, TimeProvider clock,
-    ILogger<HistoryWatcher> log) : BackgroundService
+    BackgroundJobs jobs, ILogger<HistoryWatcher> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
     /// <summary>The longest gap caught up from history; after a longer one the instance's entries are all invalidated.</summary>
@@ -41,7 +41,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
         {
             try
             {
-                await Check(ct);
+                await jobs.Run(BackgroundJobs.History, () => Check(ct), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; } // stopped mid-check
             catch (Exception e) when (e is not OperationCanceledException)
@@ -100,6 +100,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
+                jobs.Problem(BackgroundJobs.History, $"{instance.Name}: {ArrErrors.Describe(e, instance.App)}");
                 if (_failing.Add(instance.Id)) // once per outage, not every minute
                     log.LogWarning("Couldn't read {Instance}'s history: {Error}", instance.Name, ArrErrors.Describe(e, instance.App));
             }

@@ -8,7 +8,7 @@ namespace RnHuntarr.Engine;
 /// §13 scheduler: every 60 s, fires each enabled entry whose [time, time + 4 min) window contains the local time,
 /// at most once per day (SCHED-04). Actions change <c>paused</c> and <c>cap_override</c>, never <c>enabled</c> (SCHED-05), or save a backup (OPS-09), which is caught up when missed (SCHED-12).
 /// </summary>
-public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChanged changed, TimeProvider clock, ILogger<Scheduler> log)
+public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChanged changed, TimeProvider clock, BackgroundJobs jobs, ILogger<Scheduler> log)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(60);
@@ -20,7 +20,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await Tick(ct); }
+            try { await jobs.Run(BackgroundJobs.Schedules, () => Tick(ct), ct); }
             catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Schedule check failed"); }
             try { await Task.Delay(Interval, clock, ct); }
             catch (OperationCanceledException) { return; }
@@ -89,7 +89,11 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         var old = await db.ScheduleRuns.OrderByDescending(r => r.Id).Skip(KeepRuns).Select(r => r.Id).ToListAsync(ct);
         if (old.Count > 0) await db.ScheduleRuns.Where(r => old.Contains(r.Id)).ExecuteDeleteAsync(ct);
 
-        if (status == "error") log.LogWarning("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
+        if (status == "error")
+        {
+            log.LogWarning("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
+            jobs.Problem(BackgroundJobs.Schedules, message);
+        }
         else log.LogInformation("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
         if (status == "success" && !backup) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
     }

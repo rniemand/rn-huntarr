@@ -63,6 +63,7 @@ builder.Services.AddSingleton<RnHuntarr.Arr.SearchIndex>();
 builder.Services.AddSingleton<RnHuntarr.Arr.CoverCache>(); // LIB-45
 builder.Services.AddSingleton<RnHuntarr.Arr.ArrCache>(); // CACHE-01
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Supervisor>());
+builder.Services.AddSingleton<BackgroundJobs>(); // ENC-28
 builder.Services.AddHostedService<DailyPruner>();
 builder.Services.AddSingleton<SystemLoad>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemLoad>());

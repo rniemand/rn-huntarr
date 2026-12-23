@@ -29,7 +29,7 @@ public sealed class SchedulerTests : IDisposable
 
     public void Dispose() => _h.Dispose();
 
-    private Scheduler NewScheduler() => new(_h.Scopes, _changed, _h.Clock, new ListLogger<Scheduler>(_h.Log));
+    private Scheduler NewScheduler() => new(_h.Scopes, _changed, _h.Clock, new(_h.Clock, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()), new ListLogger<Scheduler>(_h.Log));
 
     private Schedule Add(int hour, int minute, string action = "pause", string target = "global", params string[] days)
     {

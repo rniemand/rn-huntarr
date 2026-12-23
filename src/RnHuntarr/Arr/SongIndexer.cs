@@ -12,7 +12,7 @@ public sealed record SongAlbum(int Id, string Title, DateTimeOffset? ReleaseDate
 /// genres and names. What was read is remembered in memory, so a start reads everything once.
 /// </summary>
 public sealed class SongIndexer(IServiceScopeFactory scopes, ArrClientFactory arr, TimeProvider clock, IConfiguration config,
-    ILogger<SongIndexer> log) : BackgroundService
+    BackgroundJobs jobs, ILogger<SongIndexer> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan ReadAgain = TimeSpan.FromDays(1);
@@ -28,7 +28,7 @@ public sealed class SongIndexer(IServiceScopeFactory scopes, ArrClientFactory ar
         if (!config.GetValue("SONGS_BACKGROUND", true)) return;
         while (!ct.IsCancellationRequested)
         {
-            try { await Check(ct); }
+            try { await jobs.Run(BackgroundJobs.Songs, () => Check(ct), ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) { log.LogError(e, "Recording song information failed"); }
             try { await Task.Delay(Interval, clock, ct); }
@@ -55,6 +55,7 @@ public sealed class SongIndexer(IServiceScopeFactory scopes, ArrClientFactory ar
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
+                jobs.Problem(BackgroundJobs.Songs, $"{instance.Name}: {ArrErrors.Describe(e, ArrApp.Lidarr)}");
                 if (_failing.Add(instance.Id)) // once per outage, not every pass
                     log.LogWarning(e, "Couldn't read all of {Instance}'s songs, trying again every {Minutes} minutes: {Error}", instance.Name,
                         Interval.TotalMinutes, ArrErrors.Describe(e, ArrApp.Lidarr));

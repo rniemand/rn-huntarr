@@ -1,0 +1,73 @@
+using System.Collections.Concurrent;
+using RnHuntarr.Arr;
+using RnHuntarr.Engine;
+using RnHuntarr.Health;
+using RnHuntarr.Media;
+using RnHuntarr.Notify;
+using RnHuntarr.Plex;
+
+namespace RnHuntarr;
+
+/// <param name="Setting">The environment variable that turns the job off with <c>false</c>, if there is one.</param>
+public sealed record BackgroundJob(string Id, string Name, string Description, TimeSpan Every, string? Setting = null);
+
+/// <summary>ENC-28: how a job's runs went since RnHuntarr started. <paramref name="Failed"/>: the last run had a problem; <paramref name="Error"/>
+/// stays after a good run, with when it was.</summary>
+public sealed record BackgroundRun(bool Running = false, DateTimeOffset? FinishedAt = null, double? Seconds = null,
+    bool Failed = false, string? Error = null, DateTimeOffset? ErrorAt = null);
+
+/// <summary>ENC-28: what RnHuntarr does by itself on a timer, for the Jobs page. In memory.</summary>
+public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
+{
+    public const string Schedules = "schedules", History = "history", Notices = "notices", Health = "health", Plex = "plex", Songs = "songs", Library = "library",
+        MediaScan = "media_scan", Prune = "prune";
+
+    public static readonly BackgroundJob[] All =
+    [
+        new(Schedules, "Schedules", "Pauses and resumes hunting, changes hourly caps and saves backups at the times you set.", Scheduler.Interval),
+        new(History, "Changes in Sonarr, Radarr and Lidarr", "Reads what they imported, deleted or renamed, to keep the library current and encode new imports.", HistoryWatcher.Interval),
+        new(Notices, "New media notifications", "Sends the \"ready to watch\" messages and the weekly summary when they are due.", MediaNotices.Interval),
+        new(Health, "App health", "Asks every connected app for its problems and disk space.", HealthMonitor.Interval, "HEALTH_BACKGROUND"),
+        new(Plex, "Plex sync", "Copies watch history to and from Plex, and picks up its posters and descriptions.", PlexSync.Interval, "PLEX_BACKGROUND"),
+        new(Songs, "Song details", "Records the songs of every Lidarr artist whose files changed.", SongIndexer.Interval, "SONGS_BACKGROUND"),
+        new(Library, "Library lists", "Loads the Sonarr, Radarr and Lidarr libraries ahead, so their pages open at once.", LibraryWarmer.Interval, "LIBRARY_BACKGROUND"),
+        new(MediaScan, "Media scan", "Reads the video, audio and subtitle tracks of every episode and movie file.", MediaScanner.Interval, "MEDIA_SCAN_BACKGROUND"),
+        new(Prune, "Daily clean-up", "Deletes old history and cached data nobody uses any more.", DailyPruner.Interval),
+    ];
+
+    private readonly ConcurrentDictionary<string, BackgroundRun> _runs = new();
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _problems = new();
+
+    public bool Enabled(BackgroundJob job) => job.Setting is null || config.GetValue(job.Setting, true);
+    public BackgroundRun Of(string id) => _runs.GetValueOrDefault(id) ?? new();
+
+    /// <summary>Runs the job's work once and remembers how it went. What it throws is thrown on: each job logs its own.</summary>
+    public async Task Run(string id, Func<Task> work, CancellationToken ct)
+    {
+        var started = clock.GetUtcNow();
+        var problems = _problems[id] = new();
+        var before = _runs[id] = Of(id) with { Running = true };
+        try { await work(); }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            problems.Enqueue(e.Message);
+            throw;
+        }
+        finally
+        {
+            var now = clock.GetUtcNow();
+            var failed = !problems.IsEmpty;
+            _runs[id] = before with
+            {
+                Running = false, FinishedAt = now, Seconds = (now - started).TotalSeconds, Failed = failed,
+                Error = failed ? string.Join(" ", problems.Distinct()) : before.Error, ErrorAt = failed ? now : before.ErrorAt,
+            };
+        }
+    }
+
+    /// <summary>Part of the run going on didn't work (one instance is down, say) and the job went on with the rest.</summary>
+    public void Problem(string id, string message)
+    {
+        if (_problems.TryGetValue(id, out var problems)) problems.Enqueue(message);
+    }
+}

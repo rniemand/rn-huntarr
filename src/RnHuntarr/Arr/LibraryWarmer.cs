@@ -8,10 +8,10 @@ namespace RnHuntarr.Arr;
 /// the shows, movies, artists and albums and, while encoding is on, the track files of the artists that changed (CACHE-14), two at a time to go easy on Lidarr.
 /// </summary>
 public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, TimeProvider clock, IConfiguration config,
-    ILogger<LibraryWarmer> log) : BackgroundService
+    BackgroundJobs jobs, ILogger<LibraryWarmer> log) : BackgroundService
 {
     private static readonly TimeSpan After = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
     private readonly HashSet<Guid> _failing = [];
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -23,7 +23,7 @@ public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory 
             for (var wait = After; ; wait = Interval)
             {
                 await Task.Delay(wait, clock, ct);
-                try { await Check(ct); }
+                try { await jobs.Run(BackgroundJobs.Library, () => Check(ct), ct); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Loading the library lists failed"); }
             }
         }
@@ -54,6 +54,7 @@ public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory 
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
+                jobs.Problem(BackgroundJobs.Library, $"{instance.Name}: {ArrErrors.Describe(e, instance.App)}");
                 if (_failing.Add(instance.Id)) // once per outage
                     log.LogWarning("Couldn't load {Instance}'s library lists ahead, trying again hourly: {Error}", instance.Name, ArrErrors.Describe(e, instance.App));
             }

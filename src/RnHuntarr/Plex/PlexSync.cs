@@ -9,7 +9,7 @@ namespace RnHuntarr.Plex;
 /// <summary>PLEX-03..08: every few minutes, and when the settings change, copies what each chosen Plex account watched to its RnHuntarr account,
 /// and for those that want it the plays made here to Plex.</summary>
 public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClientFactory arr, ArrCache cache, PlexArt art, IConfiguration config, TimeProvider clock,
-    ILogger<PlexSync> log) : BackgroundService
+    BackgroundJobs jobs, ILogger<PlexSync> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
@@ -32,8 +32,11 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
         {
             try
             {
-                await art.Refresh(changed, ct); // PLEX-09
-                await Sync(ct);
+                await jobs.Run(BackgroundJobs.Plex, async () =>
+                {
+                    await art.Refresh(changed, ct); // PLEX-09
+                    await Sync(ct);
+                }, ct);
                 changed = await _wake.WaitAsync(Interval, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
@@ -55,6 +58,7 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
         {
             var error = errors.Count > 0 ? string.Join(" ", errors.Distinct()) : null;
             Status = new(false, ran && error is null ? clock.GetUtcNow() : Status.SyncedAt, error);
+            if (error is not null) jobs.Problem(BackgroundJobs.Plex, error);
             if (error is not null && error != _logged) log.LogWarning("Syncing from Plex: {Error}", error); // once per problem, not every time
             _logged = error;
         }
