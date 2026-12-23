@@ -196,36 +196,41 @@
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
       <span class="badge {tone}">{label}</span>
-      <MonitorToggle bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
       {#if rated.n}<span class="small rated">★ {rated.avg.toFixed(1)} <span class="muted">average · {rated.n} of {downloaded.length} rated</span></span>{/if}<!-- RATE-02 -->
     </div>
-    <p class="muted small">{tracks.filter((t) => t.has_file).length} / {tracks.length} tracks downloaded{album.statistics?.size_on_disk ? ` · ${bytes(album.statistics.size_on_disk)}` : ''}</p>
-    <div class="icon-row tight">
-      {#if playable.length}
-        <IconButton plain icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
-        <IconButton plain icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
-          onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
-        <AddToPlaylist text="Add to playlist" label={`Add ${album.title} to a playlist`} songs={() => playable.map((t) => toSaved(toItem(t))!)} />
-        <IconButton plain icon={icons.saveFile} text="Download" label={`Download ${album.title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
-      {/if}
-      {#if encoding.enabled && playable.length}
-        <IconButton plain icon={icons.encode} text="Encode" label={`Encode ${album.title}${encodeInfo?.queued ? ` (${encodeInfo.queued} queued)` : ''}`} busy={encodingBusy} onclick={encodeAlbum} />
-      {/if}
-      {#if encodeInfo?.restorable}
-        <IconButton plain icon={icons.restore} text="Restore" label={`Restore the ${encodeInfo.restorable} original files of ${album.title}`} disabled={encodingBusy}
-          onclick={() => (restoring = true)} />
-      {/if}
-      <span class:skipping>
-        <IconButton plain icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), album!.title, Number(artistId), artistName)}
+    <dl class="summary">
+      <div class={tracks.every((t) => t.has_file) ? 'good' : 'warn'}><dt>Tracks</dt><dd>{tracks.filter((t) => t.has_file).length} / {tracks.length}</dd></div>
+      {#if album.statistics?.size_on_disk}<div><dt>Size</dt><dd>{bytes(album.statistics.size_on_disk)}</dd></div>{/if}
+    </dl>
+    {#snippet actions()}
+      {#if album && tracks}
+        {#if playable.length}
+          <IconButton labelled icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
+        {/if}
+        <IconButton labelled icon={icons.search} tone="primary" text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
+        <IconButton labelled icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
+          onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
+        <MonitorToggle button bind:monitored={album.monitored} url={`/api/instances/${id}/albums/${album.id}/monitored`} />
+        {#if playable.length}
+          <IconButton labelled icon={icons.queue} text="Queue" label={`Add ${album.title} to the queue`}
+            onclick={() => { enqueue(playable.map(toItem)); queued(`Added ${playable.length} ${playable.length === 1 ? 'track' : 'tracks'} to the queue.`); }} />
+          <AddToPlaylist labelled text="Add to playlist" label={`Add ${album.title} to a playlist`} songs={() => playable.map((t) => toSaved(toItem(t))!)} />
+          <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${album.title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
+          {#if encoding.enabled}
+            <IconButton labelled icon={icons.encode} text="Encode" label={`Encode ${album.title}${encodeInfo?.queued ? ` (${encodeInfo.queued} queued)` : ''}`} busy={encodingBusy} onclick={encodeAlbum} />
+          {/if}
+        {/if}
+        {#if encodeInfo?.restorable}
+          <IconButton labelled icon={icons.restore} text="Restore" label={`Restore the ${encodeInfo.restorable} original files of ${album.title}`} disabled={encodingBusy}
+            onclick={() => (restoring = true)} />
+        {/if}
+        <IconButton labelled on={skipping} icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), album!.title, Number(artistId), artistName)}
           label={skipping ? `Shuffle and continuous play skip ${album.title}. Stop skipping` : `Skip ${album.title} in Shuffle and continuous play`} />
-      </span>
-      <IconButton plain icon={icons.search} text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
-      <IconButton plain icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}
-        onclick={() => album && (picking = { url: `/api/instances/${id}/albums/${album.id}/releases`, title: `${artistName} – ${album.title}`, what: album.title })} />
-      <IconButton plain icon={icons.trash} text="Delete" label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
-        onclick={() => { deleteError = ''; deleting = true; }} />
-    </div>
+        <IconButton labelled icon={icons.trash} text="Delete files" label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
+          onclick={() => { deleteError = ''; deleting = true; }} />
+      {/if}
+    {/snippet}
   </LibraryHead>
   <div class="card table-wrap">
     <table class="stack">
@@ -323,7 +328,6 @@
 </Modal>
 
 <style>
-  .skipping :global(.icon-btn) { color: var(--accent); }
   .play, .acts { width: 1%; white-space: nowrap; }
   .acts { text-align: right; }
   .track-actions { display: inline-flex; }

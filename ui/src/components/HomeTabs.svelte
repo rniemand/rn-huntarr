@@ -60,7 +60,7 @@
 </div>
 
 <style>
-  .home-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
+  .home-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; margin-bottom: 0.75rem; }
   [role='tab'] {
     display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; text-align: left;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted);
@@ -93,5 +93,11 @@
   .dot.good { background: var(--good); }
   .dot.warn { background: var(--warning); }
   .dot.bad { background: var(--error); }
-  @media (max-width: 480px) { .home-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* HOME-14: three short tiles to a row on a phone; the card under them has the same two links */
+  @media (max-width: 480px) {
+    .home-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+    .home-tabs [role='tab'] { min-height: 2.75rem; padding: 0.35rem 0.5rem; gap: 0.4rem; font-size: 0.85rem; }
+    .icon { width: 1.1rem; height: 1.1rem; }
+    .corner { display: none; }
+  }
 </style>

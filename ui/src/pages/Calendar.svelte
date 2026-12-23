@@ -7,7 +7,7 @@
   import { get, message } from '../lib/api';
   import { byDay, releases, type CalendarEntry, type Source } from '../lib/calendar';
   import { instanceName } from '../lib/library';
-  import { visible } from '../lib/libraryPrefs.svelte';
+  import { libraryPrefs, visible } from '../lib/libraryPrefs.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { tip } from '../lib/tooltip';
   import * as icons from '../lib/icons';
@@ -86,6 +86,10 @@
   const listed = $derived(byDay(visible(entries).filter((e) => !isHidden(e.app))));
   const shownCount = $derived(days.reduce((n, d) => n + (listed.get(d.toDateString())?.length ?? 0), 0));
 
+  // LIB-74: what the edges mean; only albums can be partly there
+  const key = $derived([['good', 'Downloaded'], ...(sources?.some((s) => s.app === 'lidarr' && !isHidden('lidarr')) ? [['warn', 'Partly downloaded']] : []),
+    ['bad', 'Missing'], ['muted', libraryPrefs.showUnmonitored ? 'Not out yet or unmonitored' : 'Not out yet']]);
+
   const today = new Date().toDateString();
   const weekdays = $derived(days.slice(0, 7).map((d) => d.toLocaleDateString(undefined, { weekday: 'short' })));
 </script>
@@ -118,6 +122,11 @@
   {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
   {#if waiting || (!sources && !errors.length)}<span class="muted small">Loading…</span>{/if}
 </h2>
+{#if sources?.length}
+  <ul class="key small muted" aria-label="Colours">
+    {#each key as [tone, label] (tone)}<li><span class="edge {tone}" aria-hidden="true"></span>{label}</li>{/each}
+  </ul>
+{/if}
 {#each errors as text (text)}<LoadError {text} />{/each}
 {#if sources && !sources.length}<p class="muted">Connect <a href="/apps/sonarr">Sonarr</a>, <a href="/apps/radarr">Radarr</a> or <a href="/apps/lidarr">Lidarr</a> to see what's coming out.</p>{/if}
 
@@ -150,6 +159,12 @@
   .kinds { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
   .kind { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.3rem; vertical-align: -0.08rem; background: var(--muted); mask: no-repeat center / contain; }
   .month { display: flex; align-items: baseline; gap: 0.75rem; margin: 0 0 0.75rem; font-size: 1.15rem; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0 0 0.6rem; padding: 0; list-style: none; }
+  .key li { display: flex; align-items: center; gap: 0.4rem; }
+  .edge { width: 3px; height: 0.9rem; border-radius: 2px; background: var(--muted); }
+  .edge.good { background: var(--good); }
+  .edge.bad { background: var(--error); }
+  .edge.warn { background: var(--warning); }
   .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--border); gap: 1px; }
   .weekday { background: var(--panel-2); padding: 0.3rem 0.5rem; text-align: center; }
   .day { background: var(--panel); min-height: 6.5rem; padding: 0.3rem; display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }

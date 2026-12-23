@@ -144,22 +144,25 @@
 <div class="page-head">
   <h1>Lidarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
-    {#if artists && tab === 'browser'}
-      <UnmonitoredToggle />
-      <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
-      {#if formats}<label class="check small"><input type="checkbox" bind:checked={todoOnly} /> Not all {encoding.format.toUpperCase()}</label>{/if}
-      <input type="search" placeholder="Filter artists" aria-label="Filter artists" bind:value={filter} />
-      <select aria-label="Sort artists" bind:value={sort}>
-      <option value="">A–Z</option>
-      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
-    </select>
-    {/if}
     <IconButton icon={icons.playlist} label="My songs: liked, disliked and playlists" href="/liked" sameTab />
     <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={data.reloading || fmt.reloading} onclick={reload} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/lidarr/${id}/calendar`} sameTab />
   </div>
 </div>
 <Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
+{#if artists && tab === 'browser'}
+  <div class="library-filters"><!-- LIB-72 -->
+    <UnmonitoredToggle />
+    <input type="search" placeholder="Search artists" aria-label="Search artists" bind:value={filter} />
+    <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
+    {#if formats}<label class="check small"><input type="checkbox" bind:checked={todoOnly} /> Not all {encoding.format.toUpperCase()}</label>{/if}
+    <select aria-label="Sort artists" bind:value={sort}>
+      <option value="">A–Z</option>
+      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
+    {#if filter.trim() || missing || todoOnly}<button type="button" class="link" onclick={() => { filter = ''; missing = todoOnly = false; }}>Clear</button>{/if}
+  </div>
+{/if}
 
 {#if tab === 'recent'}
   <div role="tabpanel" id="lib-panel-recent" aria-labelledby="lib-tab-recent"><LidarrMonitored {id} refresh={refreshed} recent /></div>

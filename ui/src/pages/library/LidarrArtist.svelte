@@ -3,11 +3,12 @@
   import { get, post, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { encoding } from '../../lib/encoding.svelte';
-  import { cover, albumState, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { gb, cover, albumState, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
+  import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import QualityProfile from '../../components/QualityProfile.svelte';
@@ -155,32 +156,37 @@
     reload={{ run: () => loadAll(true).catch((e) => toast(message(e), false)), busy: one.reloading || list.reloading }}>
     <div class="facts">
       {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
-      <MonitorToggle bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
-      {#if artist.statistics}<span class="muted small">{artist.statistics.track_file_count} / {artist.statistics.track_count} tracks downloaded</span>{/if}
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
-      {#if profileName}<span class="muted small">Quality profile: {profileName}</span>{/if}
       {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
-    {#if artist.overview}<p class="overview">{artist.overview}</p>{/if}
-    <div class="icon-row tight">
-      {#if artist.statistics?.track_file_count}
-        <IconButton plain icon={icons.play} text="Play all" label={`Play all of ${artist.artist_name}'s downloaded tracks`} busy={loadingTracks}
-          onclick={() => playAll(false)} />
-        <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${artist.artist_name}'s downloaded tracks`}
-          disabled={loadingTracks} onclick={() => playAll(false, true)} />
-        <IconButton plain icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
-          disabled={loadingTracks} onclick={() => playAll(true)} />
-        {#if albums.some((a) => a.encodable)}
-          <IconButton plain icon={icons.encode} text="Encode artist" label={`Encode ${artist.artist_name}'s tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`}
+    <dl class="summary">
+      {#if artist.statistics}
+        <div class={artist.statistics.track_file_count >= artist.statistics.track_count ? 'good' : 'warn'}><dt>Tracks</dt><dd>{artist.statistics.track_file_count} / {artist.statistics.track_count}</dd></div>
+        <div><dt>Size</dt><dd>{gb(artist.statistics.size_on_disk)}</dd></div>
+      {/if}
+      <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
+    </dl>
+    {#if artist.overview}<Overview text={artist.overview} />{/if}
+    {#snippet actions()}
+      {#if artist && albums}
+        {#if artist.statistics?.track_file_count}
+          <IconButton labelled icon={icons.play} text="Play all" label={`Play all of ${artist.artist_name}'s downloaded tracks`} busy={loadingTracks}
+            onclick={() => playAll(false)} />
+          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${artist.artist_name}'s downloaded tracks`}
+            disabled={loadingTracks} onclick={() => playAll(false, true)} />
+          <IconButton labelled icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
+            disabled={loadingTracks} onclick={() => playAll(true)} />
+        {/if}
+        <MonitorToggle button bind:monitored={artist.monitored} url={`/api/instances/${id}/artists/${artist.id}/monitored`} />
+        {#if artist.statistics?.track_file_count && albums.some((a) => a.encodable)}
+          <IconButton labelled icon={icons.encode} text="Encode artist" label={`Encode ${artist.artist_name}'s tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`}
             busy={encodingArtist} onclick={encodeArtist} />
         {/if}
-      {/if}
-      <span class:skipping>
-        <IconButton plain icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
+        <IconButton labelled on={skipping} icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
           label={skipping ? `Shuffle and continuous play skip ${artist.artist_name}. Stop skipping` : `Skip ${artist.artist_name} in Shuffle and continuous play`} />
-      </span>
-      <IconButton plain icon={icons.sliders} text="Quality profile" label={`Change ${artist.artist_name}'s quality profile`} onclick={() => (profileOpen = true)} />
-    </div>
+        <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change ${artist.artist_name}'s quality profile`} onclick={() => (profileOpen = true)} />
+      {/if}
+    {/snippet}
   </LibraryHead>
   <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
   <div class="gallery small-tiles">
@@ -209,7 +215,6 @@
 {/if}
 
 <style>
-  .skipping :global(.icon-btn) { color: var(--accent); }
   .rated { color: #ffc83d; }
   .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 </style>

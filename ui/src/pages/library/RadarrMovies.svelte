@@ -186,9 +186,9 @@
   </div>
 </div>
 <Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
-<!-- the Browser tab's filters get their own row, so the buttons stay beside the heading -->
+<!-- LIB-72: as on the shows and artists pages -->
 {#if movies && tab === 'browser'}
-  <div class="filters">
+  <div class="library-filters">
     <UnmonitoredToggle />
     <input type="search" placeholder="Search movies" aria-label="Search movies" bind:value={filter} />
     <select aria-label="Age rating" bind:value={rating}>
@@ -213,7 +213,7 @@
 
 {#snippet movieTable(list: Movie[])}
   <div class="table-wrap">
-    <table class="small stack">
+    <table class="small stack movies">
       <thead><tr>{#if picker.on}<th class="tick" aria-label="Selected"></th>{/if}<th class="act" aria-label="Favourite"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Rating</th><th>Quality</th><th class="num">Size</th><th>Status</th></tr></thead>
       <tbody bind:this={items}>
         {#each list as m (m.id)}
@@ -225,12 +225,13 @@
             <td class="act"><IconButton plain icon={m.favorite ? icons.liked : icons.like}
               label={m.favorite ? `Remove ${m.title} from favourites` : `Add ${m.title} to favourites`} onclick={() => toggleFavorite(m)} /></td>
             {#if libraryPrefs.radarrTablePosters}<td class="thumb">{#if src}<img {src} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}</td>{/if}
-            <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a></td>
-            <td data-label="Year">{m.year || '—'}</td>
-            <td data-label="Rating">{m.certification ?? '—'}</td>
-            <td data-label="Quality">{m.has_file ? (m.quality ?? 'Unknown') : '—'}</td>
-            <td data-label="Size" class="num">{m.has_file ? gb(m.size_on_disk) : '—'}</td>
-            <td>
+            <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a>
+              <span class="line muted">{[m.year || null, m.certification, ...(m.has_file ? [m.quality ?? 'Unknown', gb(m.size_on_disk)] : [])].filter(Boolean).join(' · ')}</span></td>
+            <td class="wide">{m.year || '—'}</td>
+            <td class="wide">{m.certification ?? '—'}</td>
+            <td class="wide">{m.has_file ? (m.quality ?? 'Unknown') : '—'}</td>
+            <td class="wide num">{m.has_file ? gb(m.size_on_disk) : '—'}</td>
+            <td class="state">
               {#if b}<span class="badge {b[1]}">{b[0]}</span>{:else}<span class="muted">Downloaded</span>{/if}
               {#if m.encoded}<span class="badge good">Encoded</span>{/if}
             </td>
@@ -332,8 +333,6 @@
 </Modal>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
-  .filters input[type='search'] { flex: 1; min-width: 10rem; max-width: 22rem; }
   .movie { position: relative; min-width: 0; }
   /* covers the poster (PosterTile's 2 / 3 art); only the button takes clicks */
   .over { position: absolute; inset: 0 0 auto; aspect-ratio: 2 / 3; display: flex; align-items: flex-end; padding: 0.4rem; pointer-events: none; }
@@ -342,6 +341,18 @@
   .tick { width: 1%; }
   .tick input { margin: 0; vertical-align: middle; }
   .file { overflow-wrap: anywhere; }
+  .line { display: none; }
+  /* LIB-73: on a phone a movie is its title over one line of details, with its state and heart at the end */
+  @media (max-width: 600px) {
+    .movies tbody tr { flex-wrap: nowrap; padding: 0.35rem 0; gap: 0.6rem; }
+    .movies td.primary { flex: 1 1 0; }
+    .movies .line { display: block; font-weight: normal; font-size: 0.78rem; }
+    .movies td.wide, .movies .state > .muted:not(.badge) { display: none; }
+    .movies .state { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; }
+    .movies .state .badge { margin: 0; }
+    .movies td.act { order: 1; }
+    .movies td.tick { flex: none; }
+  }
   td > * + .badge { margin-left: 0.3rem; }
   .thumb { width: 2.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
   .thumb img, .thumb .ph { display: block; background: var(--panel-2); width: 2.5rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; }

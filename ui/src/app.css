@@ -352,9 +352,9 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
 .app-card .tabs [role='tab'] { border: none; border-radius: calc(var(--radius-sm) - 2px); margin: 0; padding: 0.3rem 0.85rem; font-size: 0.85rem; transition: color var(--ease), background var(--ease); }
 @media not ((hover: none) and (pointer: coarse)) { .app-card .tabs [role='tab']:hover { background: var(--hover); } }
 .app-card .tabs [role='tab'][aria-selected='true'] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
-.tab-card { padding: 0.4rem; margin-bottom: 1rem; display: flex; }
+.tab-card { padding: 0.4rem; margin-bottom: 0.75rem; display: flex; }
 /* HOME-03: a tab's numbers as tiles, above the app's card */
-.numbers { margin-bottom: 1rem; }
+.numbers { margin-bottom: 0.75rem; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.5rem; margin: 0; }
 .summary > div { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-left: 3px solid var(--stripe, var(--accent)); border-radius: var(--radius); background: var(--panel); }
 .summary > div.off { opacity: 0.6; }
@@ -381,6 +381,10 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   .summary dd { font-size: 1.1rem; }
 }
 .app-card [role='tabpanel'] { margin-top: 0.75rem; }
+/* LIB-72: a library page's filters, on a row of their own under its tabs, so the page's buttons stay beside its heading */
+.library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+.library-filters input[type='search'] { flex: 1; min-width: 10rem; max-width: 22rem; }
+@media (max-width: 600px) { .library-filters input[type='search'] { flex-basis: 100%; max-width: none; order: -1; } .library-filters select { flex: 1; min-width: 8rem; } }
 .app-card.unconfigured { opacity: 0.55; }
 .sab .daily-limit { margin: 0.4rem 0 0.9rem; } /* clear of the tab bar below */
 .badge { font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--border); }

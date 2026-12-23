@@ -9,7 +9,7 @@
   // QUEUE-06: an Add to playlist button: a modal lists the playlists (or makes a new one) and adds `songs` to the end of the
   // one picked; songs already in it are skipped. What happened shows as a toast (UI-22), or goes to `onresult`.
   // `button = false` (UI-31's song menu): no button of its own; open it with show().
-  let { songs, label = '', text, button = true, onresult = (ok, text) => toast(text, ok) }: { songs: () => SongIn[]; label?: string; text?: string; button?: boolean; onresult?: (ok: boolean, text: string) => void } = $props();
+  let { songs, label = '', text, button = true, labelled = false, onresult = (ok, text) => toast(text, ok) }: { songs: () => SongIn[]; label?: string; text?: string; button?: boolean; labelled?: boolean; onresult?: (ok: boolean, text: string) => void } = $props();
 
   let open = $state(false);
   let busy = $state(false);
@@ -45,7 +45,7 @@
   }
 </script>
 
-{#if button}<IconButton plain icon={icons.playlistAdd} {text} {label} onclick={show} />{/if}
+{#if button}<IconButton plain={!labelled} {labelled} icon={icons.playlistAdd} {text} {label} onclick={show} />{/if}
 
 <Modal bind:open title="Add to playlist">
   {#if playlists.error}<p class="error small">{playlists.error}</p>{/if}

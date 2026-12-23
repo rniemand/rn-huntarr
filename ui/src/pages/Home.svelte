@@ -266,7 +266,7 @@
 
   function splitCaption(cap: Cap) {
     const upgrades = cap.upgrade_commands_this_hour;
-    return `${cap.commands_this_hour - upgrades} missing · ${upgrades} ${upgrades === 1 ? 'upgrade' : 'upgrades'} · ${Math.max(0, cap.limit - cap.commands_this_hour)} left`;
+    return `${cap.commands_this_hour - upgrades} missing · ${upgrades} ${upgrades === 1 ? 'upgrade' : 'upgrades'}`; // what is left follows from the count beside it
   }
 
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
@@ -480,7 +480,7 @@
       {@const lib = library[i.instance_id]}
       {@const counts = stats.apps[app].instances[i.instance_id] ?? { hunted: 0, upgraded: 0 }}
       <!-- the instance in numbers: RnHuntarr's counters (STAT-03), then the *arr's library (STAT-05) -->
-      <div class="numbers">
+      <div class="numbers brief">
         <dl class="summary" aria-label={`${i.name} in numbers`}>
           <!-- HOME-07: each tile opens the tab (or page) with its items -->
           <div title={`Missing searches RnHuntarr has run for ${i.name}`}><dt><button type="button" onclick={() => (cardTab[app] = 'history')}>Hunted</button></dt><dd>{count(counts.hunted)}</dd></div>
@@ -506,7 +506,6 @@
           {#if i.name !== appTitles[app]}<span class="muted">{i.name}</span>{/if}
           <span class="badge {tone}">{label}</span>
           <HealthBadge id={i.instance_id} />
-          {#if loop(i)}<span class="muted small">{loop(i)}</span>{/if}
           <span class="spacer"></span>
           <div class="icon-row" use:scrollFade>
             {#if i.api_url}<IconButton icon={icons.open} label={`Open ${i.name} in a new tab`} href={i.api_url} />{/if}
@@ -534,8 +533,8 @@
       {:else}
         {@const cap = caps[i.instance_id]}
         {#if cap}
-          <div class="cap small">
-            <span class:error={cap.commands_this_hour >= cap.limit}>
+          <div class="cap hour small">
+            <span class="used" class:error={cap.commands_this_hour >= cap.limit}>
               {cap.commands_this_hour} / {cap.limit} searches this hour
               {#if cap.cap_override !== null}
                 <span class="badge warn" title="Set by a schedule (SCHED-02)">{cap.cap_override} (scheduled) · configured {cap.hourly_cap}</span>
@@ -553,17 +552,21 @@
             <span class="split-caption muted" aria-hidden="true">{splitCaption(cap)}</span>
           </div>
         {/if}
-        {#if i.last_result}<p class="last muted small">Last: {i.last_result}</p>{/if}
         {@const disks = healthOf(i.instance_id)?.disks ?? []}
+        <!-- HOME-14: on one line where there is room -->
+        <div class="now small">
+        {#if loop(i)}<p class="muted first">{loop(i)}</p>{/if}
+        {#if i.last_result}<p class="muted">Last: {i.last_result}</p>{/if}
         {#if disks.length}
           <!-- DISK-01 -->
-          <ul class="disks small" aria-label="Free disk space">
+          <ul class="disks" aria-label="Free disk space">
             {#each disks as d (d.path)}
               <li class:low={d.low}><span class="muted">{d.path}</span> {bytes(d.free)} free{d.low ? ' (low)' : ''}{#if d.total}<span class="muted">{` of ${bytes(d.total)}`}</span>{/if}</li>
             {/each}
             {#if app !== 'lidarr' && disks.some((d) => d.low)}<li><a href="/cleanup">Clean up</a></li>{/if}<!-- CLEAN-06 -->
           </ul>
         {/if}
+        </div>
         {#if cardTab[app] === 'overview'}
           <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
             {#key i.instance_id}<ArrQueue instance={i} />{/key}
@@ -607,13 +610,26 @@
 </Modal>
 
 <style>
-  .disks { list-style: none; margin: 0.35rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; overflow-wrap: anywhere; }
+  /* HOME-14: the hour's searches on one line, then the last cycle and the disks, so the list starts high on the page */
+  .hour { display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; align-items: center; gap: 0 0.75rem; }
+  .hour .split-caption { margin: 0; }
+  .now { display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; }
+  .now p { margin: 0; overflow-wrap: anywhere; }
+  .now .first::first-letter { text-transform: uppercase; }
+  @media (max-width: 600px) {
+    .hour { grid-template-columns: 1fr auto; }
+    .hour .bar { grid-column: 1 / -1; grid-row: 2; }
+    .brief dd.sub { display: none; } /* the tile's name says enough */
+    .brief .summary > div { padding-block: 0.3rem; }
+  }
+  .disks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; overflow-wrap: anywhere; }
   .disks .low { color: var(--warning); }
   .steps { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.75rem; }
   .steps p { margin: 0.15rem 0 0; }
   .steps .badge { margin-left: 0.4rem; }
   .steps .done strong { color: var(--muted); font-weight: 500; }
-  .attention { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin: 1rem 0; }
+  .attention { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin: 0 0 0.75rem; }
+  @media (max-width: 600px) { .attention h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } } /* its warnings speak for themselves */
   .attention h2 { margin: 0 0.25rem 0 0; font-size: 0.875rem; }
   .attention button { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; min-width: 0; border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
   .attention button.bad { border-color: color-mix(in srgb, var(--error) 60%, var(--border)); }

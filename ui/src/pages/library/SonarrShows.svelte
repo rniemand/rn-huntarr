@@ -124,24 +124,27 @@
 <div class="page-head">
   <h1>Sonarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
-    {#if series && tab === 'browser'}
-      <UnmonitoredToggle />
-      <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
-      <input type="search" placeholder="Filter shows" aria-label="Filter shows" bind:value={filter} />
-      <select aria-label="Status" bind:value={status}>
-        <option value="">Any status</option>
-        {#each found as s (s)}<option value={s}>{showStatus(s)[0]}</option>{/each}
-      </select>
-      <select aria-label="Sort shows" bind:value={sort}>
-      <option value="">A–Z</option>
-      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
-    </select>
-    {/if}
     <IconButton icon={icons.refresh} label="Reload from Sonarr" busy={data.reloading || tree.reloading || subs?.reloading()} onclick={() => (tab === 'encoded' ? loadTree(true) : tab === 'subtitles' ? subs?.load(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/sonarr/${id}/calendar`} sameTab />
   </div>
 </div>
 <Tabs {tabs} bind:active={tab} label="Library views" prefix="lib-" />
+{#if series && tab === 'browser'}
+  <div class="library-filters"><!-- LIB-72 -->
+    <UnmonitoredToggle />
+    <input type="search" placeholder="Search shows" aria-label="Search shows" bind:value={filter} />
+    <select aria-label="Status" bind:value={status}>
+      <option value="">Any status</option>
+      {#each found as s (s)}<option value={s}>{showStatus(s)[0]}</option>{/each}
+    </select>
+    <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
+    <select aria-label="Sort shows" bind:value={sort}>
+      <option value="">A–Z</option>
+      {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
+    {#if filter.trim() || status || missing}<button type="button" class="link" onclick={() => { filter = ''; status = ''; missing = false; }}>Clear</button>{/if}
+  </div>
+{/if}
 <CacheNotice meta={tab === 'encoded' ? tree.meta : data.meta} app="Sonarr" />
 
 {#if error}
