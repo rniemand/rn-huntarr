@@ -24,7 +24,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? Link = null, string? Path = null, int QualityProfileId = 0, // LIB-61
     List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null, // MEDIA-09
     string? Certification = null, int Runtime = 0, // MEDIA-12
-    DateTimeOffset? PreviousAiring = null); // CLEAN-03
+    DateTimeOffset? PreviousAiring = null, // CLEAN-03
+    int TvdbId = 0); // PLEX-09
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
@@ -253,6 +254,9 @@ public static partial class LibraryEndpoints
     // What follows "MediaCover/" in an *arr image URL: Sonarr/Radarr/Lidarr "{id}/poster.jpg", Lidarr albums "Albums/{id}/cover.jpg".
     [GeneratedRegex(@"^(?:(Albums|Artists)/)?(\d+)/([a-z]+\.(?:jpg|jpeg|png))$")]
     private static partial Regex CoverPath();
+    /// <summary>PLEX-11: a movie's or show's number, then Plex's item, which picture and its version.</summary>
+    [GeneratedRegex("^([0-9]+)/plex-([0-9]+)-(thumb|art)-([0-9]+)\\.jpg$")]
+    private static partial Regex PlexCoverPath();
 
     public static void MapLibraryEndpoints(this IEndpointRouteBuilder app)
     {
@@ -271,7 +275,7 @@ public static partial class LibraryEndpoints
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
-                var cached = await cache.Get(instance, $"series/{seriesId}", refresh == true, t => client.Get<SonarrSeries>($"series/{seriesId}", t), ct);
+                var cached = await OneSeries(cache, instance, client, seriesId, refresh == true, ct);
                 cached.Describe(ctx.Response);
                 var series = cached.Value;
                 if (!Auth.IsAdmin(ctx)) return Results.Ok(series with { Path = null }); // USERS-11
@@ -288,7 +292,8 @@ public static partial class LibraryEndpoints
                 var files = cached.Value.Files.ToDictionary(f => f.Id);
                 var jobs = await EncodeJobs(db, id, ct);
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                return Results.Ok(cached.Value.Episodes
+                var plex = await PlexEpisodes(cache, instance, client, seriesId, ct);
+                return Results.Ok(Over(cached.Value.Episodes, plex)
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
                         Quality = f.Quality?.Quality?.Name, Size = f.Size, Codec = Media.MediaPlan.Codec(f.Path, f.MediaInfo), Uhd = Media.MediaPlan.Uhd(f.MediaInfo),
@@ -414,7 +419,7 @@ public static partial class LibraryEndpoints
             {
                 var cached = await cache.Get(instance, $"movie/{movieId}", refresh == true, t => client.Get<RadarrMovieIn>($"movie/{movieId}", t), ct);
                 cached.Describe(ctx.Response);
-                var movie = cached.Value;
+                var movie = cache.Plex?.Over(cached.Value) ?? cached.Value; // PLEX-09
                 if (!Auth.IsAdmin(ctx)) return Results.Ok(RadarrMovie.From(movie)); // USERS-11: without the link, files, favourite and encoding
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = new List<MovieFileRow>();
@@ -1144,8 +1149,17 @@ public static partial class LibraryEndpoints
         // API's mediacover route: the /MediaCover web path sits behind the *arr's login page, so with auth on it redirects.
         // The 500 px copy the *arr keeps first, then the original. MEDIA-06: size=360, fanart's own small copy.
         app.MapGet("/api/instances/{id:guid}/cover/{**path}", (Guid id, string path, int? size, HuntarrDb db, ArrClientFactory arr, CoverCache covers,
-                CancellationToken ct) =>
+                ArrCache cache, HttpResponse response, CancellationToken ct) =>
         {
+            if (size is null or 360 && cache.Plex is { } plex && PlexCoverPath().Match(path) is { Success: true } p)
+                return With(null, id, db, arr, ct, async (_, _) =>
+                {
+                    var art = p.Groups[3].Value == "art";
+                    var (width, height) = (art, size) switch { (true, null) => (1920, 1080), (true, _) => (640, 360), (_, null) => (500, 750), _ => (240, 360) };
+                    var own = await plex.Picture(covers, id, $"/library/metadata/{p.Groups[2]}/{p.Groups[3]}/{p.Groups[4]}", width, height, ct);
+                    response.Headers.CacheControl = own is null ? "no-store" : "private, max-age=31536000, immutable"; // another version is another address
+                    return own is { } o ? Results.File(o.Bytes, o.ContentType) : Results.LocalRedirect($"/api/instances/{id}/cover/{p.Groups[1]}/{(art ? "fanart" : "poster")}.jpg{(size is null ? "" : $"?size={size}")}");
+                });
             if (size is not (null or 360) || CoverPath().Match(path) is not { Success: true } m) return Task.FromResult(Results.NotFound());
             return With(null, id, db, arr, ct, async (client, instance) =>
             {
@@ -1175,16 +1189,43 @@ public static partial class LibraryEndpoints
     }
 
     /// <summary>Every show in the library.</summary>
-    internal static Task<CacheResult<List<SonarrSeries>>> AllSeries(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
-        cache.GetList(instance, "series", refresh, t => client.Get<List<SonarrSeries>>("series", t), async (list, changed) =>
+    internal static async Task<CacheResult<List<SonarrSeries>>> AllSeries(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct)
+    {
+        var read = await cache.GetList(instance, "series", refresh, t => client.Get<List<SonarrSeries>>("series", t), async (list, changed) =>
             [.. list.Where(s => !changed.Contains(s.Id)), .. await Again(changed, id => cache.Get(instance, $"series/{id}", false,
                 t => client.Get<SonarrSeries>($"series/{id}", t), CancellationToken.None))], ct);
+        return cache.Plex is { } plex ? read with { Value = read.Value.ConvertAll(plex.Over) } : read; // PLEX-09
+    }
+
+    internal static async Task<CacheResult<SonarrSeries>> OneSeries(ArrCache cache, Instance instance, ArrClient client, int seriesId, bool refresh, CancellationToken ct)
+    {
+        var read = await cache.Get(instance, $"series/{seriesId}", refresh, t => client.Get<SonarrSeries>($"series/{seriesId}", t), ct);
+        return cache.Plex is { } plex ? read with { Value = plex.Over(read.Value) } : read;
+    }
+
+    /// <summary>PLEX-10: the show's episodes in Plex, if any.</summary>
+    internal static async Task<List<Plex.PlexEpisode>> PlexEpisodes(ArrCache cache, Instance instance, ArrClient client, int seriesId, CancellationToken ct)
+    {
+        if (cache.Plex is not { HasShows: true } plex) return [];
+        try { return await plex.Episodes(cache, instance, (await OneSeries(cache, instance, client, seriesId, false, ct)).Value.TvdbId, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return []; } // Sonarr's own do
+    }
+
+    /// <summary>PLEX-10: with Plex's descriptions where it has one.</summary>
+    internal static List<SonarrEpisode> Over(List<SonarrEpisode> episodes, List<Plex.PlexEpisode> plex)
+    {
+        var texts = plex.Where(p => !string.IsNullOrWhiteSpace(p.Summary)).ToLookup(p => (p.Season, p.Episode), p => p.Summary);
+        return episodes.ConvertAll(e => texts[(e.SeasonNumber, e.EpisodeNumber)].FirstOrDefault() is { } text ? e with { Overview = text } : e);
+    }
 
     /// <summary>Every movie in the library.</summary>
-    internal static Task<CacheResult<List<RadarrMovieIn>>> AllMovies(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
-        cache.GetList(instance, "movies", refresh, t => client.Get<List<RadarrMovieIn>>("movie", t), async (list, changed) =>
+    internal static async Task<CacheResult<List<RadarrMovieIn>>> AllMovies(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct)
+    {
+        var read = await cache.GetList(instance, "movies", refresh, t => client.Get<List<RadarrMovieIn>>("movie", t), async (list, changed) =>
             [.. list.Where(m => !changed.Contains(m.Id)), .. await Again(changed, id => cache.Get(instance, $"movie/{id}", false,
                 t => client.Get<RadarrMovieIn>($"movie/{id}", t), CancellationToken.None))], ct);
+        return cache.Plex is { } plex ? read with { Value = read.Value.ConvertAll(plex.Over) } : read; // PLEX-09
+    }
 
     /// <summary>CACHE-13: the changed items as the *arr has them now, without those it no longer has.</summary>
     private static async Task<List<T>> Again<T>(IEnumerable<int> changed, Func<int, Task<CacheResult<T>>> read)

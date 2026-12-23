@@ -90,6 +90,7 @@ builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, 
 builder.Services.AddHostedService<RnHuntarr.Arr.SongIndexer>(); // SONG-02
 builder.Services.AddHostedService<RnHuntarr.Arr.LibraryWarmer>(); // CACHE-15
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
+builder.Services.AddSingleton<RnHuntarr.Plex.PlexArt>(); // PLEX-09
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexSync>(); // PLEX-03
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Plex.PlexSync>());
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(9)); // ARCH-06: inside Docker's 10 s

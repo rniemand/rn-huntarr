@@ -9,7 +9,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>PLEX-01..06: what was watched in Plex, copied to the RnHuntarr accounts.</summary>
+/// <summary>PLEX-01..11: what was watched in Plex, copied to the RnHuntarr accounts and back, and its artwork.</summary>
 public sealed class PlexTests : IAsyncLifetime
 {
     private const string Token = "owner-token";
@@ -18,6 +18,9 @@ public sealed class PlexTests : IAsyncLifetime
     private readonly Dictionary<string, (string Movies, string Episodes)> _watched = new() { [Token] = ("", ""), ["friend-token"] = ("", "") };
     private static readonly long PlexNow = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
     private readonly List<string> _sent = [];
+    private static HttpResponseMessage Image(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, null, "image/jpeg") };
+    private int _pictures;
+    private bool _plexDown, _noTranscoder;
     private bool _radarrDown, _plexTvDown, _namesDown;
 
     public PlexTests()
@@ -32,6 +35,10 @@ public sealed class PlexTests : IAsyncLifetime
     private HttpResponseMessage Answer(string path, string? token)
     {
         if (path == "movie") return _radarrDown ? Status(HttpStatusCode.ServiceUnavailable) : Json("""[{"id": 5, "title": "Dune", "tmdbId": 438631}]""");
+        if (path is "movie/5") return Json("""{"id": 5, "title": "Dune", "tmdbId": 438631, "overview": "From Radarr", "images": [{"coverType": "poster", "url": "/MediaCover/5/poster.jpg"}, {"coverType": "logo", "url": "/MediaCover/5/logo.png"}]}""");
+        if (path is "series/7") return Json("""{"id": 7, "title": "Lost", "tvdbId": 73739, "overview": "From Sonarr", "seasons": [{"seasonNumber": 1}, {"seasonNumber": 2}]}""");
+        if (path.StartsWith("episodefile?", StringComparison.Ordinal)) return Json("""[{"id": 1, "seriesId": 7}, {"id": 3, "seriesId": 7}]""");
+        if (path.StartsWith("mediacover/", StringComparison.Ordinal)) return Image(path);
         if (path == "series") return Json("""[{"id": 7, "title": "Lost", "tvdbId": 73739}]""");
         if (path.StartsWith("episode?", StringComparison.Ordinal))
             return Json("""
@@ -46,6 +53,13 @@ public sealed class PlexTests : IAsyncLifetime
                 """) };
         if (token is null || !_watched.TryGetValue(token, out var watched)) return path.StartsWith('/') ? Status(HttpStatusCode.Unauthorized) : Json("[]");
         string Container(string list, string items) => $$"""{"MediaContainer": {"{{list}}": [{{items}}] } }""";
+        if (path.StartsWith("/photo/", StringComparison.Ordinal))
+        {
+            _pictures++;
+            if (_plexDown) throw new HttpRequestException("refused");
+            return _noTranscoder ? Status(HttpStatusCode.NotFound) : Image(Uri.UnescapeDataString(path[(path.IndexOf("&url=", StringComparison.Ordinal) + 5)..]));
+        }
+        if (path == "/library/metadata/10/art/300") return Image("original");
         if (path.StartsWith("/:/", StringComparison.Ordinal))
         {
             _sent.Add($"{token} {path.Replace("&identifier=com.plexapp.plugins.library", "")}");
@@ -63,16 +77,18 @@ public sealed class PlexTests : IAsyncLifetime
             "/library/sections" => Json(Container("Directory", """{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, {"key": "3", "type": "artist"}""")),
             _ when path.StartsWith("/library/sections/1/all?type=1&", StringComparison.Ordinal) => Json(Container("Metadata", watched.Movies)),
             _ when path.StartsWith("/library/sections/2/all?type=4&", StringComparison.Ordinal) => Json(Container("Metadata", watched.Episodes)),
+            _ when path.StartsWith("/library/sections/2/all?type=3&", StringComparison.Ordinal) =>
+                Json(Container("Metadata", """{"ratingKey": "25", "parentRatingKey": "20", "index": 1, "thumb": "/library/metadata/25/thumb/100"}""")),
             _ when path.StartsWith("/library/sections/2/all?type=2&", StringComparison.Ordinal) =>
-                Json(Container("Metadata", """{"ratingKey": "20", "title": "Lost", "Guid": [{"id": "imdb://tt1"}, {"id": "tvdb://73739"}]}""")),
+                Json(Container("Metadata", """{"ratingKey": "20", "title": "Lost", "summary": "Show from Plex", "thumb": "/library/metadata/20/thumb/100", "updatedAt": 5, "Guid": [{"id": "imdb://tt1"}, {"id": "tvdb://73739"}]}""")),
             _ => Status(HttpStatusCode.NotFound),
         };
     }
 
     private static string Movie(long at, int views = 1, int offset = 0, int tmdb = 438631) =>
-        $$"""{"ratingKey": "10", "title": "Dune", "lastViewedAt": {{at}}, "viewCount": {{views}}, "viewOffset": {{offset}}, "duration": 9000000, "Guid": [{"id": "tmdb://{{tmdb}}"}]}""";
+        $$"""{"ratingKey": "10", "title": "Dune", "lastViewedAt": {{at}}, "viewCount": {{views}}, "viewOffset": {{offset}}, "duration": 9000000, "summary": "From Plex", "thumb": "/library/metadata/10/thumb/200", "art": "/library/metadata/10/art/300", "Guid": [{"id": "tmdb://{{tmdb}}"}]}""";
     private static string Episode(int number, long at) =>
-        $$"""{"ratingKey": "3{{number}}", "grandparentRatingKey": "20", "grandparentTitle": "Lost", "parentIndex": 1, "index": {{number}}, "lastViewedAt": {{at}}, "viewCount": 1, "duration": 2400000}""";
+        $$"""{"ratingKey": "3{{number}}", "grandparentRatingKey": "20", "grandparentTitle": "Lost", "parentIndex": 1, "index": {{number}}, "summary": "{{(number == 1 ? "Pilot from Plex" : "")}}", "thumb": "/library/metadata/3{{number}}/thumb/400", "lastViewedAt": {{at}}, "viewCount": 1, "duration": 2400000}""";
 
     private async Task<T> Db<T>(Func<HuntarrDb, Task<T>> run)
     {
@@ -161,6 +177,76 @@ public sealed class PlexTests : IAsyncLifetime
         _watched[Token] = (Movie(9000, tmdb: 1), "");
         Assert.Null((await Sync()).Error);
         Assert.Equal(1000, new DateTimeOffset((await Rows(1))[0].UpdatedAt, TimeSpan.Zero).ToUnixTimeSeconds());
+    }
+
+    private Task Art() => _app.Services.GetRequiredService<PlexArt>().Refresh(true, CancellationToken.None);
+    private Task<Guid> Id(ArrApp app) => Db(db => db.Instances.Where(i => i.App == app).Select(i => i.Id).SingleAsync());
+    private static string[] Covers(JsonNode? of) => [.. of!["images"]?.AsArray().Select(i => $"{i!["cover_type"]} {i["url"]}") ?? []];
+
+    [Fact]
+    public async Task Artwork_and_descriptions_come_from_Plex_when_it_has_them()
+    {
+        _watched[Token] = (Movie(0), "");
+        await Connect();
+        var (radarr, sonarr) = (await Id(ArrApp.Radarr), await Id(ArrApp.Sonarr));
+        async Task<JsonNode?> Get(string path) => await _http.GetFromJsonAsync<JsonNode>($"/api/instances/{path}");
+        Assert.Equal("From Radarr", (string?)(await Get($"{radarr}/movies/5"))!["overview"]);
+
+        await Art();
+        var movie = await Get($"{radarr}/movies/5"); // over what was cached before
+        Assert.Equal("From Plex", (string?)movie!["overview"]);
+        Assert.Equal(["poster /MediaCover/5/plex-10-thumb-200.jpg", "fanart /MediaCover/5/plex-10-art-300.jpg", "logo /MediaCover/5/logo.png"], Covers(movie));
+        Assert.Equal("poster /MediaCover/5/plex-10-thumb-200.jpg", Covers((await Get($"{radarr}/movies"))![0])[0]);
+
+        var show = await Get($"{sonarr}/series/7");
+        Assert.Equal("Show from Plex", (string?)show!["overview"]);
+        Assert.Equal(["poster /MediaCover/7/plex-20-thumb-100.jpg"], Covers(show)); // it has no fanart there
+        Assert.Equal(["poster /MediaCover/7/plex-25-thumb-100.jpg"], Covers(show["seasons"]![0]));
+        Assert.Empty(Covers(show["seasons"]![1]));
+        Assert.Equal(["Pilot from Plex", null, null], (await Get($"{sonarr}/series/7/episodes"))!.AsArray().Select(e => (string?)e!["overview"]));
+
+        using (var picture = await _http.GetAsync($"/api/instances/{sonarr}/series/7/episodes/71/picture?file=1"))
+            Assert.Equal("/library/metadata/31/thumb/400", await picture.Content.ReadAsStringAsync());
+
+        (await _http.PutAsJsonAsync("/api/plex/settings", new { enabled = false })).EnsureSuccessStatusCode();
+        await Art();
+        Assert.Equal("From Radarr", (string?)(await Get($"{radarr}/movies/5"))!["overview"]);
+    }
+
+    [Fact]
+    public async Task Pictures_from_Plex_are_kept_and_the_apps_own_stand_in()
+    {
+        _watched[Token] = (Movie(0), "");
+        await Connect();
+        await Art();
+        var radarr = await Id(ArrApp.Radarr);
+        async Task<(string Text, string? Cache)> Cover(string file)
+        {
+            var res = await _http.GetAsync($"/api/instances/{radarr}/cover/5/{file}");
+            if (res.StatusCode == HttpStatusCode.Redirect)
+            {
+                Assert.Equal("no-store", res.Headers.CacheControl?.ToString());
+                res = await _http.GetAsync(res.Headers.Location);
+            }
+            return (await res.Content.ReadAsStringAsync(), res.Headers.CacheControl?.ToString());
+        }
+        foreach (var _ in new[] { 1, 2 })
+        {
+            var (text, kept) = await Cover("plex-10-thumb-200.jpg");
+            Assert.Equal("/library/metadata/10/thumb/200", text);
+            Assert.Contains("max-age=31536000", kept);
+        }
+        Assert.Equal(1, _pictures);
+        _noTranscoder = true;
+        Assert.Equal("original", (await Cover("plex-10-art-300.jpg")).Text);
+        Assert.Equal("mediacover/5/poster-500.jpg", (await Cover("plex-99-thumb-1.jpg")).Text); // not one of its pictures: never asked for
+        Assert.Equal(2, _pictures);
+
+        _plexDown = true;
+        Assert.Equal("mediacover/5/poster-360.jpg", (await Cover("plex-10-thumb-200.jpg?size=360")).Text);
+        Assert.Equal("mediacover/5/fanart-360.jpg", (await Cover("plex-10-art-300.jpg?size=360")).Text);
+        Assert.Equal(3, _pictures); // not asked again for a minute
+        Assert.Equal("/library/metadata/10/thumb/200", (await Cover("plex-10-thumb-200.jpg")).Text);
     }
 
     private async Task Play(int item, int series, bool watched, double position) => await Db(async db =>

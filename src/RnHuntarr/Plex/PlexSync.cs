@@ -8,7 +8,7 @@ namespace RnHuntarr.Plex;
 
 /// <summary>PLEX-03..08: every few minutes, and when the settings change, copies what each chosen Plex account watched to its RnHuntarr account,
 /// and for those that want it the plays made here to Plex.</summary>
-public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClientFactory arr, ArrCache cache, IConfiguration config, TimeProvider clock,
+public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClientFactory arr, ArrCache cache, PlexArt art, IConfiguration config, TimeProvider clock,
     ILogger<PlexSync> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
@@ -27,12 +27,14 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
     {
         // As HEALTH_BACKGROUND: the test host turns this off, so its fake servers see no unasked calls.
         if (!config.GetValue("PLEX_BACKGROUND", true)) return;
+        var changed = false;
         while (!ct.IsCancellationRequested)
         {
             try
             {
+                await art.Refresh(changed, ct); // PLEX-09
                 await Sync(ct);
-                await _wake.WaitAsync(Interval, ct);
+                changed = await _wake.WaitAsync(Interval, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         }

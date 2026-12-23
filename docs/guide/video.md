@@ -29,6 +29,10 @@ what isn't finished.
 It can work both ways: tick **Also send plays to Plex** under an account, and what is watched here from then on is marked in Plex too. Earlier plays
 aren't sent, and marking something as unwatched is never copied, in either direction.
 
+While Plex is connected, its posters, artwork, episode pictures and descriptions are also used in the Sonarr and Radarr libraries, My Media and
+search, for everyone. A change in Plex shows within about an hour. What Plex doesn't have, or can't give at the moment, comes from Sonarr and Radarr as
+before.
+
 Titles are matched by their TMDB and TVDB numbers, so libraries on Plex's old agents don't match. What isn't in Sonarr or Radarr is skipped and
 named in the logs.
 

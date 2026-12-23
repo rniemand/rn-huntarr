@@ -82,6 +82,35 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
     public async Task<List<PlexItem>> GetEpisodes(PlexSettings plex, string token, long show, GeneralSettings general, CancellationToken ct) =>
         [.. (await Read(plex, token, $"/library/metadata/{show}/allLeaves?", general, ct)).Select(i => Item(i, false, null))];
 
+    /// <summary>PLEX-09: every movie and show in Plex with its artwork and description.</summary>
+    public async Task<(List<PlexTitle> Movies, List<PlexTitle> Shows)> GetArt(PlexSettings plex, GeneralSettings general, CancellationToken ct)
+    {
+        var (all, shown) = (new List<PlexTitle>(), new List<PlexTitle>());
+        foreach (var section in Items(await GetJson(plex, plex.ApiKey, "/library/sections", general, ct), "Directory"))
+        {
+            var (path, movies) = ($"/library/sections/{Uri.EscapeDataString(Str(section, "key"))}/all?type=", Str(section, "type") == "movie");
+            if (!movies && Str(section, "type") != "show") continue;
+            var seasons = movies ? null : (await Read(plex, plex.ApiKey, $"{path}3", general, ct)).ToLookup(s => Str(s, "parentRatingKey"));
+            (movies ? all : shown).AddRange((await Read(plex, plex.ApiKey, $"{path}{(movies ? 1 : 2)}&includeGuids=1", general, ct)).Select(i => new PlexTitle(Key(i),
+                ExternalId(i, movies ? "tmdb://" : "tvdb://"), Str(i, "thumb"), Str(i, "art"), Str(i, "summary"), Num(i, "updatedAt"),
+                seasons?[Str(i, "ratingKey")].DistinctBy(s => Num(s, "index")).ToDictionary(s => (int)Num(s, "index"), s => Str(s, "thumb")) ?? [])));
+        }
+        return (all, shown);
+    }
+
+    /// <summary>PLEX-10</summary>
+    public async Task<List<PlexEpisode>> GetEpisodeArt(PlexSettings plex, long show, GeneralSettings general, CancellationToken ct) =>
+        [.. (await Read(plex, plex.ApiKey, $"/library/metadata/{show}/allLeaves?", general, ct))
+            .Select(i => new PlexEpisode((int)Num(i, "parentIndex"), (int)Num(i, "index"), Str(i, "thumb"), Str(i, "summary")))];
+
+    /// <summary>PLEX-11: a picture, made smaller by Plex: the originals are often a few MB.</summary>
+    public async Task<(byte[] Bytes, string? ContentType)> GetPicture(PlexSettings plex, string path, int width, int height, TimeSpan patience, GeneralSettings general, CancellationToken ct)
+    {
+        Task<(byte[], string?)> Get(string url) => Send(Client(general), plex.ApiUrl + url, plex.ApiKey, patience, async (c, t) => (await c.ReadAsByteArrayAsync(t), c.Headers.ContentType?.MediaType), ct);
+        try { return await Get($"/photo/:/transcode?width={width}&height={height}&minSize=1&url={Uri.EscapeDataString(path)}"); }
+        catch (HttpRequestException e) when (e.StatusCode is not null) { return await Get(path); } // it can't; the original then
+    }
+
     /// <summary>PLEX-07: marks the item as watched, or saves the place in it. Returns the time Plex gave that.</summary>
     public async Task<long> SendPlay(PlexSettings plex, string token, long key, double? position, GeneralSettings general, CancellationToken ct)
     {
@@ -120,9 +149,12 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
 
     private static string Client(GeneralSettings general) => general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified;
 
-    private async Task<string> Send(string client, string url, string token, GeneralSettings general, CancellationToken ct)
+    private Task<string> Send(string client, string url, string token, GeneralSettings general, CancellationToken ct) =>
+        Send(client, url, token, TimeSpan.FromSeconds(general.ApiTimeout), (c, t) => c.ReadAsStringAsync(t), ct);
+
+    private async Task<T> Send<T>(string client, string url, string token, TimeSpan timeout, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
     {
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(general.ApiTimeout), clock);
+        using var timeoutCts = new CancellationTokenSource(timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Add("X-Plex-Token", token); // a header, so it's in no log or address
@@ -133,11 +165,11 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
             using var response = await http.CreateClient(client).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!response.IsSuccessStatusCode)
                 throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
-            return await response.Content.ReadAsStringAsync(linked.Token);
+            return await read(response.Content, linked.Token);
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"No response within {general.ApiTimeout} s.");
+            throw new TimeoutException($"No response within {timeout.TotalSeconds} s.");
         }
     }
 

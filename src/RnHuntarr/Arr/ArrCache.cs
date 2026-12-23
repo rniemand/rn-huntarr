@@ -32,10 +32,12 @@ public sealed record CacheResult<T>(T Value, CacheState State, DateTimeOffset Fe
 /// CACHE-01..08: *arr answers kept in the database per instance and key. Rule 1: once an entry is invalidated, nothing
 /// fetched before the invalidation is served or stored. Rule 2: only what the *arr said goes in; callers overlay the rest.
 /// </summary>
-public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null, CoverCache? covers = null)
+public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, SearchIndex? search = null, CoverCache? covers = null, Plex.PlexArt? plex = null)
 {
+    /// <summary>PLEX-09: what callers put over a cached answer (rule 2), so it is at hand wherever one is read.</summary>
+    public Plex.PlexArt? Plex => plex;
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
-    public const int Shape = 21;
+    public const int Shape = 22;
     public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TouchEvery = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

@@ -124,7 +124,7 @@ public static class MediaEndpoints
                     try
                     {
                         var episodes = await LibraryEndpoints.Episodes(cache, i, client, show.Id, false, token);
-                        if (MediaPlan.GoOn(i, name, show, episodes.Value.Episodes, progress[i.Id]) is { } card) going.Add(card);
+                        if (MediaPlan.GoOn(i, name, show, LibraryEndpoints.Over(episodes.Value.Episodes, await LibraryEndpoints.PlexEpisodes(cache, i, client, show.Id, token)), progress[i.Id]) is { } card) going.Add(card);
                     }
                     catch (Exception) when (!token.IsCancellationRequested) { } // this show isn't there until Sonarr answers
                 });
@@ -184,13 +184,20 @@ public static class MediaEndpoints
 
         // MEDIA-15: the page adds ?file=, so the browser asks again once the file is replaced. The path comes from Sonarr, never the request.
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes/{episodeId:int}/picture", (Guid id, int seriesId, int episodeId, HttpResponse response, HuntarrDb db,
-                ArrClientFactory arr, ArrCache cache, EpisodePictures pictures, CancellationToken ct) =>
+                ArrClientFactory arr, ArrCache cache, EpisodePictures pictures, CoverCache covers, CancellationToken ct) =>
             LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
                 response.Headers.CacheControl = "no-store"; // there may be one next time
                 var show = (await LibraryEndpoints.Episodes(cache, instance, client, seriesId, false, ct)).Value;
                 if (show.Episodes.Find(e => e.Id == episodeId && e.HasFile) is not { } episode || show.Files.Find(f => f.Id == episode.EpisodeFileId) is not { } file)
                     return Results.NotFound();
+                // PLEX-10: Plex's own first
+                if ((await LibraryEndpoints.PlexEpisodes(cache, instance, client, seriesId, ct)).Find(e => e.Season == episode.SeasonNumber && e.Episode == episode.EpisodeNumber) is { } known
+                    && await cache.Plex!.Picture(covers, id, known.Thumb, 640, 360, ct, episode: true) is { } own)
+                {
+                    response.Headers.CacheControl = "private, max-age=86400";
+                    return Results.File(own.Bytes, own.ContentType);
+                }
                 var path = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).LocalPath(ArrApp.Sonarr, file.Path);
                 if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path)) || !File.Exists(path = Path.GetFullPath(path))) return Results.NotFound();
                 if (await pictures.Get(id, file.Id, path, ct) is not { } picture) return Results.NotFound();
