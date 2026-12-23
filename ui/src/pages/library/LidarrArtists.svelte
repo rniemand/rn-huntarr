@@ -183,6 +183,11 @@
 {:else if artists === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
+  {@const playable = artists.some((a) => a.statistics?.track_file_count)}
+  <!-- LIB-75: only on a phone; elsewhere they always show -->
+  <button type="button" class="link small fold" aria-expanded={libraryPrefs.lidarrExtras} aria-controls="lidarr-extras"
+    onclick={() => (libraryPrefs.lidarrExtras = !libraryPrefs.lidarrExtras)}>{playable ? 'Stats and shuffle' : 'Stats'}<span class="chev" aria-hidden="true"></span></button>
+  <div id="lidarr-extras" class:folded={!libraryPrefs.lidarrExtras}>
   <dl class="stats card">
     <div><dt>Artists</dt><dd>{stats.artists.toLocaleString()}</dd><dd class="muted small">{stats.monitored.toLocaleString()} monitored</dd></div>
     <div><dt>Albums</dt><dd>{stats.albums.toLocaleString()}</dd></div>
@@ -190,7 +195,7 @@
     <div><dt>Missing</dt><dd>{Math.max(0, stats.tracks - stats.songs).toLocaleString()}</dd><dd class="muted small">tracks</dd></div>
     <div><dt>Size</dt><dd>{bytes(stats.size)}</dd></div>
   </dl>
-  {#if artists.some((a) => a.statistics?.track_file_count)}
+  {#if playable}
     <div class="play">
     <form class="shuffle" onsubmit={(e) => { e.preventDefault(); shuffle(); }}>
       <button type="submit" disabled={shuffling} aria-describedby="shuffle-hint" title="Add random songs from random artists to the queue">{shuffling ? 'Shuffling…' : 'Shuffle'}</button>
@@ -203,6 +208,7 @@
     <SongPicker {id} />
     </div>
   {/if}
+  </div>
   <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${shown.length} of ${artists.length}` : artists.length} artists{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
   <BulkEdit {picker} app="Lidarr" noun="artist" url={`/api/instances/${id}/artists`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
@@ -222,6 +228,13 @@
 {/if}
 
 <style>
+  .fold { display: none; }
+  @media (max-width: 600px) {
+    .fold { display: inline-flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .fold .chev { width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+    .fold[aria-expanded='true'] .chev { transform: translateY(-0.1rem) rotate(45deg); }
+    .folded { display: none; }
+  }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem 0; margin: 0 0 1rem; padding: 0.75rem 0; overflow: hidden; }
   /* a divider left of each stat; the one starting a row sits just outside the card's edge, where overflow hides it */
   .stats > div { border-left: 1px solid var(--border); margin-left: -1px; padding: 0 0.5rem; text-align: center; }
