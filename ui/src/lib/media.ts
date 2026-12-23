@@ -1,5 +1,6 @@
 // MEDIA-04..10: My Media's titles and Home's cards, and how the grids sort, filter and search them.
 import { resumeAt } from './watch';
+import { byTitle } from './titleSort';
 
 export interface MediaTitle {
   kind: 'movie' | 'show'; instance_id: string; instance_name: string | null; id: number; title: string; year: number; added: string | null; rating: number | null;
@@ -40,7 +41,6 @@ export const upNext = (c: MediaCard) => (resumeAt(c) ? `${lasts(Math.max(1, Math
 export const first = (h: MediaHome): MediaCard | undefined =>
   h.continue[0] ?? [h.movies[0], h.episodes[0]].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? h.list[0] ?? h.aired[0];
 
-export const byTitle = new Intl.Collator(undefined, { numeric: true }).compare;
 /** '' is A–Z (on My List the newest on it, MEDIA-14); the others put the largest first and ties A–Z. */
 export const sorts: Record<string, [string, (t: MediaTitle) => number]> = {
   title: ['A–Z', () => 0], added: ['Recently added', (t) => Date.parse(t.added ?? '') || 0], year: ['Newest', (t) => t.year], rating: ['Highest rated', (t) => t.rating ?? -1],

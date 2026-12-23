@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { sortName } from '../lib/titleSort';
 
-  // LIB-41: an A–Z bar beside a list (# for anything else; accents ignored): click or drag along it to jump to the first item
+  // LIB-41: an A–Z bar beside a list (# for anything else; accents and a leading The, A or An ignored): click or drag along it to jump to the first item
   // with that letter. `names` are the items' names in the shown order; `items` is the element whose children are the items.
   let { names, items, label, children }: { names: string[]; items: HTMLElement | undefined; label: string; children: Snippet } = $props();
 
   const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
   const letterOf = (name: string) => {
-    const c = name.normalize('NFD').charAt(0).toUpperCase();
+    const c = sortName(name).normalize('NFD').charAt(0).toUpperCase();
     return c >= 'A' && c <= 'Z' ? c : '#';
   };
   const firstAt = $derived.by(() => {

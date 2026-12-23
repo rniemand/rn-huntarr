@@ -17,6 +17,7 @@
   import { pickPage, pickRows } from '../lib/pick';
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import * as icons from '../lib/icons';
+  import { sortName } from '../lib/titleSort';
 
   // LIB-37/46/53: the table of the library pages' Monitored tabs, to filter, sort, search for, open or unmonitor. `rows` come in the
   // order that ties keep. `item` names a row and gives its address in RnHuntarr's API, which its search, releases and monitored hang off; the filter looks in its `parts`.
@@ -36,7 +37,7 @@
   let page = $state(1);
   const shown = $derived.by(() => {
     const c = columns.find((x) => x.id === sort)!;
-    const key = c.by ?? ((r: T) => c.text(r).toLocaleLowerCase());
+    const key = c.by ?? ((r: T) => sortName(c.text(r)).toLocaleLowerCase());
     const by = (a: T, b: T) => {
       const [x, y] = [key(a), key(b)];
       return typeof x === 'string' ? x.localeCompare(y as string) : x - (y as number);

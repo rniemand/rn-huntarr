@@ -107,7 +107,7 @@
 </script>
 
 {#if error}
-  <LoadError text={error} />
+  <LoadError text={error} title={series?.title ?? 'Show'} crumbs={[['Sonarr library', `/sonarr/${id}`]]} />
 {:else if series === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

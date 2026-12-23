@@ -34,6 +34,7 @@
   import MissingSubs from '../../components/MissingSubs.svelte';
   import SonarrEncoded, { type EncodedShow } from '../../components/SonarrEncoded.svelte';
   import { bytes } from '../../lib/sabnzbd';
+  import { byTitle } from '../../lib/titleSort';
 
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
   interface Season { season_number: number; monitored: boolean; statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null }
@@ -99,7 +100,7 @@
   interface Row { show: Series; season: Season }
   const monitored = $derived((series ?? []).filter((s) => s.monitored)
     .flatMap((show) => (show.seasons ?? []).filter((s) => s.monitored).map((season): Row => ({ show, season })))
-    .sort((a, b) => a.show.title.localeCompare(b.show.title) || a.season.season_number - b.season.season_number));
+    .sort((a, b) => byTitle(a.show.title, b.show.title) || a.season.season_number - b.season.season_number));
   const seasonName = (r: Row) => (r.season.season_number === 0 ? 'Specials' : `Season ${r.season.season_number}`);
   // Sonarr's episode count leaves out episodes that haven't aired
   function stateOf({ season: { statistics: s } }: Row): [string, Tone] {
@@ -121,7 +122,7 @@
 </script>
 
 <div class="page-head">
-  <h1>Sonarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
+  <h1>Sonarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
     {#if series && tab === 'browser'}
       <UnmonitoredToggle />

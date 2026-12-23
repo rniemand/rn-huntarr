@@ -48,6 +48,7 @@
   import RadarrCollections from '../../components/RadarrCollections.svelte';
   import MissingSubs from '../../components/MissingSubs.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
+  import { byTitle } from '../../lib/titleSort';
 
   // LIB-04: a Radarr instance's movies as a gallery of posters. LIB-16: a downloaded movie's tile shows its file quality and size.
   interface Movie {
@@ -156,7 +157,7 @@
   }
   const table = $derived(tab === 'encoded' || (tab === 'browser' && libraryPrefs.radarrTable));
   // LIB-53: a table of the monitored movies
-  const monitored = $derived((movies ?? []).filter((m) => m.monitored).sort((a, b) => a.title.localeCompare(b.title)));
+  const monitored = $derived((movies ?? []).filter((m) => m.monitored).sort((a, b) => byTitle(a.title, b.title)));
   const stateOf = (m: Movie): [string, Tone] => badge(m) ?? ['Downloaded', 'good'];
   const columns: Column<Movie>[] = [
     { id: 'title', label: 'Movie', text: (m) => m.title, href: (m) => `/radarr/${id}/${m.id}` },
@@ -172,7 +173,7 @@
 </script>
 
 <div class="page-head">
-  <h1>Radarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
+  <h1>Radarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
     {#if movies && table}<label class="check small"><input type="checkbox" bind:checked={libraryPrefs.radarrTablePosters} /> Posters</label>{/if}
     {#if movies && tab === 'browser'}

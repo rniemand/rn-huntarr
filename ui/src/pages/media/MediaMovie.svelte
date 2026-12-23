@@ -58,7 +58,7 @@
 <MediaHeader>
   <CacheNotice meta={data.meta} app="Radarr" />
   {#if error}
-    <LoadError text={error} />
+    <LoadError text={error} title={movie?.title ?? 'Movie'} crumbs={[['Movies', '/media/movies']]} />
   {:else if !movie}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else}

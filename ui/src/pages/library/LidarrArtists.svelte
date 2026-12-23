@@ -142,7 +142,7 @@
 </script>
 
 <div class="page-head">
-  <h1>Lidarr library{#if name} <span class="muted">· {name}</span>{/if}</h1>
+  <h1>Lidarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
     {#if artists && tab === 'browser'}
       <UnmonitoredToggle />

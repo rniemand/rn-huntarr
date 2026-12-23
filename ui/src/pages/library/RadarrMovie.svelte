@@ -177,7 +177,7 @@
 </script>
 
 {#if error}
-  <LoadError text={error} />
+  <LoadError text={error} title={movie?.title ?? 'Movie'} crumbs={[['Radarr library', `/radarr/${id}`]]} />
 {:else if movie === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

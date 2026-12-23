@@ -124,7 +124,7 @@
 <div class="history-controls">
   <label class="grow">
     <span class="small muted">Search</span>
-    <input type="search" bind:value={search} oninput={searched} placeholder="Title, instance or ID" />
+    <input type="search" bind:value={search} oninput={searched} placeholder="Title or instance" />
   </label>
   <label>
     <span class="small muted">Operation</span>
@@ -193,4 +193,5 @@
   .history-controls .grow { flex: 1; min-width: 14rem; }
   .table-wrap { padding: 0; }
   .table-wrap.busy { opacity: 0.6; }
+  @media (max-width: 600px) { .table-wrap { padding: 0.4rem 1rem; } } /* stacked rows (MOB-10) have no padding of their own */
 </style>

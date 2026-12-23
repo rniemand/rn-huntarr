@@ -6,7 +6,7 @@
   import { keyOf, oldEnough, tabOf, type CleanupTab, type CleanupTitle, type CleanupTitles } from '../lib/cleanup';
   import * as icons from '../lib/icons';
   import { date, matches } from '../lib/library';
-  import { byTitle } from '../lib/media';
+  import { byTitle } from '../lib/titleSort';
   import { pickPage, pickRows } from '../lib/pick';
   import { bytes } from '../lib/sabnzbd';
   import { toast } from '../lib/toast.svelte';

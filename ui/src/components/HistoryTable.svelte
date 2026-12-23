@@ -27,7 +27,7 @@
 
 <table class="stack">
   <thead>
-    <tr><th>Processed information</th><th>Operation</th><th>ID</th><th>Instance</th><th>How long ago</th></tr>
+    <tr><th>Title</th><th>Operation</th><th>Instance</th><th>When</th></tr>
   </thead>
   <tbody>
     {#each entries as entry (entry.id)}
@@ -39,7 +39,6 @@
           {#if entry.library}<IconButton icon={library} label="Show in the library" href={entry.library} sameTab plain />{/if}
         </td>
         <td><span class="badge {entry.operation === 'upgrade' ? 'good' : 'muted'}">{operations[entry.operation] ?? entry.operation}</span></td>
-        <td class="muted small" data-label="ID">{entry.entity_key}</td>
         <td>{entry.instance_name}</td>
         <td class="muted" title={new Date(entry.timestamp).toLocaleString()}>{entry.how_long_ago}</td>
       </tr>

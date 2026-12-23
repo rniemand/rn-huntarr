@@ -93,7 +93,7 @@
 <MediaHeader>
   <CacheNotice meta={worst(showRead.meta, episodeRead.meta)} app="Sonarr" />
   {#if error}
-    <LoadError text={error} />
+    <LoadError text={error} title={show?.title ?? 'Show'} crumbs={[['Shows', '/media/shows']]} />
   {:else if !show || !ready}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else}

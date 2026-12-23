@@ -395,7 +395,7 @@
                 {@const synced = lastSync(a)}
                 <div class={sync ? syncTones[sync] : ''} title={`Quality profiles synced to ${a.name}${sync ? ` (sync ${sync.replace('_', ' ')})` : ''}${a.enabled ? '' : ', disabled'}`} class:off={!a.enabled}>
                   <dt>{a.name}</dt>
-                  <dd>{count(a.quality_profiles)}{#if sync} <span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
+                  <dd>{count(a.quality_profiles)}{#if sync}{' '}<span class="badge {syncTones[sync] ?? 'muted'}">{sync.replace('_', ' ')}</span>{/if}</dd>
                   <dd class="sub muted" title={synced ? new Date(synced).toLocaleString() : ''}>{sync ? (synced ? `synced ${syncedAt(synced)}` : 'never synced') : 'quality profiles'}</dd>
                 </div>
               {/each}

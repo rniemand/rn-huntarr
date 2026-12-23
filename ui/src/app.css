@@ -208,8 +208,8 @@ tbody tr:last-child td { border-bottom: none; }
 /* UI-19: the media browsers while the Apps group is folded */
 .sidebar .lib-row { display: flex; justify-content: space-between; padding: 0.15rem 0.3rem; } /* spread evenly: the first icon lines up with the heading, the last with its chevron */
 .sidebar .lib-row .icon-btn { padding: 0; }
-.sidebar .lib-row .calendar { display: flex; }
-.sidebar .lib-row .calendar.active .icon-btn { color: var(--accent); }
+.sidebar .lib-row .lib { display: flex; }
+.sidebar :is(.app-row.browsing, .lib-row .lib.active) .icon-btn { color: var(--accent); }
 .sidebar a.item { display: flex; align-items: center; gap: 0.5rem; }
 .sidebar a.item .count { margin-left: auto; color: var(--accent); } /* ENC-07: the encoder queue count */
 /* MOB-04: opens the global search (LIB-26) without a keyboard; styled as a nav link. */

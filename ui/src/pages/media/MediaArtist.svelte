@@ -50,7 +50,7 @@
 <MediaHeader>
   <CacheNotice meta={data.meta} app="Lidarr" />
   {#if error}
-    <LoadError text={error} />
+    <LoadError text={error} title={artist?.name ?? 'Artist'} crumbs={[['Music', '/media/music']]} />
   {:else if !artist}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else}

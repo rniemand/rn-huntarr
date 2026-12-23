@@ -66,6 +66,8 @@
       mediaPath = mediaHome(all.filter((i) => i.enabled).map((i) => i.app));
     }).catch(() => {});
   });
+  // UI-61: an app's library pages (its shows, movies or artists and its calendar) belong to its row
+  const browsing = (href: string) => route.path.startsWith(`${href.slice('/apps'.length)}/`);
   const projectLinks = [
     ['https://github.com/rniemand/rn-huntarr', 'GitHub', github],
     ['https://hub.docker.com/repository/docker/niemandr/rn-huntarr', 'Docker Hub', docker],
@@ -175,8 +177,8 @@
       {#if narrow.current || !collapsed.apps || route.path === href}
         {@const level = appLevel(href.slice('/apps/'.length))}
         {@const lib = libraries[href]}
-        <div class="app-row" class:linked={!!lib}>
-          <a class="sub" {href} class:active={route.path === href}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if level}<span
+        <div class="app-row" class:linked={!!lib} class:browsing={browsing(href)}>
+          <a class="sub" {href} class:active={route.path === href || browsing(href)}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if level}<span
             class="health-dot {level}" role="img" aria-label={level === 'error' ? 'has errors' : 'has warnings'} title={`${label} reports ${level === 'error' ? 'errors' : 'warnings'}`}></span>{/if}</a>
           <!-- beside the link: a link can't sit inside a link -->
           {#if lib}<IconButton plain icon={library} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
@@ -192,9 +194,9 @@
       <div class="lib-row">
         {#each [['Lidarr', music], ['Radarr', film], ['Sonarr', tv]] as [label, icon] (label)}
           {@const lib = libraries[`/apps/${label.toLowerCase()}`]}
-          {#if lib}<IconButton plain {icon} label={`Browse the ${label} library`} href={lib} sameTab />{/if}
+          {#if lib}<span class="lib" class:active={browsing(`/apps/${label.toLowerCase()}`)}><IconButton plain {icon} label={`Browse the ${label} library`} href={lib} sameTab /></span>{/if}
         {/each}
-        {#if mediaPath}<span class="calendar" class:active={route.path === '/calendar'}><IconButton plain icon={calendar} label="Calendar" href="/calendar" sameTab /></span>{/if}
+        {#if mediaPath}<span class="lib" class:active={route.path === '/calendar'}><IconButton plain icon={calendar} label="Calendar" href="/calendar" sameTab /></span>{/if}
       </div>
     {/if}
     {@render heading('config', 'Configuration')}

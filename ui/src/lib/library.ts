@@ -1,6 +1,7 @@
 // LIB-02/04/06/07: shared bits of the read-only library pages.
 import { api, get } from './api';
 import type { InstanceStatus } from './settings';
+import { byTitle } from './titleSort';
 
 /** LIB-35: Radarr's file or an encoded copy. VENC-18: version names a copy made with Encode as (null: the plain one), preset what it was encoded with, when known. */
 export interface MovieFile {
@@ -91,5 +92,5 @@ export function savedGallerySort(app: string, choices: Record<string, unknown>) 
 }
 /** Sorted by `value`, largest first and ties A–Z; without one, the list as it is. */
 export function sortGallery<T>(list: T[], value: ((x: T) => number) | undefined, name: (x: T) => string): T[] {
-  return value ? [...list].sort((a, b) => value(b) - value(a) || name(a).localeCompare(name(b))) : list;
+  return value ? [...list].sort((a, b) => value(b) - value(a) || byTitle(name(a), name(b))) : list;
 }

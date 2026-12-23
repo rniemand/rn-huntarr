@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using RnHuntarr.Arr;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -164,6 +165,13 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Contains(episodes.AsArray(), e => e!["has_file"]!.GetValue<bool>());
     }
 
+    [Fact] // LIB-71
+    public void Titles_are_listed_without_a_leading_article()
+    {
+        string?[] titles = ["Zodiac", "The Wire", "theodora", "An Education", "A", "Fargo", "A Quiet Place", null];
+        Assert.Equal([null, "A", "An Education", "Fargo", "A Quiet Place", "theodora", "The Wire", "Zodiac"], titles.OrderByTitle(t => t));
+    }
+
     [Fact]
     public async Task Lists_radarr_movies_by_title_with_file_quality()
     {
@@ -173,8 +181,7 @@ public sealed class LibraryTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, status);
         var list = movies!.AsArray();
-        Assert.Equal(list.Select(m => m!["title"]!.GetValue<string>()).Order(StringComparer.OrdinalIgnoreCase),
-            list.Select(m => m!["title"]!.GetValue<string>()));
+        Assert.Equal(["Inception", "The Matrix", "Pulp Fiction"], list.Select(m => m!["title"]!.GetValue<string>())); // LIB-71
         var matrix = list.Single(m => m!["title"]!.GetValue<string>() == "The Matrix")!;
         Assert.Equal(("HDTV-720p", true), (matrix["quality"]!.GetValue<string>(), matrix["has_file"]!.GetValue<bool>()));
         Assert.Equal("R", matrix["certification"]!.GetValue<string>()); // LIB-31

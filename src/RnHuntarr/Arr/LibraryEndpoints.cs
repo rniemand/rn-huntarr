@@ -260,7 +260,7 @@ public static partial class LibraryEndpoints
             {
                 var cached = await cache.Get(instance, "series", refresh == true, t => client.Get<List<SonarrSeries>>("series", t), ct);
                 cached.Describe(response);
-                return Results.Ok(cached.Value.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList());
+                return Results.Ok(cached.Value.OrderByTitle(s => s.Title).ToList());
             }));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, bool? refresh, HttpContext ctx, HuntarrDb db,
@@ -323,7 +323,7 @@ public static partial class LibraryEndpoints
                     if (seasons.Count > 0) shows.Add(new(show.Id, show.Title, seasons));
                 });
                 ArrCache.Describe(response, [.. reads]);
-                return Results.Ok(shows.OrderBy(x => x.Title, StringComparer.OrdinalIgnoreCase).ToList());
+                return Results.Ok(shows.OrderByTitle(x => x.Title).ToList());
             }));
 
         // LIB-22/23/24: the episodes airing (Sonarr), movies (Radarr) or albums (Lidarr) released between two instants (the browser sends its local
@@ -388,7 +388,7 @@ public static partial class LibraryEndpoints
                         Encoded = files.Count > 0, Files = files,
                     };
                 })
-                    .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList());
+                    .OrderByTitle(m => m.Title).ToList());
             }));
 
         app.MapGet("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, bool? refresh, HttpContext ctx, HuntarrDb db,
@@ -437,7 +437,7 @@ public static partial class LibraryEndpoints
             {
                 var cached = await Artists(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
-                return Results.Ok(cached.Value.OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ToList());
+                return Results.Ok(cached.Value.OrderByTitle(a => a.ArtistName).ToList());
             }));
 
         // LIB-37: every album in the library, with its artist's name, for the library's Monitored tab.
@@ -452,7 +452,7 @@ public static partial class LibraryEndpoints
                 var byId = artists.Result.Value.ToDictionary(a => a.Id);
                 return Results.Ok(albums.Result.Value.Select(a => byId.GetValueOrDefault(a.ArtistId) is { } artist
                         ? a with { ArtistName = artist.ArtistName, ArtistQualityProfileId = artist.QualityProfileId } : a)
-                    .OrderBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ToList());
+                    .OrderByTitle(a => a.ArtistName).ThenBy(a => a.ReleaseDate ?? DateTimeOffset.MaxValue).ToList());
             }));
 
         // ENC-14: for each artist with files, whether every track file is in the encoding format. Lidarr lists files per artist
@@ -840,7 +840,7 @@ public static partial class LibraryEndpoints
                 var (all, owned) = (found.Result.Value, library.Result.Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId).ToDictionary(m => m.TmdbId));
                 var ignored = all.Excluded.ToHashSet();
                 return Results.Ok(new MovieCollections(all.Collections.Where(c => c.Movies is { Count: > 0 })
-                    .OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase)
+                    .OrderByTitle(c => c.Title)
                     .Select(c => new MovieCollection(c.Id, c.Title, c.Overview, c.Monitored, c.RootFolderPath, c.QualityProfileId, c.SearchOnAdd,
                         c.Movies!.Where(m => m.TmdbId > 0).OrderBy(m => m.Year == 0 ? int.MaxValue : m.Year).Select(m =>
                         {

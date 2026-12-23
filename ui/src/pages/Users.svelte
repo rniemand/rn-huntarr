@@ -91,7 +91,7 @@
           {#each accounts as a (a.id)}
             {@const own = a.username === session.username}
             <tr>
-              <td class="primary">{a.username}{#if own} <span class="badge muted">You</span>{/if}</td>
+              <td class="primary">{a.username}{#if own}{' '}<span class="badge muted">You</span>{/if}</td>
               <td><span class="badge" class:good={a.role === 'admin'} class:muted={a.role === 'user'}>{roles[a.role]}</span></td>
               <td data-label="Two-factor">{a.two_factor_enabled ? 'On' : 'Off'}</td>
               <td data-label="Password">{a.must_change_password ? 'Not changed yet' : 'Own'}</td>

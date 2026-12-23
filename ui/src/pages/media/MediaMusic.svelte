@@ -5,9 +5,10 @@
 <script lang="ts">
   import { message } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { byTitle, plain } from '../../lib/media';
+  import { plain } from '../../lib/media';
   import { songCount } from '../../lib/playlists.svelte';
   import { artists } from '../../lib/titles.svelte';
+  import { byTitle } from '../../lib/titleSort';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';

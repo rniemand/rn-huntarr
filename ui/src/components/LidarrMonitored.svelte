@@ -6,6 +6,7 @@
   import MonitoredTable, { type Column } from './MonitoredTable.svelte';
   import { albumState, date, type Album } from '../lib/library';
   import { bytes } from '../lib/sabnzbd';
+  import { byTitle } from '../lib/titleSort';
 
   // LIB-37: the library's Monitored tab: every monitored album, to search for, open or unmonitor.
   // `refresh` goes up when the page's Reload is pressed on this tab. LIB-47: `recent` makes it the Recently added tab: every
@@ -18,7 +19,7 @@
   const name = (a: Row) => a.artist_name ?? '';
   // ties keep artist, then album order
   const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => (albums = a.filter((x) => recent || x.monitored)
-    .sort((x, y) => name(x).localeCompare(name(y)) || x.title.localeCompare(y.title))));
+    .sort((x, y) => byTitle(name(x), name(y)) || byTitle(x.title, y.title))));
   $effect(() => {
     data.load(refresh > 0).catch((e) => (error = message(e)));
   });

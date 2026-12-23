@@ -184,7 +184,7 @@
 </script>
 
 {#if error}
-  <LoadError text={error} />
+  <LoadError text={error} title={album?.title ?? 'Album'} crumbs={[['Lidarr library', `/lidarr/${id}`], [artistName || 'Artist', `/lidarr/${id}/${artistId}`]]} />
 {:else if album === null || tracks === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
