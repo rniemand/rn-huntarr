@@ -20,3 +20,8 @@ test('LIB-67: a day has its episodes by time, then movies, then albums, whicheve
   expect(byDay(all).get(new Date(2020, 2, 10).toDateString())?.map((e) => e.key)).toEqual(['a1/1', 'a2/1', 'b/1-In cinemas', 'c/1']);
   expect(new Set(all.map((e) => e.key)).size).toBe(all.length);
 });
+
+test('LIB-77: the same episode in two instances is listed by their names, whichever answered first', () => {
+  const at = (id: string, from: string) => toEntries('sonarr', id, [episode(1, local(9))]).map((e) => ({ ...e, from }));
+  expect(byDay([...at('b', 'Sonarr 4K'), ...at('a', 'Sonarr')]).get(new Date(2020, 2, 10).toDateString())?.map((e) => e.from)).toEqual(['Sonarr', 'Sonarr 4K']);
+});

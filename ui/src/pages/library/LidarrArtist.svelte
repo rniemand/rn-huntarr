@@ -3,7 +3,8 @@
   import { get, post, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { encoding } from '../../lib/encoding.svelte';
-  import { gb, cover, albumState, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, albumState, showStatus, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { bytes } from '../../lib/sabnzbd';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -155,14 +156,14 @@
     next={nextArtist && { href: `/lidarr/${id}/${nextArtist.id}`, label: `Next artist: ${nextArtist.artist_name}` }}
     reload={{ run: () => loadAll(true).catch((e) => toast(message(e), false)), busy: one.reloading || list.reloading }}>
     <div class="facts">
-      {#if artist.status}<span class="badge muted">{artist.status}</span>{/if}
+      {#if artist.status}<span class="badge {showStatus(artist.status)[1]}">{showStatus(artist.status)[0]}</span>{/if}
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
       {#if artistRating.n}<span class="small rated">★ {artistRating.avg.toFixed(1)} <span class="muted">average · {artistRating.n} songs rated</span></span>{/if}<!-- RATE-02 -->
     </div>
     <dl class="summary">
       {#if artist.statistics}
         <div class={artist.statistics.track_file_count >= artist.statistics.track_count ? 'good' : 'warn'}><dt>Tracks</dt><dd>{artist.statistics.track_file_count} / {artist.statistics.track_count}</dd></div>
-        <div><dt>Size</dt><dd>{gb(artist.statistics.size_on_disk)}</dd></div>
+        <div><dt>Size</dt><dd>{artist.statistics.size_on_disk ? bytes(artist.statistics.size_on_disk) : '—'}</dd></div>
       {/if}
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
     </dl>

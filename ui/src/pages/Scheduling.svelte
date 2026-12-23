@@ -105,6 +105,9 @@
   load();
   get<SystemInfo>('/api/system/info').then(takeInfo).catch(() => {});
 
+  // SCHED-13: a schedule's latest run still in the history (its last 50 are kept, newest first)
+  const lastRun = (s: Schedule) => runs.find((r) => r.id === s.id && r.action === s.action);
+
   const byId = $derived(Object.fromEntries(instances.map((i) => [i.instance_id, i])));
   const configuredApps = $derived(appOrder.filter((a) => instances.some((i) => i.app === a)));
 
@@ -189,7 +192,7 @@
                   <td class="primary">{dayLabel(s.days)}</td>
                   <td>{actionLabel(s.action)}</td>
                   <td>{s.action === 'backup' ? '—' : targetLabel(s.target)}</td>
-                  <td data-label="Last run">{s.last_fired_on ?? '—'}</td>
+                  <td data-label="Last run">{#if lastRun(s)}{@const r = lastRun(s)!}{when(r.timestamp)} {@render result(r)}{:else}{s.last_fired_on ?? '—'}{/if}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
                   <td class="row-acts"><button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>
                     <button type="button" class="link danger" onclick={() => (deleting = s)}>Delete</button></td>
@@ -234,7 +237,7 @@
                   <td>{when(r.timestamp)}</td>
                   <td>{actionLabel(r.action)}</td>
                   <td>{r.action === 'backup' ? '—' : targetLabel(r.target)}</td>
-                  <td><span class="badge" class:good={r.status === 'success'} class:bad={r.status === 'error'} class:muted={r.status === 'skipped' || r.status === 'info'}>{r.status}</span></td>
+                  <td>{@render result(r)}</td>
                   <td class="full">{r.message}</td>
                 </tr>
               {/each}
@@ -245,6 +248,10 @@
     </section>
   </div>
 {/if}
+
+{#snippet result(r: Run)}
+  <span class="badge" class:good={r.status === 'success'} class:bad={r.status === 'error'} class:muted={r.status === 'skipped' || r.status === 'info'} title={r.message}>{r.status === 'error' ? 'failed' : r.status}</span>
+{/snippet}
 
 <Modal bind:open={adding} title={formTitle}>
   <form onsubmit={add}>

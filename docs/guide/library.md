@@ -32,7 +32,7 @@ Each library also has tabs:
 From a show, season, episode, movie, artist or album you can:
 
 - turn **monitoring** on or off (a show's page has a bookmark under each season, an artist's under each album);
-- **search**, and let the app grab the best release;
+- **search**, and let the app grab the best release (a show has **Search missing**, for every episode it lacks);
 - **pick a release** yourself from a list you can sort and filter;
 - change the **quality profile** of a show, movie or artist;
 - **delete** files, or a whole show or movie (with a confirmation);
@@ -65,7 +65,7 @@ aren't suggested at all.
 ## Release calendars
 
 **Calendar**, under **Apps** in the side panel, shows what's coming out, and what you already have, month by month from Sonarr, Radarr and Lidarr
-together. Tick **Shows**, **Movies** or **Music** to choose what you see. Click anything to open its page.
+together. Tick **Shows**, **Movies** or **Music** to choose what you see. Click anything to open its page. With several instances of an app, each entry names its own.
 
 A key above the month says what the colours mean. Each library also has a calendar of its own.
 

@@ -88,6 +88,21 @@
     }
   }
 
+  // LIB-76: one search for everything the show is missing. A long one outlasts the request's 3 minutes and goes on in Sonarr.
+  let searching = $state(false);
+  async function searchMissing() {
+    const title = series?.title;
+    searching = true;
+    try {
+      const r = await post<{ running: boolean } | undefined>(`/api/instances/${id}/series/${seriesId}/search-missing`);
+      toast(r?.running ? `Sonarr is still searching for ${title}.` : `Search finished for ${title}.`);
+    } catch (err) {
+      toast(message(err), false);
+    } finally {
+      searching = false;
+    }
+  }
+
   // LIB-27: remove the show from Sonarr and delete its files from disk, after a confirmation; then back to the library.
   let deleting = $state(false);
   let deleteError = $state('');
@@ -134,6 +149,9 @@
     {#snippet actions()}
       {#if series}
         {#if goOn}<IconButton labelled sameTab icon={icons.play} tone="primary" text={`Continue ${goOn.code}`} label={`Continue ${series.title} with ${goOn.code}`} href={`/watch/sonarr/${id}/${goOn.item_id}`} />{/if}
+        {#if series.statistics && series.statistics.episode_file_count < series.statistics.episode_count}
+          <IconButton labelled icon={icons.search} tone={goOn ? '' : 'primary'} text="Search missing" label={`Search missing: the monitored episodes of ${series.title} that have aired and aren't downloaded`} busy={searching} onclick={searchMissing} />
+        {/if}
         <MonitorToggle button bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
         <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change quality profile of ${series.title}`} onclick={() => (profileOpen = true)} />
         {#if encoding.sonarr && series.statistics?.episode_file_count}

@@ -762,6 +762,16 @@ public static partial class LibraryEndpoints
                 return await Search(client, new { name = "SeasonSearch", seriesId, seasonNumber = season }, ct);
             }));
 
+        // LIB-76: the same for what a show is missing: its monitored, aired episodes without a file, a season at a time.
+        app.MapPost("/api/instances/{id:guid}/series/{seriesId:int}/search-missing", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
+                CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
+            {
+                if (instance.QualityProfileId is not null)
+                    await SearchProfile.Apply(client, instance, SonarrStrategy.Profile(await client.Get<SonarrStrategy.Series>($"series/{seriesId}", ct)), ct);
+                return await Search(client, new { name = "MissingEpisodeSearch", seriesId, monitored = true }, ct);
+            }));
+
         // LIB-17: an interactive search. Sonarr asks its indexers now (it can take a while) and keeps the results for 30 minutes;
         // a grab names one of them by guid and indexer. Like LIB-11's search, neither touches the hourly cap or History.
         app.MapGet("/api/instances/{id:guid}/episodes/{episodeId:int}/releases", (Guid id, int episodeId, HuntarrDb db, ArrClientFactory arr,
@@ -1609,11 +1619,14 @@ public static partial class LibraryEndpoints
     }
 
     // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner
-    // lasts as long as the search does. Still running after that: answered as started. Leaving the page cancels the wait only.
+    // lasts as long as the search does. Still running after that: 202 with running. Leaving the page cancels the wait only.
     private static async Task<IResult> Search(ArrClient client, object command, CancellationToken ct) =>
-        await client.WaitForCommand(await client.PostCommand(command, ct), 1, 180, ct) == CommandOutcome.Failed
-            ? Results.Json(new { error = "The search failed; see the *arr's logs." }, statusCode: StatusCodes.Status502BadGateway)
-            : Results.NoContent();
+        await client.WaitForCommand(await client.PostCommand(command, ct), 1, 180, ct) switch
+        {
+            CommandOutcome.Failed => Results.Json(new { error = "The search failed; see the *arr's logs." }, statusCode: StatusCodes.Status502BadGateway),
+            CommandOutcome.TimedOut => Results.Json(new { running = true }, statusCode: StatusCodes.Status202Accepted),
+            _ => Results.NoContent(),
+        };
 
     /// <summary>VENC-05: the instance's files waiting or encoding now, by file id.</summary>
     private static async Task<Dictionary<int, EncodeStatus?>> EncodeJobs(HuntarrDb db, Guid id, CancellationToken ct) =>

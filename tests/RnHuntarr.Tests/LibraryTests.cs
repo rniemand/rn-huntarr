@@ -522,6 +522,17 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/series/5/seasons/2/search", null)).StatusCode);
     }
 
+    [Fact] // LIB-76
+    public async Task Search_missing_searches_only_that_shows_missing_episodes()
+    {
+        var id = await Create("sonarr");
+        using var res = await _http.PostAsync($"/api/instances/{id}/series/5/search-missing", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var post = Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"name": "MissingEpisodeSearch", "seriesId": 5, "monitored": true}"""), JsonNode.Parse(post.Body!)), post.Body);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/series/5/search-missing", null)).StatusCode);
+    }
+
     [Fact] // LIB-22
     public async Task Calendar_lists_episodes_in_the_range_with_their_show_in_air_order()
     {

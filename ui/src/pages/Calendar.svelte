@@ -141,7 +141,7 @@
       </div>
       {#each list as e (e.key)}
         <a class="ep {e.tone}" href={e.href} use:tip={e.tip}>
-          <span class="show">{#if !app}{@const [, , kind, icon] = kinds.find(([a]) => a === e.app)!}<span class="kind" role="img" aria-label={kind} style:mask-image={`url("${icon}")`}></span>{/if}{e.title}{#if e.sub}<span class="sub muted">{e.sub}</span>{/if}</span>
+          <span class="show">{#if !app}{@const [, , kind, icon] = kinds.find(([a]) => a === e.app)!}<span class="kind" role="img" aria-label={kind} style:mask-image={`url("${icon}")`}></span>{/if}{e.title}{#if e.sub}<span class="sub muted">{e.sub}</span>{/if}{#if e.from}<span class="from muted">{e.from}</span>{/if}</span>
           <span class="meta muted">{e.meta}</span>
         </a>
       {/each}
@@ -185,6 +185,7 @@
   .ep.muted .show { color: var(--muted); }
   .show, .meta { overflow: hidden; text-overflow: ellipsis; }
   .meta { font-size: 0.72rem; }
+  .from { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 0.72rem; }
   .sub { display: none; } /* in the tooltip on the month grid; written out in the agenda (MOB-11) */
   @media (max-width: 760px) {
     /* an agenda: only the days that have something, each with its weekday */

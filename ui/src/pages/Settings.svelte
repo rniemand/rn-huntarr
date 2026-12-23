@@ -626,6 +626,7 @@
 </Modal>
 
 <style>
+  p { overflow-wrap: anywhere; } /* a long folder path on a phone */
   h3.sub { font-size: 0.95rem; margin: 1.25rem 0 0.25rem; padding-top: 1rem; border-top: 1px solid var(--border); }
   .leftovers { max-height: 14rem; overflow: auto; padding-left: 1.2rem; word-break: break-all; }
   .settings { gap: 1rem; max-width: 60rem; }

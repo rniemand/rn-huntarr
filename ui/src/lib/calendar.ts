@@ -3,8 +3,8 @@ import { getLatest } from './api';
 import { albumState, dateOf, episodeState, type Album, type Tone } from './library';
 import type { AppName } from './settings';
 
-/** One thing on the calendar: an episode airing, or a movie or album release. `day` is the local day it falls on, with an episode's time. */
-export interface CalendarEntry { key: string; app: AppName; day: Date; title: string; sub?: string; meta: string; tone: Tone; href: string; tip: string; monitored: boolean }
+/** One thing on the calendar: an episode airing, or a movie or album release. `day` is the local day it falls on, with an episode's time; `from` the instance, when its app has several. */
+export interface CalendarEntry { key: string; app: AppName; day: Date; title: string; sub?: string; meta: string; tone: Tone; href: string; tip: string; monitored: boolean; from?: string }
 
 interface Episode {
   id: number; series_id: number; series_title: string | null; season_number: number; episode_number: number; title: string | null;
@@ -66,14 +66,14 @@ export interface Source { id: string; app: AppName; name: string }
 /** A source's releases; query: start=&end=. */
 export async function releases({ id, app, name }: Source, query: string): Promise<CalendarEntry[]> {
   const found = toEntries(app, id, await getLatest<unknown[]>(`/api/instances/${id}/calendar?${query}`));
-  return name ? found.map((e) => ({ ...e, tip: `${e.tip} · ${name}` })) : found;
+  return name ? found.map((e) => ({ ...e, tip: `${e.tip} · ${name}`, from: name })) : found;
 }
 
 const order: AppName[] = ['sonarr', 'radarr', 'lidarr'];
 /** LIB-67: by local day: the episodes by time, then the movies, then the albums. */
 export function byDay(list: CalendarEntry[]): Map<string, CalendarEntry[]> {
   const days = new Map<string, CalendarEntry[]>();
-  for (const e of [...list].sort((a, b) => order.indexOf(a.app) - order.indexOf(b.app) || a.day.getTime() - b.day.getTime())) {
+  for (const e of [...list].sort((a, b) => order.indexOf(a.app) - order.indexOf(b.app) || a.day.getTime() - b.day.getTime() || (a.from ?? '').localeCompare(b.from ?? ''))) {
     const day = e.day.toDateString();
     days.set(day, [...(days.get(day) ?? []), e]);
   }

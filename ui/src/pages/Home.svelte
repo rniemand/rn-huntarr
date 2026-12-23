@@ -285,7 +285,7 @@
 
   function splitCaption(cap: Cap) {
     const upgrades = cap.upgrade_commands_this_hour;
-    return `${cap.commands_this_hour - upgrades} missing · ${upgrades} ${upgrades === 1 ? 'upgrade' : 'upgrades'}`; // what is left follows from the count beside it
+    return `Searches: ${cap.commands_this_hour - upgrades} missing · ${upgrades} ${upgrades === 1 ? 'upgrade' : 'upgrades'}`; // what is left follows from the count beside it
   }
 
   const byApp = $derived(Object.fromEntries(appOrder.map((a) => [a, (statuses ?? []).filter((s) => s.app === a)])) as Record<AppName, InstanceStatus[]>);
@@ -329,6 +329,7 @@
 
   // HOME-10: what needs a look, whichever app's tile is open
   interface Alert { key: string; tone: 'bad' | 'warn'; text: string; open: () => unknown }
+  let alertsOpen = $state(false); // HOME-18
   const attention = $derived.by(() => {
     const out: Alert[] = [];
     const show = (c: Card, inner?: string) => () => {
@@ -402,9 +403,15 @@
   {#if attention.length}
     <section class="attention" aria-label="Needs attention">
       <h2 class="small">Needs attention</h2>
+      {#if attention.length > 1}<!-- HOME-18: only on a phone; elsewhere they always show -->
+        <button type="button" class="small fold" class:bad={attention.some((a) => a.tone === 'bad')} aria-expanded={alertsOpen} aria-controls="home-alerts" onclick={() => (alertsOpen = !alertsOpen)}>
+          <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.warning}")`}></span><span>{attention.length} things need attention</span><span class="chev" aria-hidden="true"></span></button>
+      {/if}
+      <div id="home-alerts" class="alerts" class:folded={attention.length > 1 && !alertsOpen}>
       {#each attention as a (a.key)}
         <button type="button" class="small {a.tone}" title={a.text} onclick={a.open}><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.warning}")`}></span><span>{a.text}</span></button>
       {/each}
+      </div>
     </section>
   {/if}
   {#if shown && (!nothing || shown === 'history')}
@@ -676,11 +683,19 @@
   .steps .badge { margin-left: 0.4rem; }
   .steps .done strong { color: var(--muted); font-weight: 500; }
   .attention { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin: 0 0 0.75rem; }
+  .alerts { display: contents; }
   @media (max-width: 600px) { .attention h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } } /* its warnings speak for themselves */
   .attention h2 { margin: 0 0.25rem 0 0; font-size: 0.875rem; }
   .attention button { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; min-width: 0; border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
   .attention button.bad { border-color: color-mix(in srgb, var(--error) 60%, var(--border)); }
-  .attention button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attention button > .icon + span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attention .fold { display: none; }
+  @media (max-width: 600px) {
+    .attention .fold { display: inline-flex; }
+    .fold .chev { flex: none; width: 0.4rem; height: 0.4rem; margin-left: 0.25rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+    .fold[aria-expanded='true'] .chev { transform: translateY(-0.1rem) rotate(45deg); }
+    .alerts.folded { display: none; }
+  }
   .attention .icon { flex: none; width: 0.95rem; height: 0.95rem; background: var(--warning); mask: no-repeat center / contain; }
   .attention .bad .icon { background: var(--error); }
   .group { margin: 0.75rem 0 0.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }

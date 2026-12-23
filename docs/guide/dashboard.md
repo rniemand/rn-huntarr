@@ -35,7 +35,7 @@ movie or album from your library, or the right quality. Then press **Import**. I
 shows the one marked **primary** on the app's page; pick another by its name at the top of the card.
 
 When something is wrong, a **Needs attention** row at the top links to it: an app that's offline, a health warning, a failed
-download or a failed encode.
+download or a failed encode. On a phone, several are folded into one line; tap it to see them.
 
 ## Health
 
