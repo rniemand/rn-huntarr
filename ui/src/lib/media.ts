@@ -19,14 +19,14 @@ export interface ArtistPage { id: number; name: string; overview: string | null;
 export interface MediaSong { id: number; file_id: number; disc: number; number: string | null; title: string | null; duration: number } // ms
 export interface AlbumPage extends Omit<ArtistAlbum, 'songs'> { artist_id: number; artist: string; songs: MediaSong[] }
 
-/** MEDIA-05..07: a card on Home. id: the movie's, the episode's, or the show's; at: when it was watched or added; code: S01E02. */
+/** MEDIA-05..07, 22: a card on Home. id: the movie's, the episode's, or the show's; at: when it was watched, added or aired; code: S01E02. */
 export interface MediaCard {
   kind: 'movie' | 'episode' | 'show'; instance_id: string; instance_name: string | null; id: number; series_id: number; title: string; year: number; at: string;
   poster: string | null; fanart: string | null; overview: string | null; watched: boolean; position: number; duration: number;
   code: string | null; episode_title: string | null; season: number; new: number;
   picture: string | null; // MEDIA-15: an episode's own
 }
-export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; unreachable: Unreachable[] }
+export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; aired: MediaCard[]; unreachable: Unreachable[] }
 
 export const playing = (c: MediaCard) => `/watch/${c.kind === 'movie' ? 'radarr' : 'sonarr'}/${c.instance_id}/${c.id}`;
 /** A show opens at the season of its card's episodes; one on My List has none, so its page picks. */
@@ -38,7 +38,7 @@ export const small = (fanart: string) => `${fanart}?size=360`;
 export const upNext = (c: MediaCard) => (resumeAt(c) ? `${lasts(Math.max(1, Math.round((c.duration - c.position) / 60)))} left` : 'Next');
 /** MEDIA-05: what Home opens with: the last thing watched, else the newest. */
 export const first = (h: MediaHome): MediaCard | undefined =>
-  h.continue[0] ?? [h.movies[0], h.episodes[0]].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? h.list[0];
+  h.continue[0] ?? [h.movies[0], h.episodes[0]].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? h.list[0] ?? h.aired[0];
 
 export const byTitle = new Intl.Collator(undefined, { numeric: true }).compare;
 /** '' is A–Z (on My List the newest on it, MEDIA-14); the others put the largest first and ties A–Z. */

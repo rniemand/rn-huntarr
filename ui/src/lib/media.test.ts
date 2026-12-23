@@ -47,11 +47,12 @@ const card = (title: string, more: Partial<MediaCard> = {}): MediaCard => ({ kin
 
 test('Home opens with what was watched last, else with what is newest', () => {
   const old = card('Old'), fresh = card('Fresh', { kind: 'show', at: '2024-06-01T00:00:00Z' });
-  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], list: [], unreachable: [], ...more });
+  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], aired: [], list: [], unreachable: [], ...more });
   expect(first(rows({ continue: [old], episodes: [fresh] }))?.title).toBe('Old');
   expect(first(rows({ movies: [old], episodes: [fresh] }))?.title).toBe('Fresh');
   expect(first(rows({ movies: [old] }))?.title).toBe('Old');
   expect(first(rows({ list: [old] }))?.title).toBe('Old');
+  expect(first(rows({ aired: [old] }))?.title).toBe('Old');
   expect(first(rows({}))).toBeUndefined();
 });
 

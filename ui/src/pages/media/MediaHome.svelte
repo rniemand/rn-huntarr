@@ -47,9 +47,13 @@
   const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}`;
   const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${c.new} new episodes`,
     c.kind === 'movie' && c.year, data?.continue.includes(c) && upNext(c), c.instance_name].filter(Boolean).map(String);
+  const airedOn = (c: MediaCard) => new Date(c.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); // MEDIA-22
   const added = (c: MediaCard) => [c.kind === 'movie' || !c.new ? c.year || null : (c.code ?? `${c.new} new episodes`), c.instance_name].filter(Boolean).join(' · ');
 </script>
 
+{#snippet aired(c: MediaCard)}
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} detail={airedOn(c)} />
+{/snippet}
 {#snippet poster(c: MediaCard)}
   <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} check={c.watched ? 'Watched' : ''}
     progress={c.position > 0 ? { item_id: c.id, position: c.position, duration: c.duration, watched: false } : undefined} />
@@ -78,6 +82,7 @@
     </MediaHero>
     <MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
     <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
+    <MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
     <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
     <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
   {/if}

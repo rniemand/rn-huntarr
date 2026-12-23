@@ -76,7 +76,7 @@ public sealed class MediaTests : IAsyncLifetime
     private readonly TestApp _app;
     private readonly HttpClient _http;
     private bool _radarrDown;
-    private string _history = """{"records": []}""";
+    private string _history = """{"records": []}""", _calendar = "[]";
 
     public MediaTests()
     {
@@ -93,6 +93,7 @@ public sealed class MediaTests : IAsyncLifetime
                 "episodefile" => Json(_files),
                 "episode/3" => Json(JsonNode.Parse(EpisodeJson)![2]!.ToJsonString()),
                 "history" => Json(_history),
+                "calendar" => Json(_calendar),
                 "qualityprofile" => Json("[]"),
                 _ => Json("{}"),
             });
@@ -277,6 +278,37 @@ public sealed class MediaTests : IAsyncLifetime
         await Change(db => db.ArrCache.ExecuteDeleteAsync());
         var home = await Home();
         Assert.Equal(("", "Dune, Unrated", 0), (Row(home, "episodes"), Row(home, "movies"), home["unreachable"]!.AsArray().Count));
+    }
+
+    [Fact] // MEDIA-22
+    public async Task Home_shows_each_show_that_aired_lately_once()
+    {
+        var now = DateTimeOffset.UtcNow;
+        string Aired(int series, int number, double daysAgo, bool file = true) => $$"""
+            {"id": {{number}}, "seriesId": {{series}}, "seasonNumber": 1, "episodeNumber": {{number}}, "title": "Part {{number}}",
+             "airDateUtc": "{{now.AddDays(-daysAgo).UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}}", "hasFile": {{(file ? "true" : "false")}}, "monitored": false}
+            """;
+        void Calendar(params string[] episodes) => _calendar = $"[{string.Join(",", episodes)}]";
+        await Create("sonarr", "shows");
+        Assert.Equal("", Row(await Home(), "aired"));
+
+        Calendar(Aired(1, 1, 9), Aired(1, 2, 2), Aired(1, 3, 1, file: false), Aired(1, 4, -0.01) /* later today */, Aired(2, 1, 1) /* a show without files */);
+        var card = Assert.Single((await Home("?refresh=true"))["aired"]!.AsArray())!;
+        Assert.Equal(("show", "Firefly", "S01E02", "Part 2", 1, 1),
+            ((string)card["kind"]!, (string)card["title"]!, (string)card["code"]!, (string)card["episode_title"]!, (int)card["season"]!, (int)card["new"]!));
+        Assert.Equal(now.AddDays(-2), (DateTimeOffset)card["at"]!, TimeSpan.FromSeconds(1));
+
+        Calendar(Aired(1, 1, 2), Aired(1, 2, 2)); // released in one go
+        card = Assert.Single((await Home("?refresh=true"))["aired"]!.AsArray())!;
+        Assert.Equal((null, 2), ((string?)card["code"], (int)card["new"]!));
+
+        Calendar(Aired(1, 1, 14.1)); // the first day is read whole
+        Assert.Equal("", Row(await Home("?refresh=true"), "aired"));
+
+        _calendar = "{}"; // a Sonarr that answers something else: only this row goes without
+        await Change(db => db.ArrCache.ExecuteDeleteAsync());
+        var home = await Home();
+        Assert.Equal(("", 0), (Row(home, "aired"), home["unreachable"]!.AsArray().Count));
     }
 
     private async Task Send(HttpMethod method, string path, HttpStatusCode status = HttpStatusCode.NoContent, object? body = null)

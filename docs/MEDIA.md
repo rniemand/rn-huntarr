@@ -61,7 +61,7 @@ In `docs/SPEC.md`, §30.
 
 | Call | Does |
 |------|------|
-| `GET /api/media/home` | `{continue: [], movies: [], episodes: [], list: []}`, each at most 20 cards. The hero is chosen in the browser. |
+| `GET /api/media/home` | `{continue: [], movies: [], episodes: [], aired: [], list: []}`, each at most 20 cards. The hero is chosen in the browser. |
 | `GET /api/media/titles` | All playable movies and shows, for the grids and search. |
 | `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched}` | MEDIA-13. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
@@ -147,6 +147,8 @@ play sign over cards that play. Loading shows grey shapes in place of cards, so 
 - **New fields** kept from Sonarr and Radarr: genres, date added, score, age rating and length, and a movie file's date. They go into the cached
   records, so `ArrCache.Shape` goes up by one.
 - **Recently added episodes** come from Sonarr's history of imports (as `HistoryWatcher` reads it), grouped by show, cached like the rest.
+- **Recently aired shows** (MEDIA-22) come from Sonarr's calendar, unmonitored episodes too, over whole UTC days, so the cache entry
+  (`calendar/…`) is good for a day and goes with the other calendar entries when a file changes.
 - **Continue watching** reads the user's progress first, and then only the episodes of the 20 latest shows, a few at a time, from the cache.
 - `WATCH-08`'s rule moves into `WatchPlan`, so the show page and My Media can't disagree. Rows saved at the same moment count as their
   **last** episode in order; now it is the lowest id, which would be wrong after marking a season.

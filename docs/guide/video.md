@@ -9,7 +9,7 @@
 
 ## My Media
 
-- **Home:** carry on where you left off, what's new, and your list.
+- **Home:** carry on where you left off, what aired in the last two weeks, what's new, and your list.
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, unwatched, 4K, HDR and video format.
 - **Music:** every artist with something downloaded.
 - **My List** for later.

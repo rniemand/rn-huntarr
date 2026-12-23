@@ -4,12 +4,13 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Media;
 
-/// <summary>MEDIA-05..07: something on Home. Kind: movie, episode (Id is its id) or show (with new episodes). At: when it was watched or added.
+/// <summary>MEDIA-05..07, 22: something on Home. Kind: movie, episode (Id is its id) or show (with new episodes). At: when it was watched, added or aired.
 /// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new; Picture: an episode's own (MEDIA-15).</summary>
 public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
     string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
-public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes);
-public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaUnreachable> Unreachable);
+public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired);
+public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired,
+    List<MediaUnreachable> Unreachable);
 
 /// <summary>What stands in Home's rows, one instance at a time; the endpoint merges them, newest first.</summary>
 public static class MediaPlan
@@ -20,6 +21,9 @@ public static class MediaPlan
     public const int Imports = 300;
     /// <summary>MEDIA-07: a show's episodes imported this close to its newest one arrived together, and count as new.</summary>
     public static readonly TimeSpan Together = TimeSpan.FromDays(1);
+
+    /// <summary>MEDIA-22: how many days back an episode counts as recently aired.</summary>
+    public const int AiredDays = 14;
 
     /// <summary>MEDIA-19: "H.264 MKV": the picture's codec, by one name for the *arr's several (x264, h264, AVC), and the kind of file. Null: not known.</summary>
     public static string? Codec(string? path, RadarrMediaInfo? info)
@@ -59,7 +63,7 @@ public static class MediaPlan
         var here = movies.Where(m => m.HasFile).ToList();
         return new([.. here.Where(m => places.TryGetValue(m.Id, out var p) && HasPlace(p) && !p.Hidden).Select(m => Card(m, Utc(places[m.Id].UpdatedAt)))],
             [.. here.Join(list, m => m.Id, l => l.ItemId, (m, l) => Card(m, Utc(l.CreatedAt)))],
-            [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], []);
+            [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], [], []);
     }
 
     /// <summary>MEDIA-14: the shows on My List; At is when they were put there.</summary>
@@ -100,6 +104,22 @@ public static class MediaPlan
                 return new MediaCard("show", i.Id, name, show.Id, show.Id, show.Title, show.Year, at, SearchIndex.Cover(i.Id, show.Images, "poster"),
                     SearchIndex.Cover(i.Id, show.Images, "fanart"), show.Overview, Code: one is null ? null : WatchEndpoints.Code(one.SeasonNumber, one.EpisodeNumber),
                     EpisodeTitle: one?.Title, Season: arrived.Max(e => e.Episode?.SeasonNumber ?? 0), New: arrived.Count);
+            }).OrderByDescending(c => c.At).Take(Most)];
+    }
+
+    /// <summary>MEDIA-22: the shows whose downloaded episodes aired last, each once. A season released in one go counts together, as in MEDIA-07.</summary>
+    public static List<MediaCard> Aired(Instance i, string? name, List<SonarrSeries> shows, List<SonarrCalendarIn> calendar, DateTimeOffset now)
+    {
+        var here = shows.Where(s => s.Statistics?.EpisodeFileCount > 0).ToDictionary(s => s.Id);
+        return [.. calendar.Where(e => e.HasFile && e.AirDateUtc <= now && e.AirDateUtc > now.AddDays(-AiredDays) && here.ContainsKey(e.SeriesId))
+            .GroupBy(e => e.SeriesId).Select(g =>
+            {
+                var at = g.Max(e => e.AirDateUtc!.Value);
+                var together = g.Where(e => at - e.AirDateUtc <= Together).ToList();
+                var (show, one) = (here[g.Key], together is [var only] ? only : null);
+                return new MediaCard("show", i.Id, name, show.Id, show.Id, show.Title, show.Year, at, SearchIndex.Cover(i.Id, show.Images, "poster"),
+                    SearchIndex.Cover(i.Id, show.Images, "fanart"), show.Overview, Code: one is null ? null : WatchEndpoints.Code(one.SeasonNumber, one.EpisodeNumber),
+                    EpisodeTitle: one?.Title, Season: together.Max(e => e.SeasonNumber), New: together.Count);
             }).OrderByDescending(c => c.At).Take(Most)];
     }
 }

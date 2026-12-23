@@ -82,8 +82,9 @@ public static class MediaEndpoints
             return read.SelectMany(r => r.Value ?? []);
         });
 
-        app.MapGet("/api/media/home", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/media/home", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
+            var now = clock.GetUtcNow();
             var progress = await Progress(db, ctx, ct);
             var listed = await Listed(db, ctx, ct);
             var read = await Every<MediaRows>(db, arr, ct, async (i, name, client) =>
@@ -105,6 +106,18 @@ public static class MediaEndpoints
                     imports = found.Value.Records ?? [];
                 }
                 catch (Exception) when (!ct.IsCancellationRequested) { } // only that row goes without
+                List<SonarrCalendarIn> calendar = [];
+                try
+                {
+                    // MEDIA-22: whole days, so that the entry is good for the day; "calendar/" has it refreshed with the rest (CACHE-04)
+                    var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+                    var (from, to) = ($"{today.AddDays(-MediaPlan.AiredDays):yyyy-MM-ddTHH:mm:ssZ}", $"{today.AddDays(1):yyyy-MM-ddTHH:mm:ssZ}");
+                    var found = await cache.Get(i, $"calendar/{from}/{to}", refresh == true, t => client.Get<List<SonarrCalendarIn>>(
+                        $"calendar?start={from}&end={to}&unmonitored=true&includeSeries=true", t), ct);
+                    parts.Add(found);
+                    calendar = found.Value;
+                }
+                catch (Exception) when (!ct.IsCancellationRequested) { } // only that row goes without
                 var going = new ConcurrentBag<MediaCard>();
                 await Parallel.ForEachAsync(MediaPlan.Begun(shows.Value, progress[i.Id]), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (show, token) =>
                 {
@@ -115,12 +128,13 @@ public static class MediaEndpoints
                     }
                     catch (Exception) when (!token.IsCancellationRequested) { } // this show isn't there until Sonarr answers
                 });
-                return (parts, new MediaRows([.. going], MediaPlan.Listed(i, name, shows.Value, listed[i.Id]), [], MediaPlan.Episodes(i, name, shows.Value, imports)));
+                return (parts, new MediaRows([.. going], MediaPlan.Listed(i, name, shows.Value, listed[i.Id]), [], MediaPlan.Episodes(i, name, shows.Value, imports),
+                    MediaPlan.Aired(i, name, shows.Value, calendar, now)));
             });
             static List<MediaCard> Newest(IEnumerable<MediaCard> cards) => [.. cards.OrderByDescending(c => c.At).Take(MediaPlan.Most)];
             var rows = read.Select(r => r.Value).OfType<MediaRows>().ToList();
             return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
-                Newest(rows.SelectMany(r => r.Episodes)), Unreachable(ctx.Response, read));
+                Newest(rows.SelectMany(r => r.Episodes)), Newest(rows.SelectMany(r => r.Aired)), Unreachable(ctx.Response, read));
         });
 
         // USERS-26
