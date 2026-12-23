@@ -25,7 +25,7 @@
   // not_released (Missing): not out yet, so the hunt skips it until it is (skip_future); listed so the tab matches its count.
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
-    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
+    quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; failing?: number | null; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
   const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
@@ -53,9 +53,14 @@
     .then((list) => (items = list))
     .catch((e) => (error = message(e)));
 
+  // STATE-10: failing is how many of the item's downloads failed in a row, null until that is a few
+  const failing = $derived((items ?? []).filter((i) => i.failing).length);
+  let onlyFailing = $state(false);
+  const filtering = $derived(onlyFailing && failing > 0);
+
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    const list = (items ?? []).filter((i) => !q || i.name.toLowerCase().includes(q));
+    const list = (items ?? []).filter((i) => (!filtering || i.failing) && (!q || i.name.toLowerCase().includes(q)));
     const key = (i: Item) => (sort === 'name' ? i.name.toLowerCase() : sort === 'quality' ? (i.quality ?? '').toLowerCase()
       : sort === 'searches' ? (i.searches ?? 0) : sort === 'next' ? (i.not_released ? '9' : waits(i) ? i.next_search! : '') : (i.date ?? ''));
     list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (desc ? -1 : 1));
@@ -156,6 +161,12 @@
 {:else}
   <input type="search" class="upg-search small" bind:value={search} oninput={() => (page = 1)} placeholder="Search"
     aria-label={`Search ${words.what}s`} />
+  {#if failing}
+    <p class="small warning">
+      {failing === 1 ? '1 item keeps' : `${failing.toLocaleString()} items keep`} failing to download, so the hunt tries {failing === 1 ? 'it' : 'them'} less often. Pick another release by hand, or ignore {failing === 1 ? 'it' : 'them'}.
+      <button type="button" class="link" aria-pressed={filtering} onclick={() => { onlyFailing = !filtering; page = 1; }}>{filtering ? 'Show all' : 'Show only failing'}</button>
+    </p>
+  {/if}
   {#if pickedItems.length || batch.progress}
     <div class="bulk" role="toolbar" aria-label="Selected items">
       {#if batch.progress}
@@ -199,6 +210,7 @@
                   <a href={item.link} target="_blank" rel="noopener noreferrer" title={`Open in ${instance.name}`}>{item.name}</a>
                 {:else}{item.name}{/if}
                 {#if item.not_released}<span class="badge muted nr" title="Not released yet (or no release date), so hunting skips it until it is">Not released</span>{/if}
+                {#if item.failing}<span class="badge warn nr" title={`The last ${item.failing} searches that found a release ended in a failed download`}>Failed {item.failing}×</span>{/if}
               </td>
               <td class="muted">{day(item.date)}</td>
               {#if showTracks}<td class="muted num">{item.tracks ?? '—'}</td>{/if}
@@ -226,7 +238,7 @@
   <Pager bind:page {pages}>
     <span class="spacer"></span>
     <span class="muted" role="status">
-      {search.trim() ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} {words.pending}
+      {search.trim() || filtering ? `${shown.length.toLocaleString()} of ${plural(items.length)}` : plural(items.length)} {words.pending}
     </span>
   </Pager>
 {/if}
@@ -266,6 +278,6 @@
     .upg .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }
   .item-name { word-break: break-word; }
-  .nr { margin-left: 0.4rem; }
+  .nr { margin-left: 0.4rem; white-space: nowrap; }
   .num { text-align: right; }
 </style>

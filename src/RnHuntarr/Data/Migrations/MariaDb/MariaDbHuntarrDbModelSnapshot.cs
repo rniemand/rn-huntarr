@@ -1295,6 +1295,14 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(255)")
                         .HasColumnName("entity_key");
 
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("failed_at");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("int")
+                        .HasColumnName("failed_count");
+
                     b.Property<DateTime>("LastSearchedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("last_searched_at");

@@ -95,12 +95,13 @@ public sealed class StateApiTests : IAsyncLifetime
             Add("episode", "2", 9, 1300);  // waits 1344 h: due in 44
             Add("season", "3_1", 9, 300);  // a group waits 168 h: due
             Add("episode", "4", 1, 100);   // due in 68
+            db.SearchedEntities.Add(new() { InstanceId = sonarr, EntityType = "episode", EntityKey = "5", FailedCount = 4, LastSearchedAt = Now.AddHours(-662) }); // STATE-10: waits 672 h: due in 10
             db.SaveChanges();
         }
 
         var row = (await Summary())[sonarr];
-        Assert.Equal((4, 3), (row.GetProperty("tracked").GetInt32(), row.GetProperty("in_cooldown").GetInt32()));
-        Assert.Equal(Now.AddHours(36), row.GetProperty("next_eligible_at").GetDateTime().ToUniversalTime());
+        Assert.Equal((5, 4), (row.GetProperty("tracked").GetInt32(), row.GetProperty("in_cooldown").GetInt32()));
+        Assert.Equal(Now.AddHours(10), row.GetProperty("next_eligible_at").GetDateTime().ToUniversalTime());
     }
 
     [Fact]

@@ -1242,6 +1242,14 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("entity_key");
 
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("failed_at");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("failed_count");
+
                     b.Property<DateTime>("LastSearchedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("last_searched_at");

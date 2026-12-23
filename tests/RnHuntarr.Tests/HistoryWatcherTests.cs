@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Engine;
 using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
@@ -265,6 +266,38 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
             Event("downloadFailed", 20, "\"seriesId\": 1, \"episodeId\": 4"));
 
         Assert.Equal([0, 5, 5, 0], Db().SearchedEntities.OrderBy(s => s.EntityKey).Select(s => s.SearchCount));
+    }
+
+    [Fact] // STATE-10
+    public async Task Failed_downloads_in_a_row_are_counted_once_per_search_until_an_import()
+    {
+        var id = await Create("radarr");
+        var at = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        async Task<(int, int)> Look(params (string Type, int Hour)[] events)
+        {
+            var db = Db();
+            await SearchResults.Record(db, await db.Instances.SingleAsync(i => i.Id == id),
+                events.Select(e => new HistoryEvent(e.Type, new DateTimeOffset(at.AddHours(e.Hour)), MovieId: 7)), CancellationToken.None);
+            var row = await Db().SearchedEntities.SingleAsync();
+            return (row.SearchCount, row.FailedCount);
+        }
+        void Search(int hour)
+        {
+            var db = Db();
+            var row = db.SearchedEntities.SingleOrDefault() ?? db.SearchedEntities.Add(new() { InstanceId = id, EntityType = "movie", EntityKey = "7" }).Entity;
+            (row.LastSearchedAt, row.SearchCount) = (at.AddHours(hour), row.SearchCount + 1);
+            db.SaveChanges();
+        }
+
+        Search(10);
+        Assert.Equal((0, 1), await Look(("downloadFailed", 11), ("grabbed", 12), ("downloadFailed", 13))); // two releases of one search
+        Assert.Equal((0, 1), await Look(("downloadFailed", 11), ("downloadFailed", 13)));                  // read again
+        Search(20);
+        Assert.Equal((1, 1), await Look(("downloadFailed", 13)));                                          // from before this search
+        Assert.Equal((0, 2), await Look(("downloadFailed", 21)));
+        Search(30);
+        Assert.Equal((0, 0), await Look(("downloadFailed", 31), ("downloadFolderImported", 32)));
+        Assert.Equal((0, 1), await Look(("downloadFolderImported", 32), ("downloadFailed", 33)));
     }
 
     [Fact] // STAT-07

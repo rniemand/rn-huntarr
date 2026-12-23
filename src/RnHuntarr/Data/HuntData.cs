@@ -14,6 +14,10 @@ public sealed class SearchedEntity
     public DateTime LastSearchedAt { get; set; }
     /// <summary>Since the item was last imported or its download failed (STATE-09).</summary>
     public int SearchCount { get; set; }
+    /// <summary>STATE-10: searches in a row, since the last import, whose download failed.</summary>
+    public int FailedCount { get; set; }
+    /// <summary>The failure last counted: a search counts once, however many of its releases fail.</summary>
+    public DateTime? FailedAt { get; set; }
 }
 
 /// <summary>CAP-01: search commands and items sent per instance per clock hour.</summary>

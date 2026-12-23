@@ -16,12 +16,12 @@ public static class StateEndpoints
         {
             var hours = db.GeneralSettings.AsNoTracking().Single().ResearchAfterHours;
             var tracked = db.SearchedEntities.GroupBy(s => s.InstanceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionary(g => g.Key, g => g.Count);
-            // Rows of one type and count wait equally long, so the oldest of each is the next one due.
+            // Rows of one type and counts wait equally long, so the oldest of each is the next one due.
             var waiting = SearchWait.Waiting(db.SearchedEntities, hours, clock.GetUtcNow().UtcDateTime)
-                .GroupBy(s => new { s.InstanceId, s.EntityType, s.SearchCount })
+                .GroupBy(s => new { s.InstanceId, s.EntityType, s.SearchCount, s.FailedCount })
                 .Select(g => new { g.Key, Count = g.Count(), Oldest = g.Min(s => s.LastSearchedAt) }).AsEnumerable()
                 .ToLookup(g => g.Key.InstanceId, g => (g.Count,
-                    Due: DateTime.SpecifyKind(g.Oldest, DateTimeKind.Utc) + SearchWait.Of(g.Key.EntityType, g.Key.SearchCount, hours)));
+                    Due: DateTime.SpecifyKind(g.Oldest, DateTimeKind.Utc) + SearchWait.Of(g.Key.EntityType, g.Key.SearchCount, g.Key.FailedCount, hours)));
             var instances = db.Instances.AsNoTracking().Where(i => i.DeletedAt == null).AsEnumerable()
                 .Where(i => ArrApps.Supported.Contains(i.App)).OrderBy(i => i.App).ThenBy(i => i.Name)
                 .Select(i => new StateInstanceDto(i.Id, i.App, i.Name, tracked.GetValueOrDefault(i.Id),

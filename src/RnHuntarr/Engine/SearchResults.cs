@@ -77,12 +77,25 @@ public static class SearchResults
                 .Where(h => h.InstanceId == instance.Id && h.ResultTracked && keys.Contains(h.EntityKey)).ToListAsync(ct));
         var byKey = searches.OrderByDescending(h => h.Timestamp).ThenByDescending(h => h.Id).ToLookup(h => h.EntityKey);
 
-        // STATE-09: found after all, even if the download failed, so the item's wait starts from the bottom again
+        // STATE-09: found after all, even if the download failed, so the item's wait starts from the bottom again, unless its
+        // downloads keep failing (STATE-10)
         foreach (var item in relevant.Where(e => e.Event.EventType != "grabbed").GroupBy(e => e.Keys[0]))
         {
-            var (type, id, at) = (item.Key.Split(':')[0], item.Key.Split(':')[1], item.Max(e => e.Event.Date).UtcDateTime);
-            await db.SearchedEntities.Where(s => s.InstanceId == instance.Id && s.EntityType == type && s.EntityKey == id && s.LastSearchedAt <= at)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SearchCount, 0), ct);
+            var (type, id) = (item.Key.Split(':')[0], item.Key.Split(':')[1]);
+            var rows = db.SearchedEntities.Where(s => s.InstanceId == instance.Id && s.EntityType == type && s.EntityKey == id);
+            if (await rows.AsNoTracking().SingleOrDefaultAsync(ct) is not { } row) continue;
+            var (searchedAt, failures, failedAt, found) = (row.LastSearchedAt, row.FailedCount, row.FailedAt, false);
+            foreach (var (e, _) in item)
+            {
+                var at = e.Date.UtcDateTime;
+                if (at < searchedAt) continue;
+                found = true;
+                if (e.EventType != Failed) (failures, failedAt) = (0, null);
+                else if (failedAt is null || failedAt < searchedAt) (failures, failedAt) = (failures + 1, at);
+            }
+            if (found && (row.SearchCount, row.FailedCount, row.FailedAt) != (0, failures, failedAt))
+                await rows.Where(s => s.LastSearchedAt == searchedAt).ExecuteUpdateAsync(s => s // not if it was searched again meanwhile
+                    .SetProperty(x => x.SearchCount, 0).SetProperty(x => x.FailedCount, failures).SetProperty(x => x.FailedAt, failedAt), ct);
         }
 
         foreach (var (e, keys) in relevant)

@@ -71,7 +71,7 @@ public sealed class MissingTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
             db.SearchedEntities.AddRange(
-                new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "episode", EntityKey = "21", LastSearchedAt = DateTime.UtcNow, SearchCount = 3 },
+                new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "episode", EntityKey = "21", LastSearchedAt = DateTime.UtcNow, SearchCount = 3, FailedCount = 3 },
                 new SearchedEntity { InstanceId = Guid.Parse(id), EntityType = "season", EntityKey = "22", LastSearchedAt = DateTime.UtcNow, SearchCount = 9 });
             await db.SaveChangesAsync();
         }
@@ -79,6 +79,7 @@ public sealed class MissingTests : IAsyncLifetime
         var items = await List(id);
 
         Assert.Equal([(21, 3), (22, 0)], items.Select(i => (i!["id"]!.GetValue<int>(), i["searches"]!.GetValue<int>())));
+        Assert.Equal([3, null], items.Select(i => i!["failing"]?.GetValue<int>())); // STATE-10
     }
 
     [Theory] // MISS-05: waits are 168 h, times 4 after a third search; hours from now, null: never searched
@@ -104,6 +105,20 @@ public sealed class MissingTests : IAsyncLifetime
 
         int? Hours(int item) => next[item] is { } at ? (int)Math.Round((at - now).TotalHours) : null;
         Assert.Equal((searched, never), (Hours(21), Hours(22)));
+    }
+
+    [Fact] // STATE-09/10: the wait as a query and as a length are the same rule
+    public void Searches_and_failures_make_the_wait_grow_alike()
+    {
+        var now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Equal([1, 1, 1, 2, 4, 8, 8], Enumerable.Range(0, 7).Select(failed => (int)SearchWait.Of("movie", 0, failed, 24).TotalDays));
+        foreach (var (type, searches, failed) in from t in new[] { "movie", "artist" } from s in Enumerable.Range(0, 6) from f in Enumerable.Range(0, 7) select (t, s, f))
+        {
+            bool Waits(TimeSpan ago) => SearchWait.Waiting(new[] { new SearchedEntity { EntityType = type, SearchCount = searches, FailedCount = failed, LastSearchedAt = now - ago } }
+                .AsQueryable(), 24, now).Any();
+            var wait = SearchWait.Of(type, searches, failed, 24);
+            Assert.Equal((true, false), (Waits(wait - TimeSpan.FromSeconds(1)), Waits(wait)));
+        }
     }
 
     [Fact] // MISS-05
