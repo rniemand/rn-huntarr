@@ -96,6 +96,15 @@ public partial class Ffmpeg(IConfiguration config)
         return code == 0 ? ParseProbe(output) : throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
     }
 
+    /// <summary>SUBS-09: the time in seconds of the last picture of a file's video, read from <paramref name="from"/> on; null when there is none.</summary>
+    public virtual async Task<double?> VideoEnd(string path, double from, CancellationToken ct)
+    {
+        var (code, output, error) = await Run(FfprobeExe, ["-v", "error", "-select_streams", "V:0", "-read_intervals", string.Create(CultureInfo.InvariantCulture, $"{from:0.###}%"),
+            "-show_entries", "packet=pts_time", "-of", "csv=p=0", $"file:{path}"], ct);
+        if (code != 0) throw new EncodeException($"ffprobe can't read the file: {LastLine(error)}");
+        return output.Split('\n').Select(l => double.TryParse(l.Trim().TrimEnd(','), CultureInfo.InvariantCulture, out var t) ? t : (double?)null).Max();
+    }
+
     /// <summary>LIB-79: everything the media info dialog shows of a video file.</summary>
     public virtual async Task<MediaDetails> Details(string path, CancellationToken ct)
     {

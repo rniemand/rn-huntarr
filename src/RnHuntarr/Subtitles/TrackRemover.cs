@@ -81,7 +81,15 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             job.Options = EncodeFormats.CommandLine(mkv ? "mkvmerge" : "ffmpeg", Ffmpeg.RemovalArgs(path, temp, mkv, audio, probe, tracks)); // ENC-09
             await db.SaveChangesAsync(ct); // to be seen while it runs
             await ffmpeg.RemoveTracks(path, temp, mkv, audio, probe, tracks, progress, ct);
-            if (Lost(probe, drop, await ffmpeg.Probe(temp, ct), mkv) is { } lost)
+            var after = await ffmpeg.Probe(temp, ct);
+            if (!SameLength(probe.Duration, after.Duration))
+            {
+                // a file is as long as its longest track: a removed subtitle may have run on after the film
+                var from = Math.Max(0, Math.Min(probe.Duration, after.Duration) - 60);
+                if (await ffmpeg.VideoEnd(path, from, ct) is { } end && await ffmpeg.VideoEnd(temp, from, ct) is { } newEnd && SameLength(end, newEnd))
+                    after = after with { Duration = probe.Duration };
+            }
+            if (Lost(probe, drop, after, mkv) is { } lost)
                 throw new EncodeException($"The new file wasn't the same as the original apart from the {(audio ? "audio removed" : "subtitles")} ({lost}), so the original was kept.");
             before.Refresh();
             if (!before.Exists || before.Length != size || before.LastWriteTimeUtc != modified) throw new EncodeException("The file changed meanwhile, so it was left alone. Try again.");
@@ -96,11 +104,14 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         finally { File.Delete(temp); }
     }
 
+    /// <summary>An unfinished file is shorter; without a track it may be so by a moment.</summary>
+    private static bool SameLength(double before, double after) => Math.Abs(before - after) <= 5;
+
     /// <summary>What the new file lacks or has too much of, besides the tracks to drop; null: nothing.</summary>
     public static string? Lost(MediaProbe before, List<MediaStream> drop, MediaProbe after, bool mkv)
     {
-        // an unfinished file is shorter; without a track it may be so by a moment
-        if (Math.Abs(before.Duration - after.Duration) > 5) return "its length";
+        if (!SameLength(before.Duration, after.Duration))
+            return $"its length: {TimeSpan.FromSeconds(after.Duration):h\\:mm\\:ss} instead of {TimeSpan.FromSeconds(before.Duration):h\\:mm\\:ss}";
         if (before.Chapters.Count != after.Chapters.Count) return "its chapters";
         // MP4: always has a subtitle marked as default, and keeps chapters as a data stream; cover and fonts may change places
         ILookup<(string, bool), MediaStream> Kinds(IEnumerable<MediaStream> streams) => streams.Where(s => s.Type != "data").ToLookup(s => (s.Type, s.Picture),

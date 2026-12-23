@@ -15,17 +15,18 @@ namespace RnHuntarr.Tests;
 /// <summary>SUBS-07..12: which files have non-English subtitles or audio, and removing those without harming the file.</summary>
 public sealed class NonEnglishSubtitleTests : IAsyncLifetime
 {
-    /// <summary>A "video" is a text: its subtitle languages, comma separated, after a | its audio ones ("eng*": a commentary), else English. "short" in the name: the tool leaves an unfinished file.</summary>
+    /// <summary>A "video" is a text: its subtitle languages, comma separated, after a | its audio ones ("eng*": a commentary), else English. "short" in the name: the tool leaves an unfinished file. "ita": a subtitle that runs on after the film.</summary>
     private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
     {
         public override Task<MediaProbe> Probe(string path, CancellationToken ct)
         {
             var text = File.ReadAllText(path);
             var parts = text.TrimStart('!').Split('|');
-            return Task.FromResult(new MediaProbe(text.StartsWith('!') ? 100 : 1000, [new(0, "video", "h264"),
+            return Task.FromResult(new MediaProbe(text.StartsWith('!') ? 100 : text.Contains("ita") ? 1300 : 1000, [new(0, "video", "h264"),
                 .. parts[0].Split(',', StringSplitOptions.RemoveEmptyEntries).Select((l, i) => new MediaStream(i + 2, "subtitle", "subrip", Language: l == "-" ? null : l)),
                 .. (parts.Length > 1 ? parts[1] : "eng").Split(',').Select((l, i) => new MediaStream(i + 20, "audio", "aac", Language: l == "-" ? null : l.TrimEnd('*'), Extra: l.EndsWith('*')))]));
         }
+        public override Task<double?> VideoEnd(string path, double from, CancellationToken ct) => Task.FromResult<double?>(File.ReadAllText(path).StartsWith('!') ? 99 : 999);
         public override Task RemoveTracks(string path, string output, bool mkv, bool audio, MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
         {
             var parts = File.ReadAllText(path).Split('|');
@@ -223,6 +224,17 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_subtitle_that_runs_on_after_the_film_can_be_removed()
+    {
+        _movies[6] = (Write("Late/Late.mkv", "ita,eng"), "ita/eng");
+        _movies[7] = (Write("Late/short.mkv", "ita,eng"), "ita/eng");
+        Assert.Equal("done", (await Remove(60)).Status);
+        Assert.Equal("eng", File.ReadAllText(_movies[6].Path));
+        Assert.Equal("failed", (await Remove(70)).Status); // still told from an unfinished file
+        Assert.Equal("ita,eng", File.ReadAllText(_movies[7].Path));
+    }
+
+    [Fact]
     public void A_new_file_must_have_everything_else()
     {
         MediaStream sub = new(3, "subtitle", "subrip", Language: "fre"), english = new(4, "subtitle", "subrip", Language: "eng");
@@ -237,7 +249,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal("its video", Lost(video with { DolbyVision = null }, one, two, english, cover, font));
         Assert.Equal("its video", Lost(video, one, two, english, cover with { Picture = false }, font));
         Assert.Equal("its attachment", Lost(video, one, two, english, cover));
-        Assert.Equal("its length", TrackRemover.Lost(before, [sub], new(900, [video, one, two, english, cover, font]), mkv: true));
+        Assert.Equal("its length: 0:15:00 instead of 0:16:40", TrackRemover.Lost(before, [sub], new(900, [video, one, two, english, cover, font]), mkv: true));
     }
 
     [Theory]
