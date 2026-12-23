@@ -572,7 +572,10 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        GeneralSettings settings;
+        await _pick.WaitAsync(ct); // all lanes look at once, at the start and every 30 s: in turn they share a database connection
+        try { settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct); }
+        finally { _pick.Release(); }
         if (!lane.Removals && lane.Index >= (lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) // ENC-15 / VENC-17: a spare lane
         {
             lane.Waiting = false;

@@ -60,6 +60,14 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         return path;
     });
 
+    /// <summary>Fills an in-memory database with the migrated one.</summary>
+    public static void CopyMigrated(SqliteConnection memory)
+    {
+        using var source = new SqliteConnection($"Data Source={new Uri(MigratedSqlite.Value)}?immutable=1;Pooling=False"); // no locks: many tests copy it at once
+        source.Open();
+        source.BackupDatabase(memory);
+    }
+
     /// <summary>One data-protection key for the whole run: each app would otherwise make its own as it starts.</summary>
     private static readonly Lazy<(string Name, byte[] Xml)> Key = new(() =>
     {

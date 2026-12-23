@@ -34,6 +34,7 @@ public sealed class HuntHarness : IDisposable
         Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         _connection.Open();
         _services = new ServiceCollection().AddDbContext<HuntarrDb>(o => o.UseSqlite(_connection)).BuildServiceProvider();
+        TestApp.CopyMigrated(_connection); // not each migration again
         Db().Initialize();
 
         Instance = AppDefaults.BuiltIn(app).NewInstance($"{app} 1");
