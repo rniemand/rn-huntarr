@@ -367,13 +367,20 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.All(JsonNode.Parse(saved)!["seasons"]!.AsArray().Where(s => (int)s!["seasonNumber"]! < 2), s => Assert.False((bool)s!["monitored"]!));
     }
 
-    [Theory] // LIB-55, LIB-61
+    [Theory] // LIB-55, LIB-61, LIB-66
     [InlineData("lidarr", "artists/2", "artist/2")]
     [InlineData("sonarr", "series/7", "series/7")]
+    [InlineData("radarr", "movies/1", "movie/1")]
     public async Task Quality_profile_change_puts_the_item_back_with_only_the_profile_changed(string app, string item, string arrPath)
     {
         var id = await Create(app);
-        var expected = app == "lidarr" ? JsonNode.Parse(Artists)![0]! : JsonNode.Parse(Show)!;
+        var expected = app switch
+        {
+            "lidarr" => JsonNode.Parse(Artists)![0]!,
+            "radarr" => JsonNode.Parse(Fixture("radarr/movie.json"))![0]!,
+            _ => JsonNode.Parse(Show)!,
+        };
+        if (app == "radarr") Assert.Equal((int)expected["qualityProfileId"]!, (int)(await Get($"/api/instances/{id}/{item}")).Item2!["quality_profile_id"]!);
         expected["qualityProfileId"] = 6;
         var url = $"/api/instances/{id}/{item}/quality-profile";
 

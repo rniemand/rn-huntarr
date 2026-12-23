@@ -11,6 +11,7 @@
   import LibraryHead from '../../components/LibraryHead.svelte';
   import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
+  import QualityProfile from '../../components/QualityProfile.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import EncodeAs from '../../components/EncodeAs.svelte';
@@ -27,6 +28,7 @@
     is_available: boolean; size_on_disk: number; overview: string | null; runtime: number; quality: string | null; images: ArrImage[] | null; link: string | null;
     movie_file_id: number; encoded: boolean; encoding: 'queued' | 'running' | 'held' | null; // VENC-05
     favorite: boolean; // LIB-34
+    quality_profile_id: number; // LIB-66
     files: MovieFile[]; // LIB-35: Radarr's file, then its encoded copies
     queue: { preset: string; version: boolean; status: 'queued' | 'running' | 'held' }[]; // VENC-18
   }
@@ -34,6 +36,8 @@
   let { id, movieId }: { id: string; movieId: string } = $props();
   let movie = $state<Movie | null>(null);
   let error = $state('');
+  let profileOpen = $state(false); // LIB-66
+  let profileName = $state('');
   let picking = $state<ReleaseSearch | null>(null);
 
   // CACHE-02: painted from RnHuntarr's cache, then from Radarr when that was stale. After an action the server has
@@ -188,12 +192,13 @@
       {#if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
       <WatchMark progress={progress[movie.id]} />
     </div>
-    {#if movie.has_file}
-      <dl class="summary">
+    <dl class="summary">
+      {#if movie.has_file}
         <div class="good"><dt>Quality</dt><dd>{movie.quality ?? 'Unknown'}</dd></div>
         <div><dt>Size</dt><dd>{gb(movie.size_on_disk)}</dd></div>
-      </dl>
-    {/if}
+      {/if}
+      <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
+    </dl>
     {#if movie.overview}<Overview text={movie.overview} />{/if}
     {#snippet actions()}
       {#if movie}
@@ -202,6 +207,7 @@
         <IconButton labelled icon={icons.releases} text="Pick release" label={`Pick release: interactive search for ${movie.title}`}
           onclick={() => movie && (picking = { url: `/api/instances/${id}/movies/${movie.id}/releases`, title: movie.title, what: movie.title })} />
         <MonitorToggle button bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
+        <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change quality profile of ${movie.title}`} onclick={() => (profileOpen = true)} />
         <IconButton labelled icon={movie.favorite ? icons.liked : icons.like} text={movie.favorite ? 'Unfavourite' : 'Favourite'}
           label={movie.favorite ? `Unfavourite ${movie.title}` : `Favourite ${movie.title}`} onclick={toggleFavorite} />
         <IconButton labelled icon={icons.trash} tone="danger" text="Delete movie" label={`Delete movie and files: ${movie.title}`}
@@ -209,6 +215,8 @@
       {/if}
     {/snippet}
   </LibraryHead>
+  <QualityProfile {id} app="Radarr" noun="movie" name={movie.title} url={`/api/instances/${id}/movies/${movie.id}`} reload={() => data.load(true)}
+    bind:open={profileOpen} bind:current={movie.quality_profile_id} bind:label={profileName} />
 
   <!-- LIB-35: the movie's file and, once encoded, its encoded copies, each with its own actions; then the versions still to come (VENC-18) -->
   <div class="card table-wrap">

@@ -5,9 +5,9 @@
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
 
-  // LIB-55 (an artist), LIB-61 (a show): the modal that changes an item's quality profile. `label` gives the page the current one's name.
+  // LIB-55 (an artist), LIB-61 (a show), LIB-66 (a movie): the modal that changes an item's quality profile. `label` gives the page the current one's name.
   let { id, app, noun, name, url, reload, open = $bindable(false), current = $bindable(), label = $bindable('') }: {
-    id: string; app: 'Sonarr' | 'Lidarr'; noun: string; name: string;
+    id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; noun: string; name: string;
     /** The item's API path; its `/quality-profile` takes the change. */
     url: string;
     /** Reads the item from the *arr, as a search may have moved it to another profile (LPROF-01). */

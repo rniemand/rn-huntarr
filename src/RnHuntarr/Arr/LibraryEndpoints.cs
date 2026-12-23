@@ -82,7 +82,8 @@ public sealed record MovieEncode(string Preset, bool Version, EncodeStatus Statu
 public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, RadarrMovieFile? MovieFile, List<ArrImage>? Images,
     string? TitleSlug = null, string? Certification = null,
-    List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null); // MEDIA-09
+    List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null, // MEDIA-09
+    int QualityProfileId = 0); // LIB-66
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
@@ -91,11 +92,12 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     List<MovieFileRow>? Files = null, // LIB-35: on the movie page; in the list only the encoded copies (VENC-18)
     List<MovieEncode>? Queue = null, // VENC-18: on the movie page only
     List<string>? Genres = null, double? Rating = null, // MEDIA-11
-    string? Codec = null, string? Uhd = null) // MEDIA-19, 20
+    string? Codec = null, string? Uhd = null, // MEDIA-19, 20
+    int QualityProfileId = 0) // LIB-66
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
-        MovieFileId: m.MovieFile?.Id ?? 0,
+        MovieFileId: m.MovieFile?.Id ?? 0, QualityProfileId: m.QualityProfileId,
         Certification: string.IsNullOrWhiteSpace(m.Certification) ? null : m.Certification.Trim(),
         Genres: m.Genres, Rating: Media.MediaEndpoints.Score(m.Ratings),
         Codec: Media.MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: Media.MediaPlan.Uhd(m.MovieFile?.MediaInfo));
@@ -640,7 +642,7 @@ public static partial class LibraryEndpoints
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct,
                 changed: _ => ArtistChanged(cache, id, artistId)));
 
-        // LIB-55 / LIB-61: an artist's or show's quality profile, put back like the monitored toggles. The *arr refuses a profile it doesn't have.
+        // LIB-55 / LIB-61 / LIB-66: an artist's, show's or movie's quality profile, put back like the monitored toggles. The *arr refuses a profile it doesn't have.
         app.MapPut("/api/instances/{id:guid}/artists/{artistId:int}/quality-profile", (Guid id, int artistId, QualityProfileBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetQualityProfile(ArrApp.Lidarr, id, $"artist/{artistId}", body, db, arr, ct,
                 () => ArtistChanged(cache, id, artistId)));
@@ -648,6 +650,10 @@ public static partial class LibraryEndpoints
         app.MapPut("/api/instances/{id:guid}/series/{seriesId:int}/quality-profile", (Guid id, int seriesId, QualityProfileBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetQualityProfile(ArrApp.Sonarr, id, $"series/{seriesId}", body, db, arr, ct,
                 () => SeriesChanged(cache, id, seriesId)));
+
+        app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/quality-profile", (Guid id, int movieId, QualityProfileBody body, HuntarrDb db,
+                ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetQualityProfile(ArrApp.Radarr, id, $"movie/{movieId}", body, db, arr, ct,
+                () => MovieChanged(cache, id, movieId)));
 
         app.MapPut("/api/instances/{id:guid}/albums/{albumId:int}/monitored", (Guid id, int albumId, MonitoredBody body, HuntarrDb db,
                 ArrClientFactory arr, ArrCache cache, CancellationToken ct) => SetMonitored(ArrApp.Lidarr, id, $"album/{albumId}", body, db, arr, ct,

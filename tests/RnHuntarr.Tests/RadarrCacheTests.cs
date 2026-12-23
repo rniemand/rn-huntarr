@@ -105,6 +105,7 @@ public sealed class RadarrCacheTests : IAsyncLifetime
     public static TheoryData<string, string, string[]> Writes => new()
     {
         { "PUT", "movies/1/monitored", ["movies", "movie/1", "calendar/x"] },
+        { "PUT", "movies/1/quality-profile", ["movies", "movie/1", "calendar/x"] }, // LIB-66
         { "DELETE", "movies/1/file", ["movies", "movie/1", "calendar/x"] },
         { "DELETE", "movies/2", ["movies", "movie/2", "discover", "calendar/x"] },
         { "POST", "discover/603/add", ["movies", "discover", "calendar/x"] },
