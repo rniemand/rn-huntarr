@@ -110,6 +110,14 @@
     }
   }
 
+  // SAB-19: the download speed card folds to its heading.
+  const speedKey = 'rn-huntarr.home.sab-speed-collapsed';
+  let speedCollapsed = $state(localStorage.getItem(speedKey) === 'true');
+  function toggleSpeed() {
+    speedCollapsed = !speedCollapsed;
+    localStorage.setItem(speedKey, String(speedCollapsed));
+  }
+
   // SAB-08: Queue and History tabs, as on the *arr cards (STAT-06); history loads when its tab opens. SAB-11: Categories.
   const tabs = [['queue', 'Queue'], ['history', 'History'], ['categories', 'Categories'], ['servers', 'Servers']] as const;
   const tabKey = 'rn-huntarr.home.sab-tab';
@@ -243,16 +251,18 @@
     <div class={queueState.tone} title="What SABnzbd's queue is doing"><dt><button type="button" onclick={() => (tab = 'servers')}>Status</button></dt><dd>{queueState.text}</dd></div>
   </dl>
 </div>
-<section class="card app-card speed-card">
+<section class="card app-card speed-card" class:collapsed={speedCollapsed}>
   <header>
-    <h2>Download speed</h2>
-    <span class="spacer"></span>
+    <h2><button type="button" class="fold" aria-expanded={!speedCollapsed} onclick={toggleSpeed}><span class="chev" aria-hidden="true"></span>Download speed</button></h2>
+    {#if !speedCollapsed}
     <label class="inline small">Refresh every
       <select value={String(seconds)} onchange={setSpeed}>
         {#each speedOptions as n (n)}<option value={String(n)}>{n} s</option>{/each}
       </select>
     </label>
+    {/if}
   </header>
+  {#if !speedCollapsed}
   {#if result && queue}<SabnzbdSpeed samples={result.speeds} />{/if}
   {#if limit && limit.limit_gb > 0 && limit.downloaded !== null}
     <div class="cap small daily-limit">
@@ -265,6 +275,7 @@
         <span style:width={`${limitPct}%`}></span>
       </div>
     </div>
+  {/if}
   {/if}
 </section>
 <div class="card app-card tab-card">
@@ -404,6 +415,13 @@
   .label { margin-left: 0.35rem; }
   .speed-card { margin-bottom: 1rem; }
   .speed-card header { margin-bottom: 0.5rem; }
+  .speed-card.collapsed header { margin-bottom: 0; }
+  .speed-card h2 { flex: 1; }
+  .fold { display: flex; align-items: center; justify-content: flex-start; gap: 0.6rem; width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .fold:hover { background: none; }
+  .chev { flex: none; width: 0.5rem; height: 0.5rem; margin-left: 0.15rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg); transition: transform var(--ease); }
+  .fold[aria-expanded='false'] .chev { transform: rotate(-45deg); }
   .row-action { white-space: nowrap; }
   .sort-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .act { width: 1%; white-space: nowrap; }
