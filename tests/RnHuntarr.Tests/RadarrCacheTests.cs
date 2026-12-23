@@ -89,6 +89,19 @@ public sealed class RadarrCacheTests : IAsyncLifetime
         Assert.Equal(1, MovieReads("/api/v3/movie/1"));
     }
 
+    [Fact] // UI-54
+    public async Task Only_the_long_lists_are_compressed()
+    {
+        var id = await Create();
+        foreach (var (url, compressed) in new[] { ("movies", true), ("movies/1", false) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/instances/{id}/{url}");
+            request.Headers.Add("Accept-Encoding", "br");
+            using var res = await _http.SendAsync(request);
+            Assert.Equal((HttpStatusCode.OK, compressed), (res.StatusCode, res.Content.Headers.ContentEncoding.Contains("br")));
+        }
+    }
+
     [Fact] // CACHE-13, 15
     public async Task After_a_change_only_that_movie_is_read_again_for_the_whole_list()
     {

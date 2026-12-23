@@ -99,6 +99,21 @@ public sealed class SonarrCacheTests : IAsyncLifetime
         Assert.Equal(2, Reads("series"));
     }
 
+    [Fact] // UI-54
+    public async Task Only_the_long_lists_are_compressed()
+    {
+        var id = await Create();
+        var inner = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path.StartsWith("episode") && !path.EndsWith("=1") ? Task.FromResult(Json("[]")) : inner(path, ct); // the other shows have none
+        foreach (var (url, compressed) in new[] { ("series", true), ("missing-subtitles?language=en", true), ("series/1", false), ("series/1/episodes", false) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/instances/{id}/{url}");
+            request.Headers.Add("Accept-Encoding", "br");
+            using var res = await _http.SendAsync(request);
+            Assert.Equal((HttpStatusCode.OK, compressed), (res.StatusCode, res.Content.Headers.ContentEncoding.Contains("br")));
+        }
+    }
+
     [Fact] // CACHE-15
     public async Task The_shows_are_loaded_ahead()
     {
