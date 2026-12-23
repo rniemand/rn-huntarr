@@ -354,7 +354,7 @@
         text: `${h.name}: ${issues.length === 1 ? issues[0].message : `${issues.length} health problems`}`, open: () => (health.open = h.instance_id) });
     }
     if (failedJobs)
-      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedJobs, 'job')} failed in the last day`, open: () => navigate('/jobs?enc=history') });
+      out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedJobs, 'job')} failed in the last day`, open: () => navigate('/jobs?enc=history&status=failed') });
     return out;
   });
 </script>

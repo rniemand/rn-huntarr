@@ -6,6 +6,7 @@
   import { poller } from '../lib/poll';
   import { copyText, toast } from '../lib/toast.svelte';
   import { bytes } from '../lib/sabnzbd';
+  import { setUrlParam, urlParam } from '../lib/url';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
@@ -97,7 +98,8 @@
   let history = $state<{ total: number; items: EncodeJob[] } | null>(null);
   let historyError = $state('');
   let hFilter = $state('');
-  let hStatus = $state('');
+  let hStatus = $state(urlParam('status') === 'failed' ? 'failed' : ''); // HOME-10: Home's failed jobs open here
+  setUrlParam('status', null); // UI-27: a filter doesn't stay in the address
   let hSort = $state<HistoryColumn>('finished');
   let hDesc = $state(true);
   let hPage = $state(1);
