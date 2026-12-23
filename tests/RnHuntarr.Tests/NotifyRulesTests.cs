@@ -43,6 +43,15 @@ public sealed class NotifyRulesTests : IAsyncLifetime
 
     private List<JsonNode> Sent() => [.. _app.Arr.Requests.Where(r => r.Url == Hook).Select(r => JsonNode.Parse(r.Body!)!)];
 
+    /// <summary>The messages, once there are <paramref name="count"/>: sending reads the database, which is slow on a busy machine.</summary>
+    private async Task<List<JsonNode>> Sent(int count)
+    {
+        for (var until = DateTime.UtcNow.AddSeconds(10); Sent().Count < count && DateTime.UtcNow < until;) await Task.Delay(20);
+        var sent = Sent();
+        Assert.Equal(count, sent.Count);
+        return sent;
+    }
+
     private static readonly TimeSpan Step = TimeSpan.FromMinutes(1);
 
     /// <summary>Lets queued work start its timers, then moves the fake clock.</summary>
@@ -72,7 +81,7 @@ public sealed class NotifyRulesTests : IAsyncLifetime
         await Pass(TimeSpan.FromMinutes(1));
         Assert.Empty(Sent());
         await Pass(TimeSpan.FromMinutes(1.5));
-        var m = Assert.Single(Sent());
+        var m = (await Sent(1))[0];
         Assert.Equal("7 files failed to encode", m["title"]!.GetValue<string>());
         var body = m["body"]!.GetValue<string>();
         Assert.StartsWith("01 Track.flac: ffmpeg exited with 1.", body);
@@ -93,14 +102,14 @@ public sealed class NotifyRulesTests : IAsyncLifetime
         Rules.SignInFailed("203.0.113.9");
         for (var i = 0; i < 5; i++) Rules.SignInFailed("203.0.113.9");
         await Pass(TimeSpan.FromSeconds(10));
-        Assert.Contains("5 failed sign-ins from 203.0.113.9", Assert.Single(Sent())["body"]!.GetValue<string>());
+        Assert.Contains("5 failed sign-ins from 203.0.113.9", (await Sent(1))[0]["body"]!.GetValue<string>());
         await Pass(TimeSpan.FromMinutes(61));
         for (var i = 0; i < 4; i++) Rules.SignInFailed("203.0.113.9"); // the old ones are out of the 15-minute window
         await Pass(TimeSpan.FromSeconds(10));
         Assert.Single(Sent());
         Rules.SignInFailed("203.0.113.9");
         await Pass(TimeSpan.FromSeconds(10));
-        Assert.Equal(2, Sent().Count);
+        await Sent(2);
     }
 
     private async Task Sonarr()
@@ -128,13 +137,13 @@ public sealed class NotifyRulesTests : IAsyncLifetime
         await Pass(TimeSpan.FromMinutes(9));
         Assert.Empty(Sent());
         await Pass(TimeSpan.FromMinutes(1.5));
-        var off = Assert.Single(Sent());
+        var off = (await Sent(1))[0];
         Assert.Equal(("app_offline", "TV is unreachable"), (off["event"]!.GetValue<string>(), off["title"]!.GetValue<string>()));
         Assert.Equal("sonarr", off["instance"]!["app"]!.GetValue<string>());
         _health = "[]";
         await Check();
         await Pass(TimeSpan.FromSeconds(10));
-        Assert.Equal("app_online", Sent()[1]["event"]!.GetValue<string>());
+        Assert.Equal("app_online", (await Sent(2))[1]["event"]!.GetValue<string>());
     }
 
     [Fact]
@@ -160,7 +169,7 @@ public sealed class NotifyRulesTests : IAsyncLifetime
         await Pass(TimeSpan.FromMinutes(4));
         await Check();
         await Pass(NotifyRules.IssueWait);
-        var m = Assert.Single(Sent());
+        var m = (await Sent(1))[0];
         Assert.Equal(("health_issue", "warning", "Indexers unavailable: NZBgeek"),
             (m["event"]!.GetValue<string>(), m["level"]!.GetValue<string>(), m["body"]!.GetValue<string>()));
 
@@ -170,7 +179,7 @@ public sealed class NotifyRulesTests : IAsyncLifetime
         await Pass(TimeSpan.FromMinutes(4));
         await Check();
         await Pass(NotifyRules.IssueWait);
-        Assert.Equal(2, Sent().Count);
-        Assert.Equal("TV: resolved", Sent()[1]["title"]!.GetValue<string>());
+        await Sent(2);
+        Assert.Equal("TV: resolved", (await Sent(2))[1]["title"]!.GetValue<string>());
     }
 }
