@@ -18,7 +18,7 @@
     busy = false,
     labelled = false,
     on = false,
-  }: { icon: string; label: string; text?: string; onclick?: (e: MouseEvent) => void; href?: string; disabled?: boolean; tone?: '' | 'primary' | 'danger'; sameTab?: boolean; plain?: boolean; busy?: boolean; labelled?: boolean; on?: boolean } = $props();
+  }: { icon: string; label: string; text?: string; onclick?: (e: MouseEvent) => void; href?: string; disabled?: boolean; tone?: '' | 'primary' | 'danger' | 'warn'; sameTab?: boolean; plain?: boolean; busy?: boolean; labelled?: boolean; on?: boolean } = $props();
 </script>
 
 {#if href}

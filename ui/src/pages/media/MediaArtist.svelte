@@ -63,7 +63,7 @@
           <IconButton labelled tone="primary" icon={icons.play} text="Play all" label={`Play all of ${name}'s songs`} {busy} onclick={() => play(false)} />
           <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${name}'s songs`} disabled={busy} onclick={() => play(true)} />
         {/if}
-        <IconButton labelled icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), name)}
+        <IconButton labelled tone="warn" icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), name)}
           label={skipping ? `Shuffle and continuous play skip ${name}. Stop skipping` : `Skip ${name} in Shuffle and continuous play`} />
       {/snippet}
     </LibraryHead>

@@ -202,7 +202,7 @@
           <IconButton labelled icon={icons.encode} text="Encode artist" label={`Encode ${artist.artist_name}'s tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`}
             busy={encodingArtist} onclick={encodeArtist} />
         {/if}
-        <IconButton labelled on={skipping} icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
+        <IconButton labelled on={skipping} tone="warn" icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
           label={skipping ? `Shuffle and continuous play skip ${artist.artist_name}. Stop skipping` : `Skip ${artist.artist_name} in Shuffle and continuous play`} />
         <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change ${artist.artist_name}'s quality profile`} onclick={() => (profileOpen = true)} />
       {/if}

@@ -225,7 +225,7 @@
           <IconButton labelled icon={icons.restore} text="Restore" label={`Restore the ${encodeInfo.restorable} original files of ${album.title}`} disabled={encodingBusy}
             onclick={() => (restoring = true)} />
         {/if}
-        <IconButton labelled on={skipping} icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), album!.title, Number(artistId), artistName)}
+        <IconButton labelled on={skipping} tone="warn" icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), album!.title, Number(artistId), artistName)}
           label={skipping ? `Shuffle and continuous play skip ${album.title}. Stop skipping` : `Skip ${album.title} in Shuffle and continuous play`} />
         <IconButton labelled icon={icons.trash} text="Delete files" label={`Delete the files for ${album.title}`} tone="danger" disabled={!tracks.some((t) => t.has_file)}
           onclick={() => { deleteError = ''; deleting = true; }} />
