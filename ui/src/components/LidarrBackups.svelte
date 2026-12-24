@@ -1,6 +1,9 @@
 <script module lang="ts">
-  // Kept while the app is open, so coming back from an album finds the tree as it was. Keys: `instance/artist` and `instance/artist/album`.
+  // Kept while the app is open, so coming back from an album finds the tree and the search as they were.
+  // Keys: `search|instance/artist` and `search|instance/artist/album`: each search opens its own matches.
   const open = $state<Record<string, boolean>>({});
+  const filters: Record<string, string> = {};
+  const sorts = { size: true };
 </script>
 
 <script lang="ts">
@@ -11,6 +14,7 @@
   import { bytes } from '../lib/sabnzbd';
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
+  import { gallerySortKey, matches, savedGallerySort, sortGallery } from '../lib/library';
   import * as icons from '../lib/icons';
   import CacheNotice from './CacheNotice.svelte';
   import IconButton from './IconButton.svelte';
@@ -37,19 +41,39 @@
 
   const all = (a: Artist) => a.albums.flatMap((x) => x.files);
   const count = (n: number) => `${formatCount(n)} ${n === 1 ? 'file' : 'files'}`;
-  const size = (list: Backup[]) => bytes(list.reduce((n, f) => n + f.size, 0));
+  const size = (list: Backup[]) => bytes(sum(list));
   const facts = (list: Backup[]) => `${count(list.length)} · ${size(list)}`;
-  const total = $derived((artists ?? []).flatMap(all));
+
+  // ENC-32: the search (artist, album and file names) and the sort; everything below goes by what they show.
+  let filter = $state(untrack(() => filters[id] ?? ''));
+  $effect(() => {
+    filters[id] = filter;
+  });
+  let sort = $state(savedGallerySort('lidarr-backups', sorts));
+  $effect(() => localStorage.setItem(gallerySortKey('lidarr-backups'), sort));
+  const q = $derived(filter.trim().toLowerCase());
+  const sum = (list: Backup[]) => list.reduce((n, f) => n + f.size, 0);
+  const shown = $derived.by(() => {
+    const found = !q ? (artists ?? []) : (artists ?? []).map((a) => ({ ...a, albums: a.albums
+      .map((x) => ({ ...x, files: x.files.filter((f) => matches(`${a.name} ${x.title} ${f.name}`, q)) })).filter((x) => x.files.length) })).filter((a) => a.albums.length);
+    if (!sort) return found;
+    return sortGallery(found.map((a) => ({ ...a, albums: sortGallery(a.albums.map((x) => ({ ...x, files: sortGallery(x.files, (f) => f.size, (f) => f.name) })),
+      (x) => sum(x.files), (x) => x.title) })), (a) => sum(all(a)), (a) => a.name);
+  });
+  const total = $derived(shown.flatMap(all));
+  const reveal = $derived(!!q && total.length <= 500); // a search opens what it found, unless that's too much to draw
+  const isOpen = (key: string, name: string) => open[key] ?? (reveal && !matches(name, q)); // a match on the name itself needs no opening
 
   function setAll(on: boolean) {
-    for (const a of artists ?? []) {
-      open[`${id}/${a.id}`] = on;
-      for (const x of a.albums) open[`${id}/${a.id}/${x.id}`] = on;
+    for (const a of shown) {
+      open[`${q}|${id}/${a.id}`] = on;
+      for (const x of a.albums) open[`${q}|${id}/${a.id}/${x.id}`] = on;
     }
   }
 
   const picker = new Picker();
-  const picked = $derived(total.filter((f) => picker.ids.has(f.job_id))); // only what is still listed counts
+  const picked = $derived(total.filter((f) => picker.ids.has(f.job_id))); // only what is shown counts, so nothing unseen is deleted
+  const unseen = $derived(q ? (artists ?? []).flatMap(all).filter((f) => picker.ids.has(f.job_id)).length - picked.length : 0);
   const toggle = (list: Backup[]) => (picker.ids = pickPage(picker.ids, list.map((f) => f.job_id)));
   let items = $state<HTMLElement>();
   let height = $state(0);
@@ -116,28 +140,37 @@
 {:else if artists === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if artists.length}
+  <div class="library-filters">
+    <input type="search" placeholder="Search artists, albums or files" aria-label="Search backups" bind:value={filter} />
+    <select aria-label="Sort backups" bind:value={sort}>
+      <option value="">A–Z</option>
+      <option value="size">Largest first</option>
+    </select>
+  </div>
   <div class="head">
-    <p class="muted small"><Count n={artists.length} /> {artists.length === 1 ? 'artist' : 'artists'} · {facts(total)}</p>
+    <p class="muted small" role="status"><Count n={shown.length} /> {shown.length === 1 ? 'artist' : 'artists'} · {facts(total)}</p>
     <IconButton icon={icons.expand} label="Expand all" onclick={() => setAll(true)} />
     <IconButton icon={icons.collapse} label="Collapse all" onclick={() => setAll(false)} />
   </div>
   <div class="bulk pick" bind:offsetHeight={height} role="toolbar" aria-label="Selected backups">
     <strong class="small" role="status"><Count n={picked.length} /> selected{picked.length ? ` · ${size(picked)}` : ''}</strong>
-    <button type="button" class="link small" disabled={busy} onclick={() => toggle(total)}>{picked.length === total.length ? 'Select none' : 'Select all'}</button>
+    {#if unseen > 0}<span class="muted small">{formatCount(unseen)} more outside the search, left alone</span>{/if}
+    <button type="button" class="link small" disabled={busy || !total.length} onclick={() => toggle(total)}>{total.length && picked.length === total.length ? 'Select none' : 'Select all'}</button>
     <IconButton labelled icon={icons.trash} text="Delete" label="Delete the selected backups" tone="danger" disabled={busy || !picked.length} onclick={ask} />
   </div>
-  <Scrubber names={artists.map((a) => a.name)} {items} label="Jump to artists by letter">
+  <Scrubber names={sort ? [] : shown.map((a) => a.name)} {items} label="Jump to artists by letter">
     <div bind:this={items}>
-      {#each artists as a (a.id)}
-        {@const key = `${id}/${a.id}`}
-        <div class="node">{@render tick(a.name, all(a))}<details bind:open={() => open[key] ?? false, (v) => (open[key] = v)}>
+      {#each shown as a (a.id)}
+        {@const key = `${q}|${id}/${a.id}`}
+        <div class="node">{@render tick(a.name, all(a))}<details bind:open={() => isOpen(key, a.name), (v) => (open[key] = v)}>
           <summary><strong>{a.name}</strong> <span class="muted small">{facts(all(a))}</span></summary>
-          {#if open[key]}
+          {#if isOpen(key, a.name)}
             {#each a.albums as x (x.id)}
               {@const albumKey = `${key}/${x.id}`}
-              <div class="node">{@render tick(`${a.name} – ${x.title}`, x.files)}<details bind:open={() => open[albumKey] ?? false, (v) => (open[albumKey] = v)}>
+              {@const albumName = `${a.name} ${x.title}`}
+              <div class="node">{@render tick(`${a.name} – ${x.title}`, x.files)}<details bind:open={() => isOpen(albumKey, albumName), (v) => (open[albumKey] = v)}>
                 <summary>{x.title} <span class="muted small">{facts(x.files)}</span></summary>
-                {#if open[albumKey]}
+                {#if isOpen(albumKey, albumName)}
                   <ul>
                     {#each x.files as f (f.job_id)}
                       <li>
@@ -152,6 +185,8 @@
             {/each}
           {/if}
         </details></div>
+      {:else}
+        <p class="muted">No backup matches.</p>
       {/each}
     </div>
   </Scrubber>
