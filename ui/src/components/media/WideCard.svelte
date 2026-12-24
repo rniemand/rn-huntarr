@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as icons from '../../lib/icons';
   import { playing, small, upNext, type MediaCard } from '../../lib/media';
+  import { spoilers } from '../../lib/spoilers.svelte';
   import { resumeAt } from '../../lib/watch';
   import IconButton from '../IconButton.svelte';
   import EpisodePicture from './EpisodePicture.svelte';
@@ -17,7 +18,7 @@
 <a href={playing(card)} aria-label={`${at ? 'Resume' : 'Play'} ${card.title}, ${line}`}>
   <span class="art">
     {#if !card.fanart || noArt}<span class="blank">{card.title}</span>{/if}
-    <EpisodePicture src={card.picture} art={card.fanart && small(card.fanart)} onmissing={() => (noArt = true)} />
+    <EpisodePicture src={card.picture} blur={spoilers.hide && card.kind === 'episode' && !card.watched} art={card.fanart && small(card.fanart)} onmissing={() => (noArt = true)} />
     <span class="play" aria-hidden="true"><span style:mask-image={`url("${icons.play}")`}></span></span>
     {#if at}<span class="line"><WatchMark progress={{ item_id: card.id, position: card.position, duration: card.duration, watched: false }} /></span>{/if}
   </span>

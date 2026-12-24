@@ -5,8 +5,8 @@ using RnHuntarr.Notify;
 
 namespace RnHuntarr.Media;
 
-/// <summary>REQ-02: Key: TMDB's or TVDB's id; Here: it is in the library already; Requested: this user asked for it.</summary>
-public sealed record RequestHit(int Key, string Title, int? Year, string? Overview, string? Poster, bool Here, bool Requested, List<RequestSeason>? Seasons = null);
+/// <summary>REQ-02: Key: TMDB's or TVDB's id; Here: it is in the library already; Requested: this user asked for it; ItemId: the *arr's, when it is in the library (REQ-19).</summary>
+public sealed record RequestHit(int Key, string Title, int? Year, string? Overview, string? Poster, bool Here, bool Requested, List<RequestSeason>? Seasons = null, int? ItemId = null);
 /// <summary>REQ-10: Here: downloaded, or Sonarr looks for it already.</summary>
 public sealed record RequestSeason(int Number, bool Here);
 public sealed record RequestHits(Guid InstanceId, List<RequestHit> Results);
@@ -46,7 +46,7 @@ public static class RequestEndpoints
                     : [.. (r.Seasons ?? []).Select(s => s.SeasonNumber).Where(n => n > 0).Order().Select(n => new RequestSeason(n, shows.GetValueOrDefault(r.Id) is { } s && Held(s, n)))];
                 return Results.Ok(new RequestHits(id, [.. results.Select(r => (Hit: r, Result: LookupResult.From(r, instance))).Where(r => r.Result is not null && AgeLimit.Allows(AgeLimit.Of(ctx), r.Hit.Certification))
                     .DistinctBy(r => r.Result!.Key).Take(30).Select(r => (r.Hit, r.Result!, Key: int.Parse(r.Result!.Key)))
-                    .Select(r => new RequestHit(r.Key, r.Item2.Title, r.Item2.Year, r.Item2.Overview, r.Item2.Poster, r.Hit.Id > 0, asked.Contains(r.Key), Seasons(r.Hit)))]));
+                    .Select(r => new RequestHit(r.Key, r.Item2.Title, r.Item2.Year, r.Item2.Overview, r.Item2.Poster, r.Hit.Id > 0, asked.Contains(r.Key), Seasons(r.Hit), r.Hit.Id > 0 ? r.Hit.Id : null))]));
             });
         });
 

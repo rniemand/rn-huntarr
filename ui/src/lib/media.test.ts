@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { near, notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, ...more });
@@ -53,6 +53,12 @@ test('a genre links to its titles', () => {
   const [link] = genreLinks('shows', ['Sci-Fi & Fantasy']);
   expect(readFilter(new URL(link.href, 'http://x').searchParams)?.genre).toBe('Sci-Fi & Fantasy');
   expect([genreLinks('movies', null), 0, '', null, 2020, [link]].filter(isFact)).toEqual([2020, [link]]);
+});
+
+test('names the days around today, by the calendar and not by 24 hours (MEDIA-53)', () => {
+  const now = new Date(2026, 2, 1, 23, 30);
+  const day = (...at: [number, number, number, number]) => near(new Date(...at).toISOString(), now);
+  expect([day(2026, 1, 27, 23), day(2026, 1, 28, 1), day(2026, 2, 1, 0), day(2026, 2, 2, 0), day(2026, 2, 3, 0)]).toEqual([null, 'yesterday', 'today', 'tomorrow', null]);
 });
 
 test('says how long something lasts', () => {

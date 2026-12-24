@@ -85,6 +85,36 @@ export function findTitles<T extends { title: string }>(all: T[], query: string)
   return [...first, ...rest].map((h) => h.item);
 }
 
+const slips = (word: string) => (word.length < 4 ? 0 : word.length < 8 ? 1 : 2);
+/** Letters added, left out, changed, or swapped with the next one. */
+function edits(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return Infinity;
+  let [before, last] = [[] as number[], Array.from({ length: b.length + 1 }, (_, j) => j)];
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    [before, last] = [last, row];
+  }
+  return last[b.length] <= most ? last[b.length] : Infinity;
+}
+/** LIB-107: how many letters must change for a title to have every word of the query; Infinity: too many. As the server's SearchQuery.Typos. */
+export function typos(query: string, title: string): number {
+  const [words, text] = [spaced(query).split(' ').filter(Boolean), spaced(title)];
+  if (!words.length) return Infinity;
+  const parts = text.split(' ');
+  const each = words.reduce((sum, w) => sum + (hasWords(text, [w]) ? 0 : Math.min(...parts.flatMap((p) => [edits(w, p, slips(w)),
+    w.length >= 5 && p.length > w.length ? edits(w, p.slice(0, w.length), slips(w)) : Infinity]))), 0); // the second: not typed to its end
+  const whole = words.join('');
+  return Math.min(each, edits(whole, parts.join(''), Math.min(1, slips(whole)))); // "spidermn": Spider-Man
+}
+/** LIB-107: for a query nothing has: the titles named almost like it, the closest first. */
+export const almost = <T extends { title: string }>(all: T[], query: string): T[] =>
+  all.map((item) => ({ item, off: typos(query, item.title) })).filter((x) => x.off < Infinity)
+    .sort((a, b) => a.off - b.off || a.item.title.length - b.item.title.length || a.item.title.localeCompare(b.item.title)).slice(0, 12).map((x) => x.item);
+
 /** LIB-83: the Prev and Next links of a page's item, from the list it's in; null at an end, or when it isn't in the list. */
 export function neighbours<T extends { id: number }>(list: T[], id: string, noun: string, name: (x: T) => string, href: (x: T) => string) {
   const at = list.findIndex((x) => String(x.id) === id);

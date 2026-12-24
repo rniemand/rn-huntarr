@@ -3,6 +3,7 @@
   import { api, get, message, post } from '../../lib/api';
   import { episodeChoices, episodesFrom, type Episodes } from '../../lib/episodes';
   import * as icons from '../../lib/icons';
+  import { spaced } from '../../lib/library';
   import { onDay } from '../../lib/media';
   import { urlParam } from '../../lib/url';
   import { askFor, loadRequests, news, requests, sawAnswers, seasonText, state as stateOf, waits, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
@@ -13,6 +14,7 @@
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import Overview from '../../components/Overview.svelte';
   import PushToggle from '../../components/media/PushToggle.svelte';
   import Modal from '../../components/Modal.svelte';
 
@@ -28,11 +30,12 @@
   let rules = $state<RequestRules | null>(null); // REQ-14
   const loadRules = () => (admin ? Promise.resolve() : get<RequestRules>('/api/media/requests/rules').then((r) => void (rules = r)).catch(() => {})); // asking says it too
   void loadRules();
-  const kinds = $derived([['movie', 'Movies', 'radarr'], ['show', 'Shows', 'sonarr']].filter(([, , app]) => !sources.list || sources.list.some((s) => s.app === app)));
-  let kind = $state('movie');
-  const asking = $derived(kinds.some(([k]) => k === kind) ? kind : (kinds[0]?.[0] ?? 'movie'));
+  // REQ-18: movies and shows together, of whichever there is an app
+  const kinds = $derived(([['movie', 'radarr'], ['show', 'sonarr']] as const).filter(([, app]) => !sources.list || sources.list.some((s) => s.app === app)).map(([k]) => k));
+  const looking = $derived(kinds.length === 1 ? `Find a ${kinds[0]} by name` : 'Find a movie or show by name');
+  type Hit = RequestHit & { kind: 'movie' | 'show'; instance_id: string };
   let term = $state(urlParam('term') ?? ''); // REQ-12: what a search here didn't find
-  let found = $state<{ instance_id: string; results: RequestHit[] } | null>(null);
+  let found = $state<Hit[] | null>(null);
   let searched = $state('');
   let searching = $state(false);
   let working = $state<number | null>(null); // a hit's key, or a request's id
@@ -43,10 +46,14 @@
     if (!q || searching) return;
     searching = true;
     try {
-      const of = asking;
-      const got = await get<NonNullable<typeof found>>(`/api/media/requests/search?kind=${of}&term=${encodeURIComponent(q)}`);
-      if (of !== asking) return void setTimeout(find); // another kind was picked meanwhile
-      found = got;
+      const read = await Promise.allSettled(kinds.map((kind) => get<{ instance_id: string; results: RequestHit[] }>(`/api/media/requests/search?kind=${kind}&term=${encodeURIComponent(q)}`)
+        .then(({ instance_id, results }) => results.map((hit, at) => ({ ...hit, kind, instance_id, at })))));
+      const lost = read.filter((r) => r.status === 'rejected');
+      if (lost.length === read.length) throw lost[0]?.reason;
+      if (lost.length) failed(lost[0].reason); // the other app's still show
+      const exact = (h: Hit) => Number(spaced(h.title) === spaced(q));
+      // those with just that name, then in turns, each app's best first
+      found = read.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).sort((a, b) => exact(b) - exact(a) || a.at - b.at);
       searched = q;
     } catch (err) {
       failed(err);
@@ -56,17 +63,17 @@
   }
   if (!admin && untrack(() => term).trim()) void Promise.resolve(sources.list ?? loadSources().catch(() => {})).then(() => find()); // which kinds there are is asked first
   // REQ-10: a show with several seasons asks which; of one that is here, those that aren't
-  let picking = $state<RequestHit | null>(null);
+  let picking = $state<Hit | null>(null);
   let picked = $state<number[]>([]);
   const missing = (hit: RequestHit) => (hit.seasons ?? []).filter((s) => !s.here);
-  function pick(hit: RequestHit) {
+  function pick(hit: Hit) {
     if (!hit.here && (hit.seasons?.length ?? 0) < 2) return void ask(hit);
     [picking, picked] = [hit, hit.here ? [] : missing(hit).map((s) => s.number)];
   }
-  async function ask(hit: RequestHit, seasons: number[] | null = null) {
+  async function ask(hit: Hit, seasons: number[] | null = null) {
     working = hit.key;
     try {
-      const done = await askFor(found!.instance_id, hit.key, named(hit), seasons);
+      const done = await askFor(hit.instance_id, hit.key, named(hit), seasons);
       hit.requested = true;
       picking = null;
       toast(done);
@@ -142,19 +149,20 @@
     <p class="muted">Ask for a movie or show that isn't here yet. {rules?.auto_movies && rules.auto_shows ? 'It is added at once.' : rules?.auto_movies ? 'Movies are added at once, shows once an admin approves.'
       : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
     <form onsubmit={find}>
-      {#if kinds.length > 1}
-        <select aria-label="What to ask for" value={asking} onchange={(e) => { kind = e.currentTarget.value; found = null; if (searched) void find(); }}>{#each kinds as [k, label] (k)}<option value={k}>{label}</option>{/each}</select>
-      {/if}
-      <input type="search" bind:value={term} maxlength="200" placeholder={`Find a ${asking} by name`} aria-label={`Find a ${asking} by name`} />
+      <input type="search" bind:value={term} maxlength="200" placeholder={looking} aria-label={looking} />
       <button class="primary" disabled={searching || !term.trim()}>{searching ? 'Searching…' : 'Search'}</button>
     </form>
     {#if found}
-      <p class="muted small" role="status">{found.results.length ? `Found for “${searched}”:` : `Nothing found for “${searched}”.`}</p>
+      <p class="muted small" role="status">{found.length ? `Found for “${searched}”:` : `Nothing found for “${searched}”.`}</p>
       <ul>
-        {#each found.results as hit (hit.key)}
+        {#each found as hit (`${hit.kind}/${hit.key}`)}
           <li>
             {#if hit.poster}<img src={hit.poster} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLElement).classList.add('gone')} />{:else}<span class="blank"></span>{/if}
-            <div class="what"><span class="title">{named(hit)}</span>{#if hit.overview}<p class="muted small overview">{hit.overview}</p>{/if}</div>
+            <div class="what">
+              {#if hit.here && hit.item_id}<a class="title" href={`/media/${hit.kind}/${hit.instance_id}/${hit.item_id}`}>{named(hit)}</a>{:else}<span class="title">{named(hit)}</span>{/if}<!-- REQ-19 -->
+              <span class="muted small">{hit.kind === 'movie' ? 'Movie' : 'Show'}</span>
+              {#if hit.overview}<div class="muted small"><Overview plain lines={2} text={hit.overview} /></div>{/if}
+            </div>
             {#if hit.here}<span class="badge good">In the library</span>{:else if hit.requested}<span class="badge good">Requested</span>{/if}
             {#if hit.here ? missing(hit).length : !hit.requested}
               <button type="button" disabled={working !== null} aria-label={`Request ${hit.here ? 'more seasons of ' : ''}${named(hit)}`} onclick={() => pick(hit)}>{hit.here ? 'More seasons' : 'Request'}</button>
@@ -261,5 +269,4 @@
   img:global(.gone) { visibility: hidden; }
   .what { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; overflow-wrap: anywhere; }
   .title { font-weight: 600; color: inherit; }
-  .overview { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 </style>

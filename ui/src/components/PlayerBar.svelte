@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
-  import { dislike, toggleLike, isLiked } from '../lib/likes.svelte';
+  import { dislike, toggleLike, isLiked, undislike } from '../lib/likes.svelte';
   import { toast } from '../lib/toast.svelte';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -88,9 +88,16 @@
   function dislikeCurrent() {
     const item = track;
     if (!item) return;
-    player.paused = false;
-    finished(false); // never back into the queue, even on repeat all
-    dislike(item).catch((e) => (player.error = message(e)));
+    savePosition(time); // it is saved only now and then
+    const liked = isLiked(item);
+    const saved = dislike(item).then(() => true, (e) => { player.error = message(e); return false; });
+    // LIKE-07: Undo brings the song back where it was, with the like it had
+    undoable(() => {
+      player.paused = false;
+      finished(false); // never back into the queue, even on repeat all
+    }, `Disliked ${item.title}: Shuffle leaves it out.`, async () => {
+      if (await saved) await (liked ? toggleLike(item) : undislike(item.instanceId, item.trackId!)).catch((e) => toast(message(e), false));
+    });
   }
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());

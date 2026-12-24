@@ -235,4 +235,33 @@ public sealed class SearchTests : IAsyncLifetime
 
     [Fact]
     public void Words_may_match_the_subtitle() => Assert.True(SearchIndex.Score("firefly job", "The Train Job", "Firefly · S01E02") > 0);
+
+    [Theory] // LIB-107
+    [InlineData("godfahter", "The Godfather", 1)]
+    [InlineData("interstelar", "Interstellar", 1)]
+    [InlineData("spidermn", "Spider-Man", 1)]
+    [InlineData("the godfathr", "The Godfather", 1)]
+    [InlineData("interstal", "Interstellar", 1)] // not typed to its end
+    [InlineData("amelei", "Amélie", 1)]
+    [InlineData("dark", "Bark", 1)]
+    [InlineData("dark waters", "Dark later", null)]
+    [InlineData("arc", "Ark", null)] // too short to guess
+    [InlineData("dune", "Fargo", null)]
+    [InlineData("godfather zzzz", "The Godfather", null)]
+    [InlineData("!!!", "Dune", null)]
+    public void Counts_slips(string q, string title, int? typos) => Assert.Equal(typos, new SearchQuery(q).Typos(SearchQuery.Plain(title)));
+
+    [Fact] // LIB-107
+    public async Task A_misspelt_name_finds_what_is_named_almost_like_it()
+    {
+        await Create("radarr");
+        async Task<(string, bool)> Ask(string q)
+        {
+            using var res = await _http.GetAsync($"/api/search?q={q}");
+            return (string.Join(", ", JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray().Select(h => (string)h!["title"]!)), res.Headers.Contains("X-Search-Close"));
+        }
+        Assert.Equal(("Serenity", true), await Ask("serentiy"));
+        Assert.Equal(("Serenity", false), await Ask("serenity"));
+        Assert.Equal(("", false), await Ask("zzzzzz"));
+    }
 }

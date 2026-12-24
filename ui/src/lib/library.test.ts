@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { findTitles, matches, neighbours, sortAlbums, type AlbumOrder } from './library';
+import { almost, typos, findTitles, matches, neighbours, sortAlbums, type AlbumOrder } from './library';
 
 describe('findTitles (LIB-64)', () => {
   const all = ['The Office', 'S.W.A.T.', "Grey's Anatomy", 'Pokémon', 'Office Ladies', 'Aqua Teen Hunger Force', 'Mr. & Mrs. Smith'].map((title) => ({ title }));
@@ -42,4 +42,12 @@ test('sortAlbums (LIB-102): undated albums last by date', () => {
     .map((a, i) => ({ ...a, statistics: { size_on_disk: i } }));
   const by = (order: AlbumOrder) => sortAlbums(albums, order).map((a) => a.title).join('');
   expect([by('oldest'), by('newest'), by('title'), by('size')]).toEqual(['ACB', 'CAB', 'ABC', 'ACB']);
+});
+
+test('LIB-107: counts slips as the server does, and lists the closest first', () => {
+  const cases: [string, string, number][] = [['godfahter', 'The Godfather', 1], ['interstelar', 'Interstellar', 1], ['spidermn', 'Spider-Man', 1], ['the godfathr', 'The Godfather', 1], ['interstal', 'Interstellar', 1],
+    ['amelei', 'Amélie', 1], ['dark', 'Bark', 1], ['arc', 'Ark', Infinity], ['dune', 'Fargo', Infinity], ['godfather zzzz', 'The Godfather', Infinity], ['dark waters', 'Dark later', Infinity]];
+  for (const [q, title, off] of cases) expect([q, typos(q, title)]).toEqual([q, off]);
+  expect(almost([{ title: 'The Godfather Part II' }, { title: 'Dune' }, { title: 'The Godfather' }], 'godfahter').map((t) => t.title)).toEqual(['The Godfather', 'The Godfather Part II']);
+  expect(almost([{ title: 'Dune' }], ' ')).toEqual([]);
 });

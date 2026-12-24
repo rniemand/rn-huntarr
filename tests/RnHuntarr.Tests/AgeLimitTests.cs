@@ -36,6 +36,8 @@ public sealed class AgeLimitTests : IAsyncLifetime
             var p when p.StartsWith("moviefile/5") => Json($$"""{"id": {{p[10..]}}, "movieId": {{p[^1]}}, "path": "/m/{{p[^1]}}.mkv"}"""),
             var p when p.StartsWith("episodefile/7") => Json($$"""{"id": {{p[12..]}}, "seriesId": {{p[^1]}}, "path": "/t/{{p[^1]}}.mkv"}"""),
             var p when p.StartsWith("episode/3") => Json($$"""{"id": {{p[8..]}}, "seriesId": {{p[^1]}}, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "episodeFileId": 7{{p[^1]}} }"""),
+            "calendar" when path.Contains("includeSeries") => Json("""[{"id": 31, "seriesId": 1, "monitored": true}, {"id": 32, "seriesId": 2, "monitored": true}]"""),
+            "calendar" => Json("""[{"id": 1, "title": "Dune A", "monitored": true}, {"id": 2, "title": "Dune B", "monitored": true}, {"id": 4, "title": "Dune C", "monitored": false}]"""),
             "episode" or "episodefile" or "qualityprofile" => Json("[]"),
             _ => Json("{}"),
         });
@@ -138,12 +140,21 @@ public sealed class AgeLimitTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
     }
 
+    [Fact] // CAL-03
+    public async Task The_calendar_leaves_out_what_is_not_for_the_age_and_a_user_what_is_not_monitored()
+    {
+        async Task<string> Ids(HttpClient who, string app) => string.Join(' ', JsonNode.Parse(await who.GetStringAsync($"/api/instances/{app}/calendar?start=2026-12-01T00:00:00Z&end=2027-01-01T00:00:00Z"))!.AsArray().Select(e => $"{e!["id"]}"));
+        Assert.Equal(("1 2 4", "1"), (await Ids(_admin, _radarr), await Ids(_child, _radarr)));
+        Assert.Equal(("31 32", "31"), (await Ids(_admin, _sonarr), await Ids(_child, _sonarr)));
+    }
+
     /// <summary>A new endpoint open to users that takes a title must be gated, or be one of these, which can't tell anything of it.</summary>
     [Fact]
     public void Every_endpoint_of_an_instance_open_to_users_is_gated_or_known_to_be_harmless()
     {
         string[] music = ["trackfiles", "albums", "artists", "shuffle", "song-filters", "songs", "lyrics", "likes", "dislikes", "ratings", "plays", "skipped-artists", "skipped-albums"];
-        string[] own = ["PUT /api/instances/{id}/watch/{itemId}/progress", "GET /api/instances/{id}/watch"]; // the account's own places, by number
+        string[] own = ["PUT /api/instances/{id}/watch/{itemId}/progress", "GET /api/instances/{id}/watch", // the account's own places, by number
+            "GET /api/instances/{id}/calendar"]; // leaves them out itself: The_calendar_leaves_out
         var open = UserAccess.OpenToUsers.Where(n => n.Contains("/api/instances/{id}/") && !AgeLimit.OneTitle.Contains(n) && !own.Contains(n) && !music.Contains(n.Split('/')[4]));
         Assert.Empty(open);
         Assert.Empty(AgeLimit.OneTitle.Except(UserAccess.OpenToUsers)); // a renamed route would open without a word

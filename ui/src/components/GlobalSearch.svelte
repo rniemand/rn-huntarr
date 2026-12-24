@@ -61,7 +61,7 @@
     ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
     ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'],
     ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/jobs', 'Jobs', jobs, 'encoder encoding compress queue subtitles background tasks'],
-    ['/calendar', 'Calendar', calendar, 'releases upcoming airing schedule'], ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
+    ['/calendar', 'Calendar', calendar, 'releases upcoming airing schedule'], ['/media/following', 'Shows you follow', tv, 'my media following messages notifications new episodes'], ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
     ['/?app=history', 'History', history, 'searches'], ['/logs', 'Logs', logs, 'errors'], ['/scheduling', 'Scheduling', scheduling, 'schedules pause hours'],
     ['/settings', 'Settings', settings, 'options preferences'], ['/performance', 'Performance', settings, 'cpu memory load'],
     ['/apps/sonarr', 'Sonarr settings', tv, 'instances app'], ['/apps/radarr', 'Radarr settings', film, 'instances app'], ['/apps/lidarr', 'Lidarr settings', music, 'instances app'],
@@ -70,9 +70,10 @@
     ['/apps/plex', 'Plex settings', settings, 'app watch history sync'],
   ];
   const admin = session.role === 'admin'; // USERS-22: users find what they can play, their playlists and their own pages
-  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped|media|user$)/.test(path);
+  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped|media|calendar$|user$)/.test(path);
   let connected = $state<AppName[]>([]); // the *arrs to offer a lookup in
   let searched = $state(''); // the query `hits` answer
+  let close = $state(false); // LIB-107: nothing has its words; `hits` are named almost like it
 
   let dialog: HTMLDialogElement;
   let input = $state<HTMLInputElement>();
@@ -106,7 +107,7 @@
   }
   const recent = $derived(opened.filter((o) => (!scope || o.app === scope) && !(o.path.startsWith('/queues/') && playlists.list?.every((p) => `/queues/${p.id}` !== o.path))) // a deleted playlist
     .map((o): Row => ({ ...o, icon: o.app ? icons[o.app] : o.path.startsWith('/queues/') ? playlist : pages.find(([path]) => path === o.path)?.[2] ?? settings })));
-  const lookups = $derived(query.trim() && searched === query.trim() && !loading && !error && !hits.length
+  const lookups = $derived(query.trim() && searched === query.trim() && !loading && !error && (!hits.length || close)
     ? connected.filter((a) => !scope || a === scope).map((a): Row => ({ title: `Look up “${searched}” in ${appTitles[a]}`, icon: searchIcon, about: 'Not in your library? Find it and add it',
       path: `/?app=${a}&${a}=search&${a}-find=${encodeURIComponent(searched.slice(0, 200))}` })) : []);
   // A page, playlist or setting whose name starts with the query comes first; the rest go after the library.
@@ -158,7 +159,7 @@
           const found = await getSearch<Hit>(`/api/search?q=${encodeURIComponent(q)}${params}${quick}`);
           if (mine !== seq || !dialog.open) return; // a newer query is on its way, or nobody is looking
           const chosen = selected ? rows[selected] : undefined; // stays chosen when later hits move it
-          [hits, searched, partial] = [found.hits, q, found.partial];
+          [hits, searched, partial, close] = [found.hits, q, found.partial, found.close];
           if (chosen) selected = Math.max(0, rows.findIndex((r) => r.path === chosen.path && r.title === chosen.title && r.about === chosen.about));
           error = '';
         }
@@ -247,6 +248,7 @@
     {:else if loading && hits.length === 0}
       <p class="muted status">Searching…</p>
     {/if}
+    {#if query.trim() && close && hits.length}<p class="muted small status" role="status">Nothing in your libraries has “{searched}” in its name. Did you mean one of these?</p>{/if}
     {#if !query.trim() && recent.length}
       <p class="muted small status recent">Recently opened <button type="button" class="link" onclick={() => { setOpened([]); input?.focus(); }}>Clear</button></p>
     {/if}

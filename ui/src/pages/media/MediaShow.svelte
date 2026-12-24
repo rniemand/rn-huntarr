@@ -3,13 +3,14 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { firstUp, genreLinks, isFact, lasts, notHere, onDay, small, upTo } from '../../lib/media';
+  import { firstUp, genreLinks, isFact, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { loadContinue, loadProgress, resumeAt, restorePlace, restorePlaces, type Next, type Progress } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
+  import { hideSpoilers, spoilers } from '../../lib/spoilers.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -23,6 +24,7 @@
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
   import Modal from '../../components/Modal.svelte';
+  import Story from '../../components/media/Story.svelte';
   import MoreLike from '../../components/media/MoreLike.svelte';
   import Overview from '../../components/Overview.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
@@ -67,6 +69,13 @@
   });
   const open = $derived(season !== undefined && seasons.includes(Number(season)) ? Number(season) : (opened ?? seasons[0]));
   const listed = $derived(here.filter((e) => e.season_number === open));
+  // MEDIA-54: the one to go on with, once something of the show was watched or begun
+  const marked = $derived(up && !isWatched(up) && here.some((e) => isWatched(e) || resumeAt(progress[e.id])) ? up : undefined);
+  function toNext() {
+    const link = document.querySelector<HTMLElement>('[data-next] .still');
+    link?.closest('li')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    link?.focus({ preventScroll: true });
+  }
   // MEDIA-33
   const airs = $derived(notHere(episodes, Date.now()).coming[0]);
   const absent = $derived(notHere(episodes.filter((e) => e.season_number === open), Date.now()));
@@ -152,7 +161,7 @@
     <MediaHero title={show.title} {art} poster={cover(id, show.images, 'poster')} {facts}>
       {#if done(here)}<WatchMark progress={{ item_id: 0, position: 0, duration: 0, watched: true }} />{/if}
       {#if show.overview}<Overview text={show.overview} />{/if}
-      {#if airs}<p>{code(airs)}{airs.title && airs.title !== 'TBA' ? ` · ${airs.title}` : ''} airs <strong>{onDay(airs.air_date_utc!)}</strong>.</p>{/if}
+      {#if airs}<p>{code(airs)}{airs.title && airs.title !== 'TBA' ? ` · ${airs.title}` : ''} airs <strong>{near(airs.air_date_utc!) ?? onDay(airs.air_date_utc!)}</strong>.</p>{/if}
       {#if here.length}<LeavingNote {id} itemId={seriesId} title={show.title} />{/if}
       {#if !here.length}<p>No episode is downloaded, so there is nothing to play.</p>{/if}
       <div class="actions">
@@ -181,6 +190,9 @@
           <h2>{named(open)}</h2>
         {/if}
         <span class="whole">
+          {#if marked && listed.indexOf(marked) > 2}<button type="button" onclick={toNext}>Go to {code(marked)}</button>{/if}
+          <IconButton labelled icon={icons.ignore} on={spoilers.hide} onclick={() => hideSpoilers(!spoilers.hide)} text={spoilers.hide ? 'Spoilers hidden' : 'Hide spoilers'}
+            label={spoilers.hide ? 'Show the pictures and stories of episodes you have not watched' : 'Hide the pictures and stories of episodes you have not watched, in every show'} /><!-- MEDIA-55 -->
           <IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/series/${seriesId}/seasons/${open}/download`} label={`Download ${named(open)} as one zip file`} text={open === 0 ? 'Download specials' : 'Download season'} /><!-- MEDIA-42 -->
           <button type="button" disabled={marking !== null} onclick={() => (asking = 'season')}>
             {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
@@ -191,15 +203,16 @@
           {@const p = progress[e.id]}
           {@const from = resumeAt(p)}
           {@const name = `${e.episode_number} · ${e.title || 'Untitled'}`}
-          <li>
+          {@const secret = spoilers.hide && !p?.watched}
+          <li data-next={e === marked || undefined}>
             <a class="still" href={`/watch/sonarr/${id}/${e.id}`} aria-label={`${from ? `Resume from ${clock(from)}` : 'Play'}: ${name}`}>
-              <EpisodePicture src={`/api/instances/${id}/series/${seriesId}/episodes/${e.id}/picture?file=${e.episode_file_id}`} art={art && small(art)} />
+              <EpisodePicture src={`/api/instances/${id}/series/${seriesId}/episodes/${e.id}/picture?file=${e.episode_file_id}`} art={art && small(art)} blur={secret} />
               <span class="play" aria-hidden="true"><span style:mask-image={`url("${icons.play}")`}></span></span>
               {#if p && p.position > 0}<span class="line"><WatchMark progress={{ ...p, watched: false }} /></span>{/if}
             </a>
             <div class="what">
               <h3><a href={`/watch/sonarr/${id}/${e.id}`} tabindex="-1">{name}</a></h3><!-- MEDIA-52 -->
-              <p class="muted small">{[lasts(e.runtime || show.runtime), e.uhd, e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
+              <p class="muted small">{#if e === marked}<span class="badge good">Up next</span>{' '}{/if}{[lasts(e.runtime || show.runtime), e.uhd, e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
             </div>
             <span class="mark">
               <IconButton plain icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} label={`Download ${code(e)}`} />
@@ -210,14 +223,14 @@
               label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => markOne(e)} />
               <ReportProblem plain {id} itemId={e.id} title={`${show.title} ${code(e)}`} />
             </span>
-            {#if e.overview}<p class="story small">{e.overview}</p>{/if}
+            {#if e.overview}<div class="story small"><Story plain lines={3} text={e.overview} hidden={secret} of={code(e)} /></div>{/if}
           </li>
         {/each}
       </ol>
       {#if absent.coming.length}
         <h3>Not out yet</h3>
         <ul class="coming small">
-          {#each absent.coming as e (e.id)}<li><span>{e.episode_number} · {e.title || 'Untitled'}</span><time class="muted" datetime={e.air_date_utc}>{onDay(e.air_date_utc!)}</time></li>{/each}
+          {#each absent.coming as e (e.id)}<li><span>{e.episode_number} · {e.title || 'Untitled'}</span><time class="muted" datetime={e.air_date_utc}>{nearDay(e.air_date_utc!)}</time></li>{/each}
         </ul>
       {/if}
       {#if absent.undated.length}<p class="muted small"><Count n={absent.undated.length} /> {absent.undated.length === 1 ? 'episode has' : 'episodes have'} no air date yet.</p>{/if}
@@ -261,7 +274,7 @@
   h3 a { color: inherit; text-decoration: none; }
   @media not ((hover: none) and (pointer: coarse)) { h3 a:hover { color: var(--accent); } }
   .what p { margin: 0; }
-  .story { grid-column: 2 / 4; margin: 0; max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .story { grid-column: 2 / 4; margin: 0; max-width: 75ch; }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
   @media (max-width: 600px) {
     ol li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }

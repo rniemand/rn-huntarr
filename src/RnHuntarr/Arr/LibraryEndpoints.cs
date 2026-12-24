@@ -377,7 +377,8 @@ public static partial class LibraryEndpoints
         });
 
         // CACHE-01: each month grid's range is its own entry; any monitored flip or file change invalidates calendar/*.
-        app.MapGet("/api/instances/{id:guid}/calendar", (Guid id, DateTimeOffset? start, DateTimeOffset? end, bool? refresh, HttpResponse response,
+        // CAL-03: a user gets the monitored releases, of titles for their age (USERS-36).
+        app.MapGet("/api/instances/{id:guid}/calendar", (Guid id, DateTimeOffset? start, DateTimeOffset? end, bool? refresh, HttpContext ctx, HttpResponse response,
                 HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (start is not { } from || end is not { } to || to <= from || to - from > TimeSpan.FromDays(62))
@@ -391,14 +392,26 @@ public static partial class LibraryEndpoints
                 cached.Describe(response);
                 return cached.Value;
             }
+            var (all, limited) = (Auth.IsAdmin(ctx), AgeLimit.Of(ctx) is not null);
+            async Task<Func<int, bool>> Seen(Instance instance, ArrClient client)
+            {
+                if (!limited) return _ => true;
+                var ids = instance.App == ArrApp.Radarr ? (await Media.MediaEndpoints.Films(ctx, cache, instance, client, false, ct)).Value.Select(m => m.Id).ToHashSet()
+                    : (await Media.MediaEndpoints.Series(ctx, cache, instance, client, false, ct)).Value.Select(s => s.Id).ToHashSet();
+                return ids.Contains;
+            }
             return With(null, id, db, arr, ct, async (client, instance) => instance.App switch
             {
-                ArrApp.Sonarr => Results.Ok((await Cached<SonarrCalendarIn>(instance, client, $"{range}&includeSeries=true"))
+                _ when !all && !instance.Enabled => Results.NotFound(),
+                ArrApp.Sonarr when await Seen(instance, client) is var seen => Results.Ok((await Cached<SonarrCalendarIn>(instance, client, $"{range}&includeSeries=true"))
+                    .Where(e => (all || e.Monitored) && seen(e.SeriesId))
                     .Select(SonarrCalendarEpisode.From)
                     .OrderBy(e => e.AirDateUtc).ThenBy(e => e.SeriesTitle, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.EpisodeNumber).ToList()),
-                ArrApp.Radarr => Results.Ok((await Cached<RadarrCalendarMovie>(instance, client, range))
+                ArrApp.Radarr when await Seen(instance, client) is var seen => Results.Ok((await Cached<RadarrCalendarMovie>(instance, client, range))
+                    .Where(m => (all || m.Monitored) && seen(m.Id))
                     .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ToList()),
                 ArrApp.Lidarr => Results.Ok((await Cached<LidarrCalendarIn>(instance, client, $"{range}&includeArtist=true"))
+                    .Where(a => all || a.Monitored)
                     .Select(LidarrCalendarAlbum.From)
                     .OrderBy(a => a.ReleaseDate).ThenBy(a => a.ArtistName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList()),
                 _ => Results.NotFound(), // Readarr (dropped)

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
+  import { almost } from '../../lib/library';
   import { search } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { message } from '../../lib/api';
@@ -23,11 +24,12 @@
   const videos = $derived(!sources.list || has('sonarr', 'radarr') || !has('lidarr'));
   const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
     ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [...(!sources.list || has('radarr') ? [['/media/collections', 'Collections']] : []), ['/media/list', 'My List'], ['/media/history', 'History']] : []),
+    ...(session.role === 'user' ? [['/media/calendar', 'Calendar']] : []), // CAL-03: an admin's is in the side panel
     ...(videos && (session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : []),
-    ...(videos && (problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : [])]); // PROB-02; // REQ-01: an admin has no use for it before someone asks
+    ...(videos && (problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : [])]); // PROB-02, REQ-01: an admin has no use for it before someone asks
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
-  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
+  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path === '/media/following' ? '/media/shows' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
 
   // MEDIA-48
   const fresh = $derived(mediaNews(session.role === 'admin'));
@@ -61,11 +63,18 @@
   $effect(() => {
     if (searching && music && !artists.data) untrack(() => read(artists));
   });
-  const found = $derived(videos ? search(titles.data?.titles ?? [], text) : []);
-  const singers = $derived(music ? search((artists.data?.artists ?? []).map((a) => ({ ...a, title: a.name })), text) : []);
   let more = $state(''); // MEDIA-39: albums and songs
   let asking = $state(false);
-  const parts = $derived([found.length && `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}`,
+  const all = $derived(videos ? titles.data?.titles ?? [] : []);
+  const allSingers = $derived(music ? (artists.data?.artists ?? []).map((a) => ({ ...a, title: a.name })) : []);
+  const exact = $derived(search(all, text));
+  const exactSingers = $derived(search(allSingers, text));
+  // LIB-107: nothing has the words: what is named almost like them
+  const none = $derived(!exact.length && !exactSingers.length && !more && !reading && !asking);
+  const found = $derived(none ? almost(all, text) : exact);
+  const singers = $derived(none ? almost(allSingers, text) : exactSingers);
+  let guessed = $state(false); // albums named almost like it
+  const parts = $derived(none ? [] : [found.length && `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}`,
     singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`, more].filter(Boolean));
   const kinds = $derived(!videos ? 'music' : music ? 'movies, shows and music' : 'movies and shows');
 </script>
@@ -89,16 +98,16 @@
       {/each}
     </div>
   {/if}
-  {#if music}<FoundMusic {text} bind:found={more} bind:busy={asking} />{/if}
+  {#if music}<FoundMusic {text} guess={none} bind:found={more} bind:busy={asking} bind:guessed />{/if}
 {/snippet}
 
 {#if searching && (titles.data || artists.data)}
   <h1>Search</h1>
-  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading || asking ? 'Searching…' : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
+  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading || asking ? 'Searching…' : found.length || singers.length || guessed ? `Nothing in ${kinds} has “${text.trim()}” in its name. Did you mean one of these?` : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
   <!-- what the page is about comes first -->
   {#if here === '/media/music'}{@render singing()}{/if}
   {#if found.length}
-    {#if singers.length || more}<h2>Movies and shows</h2>{/if}
+    {#if singers.length || more || guessed}<h2>Movies and shows</h2>{/if}
     <MediaTiles titles={found} kinds />
   {/if}
   {#if here !== '/media/music'}{@render singing()}{/if}
@@ -119,7 +128,7 @@
   nav a[aria-current] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); }
   .count { margin-left: 0.4rem; color: var(--accent); }
   .ask { margin-top: 1.25rem; }
-  input { flex: 0 1 20rem; min-width: 0; }
+  input { flex: 0 1 15rem; min-width: 0; }
   @media (max-width: 768px) {
     nav a { min-height: 44px; }
     input { flex: 1 1 14rem; }

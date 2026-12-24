@@ -4,7 +4,7 @@ import { get, post } from './api';
 export interface MediaRequest { id: number; kind: 'movie' | 'show'; instance_id: string; key: number; title: string; year: number; poster: string | null; username: string; created_at: string;
   approved: boolean | null; item_id: number | null; ready: boolean; reason: string | null;
   waits: boolean; seasons: number[] | null; progress: number | null; seconds_left: number | null }
-export interface RequestHit { key: number; title: string; year: number | null; overview: string | null; poster: string | null; here: boolean; requested: boolean; seasons: { number: number; here: boolean }[] | null }
+export interface RequestHit { key: number; title: string; year: number | null; overview: string | null; poster: string | null; here: boolean; requested: boolean; seasons: { number: number; here: boolean }[] | null; item_id: number | null }
 
 export const requests = $state<{ list: MediaRequest[] | null }>({ list: null });
 /** REQ-09: how far a download is costs the server a question to each app, so only the page asks. */

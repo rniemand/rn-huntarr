@@ -9,6 +9,7 @@
   import { Party } from '../lib/party.svelte';
   import { linkTo, names, type RoomState } from '../lib/together';
   import { toast } from '../lib/toast.svelte';
+  import ReportProblem from '../components/media/ReportProblem.svelte';
   import WatchControls from '../components/WatchControls.svelte';
   import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
@@ -20,6 +21,21 @@
   let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, poster: null as string | null, duration: 0, next: null as Next | null, next_film: null as Stream['next_film'], subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false, chapters: [] as Stream['chapters'] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
+  // PROB-07: of what plays now, also when the next one starts behind the dialog; the video waits for it, but not everyone watching along
+  let reporting = $state(false);
+  let report = $state({ item: '', title: '', about: '', first: 'subtitles' });
+  let waited = false;
+  function openReport() {
+    report = { item, title: [shown.title, shown.detail].filter(Boolean).join(' ') || 'this video', about: !error && video && video.currentTime >= 1 ? `At ${clock(video.currentTime)}: ` : '', first: error ? 'broken' : 'subtitles' };
+    waited = !!video && !video.paused && !party;
+    if (waited) video!.pause();
+    reporting = true;
+  }
+  $effect(() => {
+    if (reporting || !waited) return;
+    waited = false;
+    video?.play().catch(() => {});
+  });
   let convert = false; // direct play failed: converted from now on
   let height = $state<number | null>(null); // WATCH-27: the size picked to convert to, until the player closes; null: as it plays best
   let place = 0; // seconds; where a new stream carries on
@@ -440,7 +456,7 @@
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
-      next={shown.next && named(shown.next)} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onfind={shown.file_id ? find : null}
+      next={shown.next && named(shown.next)} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
@@ -450,6 +466,7 @@
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
   {/if}
+  <ReportProblem bare bind:open={reporting} {id} itemId={report.item} title={report.title} about={report.about} first={report.first} />
   {#if left !== null && !error}
     <div class="problem next">
       {#if shown.next}

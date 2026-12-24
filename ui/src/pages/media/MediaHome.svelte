@@ -2,8 +2,9 @@
   import { tick } from 'svelte';
   import { api, get, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { about, first, keyOf, onDay, playing, upNext, type MediaCard, type MediaTitle } from '../../lib/media';
+  import { about, first, keyOf, near, nearDay, onDay, playing, upNext, type MediaCard, type MediaTitle } from '../../lib/media';
   import { poller } from '../../lib/poll';
+  import { spoilers } from '../../lib/spoilers.svelte';
   import { because, home } from '../../lib/titles.svelte';
   import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
@@ -15,7 +16,7 @@
   import MediaRow from '../../components/media/MediaRow.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import WideCard from '../../components/media/WideCard.svelte';
-  import Overview from '../../components/Overview.svelte';
+  import Story from '../../components/media/Story.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
   import { formatCount } from '../../lib/count';
 
@@ -74,13 +75,13 @@
 </script>
 
 {#snippet aired(c: MediaCard)}
-  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} detail={onDay(c.at)} />
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} detail={nearDay(c.at)} />
 {/snippet}
 {#snippet soon(c: MediaCard)}
-  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.code ?? (c.year || null), c.instance_name].filter(Boolean).join(' · ')} detail={onDay(c.at)} />
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.code ?? (c.year || null), c.instance_name].filter(Boolean).join(' · ')} detail={nearDay(c.at)} />
 {/snippet}
 {#snippet leaving(c: MediaCard)}
-  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.year || null, c.instance_name].filter(Boolean).join(' · ')} detail={`Until ${onDay(c.at)}`} />
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.year || null, c.instance_name].filter(Boolean).join(' · ')} detail={`Until ${near(c.at) ?? onDay(c.at)}`} />
 {/snippet}
 {#snippet poster(c: MediaCard)}
   <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} check={c.watched ? 'Watched' : ''}
@@ -106,7 +107,7 @@
     {#if !data.unreachable.length}<p class="muted">Nothing to play yet. Movies and shows appear here once Radarr or Sonarr has downloaded them.</p>{/if}
   {:else}
     <MediaHero title={hero.title} heading="h2" art={hero.fanart} poster={hero.poster} facts={facts(hero)}>
-      {#if hero.overview}<Overview text={hero.overview} />{/if}
+      {#if hero.overview}<Story text={hero.overview} hidden={spoilers.hide && hero.kind === 'episode' && !hero.watched} of={[hero.title, hero.code].filter(Boolean).join(' ')} />{/if}
       <div class="actions">
         {#if hero.kind !== 'show'}
           {@const text = resumeAt(hero) ? 'Resume' : 'Play'}

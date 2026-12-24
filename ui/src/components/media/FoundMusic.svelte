@@ -8,23 +8,26 @@
   import PosterTile from '../PosterTile.svelte';
 
   // MEDIA-39: the albums and songs with the text in their name, from the server's search index: a library has too many to keep here.
-  let { text, found = $bindable(''), busy = $bindable(false) }: { text: string; found?: string; busy?: boolean } = $props();
+  // LIB-107: albums named almost like the text only show when nothing else has it (guess); guessed says there are some.
+  let { text, guess, found = $bindable(''), busy = $bindable(false), guessed = $bindable(false) }: { text: string; guess: boolean; found?: string; busy?: boolean; guessed?: boolean } = $props();
   interface Album { instance_id: string; title: string; subtitle: string | null; path: string; image: string | null }
   interface Song { instance_id: string; track_id: number; track_file_id: number; artist_id: number; album_id: number; title: string; artist: string; album: string; image: string | null; has_file: boolean }
-  let albums = $state.raw<Album[]>([]);
+  let read = $state.raw<Album[]>([]);
+  let close = $state(false);
+  const albums = $derived(close && !guess ? [] : read);
   let songs = $state.raw<Song[]>([]);
   let error = $state('');
 
   $effect(() => {
     const q = encodeURIComponent(text.trim());
-    if (text.trim().length < 2) return void ([albums, songs, busy] = [[], [], false]);
+    if (text.trim().length < 2) return void ([read, songs, busy] = [[], [], false]);
     let stale = false;
     busy = true;
     const timer = setTimeout(async () => {
       try {
         const [a, s] = await Promise.all([getSearch<Album>(`/api/search?library=lidarr&deep=false&kind=Album&playable=true&q=${q}`), get<{ songs: Song[] }>(`/api/songs?q=${q}`)]);
         if (stale) return;
-        [albums, songs, error] = [a.hits, s.songs.filter((x) => x.has_file).slice(0, 20), ''];
+        [read, close, songs, error] = [a.hits, a.close, s.songs.filter((x) => x.has_file).slice(0, 20), ''];
       } catch (e) {
         if (!stale) error = message(e);
       } finally {
@@ -34,7 +37,8 @@
     return () => { stale = true; clearTimeout(timer); };
   });
   $effect(() => {
-    found = [albums.length && `${albums.length} ${albums.length === 1 ? 'album' : 'albums'}`, songs.length && `${songs.length} ${songs.length === 1 ? 'song' : 'songs'}`].filter(Boolean).join(' · ');
+    guessed = close && read.length > 0;
+    found = [!close && albums.length && `${albums.length} ${albums.length === 1 ? 'album' : 'albums'}`, songs.length && `${songs.length} ${songs.length === 1 ? 'song' : 'songs'}`].filter(Boolean).join(' · ');
   });
   const albumPage = (s: Song) => `/lidarr/${s.instance_id}/${s.artist_id}/${s.album_id}`;
   const item = (s: Song) => entry({ instanceId: s.instance_id, trackFileId: s.track_file_id, trackId: s.track_id, artistId: s.artist_id, albumId: s.album_id,

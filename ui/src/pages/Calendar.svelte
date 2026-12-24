@@ -13,7 +13,9 @@
   import { listView } from '../lib/paged.svelte';
   import { libraryPrefs, visible } from '../lib/libraryPrefs.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
+  import { loadSources, sources as sourcesHere } from '../lib/titles.svelte';
   import { tip } from '../lib/tooltip';
+  import { userPath } from '../lib/userPaths';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import CalendarLink from '../components/CalendarLink.svelte';
@@ -22,7 +24,8 @@
 
   // LIB-22/23/24: a month of an instance's releases, Monday-first weeks in the browser's time zone; each entry links to its item.
   // LIB-67: without an instance, of every enabled one together.
-  let { id, app }: { id?: string; app?: AppName } = $props();
+  // CAL-03: mine: in My Media: what is monitored, linked to its pages there.
+  let { id, app, mine = false }: { id?: string; app?: AppName; mine?: boolean } = $props();
   const what = $derived(app ? `${appTitles[app]} releases` : 'Releases');
   const firstOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
   let month = $state(untrack(() => months[id ?? 'all']) ?? firstOf(new Date()));
@@ -62,9 +65,8 @@
       sources = [{ id, app, name: '' }];
       instanceName(id, appTitles[app]).then((n) => (name = n)).catch(() => {});
     } else {
-      get<InstanceStatus[]>('/api/status').then((all) => {
-        const on = all.filter((i) => i.enabled);
-        sources = on.map((i) => ({ id: i.instance_id, app: i.app, name: on.filter((x) => x.app === i.app).length > 1 ? i.name : '' }));
+      (mine ? loadSources().then(() => sourcesHere.list!) : get<InstanceStatus[]>('/api/status').then((all) => all.filter((i) => i.enabled))).then((on) => {
+        sources = on.map((i) => ({ id: i.instance_id, app: i.app as AppName, name: on.filter((x) => x.app === i.app).length > 1 ? i.name : '' }));
       }).catch((e) => (errors = [message(e)]));
     }
   });
@@ -107,12 +109,12 @@
   let query = $state(view.query);
   $effect(() => void (view.query = query));
 
-  const listed = $derived(byDay(visible(entries).filter((e) => !isHidden(e.app) && matches(`${e.title} ${e.sub ?? ''} ${e.meta}`, query))));
+  const listed = $derived(byDay((mine ? entries.filter((e) => e.monitored) : visible(entries)).filter((e) => !isHidden(e.app) && matches(`${e.title} ${e.sub ?? ''} ${e.meta}`, query))));
   const shownCount = $derived(days.reduce((n, d) => n + (listed.get(d.toDateString())?.length ?? 0), 0));
 
   // LIB-74: what the edges mean; only albums can be partly there
   const key = $derived([['good', 'Downloaded'], ...(sources?.some((s) => s.app === 'lidarr' && !isHidden('lidarr')) ? [['warn', 'Partly downloaded']] : []),
-    ['bad', 'Missing'], ['muted', libraryPrefs.showUnmonitored ? 'Not out yet or unmonitored' : 'Not out yet']]);
+    ['bad', 'Missing'], ['muted', libraryPrefs.showUnmonitored && !mine ? 'Not out yet or unmonitored' : 'Not out yet']]);
 
   const today = new Date().toDateString();
 
@@ -150,10 +152,10 @@
           <label class="check small"><input type="checkbox" checked={!isHidden(a)} onchange={(e) => show(a, e.currentTarget.checked)} /> {label}</label>
         {/each}
       {/if}
-      <UnmonitoredToggle />
+      {#if !mine}<UnmonitoredToggle />{/if}
     </div>
     <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
-    {#if !id}<CalendarLink />{/if}
+    {#if !id && !mine}<CalendarLink />{/if}
     <button type="button" onclick={goToday}>Today</button>
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
@@ -178,7 +180,7 @@
   </ul>
 {/if}
 {#each errors as text (text)}<LoadError {text} />{/each}
-{#if sources && !sources.length}<p class="muted">Connect <a href="/apps/sonarr">Sonarr</a>, <a href="/apps/radarr">Radarr</a> or <a href="/apps/lidarr">Lidarr</a> to see what's coming out.</p>{/if}
+{#if sources && !sources.length && !mine}<p class="muted">Connect <a href="/apps/sonarr">Sonarr</a>, <a href="/apps/radarr">Radarr</a> or <a href="/apps/lidarr">Lidarr</a> to see what's coming out.</p>{/if}
 
 <div class="grid" bind:this={grid} role="list" aria-label={`${what} in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}>
   {#each weekdays as w (w)}<div class="weekday muted small" aria-hidden="true">{w}</div>{/each}
@@ -190,10 +192,12 @@
         {d.getDate()}
       </div>
       {#each list as e (e.key)}
-        <a class="ep {e.tone}" href={e.href} use:tip={e.tip}>
+        <!-- an album with nothing downloaded has no page in My Media -->
+        {@const href = !mine ? e.href : e.app === 'lidarr' && !['good', 'warn'].includes(e.tone) ? undefined : userPath(e.href)}
+        <svelte:element this={href ? 'a' : 'span'} class="ep {e.tone}" {href} use:tip={e.tip}>
           <span class="show">{#if !app}{@const [, , kind, icon] = kinds.find(([a]) => a === e.app)!}<span class="kind" role="img" aria-label={kind} style:mask-image={`url("${icon}")`}></span>{/if}{e.title}{#if e.sub}<span class="sub muted">{e.sub}</span>{/if}{#if e.from}<span class="from muted">{e.from}</span>{/if}</span>
           <span class="meta muted">{e.meta}</span>
-        </a>
+        </svelte:element>
       {/each}
     </div>
   {/each}

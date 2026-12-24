@@ -142,5 +142,9 @@ public sealed class ProblemTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _ben.PutAsync($"/api/media/{_sonarr}/follow/1", null)).StatusCode);
         for (var n = 0; n < 2; n++) Assert.Equal(HttpStatusCode.NoContent, (await _anna.PutAsync($"/api/media/{_sonarr}/follow/1", null)).StatusCode);
         Assert.True((bool)(await _anna.GetFromJsonAsync<JsonNode>($"/api/media/{_sonarr}/follow/1"))!["following"]!);
+        static async Task<string> Follows(HttpClient who) => string.Join(", ", (await who.GetFromJsonAsync<JsonNode>("/api/media/following"))!["shows"]!.AsArray().Select(s => $"{s!["id"]}"));
+        Assert.Equal(("1", ""), (await Follows(_anna), await Follows(_ben))); // NOTIFY-18: each their own
+        await _anna.DeleteAsync($"/api/media/{_sonarr}/follow/1");
+        Assert.Equal("", await Follows(_anna));
     }
 }

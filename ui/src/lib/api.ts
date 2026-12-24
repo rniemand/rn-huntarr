@@ -118,10 +118,10 @@ export async function getCached<T>(path: string, apply: (data: T, meta: CacheMet
 }
 
 export const get = <T>(path: string) => api<T>('GET', path);
-/** LIB-70: a global search; `partial` when some library is still being read, so asking again finds more. */
-export async function getSearch<T>(path: string): Promise<{ hits: T[]; partial: boolean }> {
+/** LIB-70: a global search; `partial` when some library is still being read, so asking again finds more. LIB-107: `close`: nothing has the words, these are named almost like them. */
+export async function getSearch<T>(path: string): Promise<{ hits: T[]; partial: boolean; close: boolean }> {
   const res = await send('GET', path);
-  return { hits: (await res.json()) as T[], partial: res.headers.get('X-Search-Partial') === 'true' };
+  return { hits: (await res.json()) as T[], partial: res.headers.get('X-Search-Partial') === 'true', close: res.headers.get('X-Search-Close') === 'true' };
 }
 /** CACHE-02 for one-shot loaders (calendars, Discover): the cached answer, or the *arr's when that was stale. */
 export async function getLatest<T>(path: string): Promise<T> {

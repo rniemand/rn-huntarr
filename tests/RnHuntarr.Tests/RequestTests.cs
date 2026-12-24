@@ -69,6 +69,7 @@ public sealed class RequestTests : IAsyncLifetime
     {
         var hits = (await _user.GetFromJsonAsync<JsonNode>("/api/media/requests/search?kind=movie&term=heat"))!["results"]!.AsArray();
         Assert.Equal([(949, false), (950, true)], hits.Select(h => ((int)h!["key"]!, (bool)h["here"]!)));
+        Assert.Equal([null, 8], hits.Select(h => (int?)h!["item_id"])); // REQ-19: where it is in the library
         Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await Ask(_user, 949), await Ask(_user, 949), await Ask(_other, 949)));
         Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NotFound), (await Ask(_user, 950), await Ask(_user, 1))); // here already; no such movie
         Assert.Equal((1, 2), ((await List(_user)).Count, (await List(_admin)).Count));

@@ -81,13 +81,14 @@ function go(index: number, play = true) {
 }
 
 /** QUEUE-13: says the queue went, with an Undo that brings it back as it was, at the same place in the song. */
-function undoable(change: () => void, text: string) {
+export function undoable(change: () => void, text: string, also?: () => void) {
   const { index, position, continuous, picked, paused, repeat } = player;
   const queue = [...player.queue];
   change();
   toast(text, true, { label: 'Undo', run: () => {
     Object.assign(player, { queue, index, continuous, picked, paused, repeat, error: '', ended: false });
     save(position);
+    also?.();
   } });
 }
 

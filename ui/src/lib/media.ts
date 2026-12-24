@@ -68,6 +68,14 @@ export function notHere<T extends { has_file: boolean; air_date_utc: string | nu
 export const onDay = (at: string) => new Date(at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short',
   ...(new Date(at).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 
+/** MEDIA-53: "yesterday", "today" or "tomorrow" in this browser's zone, for a sentence; null for any other day. */
+export function near(at: string, now = new Date()): string | null {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+  return ['yesterday', 'today', 'tomorrow'][day(new Date(at)) - day(now) + 1] ?? null;
+}
+/** MEDIA-53: "Today", or as onDay. */
+export const nearDay = (at: string) => near(at)?.replace(/^./, (c) => c.toUpperCase()) ?? onDay(at);
+
 /** "47 min", "2 h 10 min"; null when the length isn't known. */
 export const lasts = (minutes: number) => (minutes > 0 ? [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' ') : null);
 

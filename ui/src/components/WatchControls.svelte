@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import Shortcuts from './Shortcuts.svelte';
@@ -13,8 +14,8 @@
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, poster, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
-    converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string, own?: File) => Promise<string>) | null;
+  let { video, length, title, detail, poster, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
+    converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
@@ -39,6 +40,12 @@
     busy = video.seeking || video.readyState < 3;
     loaded = Array.from({ length: video.buffered.length }, (_, i) => [video.buffered.start(i), video.buffered.end(i)]);
   }
+  // WATCH-52: when it is over at this speed; later the longer it is paused
+  let now = $state(Date.now());
+  $effect(() => {
+    const t = setInterval(() => (now = Date.now()), 10_000);
+    return () => clearInterval(t);
+  });
   $effect(() => {
     const events = ['timeupdate', 'durationchange', 'play', 'pause', 'ended', 'seeking', 'seeked', 'waiting', 'playing', 'canplay', 'progress', 'emptied', 'loadedmetadata'];
     for (const e of events) video.addEventListener(e, read);
@@ -92,6 +99,7 @@
   $effect(() => {
     video.defaultPlaybackRate = video.playbackRate = party ? 1 : speed; // WATCH-45: together, everyone plays at the same speed
   });
+  const ends = $derived(total && !ended ? new Date(now + ((total - at) / (party ? 1 : speed)) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
   const mbits: Record<number, number> = { 1080: 8, 720: 4, 480: 1.5 }; // WATCH-27: as WatchPlan.Qualities
   const faster = (by: number) => party || (speed = speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + by))]);
 
@@ -137,7 +145,8 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters' | 'together';
+  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters' | 'together' | 'more';
+  const phone = new MediaQuery('max-width: 600px'); // WATCH-51: the buttons at the top would leave the title no room
   let menu = $state<'' | Menu>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
   const open = (which: Menu, any: boolean) => (menu = menu === which || !any ? '' : which);
   let showKeys = $state(false);
@@ -147,7 +156,7 @@
   let controls = $state<HTMLElement>();
   let away = $state(false); // nobody did anything for a while
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const shown = $derived(!away || paused || failed || !!menu || showKeys || scrub.target !== null);
+  const shown = $derived(!away || paused || failed || !!menu || showKeys || reporting || scrub.target !== null);
   function wake() {
     away = false;
     clearTimeout(timer);
@@ -212,7 +221,7 @@
   ];
 
   function onkey(e: KeyboardEvent) {
-    if (showKeys) return; // the dialog's
+    if (showKeys || reporting) return; // the dialog's
     if (e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
     wake();
     if (failed) return;
@@ -275,12 +284,30 @@
   <header>
     <IconButton icon={icons.clear} label="Close the player" onclick={onclose} />
     <h1>{title || 'Player'}{#if detail}<span class="muted">{' '}{detail}</span>{/if}</h1>
-    {#if !failed}
-      <!-- up here: the row below has no room for them on a phone -->
+    {#if failed}
+      <div class="tools"><IconButton icon={icons.report} label="Report a problem" onclick={onreport} /></div>
+    {:else}
+      <!-- up here: the row below has no room for them on a phone. There they are behind one button, and what each opens stays where it is. -->
       <div class="tools">
+        {#if phone.current}
+          <div class="pick">
+            <IconButton icon={icons.more} on={!!party || sleep !== null} label="More" onclick={() => open('more', true)} />
+            {#if menu === 'more'}
+              <div class="menu down" role="group" aria-label="More">
+                {#if episodes}<button type="button" onclick={() => (menu = 'episodes')} {@attach (b) => b.focus()}>Episodes</button>{/if}
+                {#if chapters.length}<button type="button" disabled={!ready} onclick={() => (menu = 'chapters')}>Chapters{#if chapter}<span class="muted">{chapter.name}</span>{/if}</button>{/if}
+                <button type="button" aria-pressed={!!party} disabled={!ready && !party} onclick={() => (menu = 'together')}>Watch together{#if party}<span class="muted">{party.heard?.state.members.length ?? 1} watching</span>{/if}</button>
+                {#if canNight}<button type="button" aria-pressed={night} onclick={() => { setNight(); menu = ''; }}>Night mode<span class="muted">Quiet speech louder, loud scenes quieter</span></button>{/if}
+                <button type="button" aria-pressed={filled} onclick={() => { onfilled(!filled); menu = ''; }}>Fill the screen<span class="muted">Cuts off the edges</span></button>
+                <button type="button" aria-pressed={sleep !== null} onclick={() => (menu = 'sleep')}>Sleep timer{#if sleep !== null}<span class="muted">{sleepName.replace('Sleep timer: p', 'P')}</span>{/if}</button>
+                <button type="button" onclick={() => { menu = ''; onreport(); }}>Report a problem</button>
+              </div>
+            {/if}
+          </div>
+        {/if}
         {#if episodes}
           <div class="pick">
-            <IconButton icon={icons.episodes} label="Episodes" onclick={() => open('episodes', true)} />
+            {#if !phone.current}<IconButton icon={icons.episodes} label="Episodes" onclick={() => open('episodes', true)} />{/if}
             {#if menu === 'episodes'}
               <div class="menu down" role="group" aria-label="Episodes">
                 <EpisodeMenu {...episodes} onpick={(e) => { menu = ''; if (e !== Number(episodes.item)) episodes.onpick(e); }} />
@@ -290,7 +317,7 @@
         {/if}
         {#if chapters.length}
           <div class="pick"><!-- WATCH-40 -->
-            <IconButton icon={icons.chapters} label={chapter ? `Chapters: ${chapter.name}` : 'Chapters'} disabled={!ready} onclick={() => open('chapters', true)} />
+            {#if !phone.current}<IconButton icon={icons.chapters} label={chapter ? `Chapters: ${chapter.name}` : 'Chapters'} disabled={!ready} onclick={() => open('chapters', true)} />{/if}
             {#if menu === 'chapters'}
               <div class="menu down" role="group" aria-label="Chapters">
                 {#each chapters as c, i (i)}
@@ -301,18 +328,18 @@
           </div>
         {/if}
         <div class="pick"><!-- WATCH-45 -->
-          <IconButton icon={icons.users} on={!!party} label={party ? `Watching together: ${party.heard?.state.members.length ?? 1}` : 'Watch together'} disabled={!ready && !party} onclick={() => open('together', true)} />
+          {#if !phone.current}<IconButton icon={icons.users} on={!!party} label={party ? `Watching together: ${party.heard?.state.members.length ?? 1}` : 'Watch together'} disabled={!ready && !party} onclick={() => open('together', true)} />{/if}
           {#if menu === 'together'}
             <div class="menu down" role="group" aria-label="Watch together">
               <TogetherMenu {party} {onstart} onleave={() => { menu = ''; onleave(); }} />
             </div>
           {/if}
         </div>
-        {#if canNight}<IconButton icon={icons.night} on={night} label={night ? 'Night mode is on. Turn off (V)' : 'Night mode: quiet speech louder, loud scenes quieter (V)'} onclick={setNight} />{/if}
+        {#if canNight && !phone.current}<IconButton icon={icons.night} on={night} label={night ? 'Night mode is on. Turn off (V)' : 'Night mode: quiet speech louder, loud scenes quieter (V)'} onclick={setNight} />{/if}
         <!-- WATCH-36 -->
-        <IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />
+        {#if !phone.current}<IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />{/if}
         <div class="pick">
-          <IconButton icon={icons.sleep} on={sleep !== null} label={sleepName} onclick={() => open('sleep', true)} />
+          {#if !phone.current}<IconButton icon={icons.sleep} on={sleep !== null} label={sleepName} onclick={() => open('sleep', true)} />{/if}
           {#if menu === 'sleep'}
             <div class="menu down" role="group" aria-label="Sleep timer">
               {#each sleeps as s (s)}
@@ -321,6 +348,7 @@
             </div>
           {/if}
         </div>
+        {#if !phone.current}<IconButton icon={icons.report} label="Report a problem" onclick={onreport} />{/if}
       </div>
     {/if}
   </header>
@@ -425,7 +453,7 @@
         </div>
         {#if canPip}<IconButton icon={icons.popOut} label="Picture in picture" disabled={!ready} onclick={pip} />{/if}
         {#if hasKeys}<IconButton icon={icons.keyboard} label="Keyboard shortcuts (?)" onclick={() => (showKeys = true)} />{/if}
-        <span class="time">{clock(at)} / {clock(total)}</span>
+        <span class="time">{clock(at)} / {clock(total)}{#if ends}<span class="ends">Ends at {ends}</span>{/if}</span>
         {#if canFill}<span class="end"><IconButton icon={full ? icons.fullScreenExit : icons.fullScreen} label={full ? 'Leave full screen' : 'Full screen'} onclick={fill} /></span>{/if}
       </div>
     </div>
@@ -456,7 +484,9 @@
   .volume { display: flex; align-items: center; }
   .volume input { width: 6rem; }
   .time { padding: 0 0.5rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ends { margin-left: 0.75rem; opacity: 0.8; }
   .end { margin-left: auto; }
+  @media (max-width: 1000px) { .buttons { flex-wrap: wrap; } .time { order: -1; flex: 1 0 100%; } } /* a line of its own: there is no room beside the buttons */
   .pick { position: relative; }
   .menu { position: absolute; bottom: calc(100% + 0.5rem); left: 50%; translate: -50%; display: grid; width: max-content; max-width: min(22rem, 100vw - 2rem); max-height: 55vh; overflow-y: auto;
     padding: 0.35rem; border-radius: var(--radius); background: rgb(20 24 29 / 0.97); text-shadow: none; }
@@ -497,7 +527,7 @@
   input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
   @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to fourteen, in two rows */
-    .time { order: -1; flex: 1 0 100%; }
-    .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } .menu.down { inset: calc(100% - 1.5rem) 0.5rem auto; } } /* a line of its own: there is no room beside the buttons */
+    .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } .menu.down { inset: calc(100% - 1.5rem) 0.5rem auto; } }
+  @media (max-width: 600px) { .tools .pick { position: static; } .menu.down { inset: calc(100% - 1.5rem) 0.5rem auto auto; min-width: 14rem; } }
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */
 </style>

@@ -3,6 +3,7 @@
 const ID = '([0-9a-f-]{36})';
 const own = /^\/(media|liked|rated|recent|disliked|skipped-artists|skipped-albums|queues|user|login|setup)(\/|$)/;
 const library: [RegExp, string][] = [
+  [/^\/calendar$/, '/media/calendar'], // CAL-03
   [new RegExp(`^/lidarr/${ID}$`), '/media/music'],
   [new RegExp(`^/radarr/${ID}$`), '/media/movies'],
   [new RegExp(`^/sonarr/${ID}$`), '/media/shows'],

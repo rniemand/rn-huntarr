@@ -24,6 +24,9 @@ public sealed record MediaBecause(string Title, List<MediaTitle> Titles, bool Li
 public sealed record ThumbBody(bool? Up);
 /// <summary>MEDIA-43: what this user gave a thumb up and down, the last first.</summary>
 public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable);
+/// <summary>NOTIFY-18: a show this user follows, also one with nothing downloaded yet.</summary>
+public sealed record FollowedTitle(Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string? Poster);
+public sealed record MediaFollowing(List<FollowedTitle> Shows, List<MediaUnreachable> Unreachable);
 /// <summary>USERS-37: Age: what an admin set; Rated: the rating's own age; Limits: whether any account has an age limit.</summary>
 public sealed record TitleAgeOut(int? Age, string? Rating, int? Rated, bool Limits);
 public sealed record TitleAgeBody(int? Age);
@@ -528,6 +531,20 @@ public static class MediaEndpoints
             var user = LikeEndpoints.UserId(ctx);
             await db.TitleRatings.Where(r => r.UserId == user && r.InstanceId == id && r.ItemId == itemId).ExecuteDeleteAsync(ct);
             return Results.NoContent();
+        });
+
+        // NOTIFY-18: the shows this user follows, by name
+        app.MapGet("/api/media/following", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            var mine = (await db.FollowedShows.AsNoTracking().Where(f => f.UserId == user).ToListAsync(ct)).Select(f => (f.InstanceId, f.SeriesId)).ToHashSet();
+            var read = await Every<List<FollowedTitle>>(db, arr, ct, async (i, name, client) =>
+            {
+                if (!mine.Any(f => f.InstanceId == i.Id)) return ([], []);
+                var shows = await Series(ctx, cache, i, client, false, ct);
+                return ([shows], [.. shows.Value.Where(s => mine.Contains((i.Id, s.Id))).Select(s => new FollowedTitle(i.Id, name, s.Id, s.Title, s.Year, SearchIndex.Cover(i.Id, s.Images, "poster")))]);
+            });
+            return new MediaFollowing([.. read.SelectMany(r => r.Value ?? []).OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase)], Unreachable(ctx.Response, read));
         });
 
         // NOTIFY-17: a message on the user's devices when an episode of the show is ready

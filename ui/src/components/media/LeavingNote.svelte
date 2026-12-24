@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get, message, post } from '../../lib/api';
-  import { onDay } from '../../lib/media';
+  import { near, onDay } from '../../lib/media';
   import { home } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
 
@@ -28,7 +28,7 @@
 </script>
 
 {#if on}
-  <p class="leaving" role="status"><span>Leaves on <strong>{onDay(on)}</strong>, unless somebody keeps or watches it.</span> <button type="button" disabled={busy} onclick={keep}>Keep it</button></p>
+  <p class="leaving" role="status"><span>Leaves {#if near(on)}<strong>{near(on)}</strong>{:else}on <strong>{onDay(on)}</strong>{/if}, unless somebody keeps or watches it.</span> <button type="button" disabled={busy} onclick={keep}>Keep it</button></p>
 {/if}
 
 <style>

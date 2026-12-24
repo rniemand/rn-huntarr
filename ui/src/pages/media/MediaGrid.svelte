@@ -120,7 +120,7 @@
 <MediaHeader>
   <div class="page-head">
     <!-- beside the heading, which is also the browser tab's title -->
-    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted"><Count n={shown.length} /></span>{/if}</div>
+    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted"><Count n={shown.length} /></span>{/if}{#if kind === 'show'}<IconButton labelled sameTab icon={icons.follow} href="/media/following" label="The shows you follow" text="Following" />{/if}</div>
     <div class="tools">
       {#if all.length}
         <!-- MEDIA-50: only on a phone; elsewhere they always show -->

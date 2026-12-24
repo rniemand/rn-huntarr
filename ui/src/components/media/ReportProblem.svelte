@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { message, post } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { kinds, loadProblems } from '../../lib/problems.svelte';
@@ -6,12 +7,13 @@
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
 
-  // PROB-01: tells the admin what is wrong with a movie or an episode. plain: an episode's small button.
-  let { id, itemId, title, plain = false }: { id: string; itemId: string | number; title: string; plain?: boolean } = $props();
-  let open = $state(false);
+  // PROB-01: tells the admin what is wrong with a movie or an episode. plain: an episode's small button. PROB-07: the player opens it itself (bare), with what is known filled in.
+  let { id, itemId, title, plain = false, bare = false, open = $bindable(false), first = 'subtitles', about = '' }: { id: string; itemId: string | number; title: string; plain?: boolean;
+    bare?: boolean; open?: boolean; first?: string; about?: string } = $props();
   let kind = $state('subtitles');
   let note = $state('');
   let busy = $state(false);
+  $effect(() => { if (open) untrack(() => ([kind, note] = [first, about])); });
   async function send(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
@@ -28,7 +30,7 @@
   }
 </script>
 
-<IconButton {plain} labelled={!plain} icon={icons.report} label={`Report a problem with ${title}`} text={plain ? '' : 'Report a problem'} onclick={() => { [kind, note, open] = ['subtitles', '', true]; }} />
+{#if !bare}<IconButton {plain} labelled={!plain} icon={icons.report} label={`Report a problem with ${title}`} text={plain ? '' : 'Report a problem'} onclick={() => (open = true)} />{/if}
 <Modal bind:open title={`Problem with ${title}`}>
   <form onsubmit={send}>
     <fieldset>

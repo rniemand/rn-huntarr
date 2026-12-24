@@ -246,6 +246,49 @@ public sealed class SearchQuery
         return score == 0 ? 0 : score - Math.Min(title.Length - Math.Min(_q.Length, title.Length), 199); // closer in length ranks higher
     }
 
+    /// <summary>LIB-107: how many letters must change for a title made <see cref="Plain"/> to match; null when it takes too many. As the UI's <c>typos()</c>.</summary>
+    public int? Typos(string title)
+    {
+        if (_words.Length == 0) return null;
+        var parts = title.Split(' ');
+        var total = 0;
+        foreach (var word in _words)
+        {
+            if (Has(title, word)) continue;
+            var (most, best) = (Slips(word), int.MaxValue);
+            foreach (var part in parts)
+            {
+                best = Math.Min(best, Edits(word, part, most));
+                if (word.Length >= 5 && part.Length > word.Length) best = Math.Min(best, Edits(word, part[..word.Length], most)); // not typed to its end
+            }
+            if (best > most) { total = int.MaxValue; break; }
+            total += best;
+        }
+        var (whole, of) = (string.Concat(_words), string.Concat(parts)); // "spidermn": Spider-Man
+        total = Math.Min(total, Edits(whole, of, Math.Min(1, Slips(whole))));
+        return total == int.MaxValue ? null : total;
+    }
+
+    private static int Slips(string word) => word.Length < 4 ? 0 : word.Length < 8 ? 1 : 2;
+
+    /// <summary>Letters added, left out, changed, or swapped with the next one; int.MaxValue when more than <paramref name="most"/>.</summary>
+    private static int Edits(string a, string b, int most)
+    {
+        if (Math.Abs(a.Length - b.Length) > most) return int.MaxValue;
+        var (before, last, row) = (new int[b.Length + 1], Enumerable.Range(0, b.Length + 1).ToArray(), new int[b.Length + 1]);
+        for (var i = 1; i <= a.Length; i++)
+        {
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                row[j] = Math.Min(Math.Min(last[j], row[j - 1]) + 1, last[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) row[j] = Math.Min(row[j], before[j - 2] + 1);
+            }
+            (before, last, row) = (last, row, before);
+        }
+        return last[b.Length] <= most ? last[b.Length] : int.MaxValue;
+    }
+
     private bool EveryWord(string title, string? subtitle)
     {
         foreach (var word in _words)
@@ -265,6 +308,7 @@ public static class SearchEndpoints
         // LIB-26: an empty q only warms the indexes (the dialog sends one on opening) and returns [].
         // LIB-44: library (sonarr, radarr or lidarr) searches only that kind of library; deep=false leaves out episodes and tracks.
         // MEDIA-39: kind keeps one kind of hit; playable=true what is downloaded, for an admin too.
+        // LIB-107: X-Search-Close says nothing had the words, and these are named almost like them.
         // LIB-70: quick=true answers with what is there; X-Search-Partial says some part is still being read, so ask again.
         app.MapGet("/api/search", async (string? q, string? library, bool? deep, bool? quick, string? kind, bool? playable, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
@@ -293,12 +337,19 @@ public static class SearchEndpoints
                 parts = parts.ConvertAll(p => (p.Entries.Where(e => e.Hit.App == ArrApp.Lidarr || seen.Contains((e.Hit.InstanceId, e.ItemId))), p.Complete));
             }
             var query = new SearchQuery(q);
-            return Results.Ok(parts.SelectMany(p => p.Entries)
-                .Where(e => (admin && playable != true || e.Hit.Playable) && (kind is null || e.Hit.Kind == kind))
+            var entries = parts.SelectMany(p => p.Entries).Where(e => (admin && playable != true || e.Hit.Playable) && (kind is null || e.Hit.Kind == kind)).ToList();
+            var hits = entries
                 .Select(e => (e.Hit, Score: query.Score(e.Title, e.Subtitle)))
                 .Where(x => x.Score > 0)
                 .OrderByDescending(x => x.Score).ThenBy(x => SearchIndex.Rank(x.Hit.Kind)).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
-                .Take(Limit).Select(x => x.Hit with { Score = x.Score, Link = admin ? x.Hit.Link : null }).ToList());
+                .Take(Limit).Select(x => x.Hit with { Score = x.Score, Link = admin ? x.Hit.Link : null }).ToList();
+            if (hits.Count > 0 || parts.Any(p => !p.Complete)) return Results.Ok(hits);
+            // LIB-107: nothing has it: the names a slip or two away, not those of episodes and tracks, of which there are too many
+            hits = [.. entries.Where(e => SearchIndex.Rank(e.Hit.Kind) < 2).Select(e => (e.Hit, Typos: query.Typos(e.Title))).Where(x => x.Typos is not null)
+                .OrderBy(x => x.Typos).ThenBy(x => SearchIndex.Rank(x.Hit.Kind)).ThenBy(x => x.Hit.Title.Length).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
+                .Take(Limit).Select(x => x.Hit with { Link = admin ? x.Hit.Link : null })];
+            if (hits.Count > 0) ctx.Response.Headers["X-Search-Close"] = "true";
+            return Results.Ok(hits);
         });
 
         // QUEUE-05: Lidarr songs for a playlist, matched on title, artist and album (every word somewhere), best first.
