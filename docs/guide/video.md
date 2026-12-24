@@ -42,6 +42,9 @@ While Plex is connected, its posters, artwork, episode pictures and descriptions
 search, for everyone. A change in Plex shows within about an hour. What Plex doesn't have, or can't give at the moment, comes from Sonarr and Radarr as
 before.
 
+If the sync fails, **Show details** under the error on the Accounts tab says which request failed and what was answered, and links to the Plex logs.
+Every failure is written there. The token is left out, but the text has your server's address, so look it over before you share it.
+
 Titles are matched by their TMDB and TVDB numbers, so libraries on Plex's old agents don't match. What isn't in Sonarr or Radarr is skipped and
 named in the logs.
 

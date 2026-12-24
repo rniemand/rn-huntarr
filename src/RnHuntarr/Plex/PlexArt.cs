@@ -52,7 +52,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            log.LogDebug("Reading artwork from Plex: {Error}", PlexApi.Describe(e)); // the sync says so in the log
+            using var logScope = log.BeginAppScope(Logging.Plex);
+            log.LogWarning("Reading artwork from Plex failed: {Error}\n  {Details}", PlexApi.Describe(e), PlexApi.Detail(e)); // PLEX-13
             if (_library?.Plex.ApiUrl != plex?.ApiUrl) _library = null; // another server's numbers mean other titles
         }
     }
@@ -122,7 +123,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
         try { return await Tell().WaitAsync(Patience, clock); } // a slow one goes on by itself
         catch (Exception e)
         {
-            log.LogWarning("Couldn't tell Plex about changed subtitles: {Error}", PlexApi.Describe(e));
+            using var logScope = log.BeginAppScope(Logging.Plex);
+            log.LogWarning("Couldn't tell Plex about changed subtitles: {Error}\n  {Details}", PlexApi.Describe(e), PlexApi.Detail(e));
             Failed(e);
             return false;
         }
@@ -152,7 +154,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
     private void Failed(Exception e)
     {
         if (!Down && e is TimeoutException or HttpRequestException { StatusCode: null }) _retryAt = clock.GetUtcNow() + RetryAfter;
-        log.LogDebug("Artwork from Plex: {Error}", PlexApi.Describe(e));
+        using var logScope = log.BeginAppScope(Logging.Plex);
+        log.LogDebug("Artwork from Plex: {Error}\n  {Details}", PlexApi.Describe(e), PlexApi.Detail(e));
     }
 
     [GeneratedRegex("^/library/metadata/([0-9]+)/(thumb|art)/([0-9]+)$")]

@@ -10,16 +10,19 @@
   import { copyText } from '../lib/toast.svelte';
   import Count from '../components/Count.svelte';
   import { formatCount } from '../lib/count';
+  import { urlParam } from '../lib/url';
 
   // LOG-04: live view of GET /api/logs/stream (LOG-03). Lines are plain text, never HTML.
   const sources: [string, string][] = [
-    ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'], ['system', 'System'],
+    ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'], ['plex', 'Plex'], ['system', 'System'],
   ];
   const levels = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
   const MAX_LINES = 5000;
 
   interface Line { id: number; text: string; level: number }
 
+  const asked = urlParam('source'); // PLEX-13: a link to one source's lines
+  if (sources.some(([value]) => value === asked)) Object.assign(kept, { source: asked, instance: '', minLevel: 0, search: '' });
   let source = $state(kept.source);
   let instance = $state(kept.instance);
   let minLevel = $state(kept.minLevel);
@@ -174,7 +177,7 @@
   </label>
   <label>
     <span class="small muted">Instance</span>
-    <select bind:value={instance} onchange={connect} disabled={source === 'system'}>
+    <select bind:value={instance} onchange={connect} disabled={source === 'system' || source === 'plex'}>
       <option value="">All instances</option>
       {#each choices as i (i.instance_id)}
         <option value={i.instance_id}>{source === 'all' ? `${appTitles[i.app]} · ${i.name}` : i.name}</option>

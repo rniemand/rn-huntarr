@@ -1,5 +1,7 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
@@ -16,11 +18,14 @@ public sealed record PlexItem(long Key, bool Movie, int? Id, int Season, int Epi
 public sealed record PlexUser(long Id, string Name, string Token);
 
 /// <summary>PLEX-01..04: reads a Plex server and marks what was watched, and from plex.tv who else uses it.</summary>
-public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
+public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock, ILogger<PlexApi> log)
 {
     /// <summary>The owner's account number on their own server.</summary>
     public const long Owner = 1;
     private const int Page = 500;
+    /// <summary>PLEX-13: where a failure keeps what was asked, and what was answered to it.</summary>
+    private const string Asked = "plex-asked", Answered = "plex-answered";
+    private const int BodyShown = 500;
 
     public sealed record Server(string Id, string Version, string OwnerName);
 
@@ -36,7 +41,10 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
     {
         // always verified: this sends the owner's token over the internet
         var xml = await Send(ArrClientFactory.Verified, $"https://plex.tv/api/servers/{Uri.EscapeDataString(server.Id)}/shared_servers", plex.ApiKey, general, ct);
-        return [.. XDocument.Parse(xml).Descendants("SharedServer")
+        XDocument list;
+        try { list = XDocument.Parse(xml); }
+        catch (System.Xml.XmlException e) { throw Odd(e, "GET https://plex.tv shared_servers", xml); }
+        return [.. list.Descendants("SharedServer")
             .Select(s => (Id: (long?)s.Attribute("userID") ?? 0, Name: (string?)s.Attribute("username"), Token: (string?)s.Attribute("accessToken")))
             .Where(s => s.Id > 0 && !string.IsNullOrEmpty(s.Token))
             .Select(s => new PlexUser(s.Id, string.IsNullOrEmpty(s.Name) ? $"Account {s.Id}" : s.Name, s.Token!))];
@@ -144,11 +152,38 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
     public static string Describe(Exception e) => e is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized }
         ? "Unauthorized (401): the Plex token is wrong or isn't the server owner's." : ArrErrors.Describe(e, "Plex");
 
+    /// <summary>PLEX-13: which request failed, how, and what the server said to it: for the log and the admin's Plex page. Never the token.
+    /// Without <paramref name="body"/> for an address that is only being tried (SEC-09).</summary>
+    public static string Detail(Exception e, bool body = true)
+    {
+        var why = new List<string>();
+        for (var x = e; x is not null; x = x.InnerException) why.Add(x.Message);
+        var said = body && e.Data[Answered] is string { Length: > 0 } answer ? $". The answer: {answer}" : "";
+        return Logging.Redact($"{e.Data[Asked] as string ?? e.GetType().Name}: {string.Join(" -> ", why.Distinct())}{said}");
+    }
+
+    private static Exception Odd(Exception e, string asked, string text)
+    {
+        (e.Data[Asked], e.Data[Answered]) = ($"{asked} answered something else than expected", Short(text));
+        return e;
+    }
+
+    /// <summary>On one line, so an answer can't pass for log lines of its own.</summary>
+    private static string Short(string text) => Blank().Replace(text.Length > BodyShown ? text[..BodyShown] + "…" : text, " ").Trim();
+
+    [GeneratedRegex(@"[\s\p{C}]+")]
+    private static partial Regex Blank();
+
     private async Task<JsonElement> GetJson(PlexSettings plex, string token, string path, GeneralSettings general, CancellationToken ct)
     {
-        using var json = JsonDocument.Parse(await Send(Client(general), plex.ApiUrl + path, token, general, ct));
-        return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("MediaContainer", out var c) && c.ValueKind == JsonValueKind.Object
-            ? c.Clone() : throw new JsonException("No MediaContainer.");
+        var text = await Send(Client(general), plex.ApiUrl + path, token, general, ct);
+        try
+        {
+            using var json = JsonDocument.Parse(text);
+            return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("MediaContainer", out var c) && c.ValueKind == JsonValueKind.Object
+                ? c.Clone() : throw new JsonException("No MediaContainer.");
+        }
+        catch (JsonException e) { throw Odd(e, $"GET {plex.ApiUrl}{path}", text.Replace(token, "[REDACTED]")); }
     }
 
     private static string Client(GeneralSettings general) => general.SslVerify ? ArrClientFactory.Verified : ArrClientFactory.Unverified;
@@ -162,6 +197,9 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
         using var timeoutCts = new CancellationTokenSource(timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         using var req = new HttpRequestMessage(method ?? HttpMethod.Get, url);
+        var started = clock.GetTimestamp();
+        string Request(string how) => $"{req.Method} {url} {how} after {clock.GetElapsedTime(started).TotalMilliseconds:0} ms";
+        using var scope = log.BeginAppScope(Logging.Plex);
         req.Headers.Add("X-Plex-Token", token); // a header, so it's in no log or address
         req.Headers.Add("X-Plex-Client-Identifier", "rn-huntarr");
         req.Headers.Add("Accept", "application/json"); // plex.tv's shared_servers answers in XML all the same
@@ -169,13 +207,41 @@ public sealed class PlexApi(IHttpClientFactory http, TimeProvider clock)
         {
             using var response = await http.CreateClient(client).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
-            return await read(response.Content, linked.Token);
+            {
+                var failed = new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+                // a proxy in front of Plex answers for it at times, and says so here
+                var by = response.Headers.TryGetValues("Server", out var server) ? $" by {Short(string.Join(" ", server))}" : "";
+                failed.Data[Asked] = Request($"was refused{by}");
+                failed.Data[Answered] = Short((await Start(response.Content, linked.Token)).Replace(token, "[REDACTED]"));
+                throw failed;
+            }
+            var result = await read(response.Content, linked.Token);
+            log.LogDebug("{Request}", Request($"answered {(int)response.StatusCode}"));
+            return result;
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"No response within {timeout.TotalSeconds} s.");
+            var late = new TimeoutException($"No response within {timeout.TotalSeconds} s.");
+            late.Data[Asked] = Request("gave up");
+            throw late;
         }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            e.Data[Asked] ??= Request("failed");
+            throw;
+        }
+    }
+
+    /// <summary>The first part of an error's answer; empty when it can't be read, the status says enough then.</summary>
+    private static async Task<string> Start(HttpContent content, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = await content.ReadAsStreamAsync(ct);
+            var buffer = new byte[BodyShown * 4];
+            return Encoding.UTF8.GetString(buffer, 0, await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct));
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException) { return ""; }
     }
 
     private static long Key(JsonElement item) => long.TryParse(Str(item, "ratingKey"), out var key) ? key : 0;

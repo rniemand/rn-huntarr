@@ -11,13 +11,19 @@ public static class PlexEndpoints
     public sealed record TestRequest(string? ApiUrl, string? ApiKey);
     public sealed record AccountOut(long AccountId, string Name, int? UserId, bool Send);
     public sealed record UserOut(int Id, string Username);
-    public sealed record AccountsOut(List<AccountOut> Accounts, List<UserOut> Users, string? Error);
+    public sealed record AccountsOut(List<AccountOut> Accounts, List<UserOut> Users, string? Error, string? Details);
     public sealed record AccountIn(long AccountId, int UserId, bool Send = false);
     public sealed record AccountsIn(List<AccountIn> Accounts);
 
     public static void MapPlexEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/plex");
+        var log = app.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(PlexEndpoints));
+        void Failed(string what, Exception e, bool body)
+        {
+            using var scope = log.BeginAppScope(Logging.Plex);
+            log.LogWarning("{What} failed: {Error}\n  {Details}", what, PlexApi.Describe(e), PlexApi.Detail(e, body)); // PLEX-13
+        }
 
         g.MapGet("/settings", (HuntarrDb db) => db.PlexSettings.Single());
 
@@ -47,7 +53,11 @@ public static class PlexEndpoints
             var (plex, general) = (new PlexSettings { ApiUrl = url, ApiKey = key }, db.GeneralSettings.AsNoTracking().Single());
             PlexApi.Server server;
             try { server = await api.GetServer(plex, general, ct); }
-            catch (Exception e) when (!ct.IsCancellationRequested) { return Results.Ok(new SettingsEndpoints.TestConnectionResult(false, PlexApi.Describe(e))); }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                Failed("Testing the Plex connection", e, body: false); // any address can be tried, so not what it says (SEC-09)
+                return Results.Ok(new SettingsEndpoints.TestConnectionResult(false, PlexApi.Describe(e)));
+            }
             try
             {
                 var shared = (await api.GetShared(plex, server, general, ct)).Count;
@@ -55,6 +65,7 @@ public static class PlexEndpoints
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
+                Failed("Asking plex.tv who else uses the server", e, body: true);
                 return Results.Ok(new SettingsEndpoints.TestConnectionResult(false, $"The server answered, but plex.tv didn't say who else uses it: {PlexApi.Describe(e)}"));
             }
         });
@@ -70,7 +81,7 @@ public static class PlexEndpoints
             var chosen = await db.PlexAccounts.AsNoTracking().ToDictionaryAsync(a => a.AccountId, ct);
             var found = new List<(long Id, string Name)>();
             var names = new Dictionary<long, string>();
-            string? error = null;
+            string? error = null, details = null;
             if (plex.ApiUrl.Length > 0 && plex.HasApiKey)
                 try
                 {
@@ -80,10 +91,14 @@ public static class PlexEndpoints
                     found.Add((PlexApi.Owner, (names.GetValueOrDefault(PlexApi.Owner) ?? server.OwnerName) is { Length: > 0 } owner ? $"{owner} (owner)" : "Server owner"));
                     found.AddRange((await api.GetShared(plex, server, general, ct)).Select(u => (u.Id, Name: names.GetValueOrDefault(u.Id) ?? u.Name)).OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase));
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested) { error = PlexApi.Describe(e); }
+                catch (Exception e) when (!ct.IsCancellationRequested) 
+                {
+                    (error, details) = (PlexApi.Describe(e), PlexApi.Detail(e));
+                    Failed("Reading the Plex accounts", e, body: true);
+                }
             // one that can't be read now stays in the list, so saving doesn't drop it
             found.AddRange(chosen.Keys.Except(found.Select(f => f.Id)).Order().Select(id => (id, names.GetValueOrDefault(id) ?? (id == PlexApi.Owner ? "Server owner" : $"Account {id}"))));
-            return new AccountsOut([.. found.Select(f => new AccountOut(f.Id, f.Name, chosen.GetValueOrDefault(f.Id)?.UserId, chosen.GetValueOrDefault(f.Id)?.SendFrom is not null))], await Users(db, ct), error);
+            return new AccountsOut([.. found.Select(f => new AccountOut(f.Id, f.Name, chosen.GetValueOrDefault(f.Id)?.UserId, chosen.GetValueOrDefault(f.Id)?.SendFrom is not null))], await Users(db, ct), error, details);
         });
 
         // PLEX-02: the whole list; an account that isn't in it stops syncing. What was synced stays.

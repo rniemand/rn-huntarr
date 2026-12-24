@@ -12,7 +12,8 @@ namespace RnHuntarr;
 public static partial class Logging
 {
     /// <summary>Log apps with their own file (LOG-01). Events without one of these go to rn-huntarr.log.</summary>
-    public static readonly string[] Apps = ["sonarr", "radarr", "lidarr"];
+    public static readonly string[] Apps = ["sonarr", "radarr", "lidarr", Plex];
+    public const string Plex = "plex"; // PLEX-13
     public const string SystemLog = "rn-huntarr";
     public const string AppProperty = "App";
     public const string InstanceProperty = "Instance";
@@ -48,7 +49,7 @@ public static partial class Logging
         e.Properties.TryGetValue(AppProperty, out var v) && v is ScalarValue { Value: string s } && Apps.Contains(s) ? s : null;
 
     /// <summary>
-    /// LOG-05: masks *arr API keys (32 hex chars), any api_key=/X-Api-Key: value, Discord webhook tokens (NOTIFY-03) and
+    /// LOG-05: masks *arr API keys (32 hex chars), any api_key=/X-Api-Key: value, Plex tokens (PLEX-13), Discord webhook tokens (NOTIFY-03) and
     /// connection-string passwords (DB-11).
     /// </summary>
     public static string Redact(string text) =>
@@ -60,7 +61,7 @@ public static partial class Logging
     [GeneratedRegex(@"(/api/webhooks/\d+/)[\w-]+")]
     private static partial Regex DiscordToken();
 
-    [GeneratedRegex(@"(?i)(api[_-]?key[""']?\s*[:=]\s*[""']?)[^\s""'&,;}]+")]
+    [GeneratedRegex(@"(?i)((?:api[_-]?key|x-plex-token|access_?token)[""']?\s*[:=]\s*[""']?)[^\s""'&,;}]+")]
     private static partial Regex KeyValue();
 
     [GeneratedRegex(@"\b[0-9a-fA-F]{32}\b")]

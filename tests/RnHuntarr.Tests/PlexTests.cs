@@ -21,7 +21,7 @@ public sealed class PlexTests : IAsyncLifetime
     private static HttpResponseMessage Image(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, null, "image/jpeg") };
     private int _pictures;
     private bool _plexDown, _noTranscoder;
-    private bool _radarrDown, _plexTvDown, _namesDown;
+    private bool _radarrDown, _plexTvDown, _namesDown, _refuses, _garbled;
 
     public PlexTests()
     {
@@ -66,6 +66,13 @@ public sealed class PlexTests : IAsyncLifetime
             if (path.Contains("key=10&")) _watched[token] = (Movie(PlexNow, views: path.StartsWith("/:/scrobble", StringComparison.Ordinal) ? 1 : 0), watched.Episodes);
             return new(HttpStatusCode.OK);
         }
+        if (_refuses && path.StartsWith("/library/sections/2/", StringComparison.Ordinal))
+        {
+            var no = new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent($"<h1>400 Bad\r\nRequest</h1> X-Plex-Token=other {token}") };
+            no.Headers.Add("Server", "nginx");
+            return no;
+        }
+        if (_garbled && path == "/library/sections") return new(HttpStatusCode.OK) { Content = new StringContent("<html>Sign in</html>") };
         return path switch
         {
             "/library/metadata/10" => Json(Container("Metadata", watched.Movies)),
@@ -337,6 +344,26 @@ public sealed class PlexTests : IAsyncLifetime
         Assert.Single(await Rows(1));
         var listed = await _http.GetFromJsonAsync<JsonObject>("/api/plex/accounts"); // saving it again mustn't drop the friend
         Assert.Equal([1L, 4242L], listed!["accounts"]!.AsArray().Select(a => (long)a!["account_id"]!));
+    }
+
+    [Fact]
+    public async Task A_failure_says_which_request_was_refused_and_what_was_answered()
+    {
+        await Connect((1, 1));
+        _refuses = true;
+        var failed = await Sync();
+        Assert.Equal("Unexpected response (400).", failed.Error);
+        var detail = Assert.Single(failed.Details);
+        Assert.StartsWith("Plex account 1: GET http://plex:32400/library/sections/2/all?type=4&", detail);
+        Assert.Contains("was refused by nginx after ", detail);
+        Assert.EndsWith("400 Bad Request. The answer: <h1>400 Bad Request</h1> X-Plex-Token=[REDACTED] [REDACTED]", detail);
+        Assert.Contains("400 Bad Request", await _http.GetStringAsync("/api/plex/status"));
+        (_refuses, _garbled) = (false, true);
+        Assert.EndsWith("The answer: <html>Sign in</html>", Assert.Single((await Sync()).Details));
+        _garbled = false;
+        Assert.Empty((await Sync()).Details);
+        // the address being tried is only named, its answer isn't shown (SEC-09)
+        Assert.DoesNotContain("The answer", PlexApi.Detail(new HttpRequestException("x") { Data = { ["plex-answered"] = "secret" } }, body: false));
     }
 
     [Fact]

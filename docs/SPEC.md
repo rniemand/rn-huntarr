@@ -399,7 +399,7 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 
 ## 13. Logs — `LOG`
 
-- **LOG-01** Separate log files per app (`sonarr.log`, `radarr.log`, `lidarr.log`) plus system log (`rn-huntarr.log`); each line carries the instance name; format `YYYY-MM-DD HH:MM:SS - <logger> - LEVEL - message`; also to stdout. Level INFO, DEBUG when `debug_mode`.
+- **LOG-01** Separate log files per app (`sonarr.log`, `radarr.log`, `lidarr.log`, and `plex.log`: PLEX-13) plus system log (`rn-huntarr.log`); each line carries the instance name; format `YYYY-MM-DD HH:MM:SS - <logger> - LEVEL - message`; also to stdout. Level INFO, DEBUG when `debug_mode`.
 - **LOG-02** MUST rotate (default 10 MB × 5 files per log) — upstream never rotates.
 - **LOG-03** `GET /api/logs/stream?app=all|system|<app>&instance=<id>?` Server-Sent Events: on connect send the last ~5 KB, then tail new lines (≤100 lines per read), prefix `[APP]` in `all` mode, keep-alive comment every ~15 s, max 10 concurrent streams (429 beyond), `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
 - **LOG-04** UI Logs page: app selector (All, each app, System), instance filter, level filter, connection status indicator, auto-scroll toggle, client-side search with result count and clear, clear view button, level colouring. Lines MUST be rendered as text.
@@ -1385,6 +1385,7 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **PLEX-10** Episode descriptions and pictures too, read per show when first shown and again after an hour (cached as `plex/{show}/{updated}`). An episode without a picture in Plex gets a frame of its file (MEDIA-15).
 - **PLEX-11** Plex scales its pictures (`/photo/:/transcode`; the original if it can't) and they are kept in the cover cache (LIB-45). The address holds the picture's version in Plex, so browsers keep it for a year and a changed poster gets a new one. If Plex can't give a picture within 5 seconds the *arr's is served instead, not kept by the browser, and a Plex that doesn't answer isn't asked again for a minute.
 - **PLEX-12** (at the user's request) The Accounts tab has **Sync now** once the connection is on and an account is synced: `POST /api/plex/sync` starts a sync at once, which also reads the artwork again (PLEX-09), and answers as `/api/plex/status`.
+- **PLEX-13** (at the user's request) Every failed sync, artwork read, account list and connection test is logged as a Warning, each time, with what is needed to find the cause: the method and address, how long it took, the status, the `Server` header (a proxy often answers for Plex) and the first 500 characters of the answer on one line. A connection failure has the whole chain of messages, and an answer that isn't Plex's shows how it starts. Tokens are redacted. A connection test leaves the answer out, since any address can be tried (SEC-09). Plex has its own log file, `plex.log`, and a source on the Logs page; `/logs?source=plex` opens it. Under an error on the Accounts tab, **Show details** has the same text with Copy and a link to those logs (`details` in `/api/plex/status` and `/api/plex/accounts`). In debug mode each answered request is logged too.
 
 ## 34. Media scan — `SCAN` (at the user's request)
 

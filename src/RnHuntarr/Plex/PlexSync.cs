@@ -13,13 +13,13 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
-    public sealed record State(bool Syncing, DateTimeOffset? SyncedAt, string? Error);
+    /// <summary>Details: PLEX-13, one line per thing that failed in the last sync.</summary>
+    public sealed record State(bool Syncing, DateTimeOffset? SyncedAt, string? Error, IReadOnlyList<string> Details);
     private sealed record ArrTitle(int Id, int TmdbId, int TvdbId);
 
     private readonly SemaphoreSlim _wake = new(0);
-    private string? _logged;
 
-    public State Status { get; private set; } = new(false, null, null);
+    public State Status { get; private set; } = new(false, null, null, []);
 
     public void Wake() => _wake.Release();
 
@@ -53,27 +53,28 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
 
     public async Task Sync(CancellationToken ct)
     {
-        var errors = new List<string>();
+        using var logScope = log.BeginAppScope(Logging.Plex);
+        var (errors, details) = (new List<string>(), new List<string>());
         var ran = false;
         Status = Status with { Syncing = true };
-        try { ran = await Run(errors, ct); }
+        try { ran = await Run(errors, details, ct); }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             log.LogDebug(e, "Plex sync failed");
             errors.Add(PlexApi.Describe(e));
+            details.Add(PlexApi.Detail(e));
         }
         finally
         {
             var error = errors.Count > 0 ? string.Join(" ", errors.Distinct()) : null;
-            Status = new(false, ran && error is null ? clock.GetUtcNow() : Status.SyncedAt, error);
+            Status = new(false, ran && error is null ? clock.GetUtcNow() : Status.SyncedAt, error, details);
             if (error is not null) jobs.Problem(BackgroundJobs.Plex, error);
-            if (error is not null && error != _logged) log.LogWarning("Syncing from Plex: {Error}", error); // once per problem, not every time
-            _logged = error;
+            if (error is not null) log.LogWarning("Syncing from Plex failed: {Error}{Details}", error, string.Concat(details.Select(d => $"\n  {d}"))); // each time: PLEX-13
         }
     }
 
     /// <summary>False when there is nothing to sync.</summary>
-    private async Task<bool> Run(List<string> errors, CancellationToken ct)
+    private async Task<bool> Run(List<string> errors, List<string> details, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
@@ -91,6 +92,7 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 errors.Add($"The other accounts couldn't be read: {PlexApi.Describe(e)}"); // the owner's can still sync
+                details.Add($"Reading who else uses the server: {PlexApi.Detail(e)}");
                 accounts.RemoveAll(a => a.AccountId != PlexApi.Owner);
             }
 
@@ -117,6 +119,7 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
                 log.LogDebug(e, "Syncing Plex account {Account} failed", account.AccountId);
                 db.ChangeTracker.Clear();
                 errors.Add(PlexApi.Describe(e));
+                details.Add($"Plex account {account.AccountId}: {PlexApi.Detail(e)}");
             }
         return true;
 

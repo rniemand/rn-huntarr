@@ -3,7 +3,7 @@
   import { get, post, put, message } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
   import { poller } from '../lib/poll';
-  import { toast } from '../lib/toast.svelte';
+  import { copyText, toast } from '../lib/toast.svelte';
   import ConnectionForm from '../components/ConnectionForm.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -11,8 +11,8 @@
 
   // PLEX-01/02: the connection, and whose Plex plays go to which RnHuntarr account.
   interface Account { account_id: number; name: string; user_id: number | null; send: boolean }
-  interface Accounts { accounts: Account[]; users: { id: number; username: string }[]; error: string | null }
-  interface Status { syncing: boolean; synced_at: string | null; error: string | null }
+  interface Accounts { accounts: Account[]; users: { id: number; username: string }[]; error: string | null; details: string | null }
+  interface Status { syncing: boolean; synced_at: string | null; error: string | null; details: string[] }
 
   let tab = $state<'connection' | 'accounts'>('connection');
   let configured = $state<boolean | null>(null); // null until read
@@ -69,6 +69,16 @@
   }
 </script>
 
+<!-- PLEX-13: which request failed and what was answered -->
+{#snippet reason(text: string)}
+  <details class="reason small">
+    <summary>Show details</summary>
+    <pre>{text}</pre>
+    <button type="button" class="small" onclick={() => copyText(text, 'Details copied.')}>Copy</button>
+    <a href="/logs?source=plex">Show the Plex logs</a>
+  </details>
+{/snippet}
+
 <div class="page-head"><h1>Plex</h1></div>
 
 <Tabs {tabs} bind:active={tab} label="Plex settings" />
@@ -88,6 +98,7 @@
       <p class="muted small">Save the connection first.</p>
     {:else if data}
       {#if data.error && !dirty}<LoadError small text={data.error} retry={load} />{:else if data.error}<p class="error small">{data.error}</p>{/if}<!-- loading again would undo unsaved choices -->
+      {#if data.details}{@render reason(data.details)}{/if}
       <form onsubmit={save}>
         <p class="muted small">Choose the RnHuntarr account that gets each Plex account's plays. The first sync brings in everything Plex remembers. To read it all
           again, save an account as Not synced and then choose it again.</p>
@@ -121,9 +132,16 @@
     {/if}
     {#if configured && status}
       <p class="muted small">{status.syncing ? 'Syncing…' : status.synced_at ? `Last synced ${new Date(status.synced_at).toLocaleString()}.` : 'Not synced yet.'}
-        Titles that aren't in Sonarr or Radarr are named in the <a href="/logs">logs</a>.</p>
+        Titles that aren't in Sonarr or Radarr are named in the <a href="/logs?source=plex">logs</a>.</p>
       {#if status.error}<p class="error small">{status.error}</p>{/if}
+      {#if status.details.length}{@render reason(status.details.join('\n'))}{/if}
       {#if canSync}<button type="button" class="small" disabled={status.syncing} onclick={syncNow}>Sync now</button>{/if}
     {/if}
   </section>
 </div>
+
+<style>
+  .reason { margin-bottom: 0.75rem; }
+  .reason summary { cursor: pointer; }
+  .reason pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
+</style>
