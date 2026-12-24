@@ -680,11 +680,11 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     [Fact]
     public async Task New_imports_are_queued_automatically_once_turned_on()
     {
+        var watcher = await _app.Stopped<RnHuntarr.Arr.HistoryWatcher>(); // only the test looks
         await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30", video_auto_sonarr = true,
             video_encoding_radarr = true, video_preset_radarr = "Fast 1080p30", video_auto_radarr = true });
         using (await _http.PostAsync("/api/apps/radarr/instances", JsonContent.Create(new { api_url = "http://radarr:7878", api_key = Key }))) { }
         await Post("/api/encoding/pause", HttpStatusCode.NoContent);
-        var watcher = _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<RnHuntarr.Arr.HistoryWatcher>().Single();
 
         await watcher.Check(CancellationToken.None); // the first look only notes the time
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("history/since"));

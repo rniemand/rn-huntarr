@@ -20,7 +20,7 @@ public static class EncodingEndpoints
     {
         // What the Encoding settings tab shows: the formats, whether ffmpeg is there and whether the backup folder is writable.
         // VENC-03/04: and for video, HandBrake's version and presets and whether the video folder is writable.
-        app.MapGet("/api/encoding/status", async (Ffmpeg ffmpeg, HandBrake handBrake, EncodePaths paths, CancellationToken ct) => new
+        app.MapGet("/api/encoding/status", async (Ffmpeg ffmpeg, HandBrake handBrake, EncodePaths paths, CancellationToken ct) => Results.Ok(new
         {
             Ffmpeg = await ffmpeg.Version(ct),
             BackupDir = paths.BackupDir,
@@ -38,7 +38,7 @@ public static class EncodingEndpoints
                 Key = f.Key, f.Value.Label, f.Value.Extension, Lossless = EncodeFormats.IsLossless(f.Value.Codec),
                 Qualities = f.Value.Qualities.Select(q => new { Key = q.Key, q.Value.Label }),
             }),
-        });
+        }));
 
         // ENC-07: the queue: counts, then queued and running files first, then the latest finished ones.
         // ENC-12: active_page / recent_page page each list by limit.
@@ -157,7 +157,7 @@ public static class EncodingEndpoints
             var removed = await done.Where(j => EncodeJob.Removals.Contains(j.Format)).GroupBy(j => new { j.Format, j.Message })
                 .Select(g => new { g.Key.Format, g.Key.Message, Files = g.Count() }).ToListAsync(ct);
             var backups = done.Where(j => j.BackupPath != null && !EncodeJob.Removals.Contains(j.Format));
-            return new
+            return Results.Ok(new
             {
                 Kinds = groups.GroupBy(g => EncodeJob.Removals.Contains(g.Format) ? g.Format : g.App switch { ArrApp.Lidarr => "music", ArrApp.Sonarr => "episodes", _ => "movies" })
                     .OrderBy(k => Array.IndexOf(ReportKinds, k.Key)).Select(k =>
@@ -176,7 +176,7 @@ public static class EncodingEndpoints
                     .OrderByDescending(j => j.SizeBefore - j.SizeAfter).ThenByDescending(j => j.Id).Take(5).ToListAsync(ct),
                 Failures = await jobs.Where(j => j.Status == EncodeStatus.Failed).GroupBy(j => j.Message).Select(g => new { Message = g.Key, Files = g.Count() })
                     .OrderByDescending(g => g.Files).ThenBy(g => g.Message).Take(5).ToListAsync(ct),
-            };
+            });
         });
 
         // SUBS-22: the files kept as they were before a removal, those whose days are over first.
@@ -354,11 +354,11 @@ public static class EncodingEndpoints
         app.MapGet("/api/instances/{id:guid}/albums/{albumId:int}/encoding", async (Guid id, int albumId, HuntarrDb db, CancellationToken ct) =>
         {
             var jobs = db.EncodeJobs.Where(j => j.InstanceId == id && j.AlbumId == albumId);
-            return new
+            return Results.Ok(new
             {
                 Queued = await jobs.CountAsync(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running, ct),
                 Restorable = await jobs.Where(j => j.Status == EncodeStatus.Done && j.BackupPath != null).Select(j => j.BackupPath).Distinct().CountAsync(ct),
-            };
+            });
         });
 
         // ENC-05: put back every original of an album that has a backup.

@@ -514,7 +514,7 @@ public static class MediaEndpoints
         app.MapGet("/api/media/{id:guid}/list/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            return new { Listed = await db.MediaList.AnyAsync(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId, ct) };
+            return Results.Ok(new { Listed = await db.MediaList.AnyAsync(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId, ct) });
         });
         app.MapPut("/api/media/{id:guid}/list/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
@@ -584,7 +584,7 @@ public static class MediaEndpoints
         app.MapGet("/api/media/{id:guid}/follow/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            return new { Following = await db.FollowedShows.AnyAsync(f => f.UserId == user && f.InstanceId == id && f.SeriesId == seriesId, ct) };
+            return Results.Ok(new { Following = await db.FollowedShows.AnyAsync(f => f.UserId == user && f.InstanceId == id && f.SeriesId == seriesId, ct) });
         });
         app.MapPut("/api/media/{id:guid}/follow/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {

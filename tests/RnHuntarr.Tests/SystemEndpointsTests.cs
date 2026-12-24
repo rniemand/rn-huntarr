@@ -32,6 +32,7 @@ public sealed class SystemEndpointsTests : IAsyncLifetime
     public async Task System_info_reports_version_time_tz_and_uptime()
     {
         var client = _factory.Api();
+        _ = _factory.Server; // it starts now, not with the first request
         _clock.Advance(TimeSpan.FromSeconds(90));
 
         using var doc = JsonDocument.Parse(await client.GetStringAsync("/api/system/info"));

@@ -407,6 +407,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     [Fact] // SUBS-21
     public async Task New_imports_are_cleaned_once_that_is_on()
     {
+        var watcher = await _app.Stopped<RnHuntarr.Arr.HistoryWatcher>(); // only the test looks
         (_movies[6], _movies[7]) = ((Write("A6/A6.mkv", "fre,eng|eng,jpn"), ""), (Write("A7/A7.mkv", "eng|eng,jpn"), ""));
         var respond = _app.Arr.Respond;
         _app.Arr.Respond = (path, ct) => path switch
@@ -416,7 +417,6 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
             _ => respond(path, ct),
         };
         await _http.PostAsync("/api/encoding/pause", null);
-        var watcher = _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<RnHuntarr.Arr.HistoryWatcher>().Single();
         await watcher.Check(default);
         await watcher.Check(default);
         async Task<string> Queued() => string.Join(' ', (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/queue"))!["active"]!.AsArray().Select(j => $"{Path.GetFileNameWithoutExtension((string)j!["source_path"]!)}:{j["format"]}").Order());

@@ -95,12 +95,12 @@ public static class VideoEndpoints
             }));
 
         // SCAN-05: how far the background scan of the media files is.
-        app.MapGet("/api/media-scan", async (HuntarrDb db, Media.MediaScanner scanner, CancellationToken ct) => new
+        app.MapGet("/api/media-scan", async (HuntarrDb db, Media.MediaScanner scanner, CancellationToken ct) => Results.Ok(new
         {
             scanner.Enabled, scanner.Status.Running, scanner.Status.Done, scanner.Status.Total, scanner.Status.Unseen, scanner.Status.FinishedAt,
             Files = await db.MediaFiles.CountAsync(ct),
             Unreadable = await db.MediaFiles.CountAsync(f => f.Error != null, ct),
-        });
+        }));
 
         // VENC-06: deletes a file's encoded copy, or with ?version= one of its versions (the original is untouched). The UI asks first.
         app.MapDelete("/api/instances/{id:guid}/videofiles/{fileId:int}/encoded", (Guid id, int fileId, string? version, HuntarrDb db, ArrClientFactory arr,

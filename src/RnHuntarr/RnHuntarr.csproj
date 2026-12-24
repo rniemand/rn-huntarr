@@ -7,10 +7,9 @@
       <!-- OPS-04: a small always-on service; workstation GC keeps the heap (and RSS) small. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <!-- Minimal API handlers generated at compile time, not compiled from expression trees at every start. -->
+    <!-- Minimal API handlers generated at compile time, not compiled from expression trees at every start. One that returns an
+         anonymous type can't be (a warning says so): return Results.Ok(new { … }) instead. -->
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
-    <!-- RDG004: endpoints returning anonymous types are still built at runtime, as before. -->
-    <NoWarn>$(NoWarn);RDG004</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

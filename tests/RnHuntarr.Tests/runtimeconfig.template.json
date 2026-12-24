@@ -2,6 +2,7 @@
   "configProperties": {
     "System.GC.Server": true,
     "System.GC.Concurrent": true,
-    "System.Runtime.TieredPGO": false
+    "System.Runtime.TieredPGO": false,
+    "Microsoft.Extensions.DependencyInjection.DisableDynamicEngine": true
   }
 }

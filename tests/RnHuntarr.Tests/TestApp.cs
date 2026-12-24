@@ -123,21 +123,45 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
 
     /// <summary>
     /// A client that keeps cookies and sends the CSRF header like the UI does. With <paramref name="signIn"/> its first
-    /// request runs setup (or login, if the account exists) as <see cref="Username"/>.
+    /// request runs setup (or login, if the account exists) as <see cref="Username"/>. The app starts with that request, not here:
+    /// many a class makes a client for each of its tests, also for those that never use it.
     /// </summary>
     public HttpClient Api(bool signIn = true, CookieContainer? jar = null)
     {
         jar ??= new CookieContainer();
-        return CreateDefaultClient(new CsrfHandler(jar, signIn), new FakeTimeCookies(jar));
+        return new(new CsrfHandler(jar, signIn) { InnerHandler = new FakeTimeCookies(jar) { InnerHandler = new StartsWhenAsked(this) } }) { BaseAddress = ClientOptions.BaseAddress };
     }
+
+    private sealed class StartsWhenAsked(TestApp app) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            lock (this) InnerHandler ??= app.Server.CreateHandler();
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    /// <summary>Stops one of the app's background loops, so that only the test runs its work.</summary>
+    public async Task<T> Stopped<T>() where T : Microsoft.Extensions.Hosting.BackgroundService
+    {
+        var loop = Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<T>().Single();
+        try { await loop.StopAsync(CancellationToken.None); }
+        catch (AggregateException e) when (LostKill(e)) { }
+        return loop;
+    }
+
+    /// <summary>
+    /// Stopping cancels running queries, and the MySQL connector cancels one by connecting again to KILL it; under a
+    /// full parallel run Docker's port forwarding sometimes drops that connection. The app or loop has stopped either way.
+    /// </summary>
+    private bool LostKill(AggregateException e) =>
+        UsesMariaDb && e.Flatten().InnerExceptions.All(x => x is IOException || x.Message.StartsWith("Authentication to host", StringComparison.Ordinal));
 
     /// <remarks>Test classes dispose their app from <c>IAsyncLifetime</c>: xUnit 2 never calls a test class's <c>IAsyncDisposable</c>.</remarks>
     public override async ValueTask DisposeAsync()
     {
         try { await base.DisposeAsync(); }
-        // Stopping cancels running queries, and the MySQL connector cancels one by connecting again to KILL it; under a
-        // full parallel run Docker's port forwarding sometimes drops that connection. The app has stopped either way.
-        catch (AggregateException e) when (UsesMariaDb && e.Flatten().InnerExceptions.All(x => x is IOException || x.Message.StartsWith("Authentication to host", StringComparison.Ordinal))) { }
+        catch (AggregateException e) when (LostKill(e)) { }
         // Pooled connections keep the db file open on Windows. Only this app's pool: clearing them all made every running
         // app reopen its file.
         SqliteConnection.ClearPool(new SqliteConnection($"Data Source={Path.Combine(ConfigDir, "rn-huntarr.db")}"));

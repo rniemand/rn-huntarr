@@ -20,12 +20,12 @@ public static class CalendarFeed
     public static void MapCalendarFeed(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/calendar-link", async (HuntarrDb db, CancellationToken ct) =>
-            new { path = Path(await db.GeneralSettings.AsNoTracking().SingleAsync(ct)) });
+            Results.Ok(new { path = Path(await db.GeneralSettings.AsNoTracking().SingleAsync(ct)) }));
         app.MapPost("/api/calendar-link", async (HuntarrDb db, CancellationToken ct) =>
         {
             var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             await db.GeneralSettings.ExecuteUpdateAsync(s => s.SetProperty(g => g.CalendarKey, key), ct);
-            return new { path = Path(await db.GeneralSettings.AsNoTracking().SingleAsync(ct)) };
+            return Results.Ok(new { path = Path(await db.GeneralSettings.AsNoTracking().SingleAsync(ct)) });
         });
         app.MapDelete("/api/calendar-link", async (HuntarrDb db, CancellationToken ct) =>
         {

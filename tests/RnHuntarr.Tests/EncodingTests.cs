@@ -750,9 +750,9 @@ public sealed class EncodingTests : IAsyncLifetime
     [Fact]
     public async Task Auto_encode_queues_albums_lidarr_imported_since_it_was_turned_on()
     {
+        var watcher = await _app.Stopped<RnHuntarr.Arr.HistoryWatcher>(); // only the test looks
         await Lidarr(new { encoding_enabled = true, encoding_auto = true });
         await Post("/api/encoding/pause", HttpStatusCode.NoContent);
-        var watcher = _app.Services.GetServices<IHostedService>().OfType<RnHuntarr.Arr.HistoryWatcher>().Single();
 
         await watcher.Check(CancellationToken.None); // the first look only notes the time: the back catalogue isn't queued
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("history/since"));

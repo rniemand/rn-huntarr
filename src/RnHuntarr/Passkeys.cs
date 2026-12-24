@@ -143,7 +143,7 @@ public sealed class Passkeys(IDataProtectionProvider protection, TimeProvider cl
         });
 
         var auth = app.MapGroup("/api/auth/passkey").AllowAnonymous();
-        auth.MapPost("/challenge", (Passkeys passkeys) => new { Challenge = passkeys.Challenge("login") });
+        auth.MapPost("/challenge", (Passkeys passkeys) => Results.Ok(new { Challenge = passkeys.Challenge("login") }));
         auth.MapPost("", async (PasskeyAnswer body, HttpContext ctx, HuntarrDb db, Passkeys passkeys, TimeProvider clock, ILoggerFactory logs, Notify.NotifyRules notify, CancellationToken ct) =>
         {
             if (await passkeys.SignedBy(body, db, ct) is not { } passkey || await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == passkey.UserId, ct) is not { } user)

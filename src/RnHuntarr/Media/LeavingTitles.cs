@@ -51,7 +51,7 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
 
         // Open to everyone.
         app.MapGet("/api/media/{id:guid}/leaving/{itemId:int}", async (Guid id, int itemId, HuntarrDb db, CancellationToken ct) =>
-            new { LeavesOn = await Going(db).Where(l => l.InstanceId == id && l.ItemId == itemId).Select(l => (DateTime?)l.LeavesOn).SingleOrDefaultAsync(ct) });
+            Results.Ok(new { LeavesOn = await Going(db).Where(l => l.InstanceId == id && l.ItemId == itemId).Select(l => (DateTime?)l.LeavesOn).SingleOrDefaultAsync(ct) }));
         app.MapPost("/api/media/{id:guid}/leaving/{itemId:int}/keep", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
             if (!await db.LeavingTitles.AnyAsync(l => l.InstanceId == id && l.ItemId == itemId, ct)) // else a user could keep anything for good

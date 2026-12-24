@@ -50,13 +50,9 @@ public sealed class HistoryWatcherTests : IAsyncLifetime
     {
         get
         {
-            var watcher = _app.Services.GetServices<IHostedService>().OfType<HistoryWatcher>().Single();
-            if (!_stopped) watcher.StopAsync(CancellationToken.None).GetAwaiter().GetResult(); // advancing the fake clock would wake its loop
-            _stopped = true;
-            return watcher;
+            return field ??= _app.Stopped<HistoryWatcher>().GetAwaiter().GetResult(); // advancing the fake clock would wake its loop
         }
     }
-    private bool _stopped;
 
     private async Task Prime(Guid id, params string[] keys)
     {

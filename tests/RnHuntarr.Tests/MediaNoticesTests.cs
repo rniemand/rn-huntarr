@@ -42,8 +42,8 @@ public sealed class MediaNoticesTests : IAsyncLifetime
     /// <summary>A target for both events and the apps; the loops are stopped, so only the test looks.</summary>
     private async Task Setup(params string[] apps)
     {
-        await Watcher.StopAsync(CancellationToken.None);
-        await Notices.StopAsync(CancellationToken.None);
+        await _app.Stopped<HistoryWatcher>();
+        await _app.Stopped<MediaNotices>();
         using (var res = await _http.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = Hook, events = new[] { "media_ready", "weekly_summary" } }))
             Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         await Save(new { public_url = "https://rn.example/" });
