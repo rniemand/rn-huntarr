@@ -201,7 +201,7 @@
         </details>
         {@render del(q ? `${s.title} that match the search` : s.title, all(s))}</div>
       {:else}
-        <p class="muted">No encoded episode matches.</p>
+        <p class="muted">No encoded episode matches.{#if q} <button type="button" class="link" onclick={() => (filter = '')}>Clear the search</button>{/if}</p>
       {/each}
     </div>
   </Scrubber>

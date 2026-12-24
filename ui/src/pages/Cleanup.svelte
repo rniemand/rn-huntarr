@@ -50,6 +50,11 @@
   let kind = $state(['movie', 'show'].find((k) => k === localStorage.getItem(kindKey)) ?? '');
   const ageKey = 'rn-huntarr.cleanup.months';
   let months = $state(ages.find(([m]) => String(m) === localStorage.getItem(ageKey))?.[0] ?? 1);
+  function clearFilters() {
+    [filter, kind, months] = ['', '', 0];
+    localStorage.setItem(kindKey, kind);
+    localStorage.setItem(ageKey, String(months));
+  }
   let sort = $state<'title' | 'since' | 'size'>('size');
   let desc = $state(true);
   let page = $state(1);
@@ -191,7 +196,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="5" class="muted">{data.titles.some((t) => tabOf(t) === tab) ? 'Nothing here matches the filters.' : 'Nothing here.'}</td></tr>
+            <tr><td colspan="5" class="muted">{#if data.titles.some((t) => tabOf(t) === tab)}Nothing here matches the filters. <button type="button" class="link" onclick={clearFilters}>Clear the filters</button>{:else}Nothing here.{/if}</td></tr>
           {/each}
         </tbody>
       </table>

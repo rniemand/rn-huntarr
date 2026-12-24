@@ -171,7 +171,7 @@
     </div>
     {#if pages > 1}<Pager bind:page {pages} />{/if}
   {:else}
-    <p class="muted">{files.length ? 'Nothing matches.' : audio ? `No ${noun} has both English and other audio.` : `No ${noun} has non-English subtitles.`}</p>
+    <p class="muted">{#if files.length}Nothing matches. <button type="button" class="link" onclick={() => (filter = '')}>Clear the filter</button>{:else}{audio ? `No ${noun} has both English and other audio.` : `No ${noun} has non-English subtitles.`}{/if}</p>
   {/if}
 {/if}
 

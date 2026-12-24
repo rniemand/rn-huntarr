@@ -312,7 +312,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan={art ? 10 : 9} class="muted">{#if rows.length}No songs match the search.{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
+          <tr><td colspan={art ? 10 : 9} class="muted">{#if rows.length}No songs match the search. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button>{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
         {/each}
       </tbody>
     </table>

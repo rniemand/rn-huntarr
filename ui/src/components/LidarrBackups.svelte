@@ -203,7 +203,7 @@
           {/if}
         </details></div>
       {:else}
-        <p class="muted">No backup matches.</p>
+        <p class="muted">No backup matches. <button type="button" class="link" onclick={() => (filter = '')}>Clear the search</button></p>
       {/each}
     </div>
   </Scrubber>

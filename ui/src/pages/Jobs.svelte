@@ -439,7 +439,7 @@
                   </td>
                 </tr>
               {:else}
-                <tr><td colspan="8" class="muted">No finished file matches.</td></tr>
+                <tr><td colspan="8" class="muted">No finished file matches. <button type="button" class="link" onclick={() => ([hFilter, hStatus, hPage] = ['', '', 1])}>Clear the filters</button></td></tr>
               {/each}
             </tbody>
           </table>

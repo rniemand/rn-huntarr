@@ -148,7 +148,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan={columns.length + (selectable ? 2 : 1)} class="muted">{rows.length ? `No ${what}${noun} matches.` : `No ${what}${noun}s.`}</td></tr>
+        <tr><td colspan={columns.length + (selectable ? 2 : 1)} class="muted">{#if rows.length}No {what}{noun} matches. <button type="button" class="link" onclick={() => (filter = '')}>Clear the filter</button>{:else}No {what}{noun}s.{/if}</td></tr>
       {/each}
     </tbody>
   </table>

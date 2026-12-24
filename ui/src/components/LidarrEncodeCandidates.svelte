@@ -132,7 +132,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="7" class="muted">No file matches.</td></tr>
+          <tr><td colspan="7" class="muted">No file matches. <button type="button" class="link" onclick={() => (filter = '')}>Clear the filter</button></td></tr>
         {/each}
       </tbody>
     </table>

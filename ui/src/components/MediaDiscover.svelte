@@ -113,7 +113,7 @@
     <input type="search" bind:value={search} oninput={() => (page = 1)} placeholder="Search" aria-label="Search suggestions" />
   </div>
   {#if shown.length === 0}
-    <p class="muted small">No suggestion matches this search.</p>
+    <p class="muted small">No suggestion matches this search. <button type="button" class="link" onclick={() => (search = '')}>Clear the search</button></p>
   {:else}
     <div class="table-wrap">
       <table class="small disc">

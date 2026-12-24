@@ -387,7 +387,7 @@
       </div>
     {/if}
     {#if queue.items.length === 0}
-      <p class="muted small">{shownSearch && queue.total_items ? 'No downloads match the search.' : 'The queue is empty.'}</p>
+      <p class="muted small">{#if shownSearch && queue.total_items}No downloads match the search. <button type="button" class="link" onclick={() => { searchText = ''; searchChanged(); }}>Clear the search</button>{:else}The queue is empty.{/if}</p>
     {:else}
       {#if picked.size}
         <div class="bulk" role="toolbar" aria-label="Selected downloads">

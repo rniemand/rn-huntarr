@@ -173,7 +173,7 @@
       </ul>
     </section>
   {:else}
-    <p class="muted">{search.trim() ? 'No collection matches.' : 'Nothing is missing from your collections.'}</p>
+    <p class="muted">{#if search.trim()}No collection matches. <button type="button" class="link" onclick={() => (search = '')}>Clear the search</button>{:else}Nothing is missing from your collections.{/if}</p>
   {/each}
   <Pager bind:page {pages}>
     <span class="spacer"></span>

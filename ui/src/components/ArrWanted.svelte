@@ -226,7 +226,7 @@
     </div>
   {/if}
   {#if shown.length === 0}
-    <p class="muted small">No {words.what} matches this search.</p>
+    <p class="muted small">No {words.what} {filtering ? 'matches.' : 'matches this search.'} <button type="button" class="link" onclick={() => { search = ''; only = null; page = 1; }}>{filtering ? 'Clear the filters' : 'Clear the search'}</button></p>
   {:else}
     <div class="table-wrap">
       <table class="small upg">
