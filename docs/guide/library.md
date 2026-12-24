@@ -26,7 +26,7 @@ Each library also has tabs:
 | Missing Subs | Sonarr, Radarr | See [missing subtitles](#missing-subtitles). |
 | Non-EN Subs | Sonarr, Radarr | See [non-English subtitles](#non-english-subtitles). |
 | Non-EN Audio | Sonarr, Radarr | See [non-English audio](#non-english-audio). |
-| Encoded | Sonarr, Radarr | Your [encoded copies](encoding.md#video), to download or delete. In Sonarr, search them and tick several to delete at once. |
+| Encoded | Sonarr, Radarr | Your [encoded copies](encoding.md#video), to download or delete. In Sonarr, search them, sort them by **Largest first**, and tick several to delete at once. |
 | Encode candidates | Lidarr | With music encoding on: music that isn't in your chosen [format](encoding.md#music) yet. |
 | Backups | Lidarr | The [originals kept](encoding.md#music) of encoded music, to delete. |
 

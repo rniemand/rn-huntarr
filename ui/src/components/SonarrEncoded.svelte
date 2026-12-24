@@ -5,6 +5,7 @@
   // Keys: `search|instance/show` and `search|instance/show/season`: each search opens its own matches.
   const open = $state<Record<string, boolean>>({});
   const filters: Record<string, string> = {};
+  const sorts = { size: true };
 </script>
 
 <script lang="ts">
@@ -12,7 +13,7 @@
   import { ApiError, api, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import { bytes } from '../lib/sabnzbd';
-  import { matches } from '../lib/library';
+  import { gallerySortKey, matches, savedGallerySort, sortGallery } from '../lib/library';
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
   import * as icons from '../lib/icons';
@@ -28,7 +29,8 @@
 
   const all = (s: EncodedShow) => s.seasons.flatMap((x) => x.episodes);
   // a file can hold several episodes; it counts once
-  const size = (list: EncodedEpisode[]) => bytes([...new Map(list.map((e) => [e.episode_file_id, e.size])).values()].reduce((a, b) => a + b, 0));
+  const sum = (list: EncodedEpisode[]) => [...new Map(list.map((e) => [e.episode_file_id, e.size])).values()].reduce((a, b) => a + b, 0);
+  const size = (list: EncodedEpisode[]) => bytes(sum(list));
   const facts = (list: EncodedEpisode[]) => `${formatCount(list.length)} ${list.length === 1 ? 'episode' : 'episodes'} · ${size(list)}`;
   const code = (season: number, e: EncodedEpisode) => `S${String(season).padStart(2, '0')}E${String(e.episode_number).padStart(2, '0')}`;
   const seasonName = (n: number) => (n === 0 ? 'Specials' : `Season ${n}`);
@@ -46,7 +48,15 @@
       && matches(`${s.title} ${seasonName(x.season_number)} ${code(x.season_number, e)} ${e.title ?? ''} ${e.name}`, q)).map((e) => e.episode_file_id)));
     return { ...s, seasons: s.seasons.map((x) => ({ ...x, episodes: x.episodes.filter((e) => hits.has(e.episode_file_id)) })).filter((x) => x.episodes.length) };
   }
-  const shown = $derived(q || gone.size ? shows.map(narrow).filter((s) => s.seasons.length) : shows);
+  // LIB-81: as the Backups tab (ENC-32), shows, seasons and episodes alike
+  let sort = $state(savedGallerySort('sonarr-encoded', sorts));
+  $effect(() => localStorage.setItem(gallerySortKey('sonarr-encoded'), sort));
+  const shown = $derived.by(() => {
+    const found = q || gone.size ? shows.map(narrow).filter((s) => s.seasons.length) : shows;
+    if (!sort) return found;
+    return sortGallery(found.map((s) => ({ ...s, seasons: sortGallery(s.seasons.map((x) => ({ ...x, episodes: sortGallery(x.episodes, (e) => e.size, (e) => code(x.season_number, e)) })),
+      (x) => sum(x.episodes), (x) => seasonName(x.season_number)) })), (s) => sum(all(s)), (s) => s.title);
+  });
   const total = $derived(shown.flatMap(all));
   const reveal = $derived(!!q && total.length <= 500); // a search opens what it found, unless that's too much to draw
   const isOpen = (key: string, name: string) => open[key] ?? (reveal && !matches(name, q)); // a match on the name itself needs no opening
@@ -140,6 +150,10 @@
 {#if shows.length}
   <div class="library-filters">
     <input type="search" placeholder="Search shows, episodes or files" aria-label="Search encoded episodes" bind:value={filter} />
+    <select aria-label="Sort encoded episodes" bind:value={sort}>
+      <option value="">A–Z</option>
+      <option value="size">Largest first</option>
+    </select>
   </div>
   <div class="head">
     <p class="muted small" role="status"><Count n={shown.length} /> {shown.length === 1 ? 'show' : 'shows'} · {facts(total)}</p>
@@ -152,7 +166,7 @@
     <button type="button" class="link small" disabled={busy || !total.length} onclick={() => toggle(total)}>{total.length && picked.length === total.length ? 'Select none' : 'Select all'}</button>
     <IconButton labelled icon={icons.trash} text="Delete" label="Delete the encoded copies of the selected episodes" tone="danger" disabled={busy || !picked.length} onclick={askPicked} />
   </div>
-  <Scrubber names={shown.map((s) => s.title)} {items} label="Jump to shows by letter">
+  <Scrubber names={sort ? [] : shown.map((s) => s.title)} {items} label="Jump to shows by letter">
     <div bind:this={items}>
       {#each shown as s (s.id)}
         {@const key = `${q}|${id}/${s.id}`}
