@@ -25,6 +25,20 @@
   let working = $state<number | null>(null);
   let solving = $state<Problem | null>(null);
   let answer = $state('');
+  let replacing = $state<Problem | null>(null); // PROB-05
+  async function replace(p: Problem) {
+    working = p.id;
+    try {
+      const { blocked } = await post<{ blocked: boolean }>(`/api/media/problems/${p.id}/replace`);
+      toast(`Looking for another release of ${nameOf(p)}.${blocked ? '' : ' Which release the file came from isn\'t known, so it may come back.'}`);
+      replacing = null;
+    } catch (e) {
+      failed(e);
+    } finally {
+      working = null;
+      await load();
+    }
+  }
   async function run(p: Problem, what: () => Promise<unknown>, done: string) {
     working = p.id;
     try {
@@ -44,7 +58,7 @@
 
 <MediaHeader>
   <h1>Problems</h1>
-  <p class="muted">{admin ? 'What users say is wrong. Fix it in the library: another release, another subtitle or a fresh download. Then mark it solved, and they hear of it.'
+  <p class="muted">{admin ? 'What users say is wrong. Get another release, or fix it in the library and mark it solved. They hear of it either way.'
     : 'What you reported, and what came of it. Report a problem on a movie’s page, or beside an episode.'}</p>
   {#if error}
     <LoadError text={error} retry={load} />
@@ -60,11 +74,12 @@
             <a class="title" href={page(p)}>{nameOf(p)}</a>
             <span>{kindText(p.kind)}{#if p.note}: “{p.note}”{/if}</span>
             <span class="muted small">{[admin && p.username, onDay(p.created_at)].filter(Boolean).join(' · ')}</span>
-            {#if isOpen(p)}<span class="badge warn">Open</span>{:else}<span class="badge good">Solved {onDay(p.solved_at!)}</span>{/if}
+            {#if isOpen(p)}<span class="badge warn">{p.replacing ? 'Another release is looked for' : 'Open'}</span>{:else}<span class="badge good">Solved {onDay(p.solved_at!)}</span>{/if}
             {#if p.answer}<span class="small">“{p.answer}”</span>{/if}
           </div>
           {#if admin && isOpen(p)}
             <IconButton labelled sameTab icon={p.type === 'movie' ? icons.film : icons.tv} href={files(p)} label={`Open ${nameOf(p)} in the ${p.type === 'movie' ? 'Radarr' : 'Sonarr'} library`} text="Its files" />
+            {#if !p.replacing}<button type="button" disabled={working !== null} aria-label={`Get another release of ${nameOf(p)}`} onclick={() => (replacing = p)}>Get another release</button>{/if}
             <button type="button" class="primary" disabled={working !== null} aria-label={`Mark the problem with ${nameOf(p)} as solved`} onclick={() => { [solving, answer] = [p, '']; }}>Solved</button>
           {/if}
           {#if !isOpen(p) || p.mine}
@@ -83,6 +98,15 @@
     <p class="muted small">Everyone who reported the same about it hears of it.</p>
     <div class="buttons"><button type="button" onclick={() => (solving = null)}>Cancel</button> <button class="primary" disabled={working !== null}>Mark as solved</button></div>
   </form>
+</Modal>
+
+<Modal bind:open={() => replacing !== null, (v) => { if (!v) replacing = null; }} title="Get another release">
+  {#if replacing}
+    {@const p = replacing}
+    <p>Delete the file of <strong>{nameOf(p)}</strong> and look for another release? The release it came from is blocked, so it isn't downloaded again.</p>
+    <p class="muted small">The file can't be brought back. Until another one is found there is nothing to play. The report closes by itself then, and whoever reported it hears of it.</p>
+    <div class="buttons"><button type="button" onclick={() => (replacing = null)}>Cancel</button> <button type="button" class="danger" disabled={working !== null} onclick={() => replace(p)}>{working !== null ? 'Deleting…' : 'Delete and search'}</button></div>
+  {/if}
 </Modal>
 
 <style>

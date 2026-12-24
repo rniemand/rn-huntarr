@@ -143,6 +143,26 @@ public sealed class HealthTests : IAsyncLifetime
         Assert.Equal((1, 1), (_changes.Sum(c => c.Appeared.Count), _changes.Sum(c => c.Cleared.Count)));
     }
 
+    [Fact] // DISK-03
+    public async Task After_a_week_a_disk_that_fills_up_says_when_it_is_full()
+    {
+        await Sonarr();
+        _roots = Root(600);
+        Assert.Null((await Check()).Single()!["disks"]![0]!["full_in_days"]);
+        for (var day = 1; day <= 8; day++)
+        {
+            _roots = Root(600 - 10 * day + (day >= 6 ? 200 : 0)); // 10 GB a day, and one clean-up, which doesn't count as the pace
+            var now = await CheckAfter(TimeSpan.FromDays(1));
+            Assert.Equal(day < 7, now["disks"]![0]!["full_in_days"] is null);
+        }
+        Assert.Equal(72, (int)(await CheckAfter(TimeSpan.FromMinutes(5)))["disks"]![0]!["full_in_days"]!);
+        await using var scope = _app.Services.CreateAsyncScope();
+        Assert.Equal(9, scope.ServiceProvider.GetRequiredService<Data.HuntarrDb>().DiskSamples.Count()); // one a day
+
+        DateOnly D(int day) => new DateOnly(2026, 1, 1).AddDays(day);
+        Assert.Null(Health.DiskSpace.Pace([.. Enumerable.Range(0, 10).Select(i => (D(i), 100L + i))])); // it empties
+    }
+
     [Fact] // DISK-01/02
     public async Task Disks_are_read_every_few_minutes_and_a_changed_limit_counts_at_once()
     {

@@ -66,6 +66,10 @@ WATCH-01..19 are in `docs/SPEC.md`, §29.
 | `GET /api/watch/{session}/index.m3u8`, `…/{n}.ts` | Converted. A segment waits for ffmpeg, at most 30 s, then 503. |
 | `GET /api/watch/{session}/subtitles/{key}` | One subtitle as WebVTT. |
 | `GET /api/watch/{session}/picture?at=` | The picture at that second, for the seek bar (WATCH-38). |
+| `GET /api/watch-together` | The rooms with somebody in them (WATCH-45): `[{code, version, app, instance_id, item_id, title, paused, running, position, members: [{name, waiting}]}]`. Empty with an age limit. |
+| `POST /api/watch-together` `{instance_id, item_id, position, paused}` | Starts a room with what this account plays; 409 when it doesn't. |
+| `GET /api/watch-together/{code}/events` | Joins, for as long as it is open. Server-Sent Events: `{member, state}`, a room as above, at each change and every 15 s. |
+| `POST /api/watch-together/{code}` `{member, instance_id, item_id, paused, position, waiting, move}` | What this player did; answers the room. About another title than the room's it is ignored, unless `move`: then everyone goes there. |
 | `DELETE /api/watch/{session}` | Ends the stream. Sent with `fetch(…, { keepalive: true })`, since `sendBeacon` can't carry the CSRF header. |
 | `PUT /api/instances/{id}/watch/{item_id}/progress` `{position, duration}` | Saves the place, for every episode in the file. |
 | `GET /api/instances/{id}/watch?series_id=` | `[{item_id, series_id, position, duration, watched, updated_at}]` for the library pages. Without `series_id`, all of the instance's. |

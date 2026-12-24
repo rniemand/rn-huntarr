@@ -13,8 +13,9 @@
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR, length and video format.
 - **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
-- **Collections:** film series you have two or more films of, in order.
+- **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
+- **Lists:** make your own beside My List, from a title's page. A shared list is everyone's to see and add to.
 - **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
@@ -67,6 +68,9 @@ named in the logs.
 - **Night mode:** quiet speech louder, loud scenes quieter. Not on iPhones and iPads.
 - **Fill the screen** with a wide film, by cutting off its edges.
 - **Pictures on the seek bar** show where you're going. Turn them on in [Settings](settings.md) → General: they give the server a little work.
+  **Make them for every video beforehand** has them ready at once. It reads each file whole, once, in the background: a big library takes days, and about 3 MB a film.
+- **Watch together:** press the button at the top and send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
+  Pausing, seeking and the next episode then go for everyone, and players wait for one that has to load. Subtitles, sound and quality stay your own.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection.
 
 | Key | Does |
@@ -80,7 +84,7 @@ named in the logs.
 | `A` / `C` | Audio track / subtitles |
 | `P` / `N` | Previous / next episode |
 | `E` / `H` | Episodes / chapters |
-| `T` | Sleep timer |
+| `T` / `W` | Sleep timer / watch together |
 | `<` `>` | Speed |
 | `I` | Picture in picture (Firefox has its own button) |
 | `S` | Stop |

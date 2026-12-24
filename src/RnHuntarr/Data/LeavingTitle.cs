@@ -11,4 +11,6 @@ public sealed class LeavingTitle
     public string Title { get; set; } = "";
     public DateTime LeavesOn { get; set; }
     public DateTime CreatedAt { get; set; }
+    /// <summary>CLEAN-11: who watches or follows it was told.</summary>
+    public bool Told { get; set; }
 }

@@ -75,6 +75,7 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.HandBrake>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeMemory>(); // VENC-21
 builder.Services.AddSingleton<RnHuntarr.Watch.WatchSessions>(); // WATCH-13
+builder.Services.AddSingleton<RnHuntarr.Watch.Together>(); // WATCH-45
 builder.Services.AddSingleton<RnHuntarr.Media.EpisodePictures>(); // MEDIA-15
 builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
@@ -95,10 +96,13 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Arr.Lyri
 builder.Services.AddHostedService<RnHuntarr.Arr.LibraryWarmer>(); // CACHE-15
 builder.Services.AddSingleton<RnHuntarr.Media.MediaScanner>(); // SCAN-02
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.MediaScanner>());
+builder.Services.AddSingleton<RnHuntarr.Watch.SeekPictures>(); // WATCH-44
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.SeekPictures>());
 builder.Services.AddSingleton<RnHuntarr.Watch.IntroFinder>(); // WATCH-43
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.IntroFinder>());
 builder.Services.AddSingleton<RnHuntarr.Media.LeavingTitles>(); // CLEAN-09
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.LeavingTitles>());
+builder.Services.AddSingleton<Passkeys>(); // AUTH-09
 builder.Services.AddSingleton<TitleAges>(); // USERS-37
 builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
@@ -140,6 +144,7 @@ Auth.UseAuth(app);
 app.MapOpenApi("/api/openapi.json");
 app.MapAuthEndpoints();
 app.MapUserEndpoints();
+Passkeys.Map(app);
 app.MapUsersEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();
@@ -172,12 +177,14 @@ app.MapEncodingEndpoints();
 app.MapVideoEndpoints();
 RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
 RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);
+RnHuntarr.Watch.TogetherEndpoints.MapTogetherEndpoints(app);
 RnHuntarr.Media.MediaEndpoints.MapMediaEndpoints(app);
 RnHuntarr.Media.Viewing.MapViewingEndpoints(app);
 RnHuntarr.Media.RequestEndpoints.MapRequestEndpoints(app);
 RnHuntarr.Media.CleanupEndpoints.MapCleanupEndpoints(app);
 RnHuntarr.Media.LeavingTitles.MapLeavingEndpoints(app);
 RnHuntarr.Media.ProblemEndpoints.MapProblemEndpoints(app);
+RnHuntarr.Media.ListEndpoints.MapListEndpoints(app);
 app.MapPages();
 
 app.Run();

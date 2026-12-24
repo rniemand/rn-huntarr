@@ -2,23 +2,27 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Notify;
 
 namespace RnHuntarr.Media;
 
 public sealed record LeaveBody(int? Days);
 
 /// <summary>CLEAN-08..10: titles with a date on which they are deleted. Until then everyone sees them on Home, and anyone can keep one.</summary>
-public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, TimeProvider clock, BackgroundJobs jobs, ILogger<LeavingTitles> log) : BackgroundService
+public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, WebPush push, TitleAges ages, TimeProvider clock, BackgroundJobs jobs, ILogger<LeavingTitles> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
     /// <summary>The apps and their first look at the libraries come first after a start.</summary>
     private static readonly TimeSpan After = TimeSpan.FromMinutes(5);
     public const int MaxDays = 90;
+    /// <summary>CLEAN-11: how long before the day people hear of it.</summary>
+    public static readonly TimeSpan Ahead = TimeSpan.FromDays(3);
 
-    /// <summary>Those that will really go: not kept, on a My List or a favourite, nor played by anyone since the date was set (CLEAN-09).</summary>
+    /// <summary>Those that will really go: not kept, on anyone's list or a favourite, nor played by anyone since the date was set (CLEAN-09).</summary>
     public static IQueryable<LeavingTitle> Going(HuntarrDb db) => db.LeavingTitles.AsNoTracking().Where(l =>
         !db.CleanupKeeps.Any(k => k.InstanceId == l.InstanceId && k.ItemId == l.ItemId)
         && !db.MediaList.Any(m => m.InstanceId == l.InstanceId && m.ItemId == l.ItemId)
+        && !db.NamedListItems.Any(m => m.InstanceId == l.InstanceId && m.ItemId == l.ItemId)
         && !db.FavoriteMovies.Any(f => f.InstanceId == l.InstanceId && f.MovieId == l.ItemId)
         && !db.WatchProgress.Any(p => p.InstanceId == l.InstanceId && (l.App == ArrApp.Radarr ? p.ItemId : p.SeriesId) == l.ItemId && p.UpdatedAt > l.CreatedAt));
 
@@ -37,7 +41,7 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
                 catch (DbUpdateException) when (db.LeavingTitles.AsNoTracking().Any(l => l.InstanceId == id && l.ItemId == itemId)) { return Results.NoContent(); } // pressed twice
                 if (await Going(db).AnyAsync(l => l.InstanceId == id && l.ItemId == itemId, ct)) return Results.NoContent();
                 await db.LeavingTitles.Where(l => l.InstanceId == id && l.ItemId == itemId).ExecuteDeleteAsync(ct);
-                return Results.Json(new { error = $"{title} stays: it is kept, a favourite or on someone's My List." }, statusCode: StatusCodes.Status409Conflict);
+                return Results.Json(new { error = $"{title} stays: it is kept, a favourite or on someone's list." }, statusCode: StatusCodes.Status409Conflict);
             }));
         app.MapDelete("/api/cleanup/{id:guid}/{itemId:int}/leaving", async (Guid id, int itemId, HuntarrDb db, CancellationToken ct) =>
         {
@@ -88,12 +92,54 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
+    /// <summary>CLEAN-11: a message to who is partway through a title that leaves soon, or follows it: once for each.</summary>
+    private async Task Tell(HuntarrDb db, DateTime now, CancellationToken ct)
+    {
+        var until = now + Ahead;
+        var soon = await Going(db).Where(l => !l.Told && l.LeavesOn > now && l.LeavesOn <= until).ToListAsync(ct);
+        if (soon.Count == 0) return;
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        foreach (var l in soon)
+        {
+            if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == l.InstanceId && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
+            try
+            {
+                var (client, movie) = (arr.Create(instance, settings), l.App == ArrApp.Radarr);
+                var played = await db.WatchProgress.AsNoTracking().Where(p => p.InstanceId == l.InstanceId && (movie ? p.ItemId : p.SeriesId) == l.ItemId).ToListAsync(ct);
+                HashSet<int> who;
+                string? rating;
+                if (movie)
+                {
+                    who = [.. played.Where(p => p.Position > 0 && !p.Watched).Select(p => p.UserId)];
+                    rating = (await client.Get<RadarrMovieIn>($"movie/{l.ItemId}", ct)).Certification;
+                }
+                else
+                {
+                    var here = (await LibraryEndpoints.Episodes(cache, instance, client, l.ItemId, false, ct)).Value.Episodes.Where(e => e.HasFile).Select(e => e.Id).ToHashSet();
+                    who = [.. played.GroupBy(p => p.UserId).Where(g => !here.IsSubsetOf(g.Where(p => p.Watched).Select(p => p.ItemId))).Select(g => g.Key),
+                        .. await db.FollowedShows.Where(f => f.InstanceId == l.InstanceId && f.SeriesId == l.ItemId).Select(f => f.UserId).ToListAsync(ct)];
+                    rating = (await client.Get<SonarrSeries>($"series/{l.ItemId}", ct)).Certification;
+                }
+                var day = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(l.LeavesOn, DateTimeKind.Utc), clock.LocalTimeZone).ToString("dddd d MMMM", System.Globalization.CultureInfo.InvariantCulture);
+                foreach (var u in await db.Users.AsNoTracking().Where(u => who.Contains(u.Id)).Select(u => new { u.Id, Limit = u.Role == UserRole.User ? u.MaxAge : null }).ToListAsync(ct))
+                    if (AgeLimit.Allows(u.Limit, rating, ages.Of(l.InstanceId, l.ItemId)))
+                        push.Send(u.Id, $"{l.Title} leaves on {day}", "Finish it before then, or press Keep on its page.", $"/media/{(movie ? "movie" : "show")}/{l.InstanceId}/{l.ItemId}");
+                await db.LeavingTitles.Where(x => x.Id == l.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Told, true), ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested) // again at the next pass
+            {
+                log.LogWarning("Couldn't tell anyone that {Title} leaves soon: {Error}", l.Title, ArrErrors.Describe(e, l.App));
+            }
+        }
+    }
+
     /// <summary>Deletes what is due. One that can't be asked about or deleted now is tried again; returns how many went.</summary>
     public async Task<int> Pass(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var now = clock.GetUtcNow().UtcDateTime;
+        await Tell(db, now, ct);
         var due = await db.LeavingTitles.AsNoTracking().Where(l => l.LeavesOn <= now).ToListAsync(ct);
         if (due.Count == 0) return 0;
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);

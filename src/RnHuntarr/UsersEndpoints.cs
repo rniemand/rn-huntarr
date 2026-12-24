@@ -8,7 +8,7 @@ using RnHuntarr.Data;
 namespace RnHuntarr;
 
 public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt,
-    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null);
+    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null, int? AutoMovieProfile = null, int? AutoShowProfile = null, int? RequestsPerMonth = null);
 /// <summary>USERS-35: a video being played, with its place in seconds; or, Song, the last one played, in the last 10 minutes.</summary>
 public sealed record PlayingNow(string Title, double Position, double Duration, bool Song = false);
 
@@ -19,6 +19,9 @@ public sealed record RoleChange(UserRole? Role);
 
 /// <summary>USERS-36: null: no limit.</summary>
 public sealed record AgeChange(int? MaxAge);
+
+/// <summary>REQ-14: the profiles are the first Radarr's and Sonarr's; null: an admin answers. PerMonth: null: no limit.</summary>
+public sealed record RequestRulesChange(int? AutoMovieProfile, int? AutoShowProfile, int? RequestsPerMonth);
 
 public sealed record FirstPassword(string? Password);
 
@@ -92,11 +95,23 @@ public static class UsersEndpoints
             return Results.NoContent();
         }));
 
+        users.MapPut("/{id:int}/requests", (int id, RequestRulesChange body, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user =>
+        {
+            if (body.RequestsPerMonth is < 0 or > 1000) return Results.ValidationProblem(new Dictionary<string, string[]> { ["requests_per_month"] = ["From 0 to 1000, or none."] });
+            if (body.AutoMovieProfile is <= 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["auto_movie_profile"] = ["Not a quality profile."] });
+            if (body.AutoShowProfile is <= 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["auto_show_profile"] = ["Not a quality profile."] });
+            (user.AutoMovieProfile, user.AutoShowProfile, user.RequestsPerMonth) = (body.AutoMovieProfile, body.AutoShowProfile, body.RequestsPerMonth);
+            await db.SaveChangesAsync();
+            Log(logs).LogInformation("{Admin} changed what {Username} can ask for", Admin(ctx), user.Username);
+            return Results.NoContent();
+        }));
+
         users.MapPut("/{id:int}/password", (int id, FirstPassword body, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user =>
         {
             if (!Auth.IsPassword(body.Password)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["password"] = [Auth.PasswordRule] });
             (user.PasswordHash, user.MustChangePassword, user.SecurityStamp) = (Auth.HashPassword(body.Password!), true, NewStamp());
             await db.SaveChangesAsync();
+            await db.Passkeys.Where(p => p.UserId == id).ExecuteDeleteAsync(); // AUTH-09: they would still sign in, without the new password
             Log(logs).LogInformation("{Admin} reset the password of {Username}", Admin(ctx), user.Username);
             return Results.NoContent();
         })).RequireRateLimiting(Auth.LoginLimit);
@@ -125,7 +140,7 @@ public static class UsersEndpoints
     private static readonly string AgeRule = $"An age from 0 to {AgeLimit.Highest}, or none.";
     private const string RoleRule = "Choose admin or user.";
     private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt,
-        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge);
+        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge, AutoMovieProfile: u.AutoMovieProfile, AutoShowProfile: u.AutoShowProfile, RequestsPerMonth: u.RequestsPerMonth);
     private static string NewStamp() => Guid.NewGuid().ToString("N");
     private static string Admin(HttpContext ctx) => ctx.User.FindFirstValue(ClaimTypes.Name)!;
     private static ILogger Log(ILoggerFactory logs) => logs.CreateLogger("RnHuntarr.Auth");
@@ -141,6 +156,7 @@ public static class UsersEndpoints
     /// <summary>USERS-15: the rows of every table with a <c>UserId</c>, found in the model, so a new one can't be forgotten.</summary>
     private static async Task DeleteData(HuntarrDb db, int id)
     {
+        await db.NamedListItems.Where(i => db.NamedLists.Any(l => l.Id == i.ListId && l.UserId == id)).ExecuteDeleteAsync(); // what is on a list has no user of its own
         var sql = db.GetService<ISqlGenerationHelper>();
         foreach (var type in db.Model.GetEntityTypes())
             if (type.FindProperty("UserId") is { } user)

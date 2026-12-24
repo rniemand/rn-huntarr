@@ -25,7 +25,7 @@
     ...(videos && (problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : [])]); // PROB-02; // REQ-01: an admin has no use for it before someone asks
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
-  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path);
+  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
 
   // in the address, so Back from a title and a reload keep it, and the side panel's link opens the page without it
   let text = $state(new URLSearchParams(location.search).get('q') ?? '');

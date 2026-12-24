@@ -132,6 +132,7 @@
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
   const mediaMatch = $derived(route.path.match(/^\/media\/movie\/([0-9a-f-]{36})\/(\d+)$/)); // MEDIA-11
   const personMatch = $derived(route.path.match(/^\/media\/person\/(\d+)$/)); // MEDIA-44
+  const listMatch = $derived(route.path.match(/^\/media\/list\/(\d+)$/)); // MEDIA-47
   const showMatch = $derived(route.path.match(/^\/media\/show\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // MEDIA-12
   const musicMatch = $derived(route.path.match(/^\/media\/music\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // USERS-27, 28
   const watchMatch = $derived(route.path.match(/^\/watch\/(sonarr|radarr)\/([0-9a-f-]{36})\/(\d+)$/)); // WATCH-01
@@ -215,6 +216,8 @@
       {@render page(lazy.MediaGrid, { kind: 'show' })}
     {:else if route.path === '/media/list'}
       {@render page(lazy.MediaGrid, { kind: 'list' })}
+    {:else if listMatch}
+      {#key listMatch[1]}{@render page(lazy.MediaGrid, { kind: 'list', list: Number(listMatch[1]) })}{/key}
     {:else if route.path === '/media/history'}
       {@render page(lazy.MediaHistory)}
     {:else if route.path === '/media/viewing'}

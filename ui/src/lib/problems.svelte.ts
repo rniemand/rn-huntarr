@@ -2,7 +2,7 @@
 import { get } from './api';
 
 export interface Problem { id: number; kind: string; type: 'movie' | 'show'; instance_id: string; item_id: number; media_id: number; season: number; title: string; episode: string | null; note: string | null;
-  username: string; mine: boolean; created_at: string; solved_at: string | null; answer: string | null; seen: boolean }
+  username: string; mine: boolean; created_at: string; solved_at: string | null; answer: string | null; seen: boolean; replacing: boolean }
 
 export const kinds: [string, string][] = [
   ['subtitles', 'Subtitles are wrong or missing'], ['sound', 'The sound is bad'], ['broken', "It doesn't play properly"], ['wrong', "It's another movie or episode"], ['other', 'Something else'],

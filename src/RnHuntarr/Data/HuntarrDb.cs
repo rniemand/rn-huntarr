@@ -57,6 +57,11 @@ public class HuntarrDb : DbContext
     public DbSet<LeavingTitle> LeavingTitles => Set<LeavingTitle>();
     public DbSet<ProblemReport> ProblemReports => Set<ProblemReport>();
     public DbSet<FollowedShow> FollowedShows => Set<FollowedShow>();
+    public DbSet<DiskSample> DiskSamples => Set<DiskSample>();
+    public DbSet<NamedList> NamedLists => Set<NamedList>();
+    public DbSet<NamedListItem> NamedListItems => Set<NamedListItem>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<Passkey> Passkeys => Set<Passkey>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
     public DbSet<HealthHidden> HealthHidden => Set<HealthHidden>();
     public DbSet<NotificationTarget> NotificationTargets => Set<NotificationTarget>();
@@ -113,6 +118,17 @@ public class HuntarrDb : DbContext
         b.Entity<LeavingTitle>().ToTable("leaving_titles").HasIndex(l => new { l.InstanceId, l.ItemId }).IsUnique();
         b.Entity<ProblemReport>().ToTable("problem_reports").HasIndex(p => p.UserId);
         b.Entity<FollowedShow>().ToTable("followed_shows").HasIndex(f => new { f.UserId, f.InstanceId, f.SeriesId }).IsUnique();
+        b.Entity<DiskSample>().ToTable("disk_samples").HasIndex(s => new { s.InstanceId, s.Day });
+        b.Entity<NamedList>().ToTable("named_lists").HasIndex(l => l.UserId);
+        b.Entity<NamedListItem>().ToTable("named_list_items").HasIndex(l => new { l.ListId, l.InstanceId, l.ItemId }).IsUnique();
+        b.Entity<UserSession>().ToTable("user_sessions").HasIndex(s => s.UserId);
+        b.Entity<UserSession>().Property(s => s.Id).ValueGeneratedNever();
+        b.Entity<Passkey>(e =>
+        {
+            e.ToTable("passkeys").HasIndex(p => p.CredentialHash).IsUnique();
+            e.Property(p => p.CredentialHash).HasMaxLength(64);
+            e.HasIndex(p => p.UserId);
+        });
         b.Entity<EncodeJob>().ToTable("encode_jobs").HasIndex(j => j.Status);
         b.Entity<EncodeJob>().HasIndex(j => new { j.InstanceId, j.AlbumId });
         b.Entity<MediaFile>(e =>

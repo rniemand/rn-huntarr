@@ -12,18 +12,20 @@ public static partial class UserAccess
     public static readonly IReadOnlySet<string> OpenToUsers = new HashSet<string>
     {
         "GET /api/user", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
+        "GET /api/user/sessions", "DELETE /api/user/sessions", "DELETE /api/user/sessions/{sessionId}", "GET /api/user/passkeys", "POST /api/user/passkeys", "POST /api/user/passkeys/challenge", "DELETE /api/user/passkeys/{passkeyId}", // AUTH-08, 09
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
         "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
         "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/ratings",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
+        "GET /api/media/lists", "POST /api/media/lists", "PUT /api/media/lists/{listId}", "DELETE /api/media/lists/{listId}", "PUT /api/media/{id}/lists/{listId}/{itemId}", "DELETE /api/media/{id}/lists/{listId}/{itemId}", // MEDIA-47
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         // what an admin set a day for, which anyone can keep; the shows a user follows; reports, which an admin solves
         "GET /api/media/{id}/leaving/{itemId}", "POST /api/media/{id}/leaving/{itemId}/keep", "GET /api/media/{id}/follow/{seriesId}", "PUT /api/media/{id}/follow/{seriesId}", "DELETE /api/media/{id}/follow/{seriesId}",
         "POST /api/media/{id}/problems/{itemId}", "GET /api/media/problems", "POST /api/media/problems/seen", "DELETE /api/media/problems/{problemId}",
         // requests; answering them is for admins
-        "GET /api/media/requests", "GET /api/media/requests/search", "POST /api/media/requests", "DELETE /api/media/requests/{requestId}", $"GET {I}/series-lookup/{{tvdbId}}/image",
+        "GET /api/media/requests", "GET /api/media/requests/search", "GET /api/media/requests/rules", "POST /api/media/requests", "DELETE /api/media/requests/{requestId}", $"GET {I}/series-lookup/{{tvdbId}}/image",
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",
         $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
         // messages to their own browsers
@@ -32,6 +34,7 @@ public static partial class UserAccess
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
+        "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music
         "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",

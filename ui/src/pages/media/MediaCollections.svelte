@@ -8,6 +8,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaRow from '../../components/media/MediaRow.svelte';
+  import MissingFilms from '../../components/media/MissingFilms.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
 
@@ -39,6 +40,7 @@
   {:else}
     {#each list as c (`${c.instance_id}/${c.id}`)}
       <MediaRow title={heading(c)} list={c.films} key={keyOf} card={film} />
+      <MissingFilms films={c.missing} title={`${c.title}: not here`} />
     {:else}
       {#if !data.unreachable.length}<p class="muted">None yet. A film series appears here once two of its films are downloaded.</p>{/if}
     {/each}

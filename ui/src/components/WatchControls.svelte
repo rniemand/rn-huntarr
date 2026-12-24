@@ -9,14 +9,16 @@
   import { chapterAt, chapterName, cueLooks, cueSizes, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Subtitle } from '../lib/watch';
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
+  import TogetherMenu from './TogetherMenu.svelte';
+  import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
-    filled: boolean; onfilled: (on: boolean) => void; pictures: string | null } = $props();
+    filled: boolean; onfilled: (on: boolean) => void; pictures: string | null; party: Party | null; onstart: () => void; onleave: () => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -88,11 +90,10 @@
   const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
   let speed = $state(1);
   $effect(() => {
-    video.defaultPlaybackRate = speed;
-    video.playbackRate = speed;
+    video.defaultPlaybackRate = video.playbackRate = party ? 1 : speed; // WATCH-45: together, everyone plays at the same speed
   });
   const mbits: Record<number, number> = { 1080: 8, 720: 4, 480: 1.5 }; // WATCH-27: as WatchPlan.Qualities
-  const faster = (by: number) => (speed = speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + by))]);
+  const faster = (by: number) => party || (speed = speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + by))]);
 
   // WATCH-24: Firefox has its own button for it
   const canPip = document.pictureInPictureEnabled;
@@ -134,7 +135,7 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters';
+  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters' | 'together';
   let menu = $state<'' | Menu>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
   const open = (which: Menu, any: boolean) => (menu = menu === which || !any ? '' : which);
   let showKeys = $state(false);
@@ -204,7 +205,7 @@
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['W', 'Watch together'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -219,7 +220,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), w: () => open('together', ready || !!party), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -297,6 +298,14 @@
             {/if}
           </div>
         {/if}
+        <div class="pick"><!-- WATCH-45 -->
+          <IconButton icon={icons.users} on={!!party} label={party ? `Watching together: ${party.heard?.state.members.length ?? 1}` : 'Watch together'} disabled={!ready && !party} onclick={() => open('together', true)} />
+          {#if menu === 'together'}
+            <div class="menu down" role="group" aria-label="Watch together">
+              <TogetherMenu {party} {onstart} onleave={() => { menu = ''; onleave(); }} />
+            </div>
+          {/if}
+        </div>
         {#if canNight}<IconButton icon={icons.night} on={night} label={night ? 'Night mode is on. Turn off (V)' : 'Night mode: quiet speech louder, loud scenes quieter (V)'} onclick={setNight} />{/if}
         <!-- WATCH-36 -->
         <IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />
@@ -403,7 +412,7 @@
           {/if}
         </div>
         <div class="pick">
-          <IconButton icon={icons.speed} label={speed === 1 ? 'Speed' : `Speed: ${speed}×`} onclick={() => open('speed', true)} />
+          <IconButton icon={icons.speed} disabled={!!party} label={party ? 'Speed: normal while watching together' : speed === 1 ? 'Speed' : `Speed: ${speed}×`} onclick={() => open('speed', true)} />
           {#if menu === 'speed'}
             <div class="menu" role="group" aria-label="Speed">
               {#each speeds as x (x)}

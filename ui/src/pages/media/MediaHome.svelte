@@ -1,9 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, message, put } from '../../lib/api';
+  import { api, get, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { about, first, keyOf, onDay, playing, upNext, type MediaCard, type MediaTitle } from '../../lib/media';
   import { because, home } from '../../lib/titles.svelte';
+  import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
   import { resumeAt, saved } from '../../lib/watch';
   import IconButton from '../../components/IconButton.svelte';
@@ -25,6 +26,9 @@
     saved().then(() => home.read.load()).catch((e) => (home.data ? toast(message(e), false) : (error = message(e))));
     saved().then(() => because.read.load()).catch(() => {}); // MEDIA-37: an extra: Home is whole without it
   });
+
+  let rooms = $state.raw<RoomState[]>([]); // WATCH-45
+  $effect(() => { get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)).catch(() => {}); });
 
   const hero = $derived(data && first(data));
   // MEDIA-06
@@ -76,6 +80,10 @@
 <MediaHeader>
   <h1 class="unseen">My Media</h1>
   <MediaUnreachable list={data?.unreachable} />
+  {#each rooms as r (r.code)}
+    <p class="together"><span><strong>{names(r.members.map((m) => m.name))}</strong> {r.members.length > 1 ? 'are' : 'is'} watching <strong>{r.title}</strong></span>
+      <IconButton labelled sameTab icon={icons.users} href={linkTo(r)} label={`Join ${names(r.members.map((m) => m.name))}: ${r.title}`} text="Watch along" /></p>
+  {/each}
   {#if error}
     <LoadError text={error} />
   {:else if !data}
@@ -106,6 +114,7 @@
 </MediaHeader>
 
 <style>
+  .together { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 1rem; }
   .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
   @media (max-width: 480px) { .actions > :global(.icon-btn) { flex: 1 1 100%; } }

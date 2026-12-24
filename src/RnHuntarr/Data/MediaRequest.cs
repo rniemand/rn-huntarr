@@ -19,4 +19,6 @@ public sealed class MediaRequest
     public string? Seasons { get; set; }
     /// <summary>REQ-11: whoever asked was told that it is ready.</summary>
     public bool Told { get; set; }
+    /// <summary>REQ-14: whoever asked removed it from their list; kept, as it counts for the month.</summary>
+    public bool Removed { get; set; }
 }

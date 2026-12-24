@@ -10,7 +10,9 @@ public sealed record ProblemBody(string? Kind, string? Note = null);
 public sealed record SolveBody(string? Answer);
 /// <summary>PROB-02: MediaId: the movie's, or the episode's show.</summary>
 public sealed record ProblemOut(long Id, string Kind, string Type, Guid InstanceId, int ItemId, int MediaId, int Season, string Title, string? Episode, string? Note, string Username, bool Mine,
-    DateTimeOffset CreatedAt, DateTimeOffset? SolvedAt, string? Answer, bool Seen);
+    DateTimeOffset CreatedAt, DateTimeOffset? SolvedAt, string? Answer, bool Seen, bool Replacing = false);
+/// <summary>PROB-05: Blocked: the *arr won't take that release again; false: it doesn't know which one the file came from.</summary>
+public sealed record ReplacedOut(bool Blocked);
 
 /// <summary>PROB: a user says what is wrong with a movie or an episode; an admin solves it and says so.</summary>
 public static class ProblemEndpoints
@@ -65,7 +67,7 @@ public static class ProblemEndpoints
             return (await db.ProblemReports.AsNoTracking().Where(p => admin || p.UserId == user).Join(db.Users, p => p.UserId, u => u.Id, (p, u) => new { Report = p, u.Username })
                     .OrderByDescending(p => p.Report.CreatedAt).ToListAsync(ct))
                 .ConvertAll(r => new ProblemOut(r.Report.Id, r.Report.Kind, r.Report.App == ArrApp.Radarr ? "movie" : "show", r.Report.InstanceId, r.Report.ItemId, r.Report.GroupId, r.Report.Season, r.Report.Title,
-                    r.Report.Episode, r.Report.Note, r.Username, r.Report.UserId == user, MediaPlan.Utc(r.Report.CreatedAt), r.Report.SolvedAt is { } at ? MediaPlan.Utc(at) : null, r.Report.Answer, r.Report.Seen));
+                    r.Report.Episode, r.Report.Note, r.Username, r.Report.UserId == user, MediaPlan.Utc(r.Report.CreatedAt), r.Report.SolvedAt is { } at ? MediaPlan.Utc(at) : null, r.Report.Answer, r.Report.Seen, r.Report.SolvedAt is null && r.Report.ReplacingSince is not null));
         });
 
         app.MapPost("/api/media/problems/seen", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
@@ -82,13 +84,44 @@ public static class ProblemEndpoints
             if (await db.ProblemReports.AsNoTracking().SingleOrDefaultAsync(p => p.Id == problemId, ct) is not { } one)
                 return Results.Json(new { error = "This report was taken back." }, statusCode: StatusCodes.Status404NotFound);
             var me = LikeEndpoints.UserId(ctx);
-            foreach (var p in await db.ProblemReports.Where(p => p.InstanceId == one.InstanceId && p.ItemId == one.ItemId && p.Kind == one.Kind && p.SolvedAt == null).ToListAsync(ct))
-            {
-                (p.SolvedAt, p.Answer, p.Seen) = (clock.GetUtcNow().UtcDateTime, answer, p.UserId == me);
-                if (p.UserId != me) push.Send(p.UserId, $"Solved: {Named(p)}", answer ?? "What you reported was looked at. Try it again.", "/media/problems");
-            }
-            await db.SaveChangesAsync(ct);
+            await Solve(db, push, clock, await db.ProblemReports.Where(p => p.InstanceId == one.InstanceId && p.ItemId == one.ItemId && p.Kind == one.Kind && p.SolvedAt == null).ToListAsync(ct), answer, me, ct);
             return Results.NoContent();
+        });
+
+        // PROB-05: deletes the file, blocks the release it came from and searches for another. Every report about the title closes once there is one.
+        app.MapPost("/api/media/problems/{problemId:long}/replace", async (long problemId, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+        {
+            if (await db.ProblemReports.AsNoTracking().SingleOrDefaultAsync(p => p.Id == problemId && p.SolvedAt == null, ct) is not { } one)
+                return Results.Json(new { error = "This report was solved or taken back." }, statusCode: StatusCodes.Status404NotFound);
+            return await LibraryEndpoints.With(one.App, one.InstanceId, db, arr, ct, async (client, _) =>
+            {
+                var movie = one.App == ArrApp.Radarr;
+                var blocked = false;
+                List<int> items = [one.ItemId];
+                var file = movie ? (await client.Get<RadarrMovieIn>($"movie/{one.ItemId}", ct)).MovieFile?.Id ?? 0
+                    : await client.Get<SonarrEpisode>($"episode/{one.ItemId}", ct) is { HasFile: true } e ? e.EpisodeFileId : 0;
+                if (file > 0) // else it was deleted by hand, or the search didn't start the last time
+                {
+                    if (!movie) items = [.. (await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={file}", ct)).Select(x => x.Id).Append(one.ItemId).Distinct()]; // a file can hold two
+                    var grab = await Grab(client, one, ct);
+                    try { await client.Delete($"{(movie ? "moviefile" : "episodefile")}/{file}", ct); }
+                    finally { await (movie ? LibraryEndpoints.MovieChanged(cache, one.InstanceId, one.ItemId) : LibraryEndpoints.SeriesChanged(cache, one.InstanceId, one.GroupId, episodes: true)); }
+                    if (grab is { } release)
+                        try
+                        {
+                            await client.Post($"history/failed/{release}", new { }, ct);
+                            blocked = true;
+                        }
+                        catch (Exception x) when (!ct.IsCancellationRequested) // the file is gone: a search is worth more than an error
+                        {
+                            logs.CreateLogger("RnHuntarr.Problems").LogWarning("Couldn't block the release of {Title}: {Error}", Named(one), ArrErrors.Describe(x, one.App));
+                        }
+                }
+                await client.PostCommand(movie ? new { name = "MoviesSearch", movieIds = items } : new { name = "EpisodeSearch", episodeIds = items }, ct);
+                var now = clock.GetUtcNow().UtcDateTime;
+                await db.ProblemReports.Where(p => p.InstanceId == one.InstanceId && items.Contains(p.ItemId) && p.SolvedAt == null).ExecuteUpdateAsync(u => u.SetProperty(p => p.ReplacingSince, now), CancellationToken.None);
+                return Results.Ok(new ReplacedOut(blocked));
+            });
         });
 
         app.MapDelete("/api/media/problems/{problemId:long}", async (long problemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
@@ -96,6 +129,31 @@ public static class ProblemEndpoints
             var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
             return await db.ProblemReports.Where(p => p.Id == problemId && (admin || p.UserId == user)).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
         });
+    }
+
+    /// <summary>PROB-04: answers these reports; whoever solves them needs no message.</summary>
+    internal static async Task Solve(HuntarrDb db, WebPush push, TimeProvider clock, List<ProblemReport> reports, string? answer, int? me, CancellationToken ct)
+    {
+        foreach (var p in reports)
+        {
+            (p.SolvedAt, p.Answer, p.Seen) = (clock.GetUtcNow().UtcDateTime, answer, p.UserId == me);
+            if (p.UserId != me) push.Send(p.UserId, $"Solved: {Named(p)}", answer ?? "What you reported was looked at. Try it again.", "/media/problems");
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    private sealed record GrabEvent(int Id, string? EventType, DateTimeOffset Date, string? DownloadId, int EpisodeId = 0);
+    /// <summary>The *arr's note of when it grabbed the release the title's file came from; null when it was imported by hand.</summary>
+    private static async Task<int?> Grab(ArrClient client, ProblemReport p, CancellationToken ct)
+    {
+        try
+        {
+            var events = await client.Get<List<GrabEvent>>(p.App == ArrApp.Radarr ? $"history/movie?movieId={p.ItemId}" : $"history/series?seriesId={p.GroupId}&seasonNumber={p.Season}", ct);
+            events = [.. events.Where(e => p.App == ArrApp.Radarr || e.EpisodeId == p.ItemId).OrderByDescending(e => e.Date)];
+            return events.Find(e => e.EventType == "downloadFolderImported")?.DownloadId is { Length: > 0 } download
+                ? events.Find(e => e.EventType == "grabbed" && string.Equals(e.DownloadId, download, StringComparison.OrdinalIgnoreCase))?.Id : null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }
 
     private static string Named(ProblemReport p) => p.Episode is null ? p.Title : $"{p.Title} {p.Episode.Split(' ')[0]}";

@@ -35,6 +35,7 @@ public static partial class Auth
 
     private const string StampClaim = "rnh:stamp";
     private const string IssuedClaim = "rnh:issued";
+    private const string SessionClaim = "rnh:session"; // AUTH-08; not in a cookie from before it, which works until it runs out
     private const string BadLogin = "Invalid username or password.";
 
     /// <summary>Who a request is when a bypass mode lets it in without a session (no username, so no user menu).</summary>
@@ -122,16 +123,23 @@ public static partial class Auth
         var now = ctx.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         var db = ctx.HttpContext.RequestServices.GetRequiredService<HuntarrDb>();
         var id = int.TryParse(ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var given) ? given : 0;
+        var key = SessionId(ctx.Principal);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id);
-        if (user is null || user.SecurityStamp != stamp || now - new DateTimeOffset(issued, TimeSpan.Zero) > Absolute)
+        var session = key is null ? null : await db.UserSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == key && s.UserId == id);
+        if (user is null || user.SecurityStamp != stamp || key is not null && session is null || now - new DateTimeOffset(issued, TimeSpan.Zero) > Absolute)
         {
             ctx.RejectPrincipal();
             await ctx.HttpContext.SignOutAsync();
             return;
         }
         ctx.HttpContext.Items[typeof(User)] = user;
-        if (user.LastSeenAt is { } seen && now.UtcDateTime - seen < SeenEvery) return;
-        try { await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.LastSeenAt, now.UtcDateTime)); }
+        try
+        {
+            if (session is not null && now.UtcDateTime - session.LastSeenAt >= SeenEvery)
+                await db.UserSessions.Where(s => s.Id == session.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.LastSeenAt, now.UtcDateTime));
+            if (user.LastSeenAt is not { } seen || now.UtcDateTime - seen >= SeenEvery)
+                await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.LastSeenAt, now.UtcDateTime));
+        }
         catch (System.Data.Common.DbException) { } // the database is busy: the next request writes it
     }
 
@@ -235,6 +243,8 @@ public static partial class Auth
     {
         if (!string.Equals(config["RESET_AUTH"], "true", StringComparison.OrdinalIgnoreCase)) return;
         db.Users.Where(u => u.Id == User.FirstId).ExecuteDelete();
+        db.Passkeys.Where(p => p.UserId == User.FirstId).ExecuteDelete(); // else they would sign in to the next first account
+        db.UserSessions.Where(s => s.UserId == User.FirstId).ExecuteDelete();
         db.GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.AuthMode, "login"));
         log.LogWarning("RESET_AUTH=true: the first admin account was deleted and auth_mode set to login; open the UI to run setup again. "
             + "Remove RESET_AUTH from the container now, or every restart resets it.");
@@ -313,8 +323,9 @@ public static partial class Auth
             return Results.Ok(new { username = user!.Username });
         }).RequireRateLimiting(LoginLimit);
 
-        auth.MapPost("/logout", async (HttpContext ctx, IAntiforgery antiforgery) =>
+        auth.MapPost("/logout", async (HttpContext ctx, HuntarrDb db, IAntiforgery antiforgery) =>
         {
+            if (SessionId(ctx.User) is { } session) await db.UserSessions.Where(s => s.Id == session).ExecuteDeleteAsync();
             await ctx.SignOutAsync();
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity());
             IssueCsrfToken(ctx, antiforgery);
@@ -331,14 +342,35 @@ public static partial class Auth
         : (await db.Users.Where(u => u.Id != id).Select(u => u.Username).ToListAsync()).Contains(username, StringComparer.OrdinalIgnoreCase) ? "Another account has this name."
         : null;
 
+    /// <summary>AUTH-08: which <see cref="UserSession"/> this is; null for a bypass or an older cookie.</summary>
+    internal static Guid? SessionId(ClaimsPrincipal? user) => Guid.TryParse(user?.FindFirstValue(SessionClaim), out var id) ? id : null;
+
+    /// <summary>AUTH-08: "Chrome on Windows", as far as the browser says.</summary>
+    public static string Device(string agent)
+    {
+        string? First(params (string In, string Name)[] of) => of.FirstOrDefault(x => agent.Contains(x.In, StringComparison.Ordinal)).Name;
+        // most name others too, so the order matters
+        var browser = First(("Edg", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"));
+        var system = First(("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("Macintosh", "Mac"), ("CrOS", "ChromeOS"), ("Linux", "Linux"));
+        return browser is null ? system ?? "Unknown browser" : system is null ? browser : $"{browser} on {system}";
+    }
+
     internal static async Task SignIn(HttpContext ctx, User user, TimeProvider clock)
     {
+        var (db, now, old) = (ctx.RequestServices.GetRequiredService<HuntarrDb>(), clock.GetUtcNow().UtcDateTime, SessionId(ctx.User));
+        // The same account again in this browser, as after a new name: what it is asking at this moment with the old cookie still counts.
+        var again = old is not null && await db.UserSessions.AnyAsync(s => s.Id == old && s.UserId == user.Id && s.Stamp == user.SecurityStamp);
+        var session = new UserSession { Id = again ? old!.Value : Guid.NewGuid(), UserId = user.Id, Stamp = user.SecurityStamp, Device = Device(ctx.Request.Headers.UserAgent.ToString()), Address = ctx.Connection.RemoteIpAddress?.ToString(), CreatedAt = now, LastSeenAt = now };
+        if (old is not null) await db.UserSessions.Where(s => s.Id == old).ExecuteDeleteAsync(); // this browser's last one
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync();
         var identity = new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.Username),
             new Claim(StampClaim, user.SecurityStamp),
             new Claim(IssuedClaim, clock.GetUtcNow().UtcTicks.ToString()),
+            new Claim(SessionClaim, session.Id.ToString()),
         ], CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity);
         await ctx.SignInAsync(principal, new AuthenticationProperties { IsPersistent = true });

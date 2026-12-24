@@ -323,7 +323,7 @@ public sealed class UserAccountTests : IAsyncLifetime
         (await admin.DeleteAsync($"/api/users/{id}")).EnsureSuccessStatusCode();
 
         foreach (var type in types)
-            Assert.Equal([User.FirstId], Db(db => MariaDbTests.Query(db, type).Result.Cast<object>().Select(r => (int)type.GetProperty("UserId")!.GetValue(r)!).ToList()));
+            Assert.Equal([User.FirstId], Db(db => MariaDbTests.Query(db, type).Result.Cast<object>().Select(r => (int)type.GetProperty("UserId")!.GetValue(r)!).Distinct().ToList()));
     }
 
     [Fact]

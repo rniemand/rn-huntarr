@@ -31,6 +31,8 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
+        var (seen, issued) = (clock.GetUtcNow().UtcDateTime - Auth.Sliding, clock.GetUtcNow().UtcDateTime - Auth.Absolute);
+        await db.UserSessions.Where(s => s.LastSeenAt < seen || s.CreatedAt < issued || !db.Users.Any(u => u.Id == s.UserId && u.SecurityStamp == s.Stamp)).ExecuteDeleteAsync(ct); // AUTH-08
         var hidden = await Health.HealthMonitor.PruneHidden(db, ct);
         if (await Subtitles.TrackRemover.Prune(db, clock, log, ct) is > 0 and var originals) log.LogInformation("Deleted {Count} originals of files whose audio or subtitles were removed", originals); // SUBS-20
         if (history + state + cache + hidden > 0)

@@ -3,8 +3,9 @@ using RnHuntarr.Arr;
 
 namespace RnHuntarr.Health;
 
-/// <summary>DISK-01: the space on a root folder's disk, in bytes. <paramref name="Total"/> is null when the *arr doesn't say.</summary>
-public sealed record DiskFolder(string Path, long Free, long? Total, bool Low = false);
+/// <summary>DISK-01: the space on a root folder's disk, in bytes. <paramref name="Total"/> is null when the *arr doesn't say.
+/// <paramref name="FullInDays"/>: DISK-03, at the pace of the last weeks; null: not within a year, or not known yet.</summary>
+public sealed record DiskFolder(string Path, long Free, long? Total, bool Low = false, int? FullInDays = null);
 
 /// <summary>DISK-01/02: the space left where an *arr keeps its library, and the warning when it runs low.</summary>
 public static class DiskSpace
@@ -46,6 +47,21 @@ public static class DiskSpace
         var low = before.Where(f => f.Low).Select(f => f.Path).ToHashSet();
         return [.. folders.Select(f => f with { Low = f.Free < limitGb * Gb * (low.Contains(f.Path) ? 1.1 : 1) })];
     }
+
+    /// <summary>DISK-03: how long the samples are kept, how many of the last days say the pace, and how few days say nothing yet.</summary>
+    public const int KeepDays = 60, PaceDays = 30, LeastDays = 7;
+
+    /// <summary>DISK-03: how many bytes are lost a day: the median of the pace between any two days, so one big clean-up or download doesn't decide it.
+    /// Null: too few days to say, or it isn't filling up.</summary>
+    public static double? Pace(IReadOnlyCollection<(DateOnly Day, long Free)> samples)
+    {
+        var days = samples.OrderBy(s => s.Day).ToList();
+        if (days.Count < 5 || days[^1].Day.DayNumber - days[0].Day.DayNumber < LeastDays) return null;
+        var paces = days.SelectMany((a, i) => days.Skip(i + 1).Select(b => (a.Free - b.Free) / (double)(b.Day.DayNumber - a.Day.DayNumber))).Order().ToList();
+        return paces[paces.Count / 2] is > 0 and var pace ? pace : null;
+    }
+
+    public static DiskFolder Forecast(DiskFolder folder, double? pace) => folder with { FullInDays = pace is { } p && folder.Free / p <= 365 ? (int)(folder.Free / p) : null };
 
     /// <summary>No free space in the message: a changed message is a new issue (HEALTH-07), and would notify each time.</summary>
     public static IEnumerable<HealthIssue> Issues(IEnumerable<DiskFolder> folders, int limitGb) =>

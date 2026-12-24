@@ -49,6 +49,7 @@ export interface General {
   removal_auto_dub: boolean;
   find_intros: boolean;
   video_seek_pictures: boolean;
+  video_seek_pictures_ahead: boolean;
   video_auto_sonarr: boolean;
   video_auto_radarr: boolean;
   video_arr_path_sonarr: string;
@@ -114,6 +115,9 @@ export const downloads: Field<Key>[] = [
 export const playing: Field<Key>[] = [
   { key: 'video_seek_pictures', label: 'Pictures on the seek bar', type: 'bool',
     help: 'Hold the pointer over the video player\'s seek bar, or drag along it, to see a picture of that place. ffmpeg makes each picture when it is asked for, which takes the server a moment of work.' },
+  // WATCH-44
+  { key: 'video_seek_pictures_ahead', label: 'Make them for every video beforehand', type: 'bool',
+    help: 'With pictures on the seek bar on: ffmpeg makes them for every episode and movie in the background, the newest first, so they show at once. It reads each file whole, once: a big library takes days. They take about 3 MB for a film and 1 MB for an episode in the config folder.' },
   // WATCH-43
   { key: 'find_intros', label: 'Find intros by their sound', type: 'bool',
     help: 'For episodes whose file doesn\'t name its intro: compares the sound of a season\'s episodes, so the player can offer to skip it. Reads the first minutes of each episode once, in the background. A big library takes hours or days.' },

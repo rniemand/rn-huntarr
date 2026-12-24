@@ -27,7 +27,7 @@ public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, Lis
 /// <summary>USERS-37: Age: what an admin set; Rated: the rating's own age; Limits: whether any account has an age limit.</summary>
 public sealed record TitleAgeOut(int? Age, string? Rating, int? Rated, bool Limits);
 public sealed record TitleAgeBody(int? Age);
-public sealed record MediaCollection(Guid InstanceId, int Id, string Title, List<MediaTitle> Films);
+public sealed record MediaCollection(Guid InstanceId, int Id, string Title, List<MediaTitle> Films, List<MissingFilm> Missing);
 public sealed record MediaCollections(List<MediaCollection> Collections, List<MediaUnreachable> Unreachable);
 
 public sealed record MediaSource(Guid InstanceId, ArrApp App, string Name, bool Primary);
@@ -335,12 +335,26 @@ public static class MediaEndpoints
         app.MapGet("/api/media/collections", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             var progress = await Progress(db, ctx, ct);
+            var asked = await RequestEndpoints.Asked(db, LikeEndpoints.UserId(ctx), ct);
             var read = await Every<List<MediaCollection>>(db, arr, ct, async (i, name, client) =>
             {
                 if (i.App != ArrApp.Radarr) return ([], []);
                 var movies = await Films(ctx, cache, i, client, refresh, ct);
+                // MEDIA-46: an extra, so the page does without when Radarr can't tell; with an age limit nobody knows whether a film that isn't here is allowed
+                RadarrCollectionsIn? all = null;
+                if (AgeLimit.Of(ctx) is null)
+                    try { all = (await LibraryEndpoints.FilmSeries(cache, i, client, refresh == true, ct)).Value; }
+                    catch (Exception) when (!ct.IsCancellationRequested) { }
+                var ours = movies.Value.Select(m => m.TmdbId).Concat(all?.Excluded ?? []).ToHashSet();
+                List<MissingFilm> Missing(IEnumerable<RadarrMovieIn> films)
+                {
+                    var ids = films.Select(m => m.TmdbId).Where(t => t > 0).ToHashSet();
+                    return [.. (all?.Collections.Find(c => c.Movies?.Exists(m => ids.Contains(m.TmdbId)) == true)?.Movies ?? [])
+                        .Where(m => m.TmdbId > 0 && m.Status is "inCinemas" or "released" && !ours.Contains(m.TmdbId)).OrderBy(m => m.Year)
+                        .Select(m => new MissingFilm(i.Id, m.TmdbId, m.Title, m.Year, MediaPlan.Face(m.Images?.Find(x => x.CoverType == "poster")?.RemoteUrl), asked.Contains((i.Id, m.TmdbId))))];
+                }
                 return ([movies], [.. movies.Value.Where(m => m.HasFile && m.Collection is { TmdbId: > 0 }).GroupBy(m => m.Collection!.TmdbId).Where(g => g.Count() > 1)
-                    .Select(g => new MediaCollection(i.Id, g.Key, g.First().Collection!.Title ?? g.First().Title, Movies(i, name, [.. g.OrderBy(m => m.Year)], progress[i.Id])))]);
+                    .Select(g => new MediaCollection(i.Id, g.Key, g.First().Collection!.Title ?? g.First().Title, Movies(i, name, [.. g.OrderBy(m => m.Year)], progress[i.Id]), Missing(g)))]);
             });
             return new MediaCollections([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
         });
@@ -352,6 +366,7 @@ public static class MediaEndpoints
             if (personId <= 0 || !general.HasTmdbApiKey) return Results.NotFound();
             var progress = await Progress(db, ctx, ct);
             Tmdb.Person? person = null;
+            var (first, asked, missing) = (AgeLimit.Of(ctx) is null ? await RequestEndpoints.First(db, ArrApp.Radarr, ct) : null, await RequestEndpoints.Asked(db, LikeEndpoints.UserId(ctx), ct), new List<MissingFilm>());
             var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
             {
                 if (await KeptMore(cache, i, $"person/{personId}", t => Tmdb.GetPerson(http, general.TmdbApiKey, personId, general, clock, t), ct) is not { } who) return ([], []);
@@ -359,6 +374,11 @@ public static class MediaEndpoints
                 if (i.App == ArrApp.Radarr)
                 {
                     var movies = await Films(ctx, cache, i, client, false, ct);
+                    if (i.Id == first) // MEDIA-46: asked for there
+                    {
+                        var ours = movies.Value.Select(m => m.TmdbId).ToHashSet();
+                        missing = [.. who.Films.Where(f => !ours.Contains(f.Id)).Take(20).Select(f => new MissingFilm(i.Id, f.Id, f.Title, f.Year, f.Poster, asked.Contains((i.Id, f.Id))))];
+                    }
                     return ([movies], Movies(i, name, [.. movies.Value.Where(m => who.Movies.Contains(m.TmdbId))], progress[i.Id]));
                 }
                 var shows = await Series(ctx, cache, i, client, false, ct);
@@ -366,7 +386,7 @@ public static class MediaEndpoints
                 return ([shows], Shows(i, name, theirs, await Left(cache, i, client, theirs, progress[i.Id], ct), progress[i.Id]));
             });
             return person is { Name.Length: 0 } ? Results.NotFound() : Results.Ok(new MediaPersonPage(person?.Name, MediaPlan.Face(person?.Picture),
-                [.. read.SelectMany(r => r.Value ?? []).OrderByDescending(t => t.Year)], Unreachable(ctx.Response, read)));
+                [.. read.SelectMany(r => r.Value ?? []).OrderByDescending(t => t.Year)], Unreachable(ctx.Response, read), missing));
         });
 
         // USERS-26

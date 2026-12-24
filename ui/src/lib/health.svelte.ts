@@ -4,7 +4,9 @@ import { api, get, post } from './api';
 export type HealthLevel = 'error' | 'warning' | 'notice';
 export interface HealthIssue { source: string; level: HealthLevel; message: string; link: string | null }
 /** DISK-01: the space on a root folder's disk, in bytes. */
-export interface DiskFolder { path: string; free: number; total: number | null; low: boolean }
+export interface DiskFolder { path: string; free: number; total: number | null; low: boolean; full_in_days: number | null }
+/** DISK-03: "full in about 5 weeks". */
+export const fullIn = (days: number) => `full in about ${days < 14 ? `${Math.max(1, days)} ${days < 2 ? 'day' : 'days'}` : days < 70 ? `${Math.round(days / 7)} weeks` : `${Math.round(days / 30.4)} months`}`;
 export interface InstanceHealth {
   instance_id: string; app: string; name: string; url: string; online: boolean; checked_at: string; error: string | null;
   issues: HealthIssue[]; hidden: number;

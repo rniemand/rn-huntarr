@@ -15,7 +15,8 @@ public static class CleanupEndpoints
             // of every account, unlike My Media
             var progress = (await db.WatchProgress.AsNoTracking().ToListAsync(ct)).ToLookup(p => p.InstanceId);
             var spared = (await db.MediaList.Select(l => new { l.InstanceId, l.ItemId }).ToListAsync(ct))
-                .Concat(await db.FavoriteMovies.Select(f => new { f.InstanceId, ItemId = f.MovieId }).ToListAsync(ct)).ToLookup(x => x.InstanceId, x => x.ItemId);
+                .Concat(await db.FavoriteMovies.Select(f => new { f.InstanceId, ItemId = f.MovieId }).ToListAsync(ct))
+                .Concat(await db.NamedListItems.Select(l => new { l.InstanceId, l.ItemId }).ToListAsync(ct)).ToLookup(x => x.InstanceId, x => x.ItemId);
             var keeps = (await db.CleanupKeeps.AsNoTracking().ToListAsync(ct)).ToLookup(k => k.InstanceId, k => k.ItemId);
             var leaving = await LeavingTitles.Going(db).ToDictionaryAsync(l => (l.InstanceId, l.ItemId), l => MediaPlan.Utc(l.LeavesOn), ct); // CLEAN-08
             var by = await db.CleanupKeeps.Join(db.Users, k => k.KeptBy, u => u.Id, (k, u) => new { k.InstanceId, k.ItemId, u.Username }).ToDictionaryAsync(k => (k.InstanceId, k.ItemId), k => k.Username, ct);

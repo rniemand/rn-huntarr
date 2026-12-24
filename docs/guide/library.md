@@ -68,7 +68,7 @@ Sonarr or Radarr with its files. **Keep** stops a title from being suggested. Fa
 aren't suggested at all.
 
 **Leaving soon…** deletes on a later day instead, from a week to 60 days ahead. Until then the title is in a **Leaving soon** row on My Media's Home, where
-anyone can press **Keep it**. It also stays if somebody plays it, puts it on My List or makes it a favourite. On the day itself nobody is asked again, and the files are gone for good.
+anyone can press **Keep it**. Three days before, who is partway through it or follows it gets a message, if they [turned those on](accounts.md). It also stays if somebody plays it, puts it on My List or makes it a favourite. On the day itself nobody is asked again, and the files are gone for good.
 
 ## Release calendars
 

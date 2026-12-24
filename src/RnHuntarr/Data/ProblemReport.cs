@@ -17,6 +17,8 @@ public sealed class ProblemReport
     public string Kind { get; set; } = "";
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; }
+    /// <summary>PROB-05: its file was deleted and another release is looked for, since then; the report closes once there is a file again.</summary>
+    public DateTime? ReplacingSince { get; set; }
     public DateTime? SolvedAt { get; set; }
     /// <summary>What the admin says to it.</summary>
     public string? Answer { get; set; }

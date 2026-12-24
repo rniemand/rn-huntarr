@@ -118,6 +118,55 @@ public sealed class CleanupTests : IAsyncDisposable
         Assert.StartsWith("movie/4?deleteFiles=true", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url["http://movies:1/api/v3/".Length..]);
     }
 
+    [Fact] // CLEAN-11
+    public async Task Who_is_partway_through_or_follows_it_hears_once_that_it_leaves()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero));
+        await using var app = new TestApp(clock: clock);
+        var http = app.Api();
+        app.Arr.Respond = (path, _) => Task.FromResult(path.Split('?')[0] switch
+        {
+            "series/1" => Json("""{"id": 1, "title": "Firefly", "certification": "TV-MA"}"""),
+            "episode" => Json("""[{"id": 10, "seriesId": 1, "hasFile": true, "episodeFileId": 1}, {"id": 11, "seriesId": 1, "hasFile": true, "episodeFileId": 2}, {"id": 12, "seriesId": 1}]"""),
+            ['/', ..] => Status(HttpStatusCode.Created), // the browsers' services
+            _ => Json("[]"),
+        });
+        using var made = await http.PostAsJsonAsync("/api/apps/sonarr/instances", new { name = "tv", api_url = "http://tv:1", api_key = "0123456789abcdef0123456789abcdef" });
+        var id = JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
+        var before = clock.GetUtcNow().UtcDateTime.AddDays(-30);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            foreach (var name in new[] { "partway", "finished", "follows", "young", "neither" })
+            {
+                var user = new User { Username = name, Role = UserRole.User, MaxAge = name == "young" ? 10 : null, CreatedAt = before };
+                db.Users.Add(user);
+                await db.SaveChangesAsync();
+                db.PushSubscriptions.Add(new() { UserId = user.Id, Endpoint = $"https://fcm.googleapis.com/{name}", EndpointHash = name, Auth = "BTBZMqHH6r4Tts7J_aSIgg",
+                    P256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4" });
+                if (name is "follows" or "young") db.FollowedShows.Add(new() { UserId = user.Id, InstanceId = id, SeriesId = 1, CreatedAt = before });
+                if (name is "partway" or "finished") db.WatchProgress.Add(new() { UserId = user.Id, InstanceId = id, SeriesId = 1, ItemId = 10, Watched = true, UpdatedAt = before });
+                if (name is "finished") db.WatchProgress.Add(new() { UserId = user.Id, InstanceId = id, SeriesId = 1, ItemId = 11, Watched = true, UpdatedAt = before });
+            }
+            await db.SaveChangesAsync();
+        }
+        (await http.PutAsJsonAsync($"/api/cleanup/{id}/1/leaving", new { days = 5 })).EnsureSuccessStatusCode();
+        var job = app.Services.GetRequiredService<LeavingTitles>();
+        await job.StopAsync(default);
+        async Task<List<string>> Told()
+        {
+            await job.Pass(default);
+            List<string> Now() => [.. app.Arr.Requests.Where(r => r.Url.StartsWith("https://fcm", StringComparison.Ordinal)).Select(r => r.Url.Split('/')[^1]).Order()];
+            for (var i = 0; i < 20 && Now().Count < 2; i++) await Task.Delay(25);
+            return Now();
+        }
+        Assert.Empty(await Told());
+        clock.Advance(TimeSpan.FromDays(2));
+        Assert.Equal(["follows", "partway"], await Told());
+        clock.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(["follows", "partway"], await Told());
+    }
+
     [Fact] // CLEAN-08..10
     public async Task A_title_with_a_day_is_deleted_on_it_unless_somebody_wants_it()
     {
@@ -152,6 +201,9 @@ public sealed class CleanupTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NoContent, await Leave(1, 14));
         for (var n = 2; n <= 6; n++) Assert.Equal(HttpStatusCode.NoContent, await Leave(n, 7));
         Assert.Equal(6, (await Home()).Count);
+        await Change(db => db.NamedListItems.Add(new() { ListId = 1, InstanceId = id, ItemId = 6 })); // MEDIA-47: on a list with a name it stays too
+        Assert.Equal(5, (await Home()).Count);
+        await Change(db => db.NamedListItems.RemoveRange(db.NamedListItems));
         Assert.Equal("T1", (await Home())[^1]); // the first to go first
 
         Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsync($"/api/media/{id}/leaving/2/keep", null)).StatusCode);

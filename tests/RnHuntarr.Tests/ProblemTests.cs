@@ -13,12 +13,21 @@ public sealed class ProblemTests : IAsyncLifetime
     private readonly TestApp _app = new();
     private HttpClient _admin = null!, _anna = null!, _ben = null!;
     private Guid _sonarr;
+    private int _file = 7;
 
     public async Task InitializeAsync()
     {
         _app.Arr.Respond = (path, _) => Task.FromResult(path switch
         {
-            "episode/10" => Json("""{"id": 10, "seriesId": 1, "seasonNumber": 2, "episodeNumber": 3, "title": "Out of Gas"}"""),
+            "episode/10" => Json($$"""{"id": 10, "seriesId": 1, "seasonNumber": 2, "episodeNumber": 3, "title": "Out of Gas", "hasFile": {{(_file > 0 ? "true" : "false")}}, "episodeFileId": {{_file}} }"""),
+            "episode?episodeFileId=7" => Json("""[{"id": 10}, {"id": 11}]"""),
+            "history/series?seriesId=1&seasonNumber=2" => Json("""
+                [{"id": 1, "episodeId": 10, "eventType": "grabbed", "date": "2026-01-01T00:00:00Z", "downloadId": "OLD"}, {"id": 2, "episodeId": 10, "eventType": "grabbed", "date": "2026-02-01T00:00:00Z", "downloadId": "NEW"},
+                {"id": 3, "episodeId": 10, "eventType": "downloadFolderImported", "date": "2026-02-01T01:00:00Z", "downloadId": "new"}, {"id": 4, "episodeId": 10, "eventType": "grabbed", "date": "2026-03-01T00:00:00Z", "downloadId": "FAILED"},
+                {"id": 5, "episodeId": 11, "eventType": "grabbed", "date": "2026-02-01T00:00:00Z", "downloadId": "NEW"}]
+                """),
+            "episodefile/7" or "history/failed/2" => Status(HttpStatusCode.OK),
+            "command" => Json("""{"id": 5}"""),
             "series/1" => Json("""{"id": 1, "title": "Firefly"}"""),
             "series" => Json("""[{"id": 1, "title": "Firefly", "certification": "TV-MA"}]"""),
             ['/', ..] => Status(HttpStatusCode.Created), // the browsers' services
@@ -85,6 +94,33 @@ public sealed class ProblemTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _ben.DeleteAsync($"/api/media/problems/{one["id"]}")).StatusCode); // anna's
         Assert.Equal(HttpStatusCode.NoContent, (await _anna.DeleteAsync($"/api/media/problems/{one["id"]}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, await Post(_anna, url, new { kind = "sound" })); // it came back
+    }
+
+    [Fact] // PROB-05
+    public async Task Another_release_replaces_the_file_and_the_report_closes_once_it_is_there()
+    {
+        var url = $"/api/media/{_sonarr}/problems/10";
+        await Post(_anna, url, new { kind = "sound" });
+        await Post(_ben, url, new { kind = "broken" });
+        var id = (await List(_anna)).Single()["id"];
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(_anna, $"/api/media/problems/{id}/replace"));
+        using (var res = await _admin.PostAsJsonAsync($"/api/media/problems/{id}/replace", new { }))
+            Assert.True((bool)(await res.Content.ReadFromJsonAsync<JsonNode>())!["blocked"]!);
+        var made = _app.Arr.Requests.Where(r => r.Method != HttpMethod.Get && r.Url.StartsWith("http://sonarr")).ToList();
+        Assert.Equal(["/episodefile/7", "/history/failed/2", "/command"], made.Select(r => r.Url[(r.Url.IndexOf("/v3", StringComparison.Ordinal) + 3)..])); // the file goes before anything is searched for
+        Assert.Contains("[10,11]", made[2].Body); // both episodes of the file
+
+        _file = 0;
+        var notices = _app.Services.GetRequiredService<Notify.MediaNotices>();
+        await notices.Check(default);
+        Assert.Equal((2, true), ((await List(_admin)).Count(p => p["solved_at"] is null), (bool)(await List(_ben)).Single()["replacing"]!));
+
+        _file = 8;
+        await new Notify.MediaNotices(_app.Services.GetRequiredService<IServiceScopeFactory>(), _app.Services.GetRequiredService<Arr.ArrClientFactory>(), _app.Services.GetRequiredService<Notify.NotifyRules>(),
+            _app.Services.GetRequiredService<Notify.WebPush>(), _app.Services.GetRequiredService<TitleAges>(), TimeProvider.System, _app.Services.GetRequiredService<BackgroundJobs>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Notify.MediaNotices>.Instance).Check(default); // after a restart
+        Assert.All(await List(_admin), p => Assert.Equal("It was replaced with another release.", (string?)p["answer"]));
+        Assert.Equal(["anna", "ben"], (await Pushed(4))[2..].Order()); // two reports went to the admin
     }
 
     [Fact]

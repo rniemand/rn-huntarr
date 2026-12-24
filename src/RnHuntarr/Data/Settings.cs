@@ -126,6 +126,8 @@ public sealed class GeneralSettings : IValidatableObject
     [JsonIgnore] public string PushKey { get; set; } = "";
     /// <summary>WATCH-38: the player's seek bar shows a picture of the place under the pointer; ffmpeg makes each when it's asked for.</summary>
     public bool VideoSeekPictures { get; set; }
+    /// <summary>WATCH-44: they are made for every file beforehand and kept, in the background.</summary>
+    public bool VideoSeekPicturesAhead { get; set; }
     /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>
     public bool VideoAutoSonarr { get; set; }
     public bool VideoAutoRadarr { get; set; }

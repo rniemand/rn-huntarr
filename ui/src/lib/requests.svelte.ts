@@ -1,5 +1,5 @@
 // REQ: what users ask for. Read by the page, the links to it and, for admins, the side panel's count.
-import { get } from './api';
+import { get, post } from './api';
 
 export interface MediaRequest { id: number; kind: 'movie' | 'show'; instance_id: string; key: number; title: string; year: number; poster: string | null; username: string; created_at: string;
   approved: boolean | null; item_id: number | null; ready: boolean; reason: string | null;
@@ -11,6 +11,15 @@ export const requests = $state<{ list: MediaRequest[] | null }>({ list: null });
 export async function loadRequests(progress = false) {
   const [read, had] = [await get<MediaRequest[]>(`/api/media/requests${progress ? '?progress=true' : ''}`), requests.list];
   requests.list = progress ? read : read.map((r) => { const old = had?.find((o) => o.id === r.id); return { ...r, progress: old?.progress ?? null, seconds_left: old?.seconds_left ?? null }; });
+}
+
+/** REQ-14: how many this account can ask for each month and has left (null: no limit), and what is added without an admin. */
+export interface RequestRules { per_month: number | null; left: number | null; auto_movies: boolean; auto_shows: boolean }
+/** Asks, and gives what to tell. */
+export async function askFor(instance: string, key: number, name: string, seasons: number[] | null = null) {
+  const answer = await post<{ approved: boolean } | undefined>('/api/media/requests', { instance_id: instance, key, seasons });
+  const what = `${name}${seasons ? `, ${seasonText(seasons).toLowerCase()}` : ''}`;
+  return answer?.approved ? `Added ${what}: it is being searched for.` : `Asked for ${what}.`;
 }
 
 /** Nobody answered it, and it isn't in the library: an admin added it by hand otherwise. */

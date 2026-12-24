@@ -14,13 +14,14 @@ public sealed class NewVersionTests : IAsyncLifetime
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero));
     private readonly TestApp _app;
     private readonly HttpClient _http;
+    private Func<HttpResponseMessage> _commits = () => Status(HttpStatusCode.Forbidden); // the version alone is news too
     private Func<HttpResponseMessage> _hub = () => Tags("latest", "999.2.9", "999.2.10", "0.0.1");
 
     public NewVersionTests()
     {
         _app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(_clock)));
         _http = _app.Api();
-        _app.Arr.Respond = (_, _) => Task.FromResult(_hub());
+        _app.Arr.Respond = (_, _) => Task.FromResult(_app.Arr.Requests[^1].Url == NewVersion.Commits ? _commits() : _hub());
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -44,6 +45,17 @@ public sealed class NewVersionTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromDays(1));
         Assert.Null(await Ask());
         Assert.Equal(2, Calls);
+    }
+
+    [Fact]
+    public async Task What_is_new_comes_from_the_commits_between_the_two_versions()
+    {
+        static object Commit(string message) => new { commit = new { message } };
+        var mine = typeof(NewVersion).Assembly.GetName().Version!.ToString(3);
+        _commits = () => Json(System.Text.Json.JsonSerializer.Serialize(new[] { Commit("Not out yet"), Commit("v999.2.10\n\nmore"), Commit("Lists; passkeys (AUTH-09, MEDIA-47)\n\nmore"),
+            Commit("Merge branch x"), Commit("v999.2.9"), Commit("v2ray is a word"), Commit($"v{mine}"), Commit("Had already") }));
+        var news = JsonNode.Parse(await _http.GetStringAsync("/api/system/new-version"))!;
+        Assert.Equal(["Lists", "Passkeys", "V2ray is a word"], news["changes"]!.AsArray().Select(c => (string)c!));
     }
 
     [Fact]

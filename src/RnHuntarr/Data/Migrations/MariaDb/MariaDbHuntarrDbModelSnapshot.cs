@@ -150,6 +150,39 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.DiskSample", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<long>("Free")
+                        .HasColumnType("bigint")
+                        .HasColumnName("free");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("path");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "Day");
+
+                    b.ToTable("disk_samples", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.DislikedTrack", b =>
                 {
                     b.Property<long>("Id")
@@ -711,6 +744,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("video_seek_pictures");
 
+                    b.Property<bool>("VideoSeekPicturesAhead")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("video_seek_pictures_ahead");
+
                     b.Property<DateTime?>("WeeklySummaryAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("weekly_summary_at");
@@ -1054,6 +1091,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("title");
 
+                    b.Property<bool>("Told")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("told");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstanceId", "ItemId")
@@ -1252,6 +1293,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("reason");
 
+                    b.Property<bool>("Removed")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("removed");
+
                     b.Property<string>("Seasons")
                         .HasColumnType("longtext")
                         .HasColumnName("seasons");
@@ -1279,6 +1324,72 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("media_requests", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.NamedList", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("name");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("shared");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("named_lists", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.NamedListItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("ListId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("list_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ListId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("named_list_items", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
@@ -1340,6 +1451,67 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasKey("Id");
 
                     b.ToTable("notification_targets", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.Passkey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Counter")
+                        .HasColumnType("bigint")
+                        .HasColumnName("counter");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CredentialHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("credential_hash");
+
+                    b.Property<string>("CredentialId")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("credential_id");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("host");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("public_key");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("passkeys", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
@@ -1462,6 +1634,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<string>("Note")
                         .HasColumnType("longtext")
                         .HasColumnName("note");
+
+                    b.Property<DateTime?>("ReplacingSince")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("replacing_since");
 
                     b.Property<int>("Season")
                         .HasColumnType("int")
@@ -2176,6 +2352,14 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AutoMovieProfile")
+                        .HasColumnType("int")
+                        .HasColumnName("auto_movie_profile");
+
+                    b.Property<int?>("AutoShowProfile")
+                        .HasColumnType("int")
+                        .HasColumnName("auto_show_profile");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
@@ -2196,6 +2380,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("password_hash");
+
+                    b.Property<int?>("RequestsPerMonth")
+                        .HasColumnType("int")
+                        .HasColumnName("requests_per_month");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -2268,6 +2456,47 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("user_prefs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("longtext")
+                        .HasColumnName("address");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("device");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<string>("Stamp")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("stamp");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("user_sessions", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

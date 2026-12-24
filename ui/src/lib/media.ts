@@ -114,7 +114,9 @@ export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.
 /** MEDIA-37 */
 export interface MediaBecause { title: string; titles: MediaTitle[]; liked: boolean }
 /** MEDIA-38: films by year. */
-export interface MediaCollection { instance_id: string; id: number; title: string; films: MediaTitle[] }
+export interface MediaCollection { instance_id: string; id: number; title: string; films: MediaTitle[]; missing: MissingFilm[] }
+/** MEDIA-46: key: its TMDB id. */
+export interface MissingFilm { instance_id: string; key: number; title: string; year: number; poster: string | null; asked: boolean }
 export interface MediaCollections { collections: MediaCollection[]; unreachable: Unreachable[] }
 
 /** MEDIA-31 */

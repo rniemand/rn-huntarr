@@ -25,6 +25,7 @@
   import { downloadAlerts, watchDownloads } from './lib/downloadAlerts.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import Toasts from './components/Toasts.svelte';
+  import Modal from './components/Modal.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
   import { theme, toggleTheme } from './lib/theme.svelte';
   import { formatCount } from './lib/count';
@@ -52,8 +53,9 @@
     .catch(() => {});
 
   // UPD-01: the server asks Docker Hub at most once a day
-  let newer = $state<string | null>(null);
-  const updatePoll = poller(async () => (newer = (await get<{ version: string | null }>('/api/system/new-version')).version), 3600_000);
+  let newer = $state<{ version: string | null; changes: string[] } | null>(null);
+  let showNew = $state(false); // UPD-02
+  const updatePoll = poller(async () => (newer = await get<NonNullable<typeof newer>>('/api/system/new-version')), 3600_000);
   $effect(() => (admin ? updatePoll.start() : undefined));
 
   const apps = [
@@ -281,9 +283,8 @@
     {/each}
     <div class="footer">
       {#if admin}<LoadWidget />{/if}<!-- SYS-01 -->
-      {#if newer}<!-- UPD-01 -->
-        <div class="project-links"><a class="update" href="https://github.com/rniemand/rn-huntarr/blob/main/docs/guide/installation.md#updating-and-backups" target="_blank" rel="noopener noreferrer"
-          title={`You have v${version}. Opens how to update`}><span class="icon" aria-hidden="true" style:mask-image={`url("${download}")`}></span>v{newer} is out</a></div>
+      {#if newer?.version}<!-- UPD-01 -->
+        <div class="project-links"><button type="button" class="link update" title={`You have v${version}. Shows what is new and how to update`} onclick={() => (showNew = true)}><span class="icon" aria-hidden="true" style:mask-image={`url("${download}")`}></span>v{newer.version} is out</button></div>
       {/if}
       <!-- UI-10: project links, opened in a new tab. -->
       <div class="project-links">
@@ -315,6 +316,15 @@
   <Toasts />
   <SongMenu />
   <HealthDialog />
+  <!-- UPD-02 -->
+  <Modal bind:open={showNew} title={`v${newer?.version} is out`}>
+    <p class="muted">You have v{version}.</p>
+    {#if newer?.changes.length}
+      <h3>What is new</h3>
+      <ul>{#each newer.changes as c, i (i)}<li>{c}</li>{/each}</ul>
+    {/if}
+    <p><a href="https://github.com/rniemand/rn-huntarr/blob/main/docs/guide/installation.md#updating-and-backups" target="_blank" rel="noopener noreferrer">How to update</a></p>
+  </Modal>
 
   <main class="content" tabindex="-1" bind:this={content} inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
     <ConnectionBanner />

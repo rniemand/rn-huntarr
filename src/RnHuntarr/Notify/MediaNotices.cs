@@ -86,7 +86,38 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         await SendReady(db, ct);
+        await CloseReplaced(db, ct);
         await SendWeekly(db, ct);
+    }
+
+    // ---- PROB-05
+
+    /// <summary>How often the *arr is asked whether a file it looks for is there. Asked rather than read from its history, so an import while RnHuntarr was down counts too.</summary>
+    public static readonly TimeSpan LookEvery = TimeSpan.FromMinutes(5);
+    private DateTimeOffset _look;
+
+    private async Task CloseReplaced(HuntarrDb db, CancellationToken ct)
+    {
+        if (clock.GetUtcNow() < _look) return;
+        _look = clock.GetUtcNow() + LookEvery;
+        var waiting = await db.ProblemReports.Where(p => p.SolvedAt == null && p.ReplacingSince != null).ToListAsync(ct);
+        if (waiting.Count == 0) return;
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        foreach (var app in waiting.GroupBy(p => p.InstanceId))
+        {
+            if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == app.Key && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
+            foreach (var item in app.GroupBy(p => p.ItemId))
+                try
+                {
+                    var client = arr.Create(instance, settings);
+                    if (instance.App == ArrApp.Radarr ? (await client.Get<RadarrMovieIn>($"movie/{item.Key}", ct)).HasFile : (await client.Get<SonarrEpisode>($"episode/{item.Key}", ct)).HasFile)
+                        await Media.ProblemEndpoints.Solve(db, push, clock, [.. item], "It was replaced with another release.", null, ct);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    log.LogDebug("Couldn't ask whether {Title} has a file again: {Error}", item.First().Title, ArrErrors.Describe(e, instance.App));
+                }
+        }
     }
 
     // ---- NOTIFY-12
@@ -106,7 +137,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         foreach (var (id, batch) in due)
         {
             if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
-            var asked = await db.MediaRequests.Where(r => r.InstanceId == id && !r.Told && r.Approved != false).ToListAsync(ct); // REQ-11
+            var asked = await db.MediaRequests.Where(r => r.InstanceId == id && !r.Told && !r.Removed && r.Approved != false).ToListAsync(ct); // REQ-11
             var followed = await db.FollowedShows.AsNoTracking().Where(f => f.InstanceId == id).ToListAsync(ct); // NOTIFY-17
             if (!wanted && asked.Count == 0 && followed.Count == 0) continue;
             List<Arrival> arrived;

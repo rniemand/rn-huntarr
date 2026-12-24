@@ -62,15 +62,22 @@ public static class Tmdb
     }
 
     /// <summary>MEDIA-44: someone, with the TMDB ids of the movies and shows they play in.</summary>
-    public sealed record Person(string Name, string? Picture, List<int> Movies, List<int> Shows);
+    /// <param name="Films">MEDIA-46: the best known of the movies, as they may not be here.</param>
+    public sealed record Person(string Name, string? Picture, List<int> Movies, List<int> Shows, List<Film> Films);
+    public sealed record Film(int Id, string Title, int Year, string? Poster);
 
     public static async Task<Person> GetPerson(IHttpClientFactory factory, string apiKey, int id, GeneralSettings general, TimeProvider clock, CancellationToken ct)
     {
-        if (await GetJson(factory, apiKey, $"person/{id}?append_to_response=combined_credits", general, clock, ct) is not { } json) return new("", null, [], []);
+        if (await GetJson(factory, apiKey, $"person/{id}?append_to_response=combined_credits", general, clock, ct) is not { } json) return new("", null, [], [], []);
         var cast = json.TryGetProperty("combined_credits", out var c) && c.ValueKind == JsonValueKind.Object && c.TryGetProperty("cast", out var l) && l.ValueKind == JsonValueKind.Array
             ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).ToList() : [];
         List<int> Of(string kind) => [.. cast.Where(x => Str(x, "media_type") == kind).Select(x => Int(x, "id")).Where(x => x > 0).Distinct()];
-        return new(Str(json, "name"), Str(json, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null, Of("movie"), Of("tv"));
+        return new(Str(json, "name"), Str(json, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null, Of("movie"), Of("tv"),
+            [.. cast.Where(x => Str(x, "media_type") == "movie" && Int(x, "id") > 0 && Str(x, "title").Length > 0 && !(x.TryGetProperty("adult", out var a) && a.ValueKind == JsonValueKind.True)
+                    && !Str(x, "character").StartsWith("Self", StringComparison.Ordinal) // interviews and award shows
+                    && DateOnly.TryParseExact(Str(x, "release_date"), "yyyy-MM-dd", out var day) && day.ToDateTime(default) <= clock.GetUtcNow().UtcDateTime)
+                .OrderByDescending(x => Int(x, "vote_count")).DistinctBy(x => Int(x, "id")).Take(60)
+                .Select(x => new Film(Int(x, "id"), Str(x, "title"), int.Parse(Str(x, "release_date")[..4]), Str(x, "poster_path") is { Length: > 0 } poster ? $"https://image.tmdb.org/t/p/w185{poster}" : null))]);
     }
 
     /// <summary>A friendly, key-free message for the UI (SEC-09).</summary>

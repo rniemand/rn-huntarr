@@ -5,7 +5,7 @@
   import * as icons from '../../lib/icons';
   import { onDay } from '../../lib/media';
   import { urlParam } from '../../lib/url';
-  import { loadRequests, news, requests, sawAnswers, seasonText, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
+  import { askFor, loadRequests, news, requests, sawAnswers, seasonText, state as stateOf, waits, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { poller } from '../../lib/poll';
   import { loadSources, sources } from '../../lib/titles.svelte';
@@ -25,6 +25,9 @@
   $effect(() => { void poll.run(); return poll.start(); });
   $effect(() => { if (!admin && news().length) sawAnswers(); }); // REQ-08
 
+  let rules = $state<RequestRules | null>(null); // REQ-14
+  const loadRules = () => (admin ? Promise.resolve() : get<RequestRules>('/api/media/requests/rules').then((r) => void (rules = r)).catch(() => {})); // asking says it too
+  void loadRules();
   const kinds = $derived([['movie', 'Movies', 'radarr'], ['show', 'Shows', 'sonarr']].filter(([, , app]) => !sources.list || sources.list.some((s) => s.app === app)));
   let kind = $state('movie');
   const asking = $derived(kinds.some(([k]) => k === kind) ? kind : (kinds[0]?.[0] ?? 'movie'));
@@ -63,10 +66,11 @@
   async function ask(hit: RequestHit, seasons: number[] | null = null) {
     working = hit.key;
     try {
-      await post('/api/media/requests', { instance_id: found!.instance_id, key: hit.key, seasons });
+      const done = await askFor(found!.instance_id, hit.key, named(hit), seasons);
       hit.requested = true;
       picking = null;
-      toast(`Asked for ${named(hit)}${seasons ? `, ${seasonText(seasons).toLowerCase()}` : ''}.`);
+      toast(done);
+      void loadRules();
       await load();
     } catch (e) {
       failed(e);
@@ -134,7 +138,8 @@
 <MediaHeader>
   <h1>Requests</h1>
   {#if !admin}
-    <p class="muted">Ask for a movie or show that isn't here yet. It is added once an admin approves.</p>
+    <p class="muted">Ask for a movie or show that isn't here yet. {rules?.auto_movies && rules.auto_shows ? 'It is added at once.' : rules?.auto_movies ? 'Movies are added at once, shows once an admin approves.'
+      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
     <form onsubmit={find}>
       {#if kinds.length > 1}
         <select aria-label="What to ask for" value={asking} onchange={(e) => { kind = e.currentTarget.value; found = null; if (searched) void find(); }}>{#each kinds as [k, label] (k)}<option value={k}>{label}</option>{/each}</select>

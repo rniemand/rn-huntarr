@@ -52,6 +52,7 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
     private readonly ConcurrentDictionary<Guid, InstanceHealth> _results = new();
     private readonly ConcurrentDictionary<Guid, List<HealthIssue>> _known = new(); // the last issues seen while online, for diffs
     private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, List<DiskFolder> Folders)> _disks = new();
+    private readonly ConcurrentDictionary<Guid, (DateOnly Day, Dictionary<string, double?> Paces)> _pace = new(); // DISK-03: of the day last sampled
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Wakeup _wake = new();
     private DateTimeOffset? _checkedNowAt; // the last check "Check now" made; the scheduled ones don't count
@@ -113,10 +114,35 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
             _results.TryRemove(gone, out _);
             _known.TryRemove(gone, out _);
             _disks.TryRemove(gone, out _);
+            _pace.TryRemove(gone, out _);
         }
         await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
             async (target, token) => Record(target, await Ask(target, token)));
         await Unhide(ct);
+        await Sample(ct);
+    }
+
+    /// <summary>DISK-03: once a day, writes down what is free and works out how fast it goes.</summary>
+    private async Task Sample(CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var due = _results.Values.Where(h => h.Disks.Count > 0 && !(_pace.TryGetValue(h.InstanceId, out var p) && p.Day == today)).ToList();
+        if (due.Count == 0) return;
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var old = today.AddDays(-DiskSpace.KeepDays);
+        await db.DiskSamples.Where(s => s.Day < old).ExecuteDeleteAsync(ct);
+        foreach (var h in due)
+        {
+            var known = await db.DiskSamples.AsNoTracking().Where(s => s.InstanceId == h.InstanceId).ToListAsync(ct);
+            var fresh = h.Disks.Where(d => !known.Exists(s => s.Day == today && s.Path == d.Path)).Select(d => new DiskSample { InstanceId = h.InstanceId, Day = today, Path = d.Path, Free = d.Free }).ToList();
+            db.DiskSamples.AddRange(fresh);
+            await db.SaveChangesAsync(ct);
+            var since = today.AddDays(-DiskSpace.PaceDays);
+            var paces = known.Concat(fresh).Where(s => s.Day >= since).GroupBy(s => s.Path).ToDictionary(g => g.Key, g => DiskSpace.Pace([.. g.Select(s => (s.Day, s.Free))]));
+            _pace[h.InstanceId] = (today, paces);
+            _results[h.InstanceId] = h with { Disks = [.. h.Disks.Select(d => DiskSpace.Forecast(d, paces.GetValueOrDefault(d.Path)))] };
+        }
     }
 
     /// <summary>HEALTH-07: an issue that went away is shown again if it comes back, so its hidden row goes with it.</summary>
@@ -174,7 +200,7 @@ public sealed class HealthMonitor(IServiceScopeFactory scopes, ArrClientFactory 
         // marked at every check, so a changed limit counts at once
         last.Folders = DiskSpace.Mark(last.Folders, target.LowGb, d.Folders ?? []);
         _disks[target.Id] = last;
-        return last.Folders;
+        return _pace.TryGetValue(target.Id, out var pace) ? [.. last.Folders.Select(f => DiskSpace.Forecast(f, pace.Paces.GetValueOrDefault(f.Path)))] : last.Folders;
     }
 
     private void Record(Target target, InstanceHealth health)

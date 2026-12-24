@@ -22,6 +22,7 @@
   import { byTitle } from '../lib/titleSort';
   import { pickPage, pickRows } from '../lib/pick';
   import { bytes } from '../lib/sabnzbd';
+  import { fullIn, health, loadHealth } from '../lib/health.svelte';
   import { toast } from '../lib/toast.svelte';
   import IconButton from '../components/IconButton.svelte';
   import LoadError from '../components/LoadError.svelte';
@@ -33,12 +34,14 @@
   import { formatCount } from '../lib/count';
 
   // CLEAN-01..06: movies and shows to delete when space is short.
+  if (!health.list.length) loadHealth().catch(() => {}); // the disks are an extra
+  const disks = $derived([...new Map(health.list.filter((h) => h.app === 'sonarr' || h.app === 'radarr').flatMap((h) => h.disks).map((d) => [d.path, d])).values()]);
   const tabs = [['watched', 'Watched'], ['started', 'Stopped partway'], ['unplayed', 'Never played'], ['leaving', 'Leaving soon'], ['kept', 'Kept']] as const;
   const about: Record<CleanupTab, string> = {
     watched: 'Everyone who started these finished them.',
     started: 'Someone began these and hasn\'t finished them.',
     unplayed: 'Nobody has played these in RnHuntarr, or in Plex with an account that is synced. It can\'t see other players.',
-    leaving: 'Each is deleted with its files on its day, unless somebody presses Keep, puts it on My List or plays it first. Everyone sees them on My Media\'s Home.',
+    leaving: 'Each is deleted with its files on its day, unless somebody presses Keep, puts it on a list or plays it first. Everyone sees them on My Media\'s Home.',
     kept: 'You or someone else chose to keep these, so they aren\'t suggested.',
   };
   const ages = [[0, 'Any age'], [1, '1 month'], [3, '3 months'], [6, '6 months'], [12, '1 year']] as const;
@@ -166,7 +169,13 @@
   <h1>Clean up</h1>
   <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={read.reloading} onclick={() => load(true)} />
 </div>
-<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so, now or on a day you set. Favourites and anything on someone's My List aren't suggested.</p>
+<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so, now or on a day you set. Favourites and anything on someone's list aren't suggested.</p>
+{#if disks.length}
+  <!-- DISK-03 -->
+  <ul class="disks small" aria-label="Free disk space">
+    {#each disks as d (d.path)}<li><span class="muted">{d.path}</span> {bytes(d.free)} free{d.low ? ' (low)' : ''}{d.full_in_days !== null ? `, ${fullIn(d.full_in_days)}` : ''}</li>{/each}
+  </ul>
+{/if}
 
 {#if error}
   <LoadError text={error} />
@@ -257,7 +266,7 @@
   <form onsubmit={(e) => { e.preventDefault(); void leave(rows, true); }}>
     <label class="days">Delete {rows.length === 1 ? rows[0].title : titles(rows.length)} and {rows.length === 1 ? 'its' : 'their'} files ({sum(rows)}) in
       <select bind:value={days}>{#each [[7, '1 week'], [14, '2 weeks'], [30, '30 days'], [60, '60 days']] as [n, text] (n)}<option value={n}>{text}</option>{/each}</select></label>
-    <p>Until then {rows.length === 1 ? 'it is' : 'they are'} under Leaving soon on My Media's Home, where anyone can press Keep. One that somebody keeps, plays or puts on My List stays.</p>
+    <p>Until then {rows.length === 1 ? 'it is' : 'they are'} under Leaving soon on My Media's Home, where anyone can press Keep. One that somebody keeps, plays or puts on a list stays.</p>
     {#if coming}<p class="warning small">{coming === 1 ? 'One show still gets' : `${formatCount(coming)} shows still get`} new episodes. Sonarr won't download them once the show is deleted.</p>{/if}
     <p class="muted small">On the day nobody is asked again, and it can't be undone here. You can take the day off until then, under the Leaving soon tab.</p>
     <div class="actions"><button type="button" onclick={() => (dating = null)}>Cancel</button> <button class="danger">Delete on {onDay(new Date(Date.now() + days * 86_400_000).toISOString())}</button></div>
@@ -282,6 +291,7 @@
 </Modal>
 
 <style>
+  .disks { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; overflow-wrap: anywhere; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
   .filters input { flex: 1 1 14rem; min-width: 0; max-width: 24rem; }
   .filters select { width: auto; }

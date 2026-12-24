@@ -139,6 +139,37 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("cleanup_keeps", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.DiskSample", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("day");
+
+                    b.Property<long>("Free")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("free");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("path");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "Day");
+
+                    b.ToTable("disk_samples", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.DislikedTrack", b =>
                 {
                     b.Property<long>("Id")
@@ -690,6 +721,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("video_seek_pictures");
 
+                    b.Property<bool>("VideoSeekPicturesAhead")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_seek_pictures_ahead");
+
                     b.Property<DateTime?>("WeeklySummaryAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("weekly_summary_at");
@@ -1016,6 +1051,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("title");
 
+                    b.Property<bool>("Told")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("told");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstanceId", "ItemId")
@@ -1206,6 +1245,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("reason");
 
+                    b.Property<bool>("Removed")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removed");
+
                     b.Property<string>("Seasons")
                         .HasColumnType("TEXT")
                         .HasColumnName("seasons");
@@ -1233,6 +1276,68 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("media_requests", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.NamedList", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("shared");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("named_lists", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.NamedListItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("ListId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("list_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ListId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("named_list_items", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.NotificationTarget", b =>
@@ -1292,6 +1397,65 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("notification_targets", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.Passkey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Counter")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("counter");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CredentialHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("credential_hash");
+
+                    b.Property<string>("CredentialId")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("credential_id");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("host");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("public_key");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("passkeys", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PlexAccount", b =>
@@ -1406,6 +1570,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<string>("Note")
                         .HasColumnType("TEXT")
                         .HasColumnName("note");
+
+                    b.Property<DateTime?>("ReplacingSince")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("replacing_since");
 
                     b.Property<int>("Season")
                         .HasColumnType("INTEGER")
@@ -2081,6 +2249,14 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AutoMovieProfile")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("auto_movie_profile");
+
+                    b.Property<int?>("AutoShowProfile")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("auto_show_profile");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
@@ -2101,6 +2277,10 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("password_hash");
+
+                    b.Property<int?>("RequestsPerMonth")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("requests_per_month");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -2169,6 +2349,45 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("user_prefs", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("address");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("device");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<string>("Stamp")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("stamp");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("user_sessions", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.WatchProgress", b =>

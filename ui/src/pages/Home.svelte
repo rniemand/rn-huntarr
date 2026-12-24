@@ -23,7 +23,7 @@
   import { tip } from '../lib/tooltip';
   import HealthBadge from '../components/HealthBadge.svelte';
   import { bytes } from '../lib/sabnzbd';
-  import { checkHealth, health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
+  import { checkHealth, fullIn, health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
   import { toast } from '../lib/toast.svelte';
   import { urlParam, setUrlParam } from '../lib/url';
   import { navigate } from '../lib/router.svelte';
@@ -613,9 +613,9 @@
           <!-- DISK-01 -->
           <ul class="disks" aria-label="Free disk space">
             {#each disks as d (d.path)}
-              <li class:low={d.low}><span class="muted">{d.path}</span> {bytes(d.free)} free{d.low ? ' (low)' : ''}{#if d.total}<span class="muted">{` of ${bytes(d.total)}`}</span>{/if}</li>
+              <li class:low={d.low}><span class="muted">{d.path}</span> {bytes(d.free)} free{d.low ? ' (low)' : ''}{#if d.total}<span class="muted">{` of ${bytes(d.total)}`}</span>{/if}{#if d.full_in_days !== null}<span class:muted={d.full_in_days >= 30} title="At the pace of the last weeks">, {fullIn(d.full_in_days)}</span>{/if}</li>
             {/each}
-            {#if app !== 'lidarr' && disks.some((d) => d.low)}<li><a href="/cleanup">Clean up</a></li>{/if}<!-- CLEAN-06 -->
+            {#if app !== 'lidarr' && disks.some((d) => d.low || (d.full_in_days ?? 365) < 30)}<li><a href="/cleanup">Clean up</a></li>{/if}<!-- CLEAN-06 -->
           </ul>
         {/if}
         </div>

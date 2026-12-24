@@ -248,7 +248,7 @@ public static partial class WatchPlan
             "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", output];
     }
 
-    private static string Filters(MediaStream video, int width, int height)
+    internal static string Filters(MediaStream video, int width, int height)
     {
         var filters = new List<string>();
         if (video.FieldOrder is "tt" or "bb" or "tb" or "bt") filters.Add("yadif");

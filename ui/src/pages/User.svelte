@@ -2,8 +2,11 @@
   import LoadError from '../components/LoadError.svelte';
   import PasswordField from '../components/PasswordField.svelte';
   import { toast } from '../lib/toast.svelte';
-  import { get, post, put, message, ApiError } from '../lib/api';
+  import { api, get, post, put, message, ApiError } from '../lib/api';
   import { refreshSession } from '../lib/session.svelte';
+  import { ago } from '../lib/cache.svelte';
+  import { date } from '../lib/library';
+  import { addPasskey, whyNot } from '../lib/passkeys';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
@@ -24,15 +27,15 @@
   let notes = $state<Record<string, { ok: boolean; text: string; fields?: Record<string, string[]> }>>({});
   let busy = $state(false);
 
-  const tabs = [['account', 'Account'], ['twofa', 'Two-factor']] as const;
-  let tab = $state<'account' | 'twofa'>('account');
-  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off'>('');
-  const titles = { name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in' };
+  const tabs = [['account', 'Account'], ['twofa', 'Two-factor'], ['passkeys', 'Passkeys'], ['devices', 'Devices']] as const;
+  let tab = $state<(typeof tabs)[number][0]>('account');
+  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices'>('');
+  const titles = { name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
 
   function openModal(which: typeof modal) {
     notes = {};
     if (user) newName = user.username;
-    namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = '';
+    namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = passkeyName = passkeyPassword = '';
     modal = which;
   }
   // A successful change closes its modal and says so.
@@ -50,6 +53,47 @@
     }
   }
   load();
+
+  // AUTH-08/09
+  interface Device { id: string; device: string; address: string | null; created_at: string; last_seen_at: string; current: boolean }
+  interface Passkey { id: number; name: string; host: string; created_at: string; last_used_at: string | null }
+  let devices = $state<Device[] | null>(null);
+  let passkeys = $state<Passkey[] | null>(null);
+  let device = $state<Device | null>(null); // the one the dialog is about
+  let passkey = $state<Passkey | null>(null);
+  let passkeyName = $state('');
+  let passkeyPassword = $state('');
+  const cant = whyNot();
+  const loadDevices = async () => void (devices = await get<Device[]>('/api/user/sessions'));
+  const loadPasskeys = async () => void (passkeys = await get<Passkey[]>('/api/user/passkeys'));
+  $effect(() => {
+    if (tab === 'devices') loadDevices().catch((e) => toast(message(e), false));
+    else if (tab === 'passkeys') loadPasskeys().catch((e) => toast(message(e), false));
+  });
+  const seen = (at: string) => { const s = (Date.now() - Date.parse(at)) / 1000; return s < 150 ? 'now' : `${ago(s)} ago`; };
+
+  function submitPasskey(event: SubmitEvent) {
+    event.preventDefault();
+    act('passkey', async () => {
+      if (!(await addPasskey(user!.username, passkeyPassword, passkeyName))) throw new Error("The browser didn't make one. Try again when you like.");
+      await loadPasskeys();
+      return 'Passkey added. Choose “Sign in with a passkey” the next time.';
+    });
+  }
+  function confirm(event: SubmitEvent) {
+    event.preventDefault();
+    const [what, one, key] = [modal, device, passkey];
+    act('confirm', async () => {
+      if (what === 'passkey-off') {
+        await api('DELETE', `/api/user/passkeys/${key!.id}`);
+        await loadPasskeys();
+        return `${key!.name} can't sign in any more.`;
+      }
+      await api('DELETE', what === 'devices' ? '/api/user/sessions' : `/api/user/sessions/${one!.id}`);
+      await loadDevices();
+      return what === 'devices' ? 'Every other browser was signed out.' : `${one!.device} was signed out.`;
+    });
+  }
 
   async function act(key: string, action: () => Promise<string>) {
     busy = true;
@@ -123,6 +167,36 @@
           <button onclick={() => openModal('password')}>Change</button>
         </div>
       </section>
+    {:else if tab === 'passkeys'}
+      <p class="muted">Sign in with your fingerprint, face or the PIN of your device. A passkey stands in for your password and the two-factor code, and works only at the address it was made for.</p>
+      {#if cant}<p class="note">{cant}</p>{/if}
+      <section class="card rows">
+        {#each passkeys ?? [] as p (p.id)}
+          <div class="row">
+            <div><strong>{p.name}</strong><span class="muted small">For {p.host} · added {date(p.created_at)} · {p.last_used_at ? `used ${seen(p.last_used_at)}` : 'not used yet'}</span></div>
+            <button class="danger" aria-label={`Remove the passkey ${p.name}`} onclick={() => { passkey = p; openModal('passkey-off'); }}>Remove</button>
+          </div>
+        {/each}
+        <div class="row">
+          <div><span class="muted">{!passkeys ? 'Loading…' : passkeys.length ? '' : 'None yet.'}</span></div>
+          <button class="primary" disabled={!!cant || !passkeys} onclick={() => openModal('passkey')}>Add a passkey</button>
+        </div>
+      </section>
+    {:else if tab === 'devices'}
+      <p class="muted">Where you are signed in. Signed out here, a browser asks for your password again.</p>
+      <section class="card rows">
+        {#each devices ?? [] as d (d.id)}
+          <div class="row">
+            <div><span><strong>{d.device}</strong>{#if d.current}{' '}<span class="badge good">This browser</span>{/if}</span>
+              <span class="muted small">{[d.address, `here ${seen(d.last_seen_at)}`, `signed in ${date(d.created_at)}`].filter(Boolean).join(' · ')}</span></div>
+            {#if !d.current}<button aria-label={`Sign out ${d.device}`} onclick={() => { device = d; openModal('device'); }}>Sign out</button>{/if}
+          </div>
+        {/each}
+        <div class="row">
+          <div><span class="muted small">{devices ? 'Signs out all but this browser, also those that signed in before this list was kept.' : 'Loading…'}</span></div>
+          <button class="danger" onclick={() => openModal('devices')}>Sign out the others</button>
+        </div>
+      </section>
     {:else}
       <section class="card rows">
         <div class="row">
@@ -170,6 +244,28 @@
       <div class="actions">
         <button type="button" onclick={() => (modal = '')}>Cancel</button>
         <button class="primary" disabled={busy || newPassword.length < 8}>Change password</button>
+      </div>
+    </form>
+  {:else if modal === 'passkey'}
+    <form onsubmit={submitPasskey}>
+      <label>Name, to know it by <input bind:value={passkeyName} maxlength="60" placeholder="My phone" /></label>
+      <PasswordField label="Password" bind:value={passkeyPassword} autocomplete="current-password" />
+      {#if fieldError('passkey', 'password')}<p class="error small">{fieldError('passkey', 'password')}</p>{/if}
+      {#if notes.passkey && !notes.passkey.fields?.password}<p class="error small" role="alert">{notes.passkey.text}</p>{/if}
+      <div class="actions">
+        <button type="button" onclick={() => (modal = '')}>Cancel</button>
+        <button class="primary" disabled={busy || !passkeyPassword}>Add a passkey</button>
+      </div>
+    </form>
+  {:else if modal === 'passkey-off' || modal === 'device' || modal === 'devices'}
+    <form onsubmit={confirm}>
+      {#if modal === 'passkey-off'}<p>Remove <strong>{passkey?.name}</strong>? It can't sign in here any more. Delete it on the device or in the password manager too.</p>
+      {:else if modal === 'device'}<p>Sign out <strong>{device?.device}</strong>{device?.address ? ` at ${device.address}` : ''}?</p>
+      {:else}<p>Sign out every browser but this one?</p>{/if}
+      {#if notes.confirm}<p class="error small" role="alert">{notes.confirm.text}</p>{/if}
+      <div class="actions">
+        <button type="button" onclick={() => (modal = '')}>Cancel</button>
+        <button class="danger" disabled={busy}>{modal === 'passkey-off' ? 'Remove' : 'Sign out'}</button>
       </div>
     </form>
   {:else if modal === 'twofa-on'}

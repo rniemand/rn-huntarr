@@ -14,7 +14,7 @@ public sealed record CleanupTitles(List<CleanupTitle> Titles, List<MediaUnreacha
 /// <summary>What Clean up suggests, one instance at a time, from every account's progress in it.</summary>
 public static class CleanupPlan
 {
-    /// <param name="spared">CLEAN-02: on a My List, or a favourite.</param>
+    /// <param name="spared">CLEAN-02: on anyone's list, or a favourite.</param>
     public static List<CleanupTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress,
         IReadOnlySet<int> spared, IReadOnlySet<int> kept)
     {

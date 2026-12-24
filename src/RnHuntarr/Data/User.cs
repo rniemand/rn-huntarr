@@ -28,6 +28,12 @@ public sealed class User
     /// <summary>USERS-36: the age whose movies and shows a user may see; null: all of them. Nothing for an admin.</summary>
     public int? MaxAge { get; set; }
 
+    /// <summary>REQ-14: the quality a request of this account is added in by itself, a profile of the first Radarr and Sonarr; null: an admin answers it.</summary>
+    public int? AutoMovieProfile { get; set; }
+    public int? AutoShowProfile { get; set; }
+    /// <summary>REQ-14: how many movies and shows it can ask for in a calendar month; null: no limit.</summary>
+    public int? RequestsPerMonth { get; set; }
+
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }
 

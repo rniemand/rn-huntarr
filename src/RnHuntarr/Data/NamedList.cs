@@ -1,0 +1,21 @@
+namespace RnHuntarr.Data;
+
+/// <summary>MEDIA-47: a list with a name, next to My List. Shared: every account sees it and can add to it.</summary>
+public sealed class NamedList
+{
+    public long Id { get; set; }
+    public int UserId { get; set; } // whose it is
+    public string Name { get; set; } = "";
+    public bool Shared { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>MEDIA-47: a movie or show on a <see cref="NamedList"/>, one row per list and title.</summary>
+public sealed class NamedListItem
+{
+    public long Id { get; set; }
+    public long ListId { get; set; }
+    public Guid InstanceId { get; set; }
+    public int ItemId { get; set; } // Radarr's movie or Sonarr's series, as the instance's app says
+    public DateTime CreatedAt { get; set; }
+}

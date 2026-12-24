@@ -7,15 +7,17 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { message } from '../../lib/api';
+  import { api, message, post, put } from '../../lib/api';
+  import { lists, loadLists, sharing } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
-  import { isLength, keep, lengths, pictures, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
+  import { isLength, keep, lengths, type MediaTitle, pictures, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
   import { Picker } from '../../lib/pick.svelte';
   import { filesOf, loadShowCodecs, titles } from '../../lib/titles.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import Modal from '../../components/Modal.svelte';
   import MediaBulk from '../../components/media/MediaBulk.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaTiles from '../../components/media/MediaTiles.svelte';
@@ -24,15 +26,19 @@
   import Count from '../../components/Count.svelte';
 
   // MEDIA-09: every movie or show that can be played, as posters. MEDIA-14: or both, on My List.
-  let { kind }: { kind: 'movie' | 'show' | 'list' } = $props(); // the page is built again for each
+  // MEDIA-47: or on another list
+  let { kind, list = 0 }: { kind: 'movie' | 'show' | 'list'; list?: number } = $props(); // the page is built again for each
+  const grid = untrack(() => (list ? `list-${list}` : kind)); // what the filters and the order are kept for
+  const named = $derived(list ? lists.list?.find((l) => l.id === list) : undefined);
   const noun = $derived({ movie: 'movies', show: 'shows', list: 'titles' }[kind]);
-  const heading = $derived({ movie: 'Movies', show: 'Shows', list: 'My List' }[kind]);
+  const heading = $derived({ movie: 'Movies', show: 'Shows', list: list ? (named?.name ?? 'List') : 'My List' }[kind]);
 
   const data = $derived(titles.data);
   let error = $state('');
   const failed = (e: unknown) => (data ? toast(message(e), false) : (error = message(e)));
   $effect(() => {
     titles.read.load().catch(failed);
+    if (kind === 'list') loadLists().catch(failed);
   });
 
   // MEDIA-19: after the titles, and again when they change: a new episode may be another codec
@@ -41,31 +47,33 @@
   });
 
   // MEDIA-29: in the address too, so a reload, Back and a link keep them
-  const saved = untrack(() => readFilter(new URLSearchParams(location.search)) ?? filters[kind]);
+  const saved = untrack(() => readFilter(new URLSearchParams(location.search)) ?? filters[grid]);
   let genre = $state(saved?.genre ?? '');
   let seen = $state(saved?.seen ?? '');
   let picture = $state(saved?.picture ?? ''); // MEDIA-21
   let codec = $state(saved?.codec ?? '');
   let length = $state(saved?.length ?? ''); // MEDIA-45
   $effect(() => {
-    filters[kind] = { genre, seen, picture, codec, length };
+    filters[grid] = { genre, seen, picture, codec, length };
     const url = new URL(location.href);
-    writeFilter(url.searchParams, filters[kind]);
+    writeFilter(url.searchParams, filters[grid]);
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
-  const sortKey = untrack(() => `rn-huntarr.media-${kind}.sort`);
+  const sortKey = `rn-huntarr.media-${grid}.sort`;
   const savedSort = localStorage.getItem(sortKey) ?? '';
   let sort = $state(savedSort in sorts ? savedSort : '');
   $effect(() => localStorage.setItem(sortKey, sort));
 
-  const all = $derived((data?.titles ?? []).filter((t) => (kind === 'list' ? t.listed : t.kind === kind)));
+  const places = $derived(new Map((named?.items ?? []).map((i, n) => [`${i.instance_id}/${i.item_id}`, n]))); // the last added first
+  const place = (t: MediaTitle) => places.get(`${t.instance_id}/${t.id}`) ?? -1;
+  const all = $derived((data?.titles ?? []).filter((t) => (list ? place(t) >= 0 : kind === 'list' ? t.listed : t.kind === kind)));
   const genres = $derived([...new Set(all.flatMap((t) => t.genres))].sort());
   // MEDIA-21: only what some title has, so nothing until the shows' files are known
   const uhds = $derived(pictures.filter((p) => all.some((t) => filesOf(t)?.uhd?.includes(p))));
   const codecs = $derived([...new Set(all.flatMap((t) => filesOf(t)?.codecs ?? []))].sort());
   const long = $derived(Object.keys(lengths).filter((l) => l === length || all.some((t) => isLength(t, l))));
   const kept = $derived(all.filter((t) => keep(t, { genre, seen, picture, codec, length }, filesOf(t))));
-  const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => Date.parse(b.listed ?? '') - Date.parse(a.listed ?? '')) : sorted(kept, sort));
+  const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => (list ? place(a) - place(b) : Date.parse(b.listed ?? '') - Date.parse(a.listed ?? ''))) : sorted(kept, sort));
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   // MEDIA-28
   function surprise() {
@@ -73,6 +81,29 @@
     navigate(`/media/${t.kind}/${t.instance_id}/${t.id}`);
   }
   const picker = new Picker<string>(); // MEDIA-30
+
+  let act = $state<'new' | 'change' | 'delete' | null>(null);
+  let name = $state('');
+  let shared = $state(false);
+  let busy = $state(false);
+  const start = (what: 'new' | 'change' | 'delete') => ([act, name, shared] = [what, what === 'new' ? '' : named!.name, what !== 'new' && named!.shared]);
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    try {
+      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, shared }) : null;
+      if (act === 'change') await put(`/api/media/lists/${list}`, { name, shared });
+      if (act === 'delete') await api('DELETE', `/api/media/lists/${list}`);
+      const to = made ? `/media/list/${made.id}` : act === 'delete' ? '/media/list' : '';
+      act = null;
+      await loadLists();
+      if (to) navigate(to);
+    } catch (err) {
+      toast(message(err), false);
+    } finally {
+      busy = false;
+    }
+  }
   let items = $state<HTMLElement>();
 </script>
 
@@ -111,12 +142,24 @@
       <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={titles.read.reloading} onclick={() => titles.read.load(true).catch(failed)} />
     </div>
   </div>
+  {#if kind === 'list' && lists.list}
+    <nav class="lists" aria-label="Lists">
+      <a href="/media/list" aria-current={list ? undefined : 'page'}>My List</a>
+      {#each lists.list as l (l.id)}<a href={`/media/list/${l.id}`} aria-current={l.id === list ? 'page' : undefined}>{l.name}{#if sharing(l)}{' '}<span class="muted small">{sharing(l)}</span>{/if}</a>{/each}
+      <button type="button" class="link" onclick={() => start('new')}>New list</button>
+      {#if named && !named.owner}<button type="button" class="link" onclick={() => start('change')}>Change</button> <button type="button" class="link danger" onclick={() => start('delete')}>Delete</button>{/if}
+    </nav>
+  {/if}
   <MediaUnreachable list={data?.unreachable} />
 
   {#if error}
     <LoadError text={error} />
-  {:else if !data}
+  {:else if !data || (list && !lists.list)}
     <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else if list && !named}
+    <p class="muted">This list is gone, or isn't shared any more.</p>
+  {:else if list && !all.length}
+    <p class="muted">Nothing here yet. Press Lists on a movie's or show's page to add it.</p>
   {:else if !all.length && kind === 'list'}
     <p class="muted">Nothing here yet. Press My List on a movie's or show's page to keep it here for later.</p>
   {:else if !all.length}
@@ -131,6 +174,23 @@
   {/if}
 </MediaHeader>
 
+<Modal bind:open={() => act !== null, (v) => { if (!v) act = null; }} title={{ new: 'New list', change: 'Change list', delete: 'Delete list' }[act ?? 'new']}>
+  <form onsubmit={submit}>
+    {#if act === 'delete'}
+      <p>Delete the list <strong>{name}</strong>{shared ? ', for everyone' : ''}? The movies and shows on it stay in the library.</p>
+    {:else}
+      <label>Name <input bind:value={name} maxlength="60" required placeholder="Film night" /></label>
+      <label class="check"><input type="checkbox" bind:checked={shared} /> Shared: everyone with an account sees it and can add to it</label>
+    {/if}
+    <div class="actions"><button type="button" onclick={() => (act = null)}>Cancel</button> <button class={act === 'delete' ? 'danger' : 'primary'} disabled={busy || !name.trim()}>{act === 'delete' ? 'Delete' : act === 'new' ? 'Make' : 'Save'}</button></div>
+  </form>
+</Modal>
+
 <style>
+  .lists { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+  .lists a { padding: 0.25rem 0.8rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+  .lists a[aria-current] { border-color: var(--accent); color: var(--text); }
+  .lists .link { margin-left: 0.5rem; }
+  @media (max-width: 768px) { .lists a { min-height: 44px; display: flex; align-items: center; gap: 0.3rem; } }
   .title { display: flex; align-items: baseline; gap: 0.5rem; }
 </style>

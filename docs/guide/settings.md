@@ -22,7 +22,8 @@ to one. Settings for a feature are on its own page:
 | Show notices in health | off | Also list the apps' notices, such as "a new version is available". |
 | Low disk space | `50` GB | Warn when the disk of a Sonarr, Radarr or Lidarr root folder has less than this free. `0` turns it off. |
 | Pictures on the seek bar | off | Show a picture of the place under the pointer in the [video player](video.md#the-player). |
-| Check for new versions | on | Ask Docker Hub once a day whether a newer RnHuntarr is out, and say so at the bottom of the side panel. |
+| Make them for every video beforehand | off | Makes those pictures in the background, so they show at once. Takes days for a big library, and some 3 MB a film. |
+| Check for new versions | on | Ask Docker Hub once a day whether a newer RnHuntarr is out, and say so at the bottom of the side panel, with what changed (from GitHub). |
 | Public URL | empty | The address you open RnHuntarr at, so notifications can link back. |
 | Offline delay | `10` minutes | How long an app must be down before a notification says so. |
 | New this week: day, hour | Friday, `17:00` | When the weekly [notification](dashboard.md#notifications) of new episodes and movies is sent. |

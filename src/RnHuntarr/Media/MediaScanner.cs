@@ -277,7 +277,7 @@ public sealed class MediaScanner : BackgroundService
     }
 
     private static bool Same(MediaFile row, FileInfo file) => row.Path == file.FullName && row.Size == file.Length && row.ModifiedMs == Modified(file);
-    private static long Modified(FileInfo file) => new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeMilliseconds();
+    internal static long Modified(FileInfo file) => new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeMilliseconds();
 
     /// <summary>Reads a file with ffprobe and records what it found, or why it couldn't be read: that isn't tried again until the file changes.</summary>
     private async Task<MediaDetails> ReadFile(Guid instance, VideoFile file, FileInfo info, string beside, CancellationToken ct)

@@ -460,6 +460,8 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **AUTH-05** In bypass modes the UI hides the user menu (`GET /api/auth/mode` → `{mode, authenticated, setup_required, username, role, must_change_password, other_accounts}`). They are only for an installation with one account (USERS-06).
 - **AUTH-06** Recovery: starting the container with env `RESET_AUTH=true` deletes the first account (incl. 2FA; its likes, progress and the like stay for the one made next, and other accounts stay: USERS-05), sets `auth_mode=login` and reopens the setup wizard; all other settings are kept. Logged as a warning; the env var must be removed afterwards.
 - **AUTH-07** (at the user's request) The password boxes of the sign-in, setup, first password change and User pages have a **Show** button.
+- **AUTH-08** (at the user's request) **Account → Devices** lists where this account is signed in: browser and system, when it was last used, and which one this is. Each can be signed out, or all others at once (`GET, DELETE /api/user/sessions`, `DELETE …/{id}`; `user_sessions`). A cookie names its session, and one whose row is gone is refused. Browsers signed in before this existed aren't listed until they sign in again; **Sign out the others** ends those too. Signing a device out doesn't stop its messages (REQ-11).
+- **AUTH-09** (at the user's request) **Passkeys** (WebAuthn): **Account → Passkeys** adds one, after the password, at most 20; the sign-in page then has **Sign in with a passkey**, in place of the password and the two-factor code. The device must check who it is (user verification). A passkey works at the address it was made for, and only over https or on localhost. Challenges are signed, last 5 minutes and work once; attempts count for the sign-in limit. An admin's password reset and `RESET_AUTH` remove them (`GET, POST /api/user/passkeys`, `POST …/challenge`, `DELETE …/{id}`; `POST /api/auth/passkey`, `…/challenge`; `passkeys`).
 
 ### 14.1 Security requirements (from upstream audit — must be fixed, not ported)
 
@@ -506,7 +508,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 |---|---|---|
 | `GET /ping` | Health → `{"status":"OK"}` (no auth) | same |
 | `GET /api/system/info` | Version, server time + TZ, uptime | `/version.txt` |
-| `GET /api/system/new-version` | `{version}`: a newer release, or null (UPD-01) | — |
+| `GET /api/system/new-version` | `{version, changes}`: a newer release, or null (UPD-01), and what it brings (UPD-02) | — |
 | `GET /api/system/load` | Resource use, last 60 s (SYS-01) | — |
 | `GET /api/system/backup` | A zip of the database and keys (OPS-08) | — |
 | `POST /api/system/restore` | Restore such a zip, sent as the body, and restart (OPS-10) | — |
@@ -658,6 +660,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-11** (at the user's request) Under Backup, **Saved backups** lists the `.zip` files in `/config/backups`, newest first, with name, time and size: scheduled ones (OPS-09), those from before a restore (OPS-10) and any put there by hand; hidden when there are none or on MariaDB. `GET /api/system/backups` → `[{name, size, saved_at}]`; `GET /api/system/backups/{name}` downloads one (`no-store`); `POST /api/system/backups/{name}/restore` restores it as OPS-10 does. Admins only. A name not in the list is a 404, so none leads out of the folder.
 - **OPS-12** (at the user's request) Each saved backup (OPS-11) has **Delete**, which asks first: `DELETE /api/system/backups/{name}` → 204, a 404 for a name not in the list.
 - **UPD-01** (at the user's request) When a newer RnHuntarr is on Docker Hub, admins see **v… is out** above the project links in the sidebar; it opens the guide's update steps. `GET /api/system/new-version` → `{version}`, the highest version among the repository's 25 last pushed tags if it is above this one, else null. The pages ask on load and hourly; the server asks Docker Hub at most once a day (an hour after a failure, which is only logged at DEBUG), sending nothing but its own name and version. Settings → General → **Check for new versions** (`check_for_updates`, default on) turns it off, and then Docker Hub isn't asked.
+- **UPD-02** (at the user's request) **v… is out** opens **what changed** since this version: the texts of the project's commits on GitHub between the two releases, read with that same check, and a link to the update steps. When GitHub doesn't answer, only the steps.
 
 ## 19. Decisions
 
@@ -1071,6 +1074,7 @@ Each app's own list of problems, shown in RnHuntarr. Design and phase notes: `do
 
 - **DISK-01** A Sonarr, Radarr or Lidarr card on Home shows, under its last cycle, the free space on each root folder's disk, and its size when known. The health check (HEALTH-01) reads it from the *arr's `rootfolder`, at most every 4 minutes, as the *arr looks through its root folders to answer; `disks` in `GET /api/health` is `[{path, free, total, low}]` in bytes. Lidarr gives the size itself; for the others it is that of the disk in `diskspace` that holds the folder and has the same free space, else null. A folder the *arr can't reach is left out. When a reading fails, the last one stands.
 - **DISK-02** A folder with less than `disk_space_low_gb` free (Settings → General → **Low disk space (GB)**, 0–100000, default 50, 0 = off) is a health warning, so it is in Needs attention (HOME-10), the badge and the sidebar dot, is sent as `health_issue` (NOTIFY-04), and can be hidden (HEALTH-07). It clears once a tenth more than the limit is free, so a disk hovering around it warns once.
+- **DISK-03** (at the user's request) A root folder's disk that is filling up says **when it will be full**, on Home's cards and in Clean up: the free space is noted once a day, kept 60 days, and the median pace of the last 30 days is carried on. Nothing is said before 7 days are known, or when it is more than a year away.
 
 ## 26. Notifications — `NOTIFY` (at the user's request)
 
@@ -1198,6 +1202,8 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-41** (at the user's request) The subtitles menu also sets the **colour**, **background** and **height** of text subtitles, kept on the device as WATCH-34. One that the file places somewhere itself stays there.
 - **WATCH-42** (at the user's request) **Always skip**, beside Skip intro and Skip recap, skips every intro and recap by itself on this device. Each time the player says so for 8 seconds, with **Watch it** and **Stop skipping**. A part is skipped once per video, so going back to it plays it. Credits aren't skipped.
 - **WATCH-43** (at the user's request) With **Find intros by their sound** (`find_intros`, off by default) a background job (`IntroFinder`, every 30 minutes) compares the sound of the first minutes (40%, at most 10) of a season's episodes with ffmpeg's Chromaprint and keeps the stretch of 15 to 150 seconds that they share. An episode is compared with up to four next to it, and two must agree when there are three or more. The player offers it as Skip intro when the file's chapters name none (WATCH-29). It takes the files the media scan knows (SCAN-01), one at a time, each once until it changes; one without a match is tried again as more episodes come, until three were compared. Specials are left out.
+- **WATCH-44** (at the user's request) With **Make them for every video beforehand** too (`video_seek_pictures_ahead`, off by default) a background job (`SeekPictures`, every 30 minutes) makes WATCH-38's pictures for every file the media scan knows, the newest first, one file at a time, from its key frames, and keeps them in one file each in `/config/seek-pictures`. It waits while a video is converted for a viewer, and stops with less than 5 GB free there. They go when the video goes or changes; a file that gives none isn't tried again until it changes. Until a file has them they are made on demand. `SEEK_PICTURES_BACKGROUND=false` turns the job off (the test host sets it).
+- **WATCH-45** (at the user's request) **Watch together** in the player (or `W`): who joins, by **Watch along** on My Media's Home or by the link (`?together=`), plays the same title in step. Pausing, playing, seeking and going to another episode count for everyone, whoever does it and however (a key, headphones, the lock screen). While somebody has to load, the others wait, for at most 30 seconds. A player that is a little off plays 5% faster or slower; more than 2.5 seconds, it jumps. Speed is normal for all; subtitles, sound track, quality and volume stay each viewer's own. Each opens the title with their own account, so an age limit (USERS-36) holds, and an account with one doesn't see the rooms on Home. Rooms are in memory (at most 50, of 20 players): a restart ends them, and one that is empty for 10 minutes. API in `docs/PLAYER.md`, §4.
 
 ### Safety
 
@@ -1243,6 +1249,8 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 - **MEDIA-43** (at the user's request) **Your thumbs** (`/media/thumbs`, from History) lists what this account gave a thumb up and down (MEDIA-40), the last first; each can be taken back, with Undo (`GET /api/media/ratings`).
 - **MEDIA-44** (at the user's request) A name in a title's cast opens **everything here with that person** (`/media/person/{id}`, `GET /api/media/people/{id}`): the movies and shows with files that TMDB has them in. It needs the TMDB key; without it names are not links. An age limit applies.
 - **MEDIA-45** (at the user's request) Movies and Shows can be filtered by **length**: a movie's, or an episode's.
+- **MEDIA-46** (at the user's request) A film series and a person's page also show the **films that aren't here**, with **Ask for it** (REQ-01), or that it was asked for already. Released ones only; not for an account with an age limit. A person's need the TMDB key.
+- **MEDIA-47** (at the user's request) **Lists** with a name beside My List: **Lists** on a title's page puts it on one or makes one. **Shared** ones everybody sees, adds to and takes from; only its owner renames, shares or deletes it. They are under My List (`/media/list/{id}`). At most 50 for each account, of 1000 titles. Titles on one aren't suggested by Clean up, as with My List, and they go with their owner's account (`/api/media/lists…`; `named_lists`, `named_list_items`).
 - **MEDIA-08** A row scrolls sideways by touch, trackpad, keyboard and, with a mouse, arrow buttons at its ends. Its heading links to the full page.
 
 ### Movies and Shows
@@ -1377,6 +1385,7 @@ Suggests movies and shows to delete when space is short. It never deletes by its
 - **CLEAN-08** (at the user's request) **Leaving soon**, for ticked titles or one, sets a day 1 to 90 days ahead (the page offers 7, 14, 30 and 60) on which a title is deleted with its files, after a confirmation that says so. They are under their own tab, whatever their age, where the day can be taken off (`PUT`/`DELETE /api/cleanup/{instance_id}/{item_id}/leaving`, `{days}`; `leaving_titles`).
 - **CLEAN-09** A job looks every 30 minutes and deletes what is due, as LIB-27 and LIB-28. A title that by then is kept, a favourite, on anyone's My List, or was played after its day was set stays, and its day is forgotten. So is that of a title that is gone, or whose id is another title's by now. When an app doesn't answer it is tried again.
 - **CLEAN-10** My Media's Home has a **Leaving soon** row, the first to go first, for everyone (an age limit applies). The title's page says the day, with **Keep it** for anyone (`GET /api/media/{instance}/leaving/{item}`, `POST …/keep`): it is then kept as CLEAN-05, and Clean up says by whom.
+- **CLEAN-11** (at the user's request) Three days before a title leaves (CLEAN-08), who is partway through it or follows it (NOTIFY-17) gets a message on their devices (REQ-11), once, with the day. An age limit holds it back, and so does whatever makes the title stay.
 
 ## 33. Plex — `PLEX` (at the user's request)
 
@@ -1420,6 +1429,7 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **REQ-11** (at the user's request) On the Requests page a user can have **messages sent to this device** (Web Push) when their request is ready or declined, also while RnHuntarr is closed. It needs HTTPS, and on an iPhone or iPad the app on the Home Screen. *Ready* is sent once per request, with the first of it. Messages go encrypted (RFC 8291) through the browser maker's service, to Google's, Mozilla's, Microsoft's and Apple's only. Signing out turns it off for that browser; a browser that is gone is forgotten (`GET, POST /api/push`, `POST /api/push/remove`, `POST /api/push/test`).
 - **REQ-12** (at the user's request) A search on My Media offers to **ask for** what was typed, which opens Requests with it filled in and searched. Users only.
 - **REQ-13** (at the user's request) Admins can have messages on their device too (REQ-11): of a new request and of a reported problem (PROB-03), except their own.
+- **REQ-14** (at the user's request) **Requests** beside a user on the Users page sets their rules: **movies and shows are added at once**, each with a quality profile, without an admin's answer, and **at most so many a month** (by the server's calendar; declined ones don't count). The Requests page says how many are left. What was added at once is in the notification (`PUT /api/users/{id}/requests`, `GET /api/media/requests/rules`).
 
 ### Problems — `PROB` (at the user's request)
 
@@ -1427,6 +1437,7 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **PROB-02** **Problems** (`/media/problems`) lists a user's own reports; an admin's lists everyone's, with a link to the title's files in the library. Open ones first. The link to it shows once there are any (`GET /api/media/problems`, `DELETE /api/media/problems/{id}`).
 - **PROB-03** A report sends the `problem_report` notification (NOTIFY-04, on for new targets), a message to admins' devices, and counts in the number beside My Media.
 - **PROB-04** An admin marks one **solved**, with a line about what was done if they like (`POST /api/media/problems/{id}/solve` `{answer}`). Everyone who reported the same about that title is told: on the page, with the number beside My Media, and on their device.
+- **PROB-05** (at the user's request) **Get another release** on a report, after a confirmation: the file is deleted, the release it came from is marked as failed in Sonarr or Radarr so it isn't taken again, and a search starts. The report says so and is solved by itself, with a message to who reported it, once another file is here. When the app doesn't know which release it was, it only deletes and searches, and says that (`POST /api/media/problems/{id}/replace`).
 
 ## 36. Calendar link — `CAL` (at the user's request)
 

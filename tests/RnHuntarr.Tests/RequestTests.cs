@@ -122,6 +122,38 @@ public sealed class RequestTests : IAsyncLifetime
         Assert.Equal("Firefly", (string?)Assert.Single(await List(_user))["title"]);
     }
 
+    [Fact] // REQ-14
+    public async Task An_account_can_have_its_requests_added_at_once_and_a_number_a_month()
+    {
+        var guest = (await _admin.GetFromJsonAsync<JsonArray>("/api/users"))!.Single(u => (string?)u!["username"] == "guest")!["id"];
+        async Task<HttpStatusCode> Rules(object rules) => (await _admin.PutAsJsonAsync($"/api/users/{guest}/requests", rules)).StatusCode;
+        async Task<int?> Left() => (int?)(await _user.GetFromJsonAsync<JsonNode>("/api/media/requests/rules"))!["left"];
+        Assert.Null(await Left());
+        Assert.Equal(HttpStatusCode.BadRequest, await Rules(new { requests_per_month = -1 }));
+        Assert.Equal(HttpStatusCode.NoContent, await Rules(new { auto_movie_profile = 6, requests_per_month = 1 }));
+        Assert.Equal(1, await Left());
+
+        _refuses = true;
+        Assert.Equal(HttpStatusCode.NoContent, await Ask(_user, 949)); // it couldn't be added, so it waits for an admin
+        Assert.Null(Assert.Single(await List(_admin))["approved"]);
+        Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{(await List(_user))[0]["id"]}")).StatusCode);
+        Assert.Equal(1, await Left()); // taken back: it doesn't count
+        _refuses = false;
+        Assert.Equal(HttpStatusCode.OK, await Ask(_user, 949));
+        Assert.Equal(6, (int)JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Post).Body!)!["qualityProfileId"]!);
+        var one = Assert.Single(await List(_user));
+        Assert.True((bool)one["approved"]!);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{one["id"]}")).StatusCode); // off the list, but it was added
+        Assert.Empty(await List(_user));
+        Assert.Equal((0, HttpStatusCode.Conflict), (await Left(), await Post(_user, "/api/media/requests", new { instance_id = _sonarr, key = 500 })));
+        Assert.Equal(HttpStatusCode.NoContent, await Rules(new { requests_per_month = 2 }));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_user, "/api/media/requests", new { instance_id = _sonarr, key = 500 }));
+        Assert.Null(Assert.Single(await List(_user))["approved"]);
+        Assert.Equal(HttpStatusCode.NoContent, await Ask(_other, 949)); // no rules: an admin answers
+        Assert.Equal(HttpStatusCode.Forbidden, (await _user.PutAsJsonAsync($"/api/users/{guest}/requests", new { })).StatusCode);
+    }
+
     [Fact] // REQ-10, REQ-09
     public async Task Seasons_can_be_asked_for_also_of_a_show_that_is_here()
     {

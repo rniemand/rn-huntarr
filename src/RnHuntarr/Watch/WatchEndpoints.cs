@@ -227,10 +227,11 @@ public static class WatchEndpoints
             });
 
         // WATCH-38
-        app.MapGet("/api/watch/{session:guid}/picture", async (Guid session, double at, HttpResponse response, HuntarrDb db, WatchSessions sessions, Media.EpisodePictures pictures, CancellationToken ct) =>
+        app.MapGet("/api/watch/{session:guid}/picture", async (Guid session, double at, HttpResponse response, HuntarrDb db, WatchSessions sessions, Media.EpisodePictures pictures, SeekPictures kept, CancellationToken ct) =>
         {
             if (!await db.GeneralSettings.Select(s => s.VideoSeekPictures).SingleAsync(ct) || sessions.Source(session) is not { } source) return Ended();
-            if (await pictures.At(source.Path, source.Probe, Math.Clamp(double.IsFinite(at) ? at : 0, 0, Math.Max(0, source.Probe.Duration)), ct) is not { } jpeg) return Results.NotFound();
+            at = Math.Clamp(double.IsFinite(at) ? at : 0, 0, Math.Max(0, source.Probe.Duration));
+            if ((await kept.At(source.Path, at, ct) ?? await pictures.At(source.Path, source.Probe, at, ct)) is not { } jpeg) return Results.NotFound();
             response.Headers.CacheControl = "private, max-age=3600";
             return Results.Bytes(jpeg, "image/jpeg");
         });

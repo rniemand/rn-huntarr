@@ -11,6 +11,8 @@ public sealed record UsernameChange(string? Username, string? Password);
 
 public sealed record PasswordChange(string? CurrentPassword, string? NewPassword);
 
+public sealed record SessionDto(Guid Id, string Device, string? Address, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, bool Current);
+
 public sealed record TwoFactorCode(string? Code);
 
 public sealed record TwoFactorDisable(string? Password, string? Code);
@@ -64,6 +66,32 @@ public static class UserEndpoints
             await Auth.SignIn(ctx, u, clock);              // this one carries on
             return Results.NoContent();
         }).RequireRateLimiting(Auth.LoginLimit);
+
+        // AUTH-08: where this account is signed in. A browser that signed in before this was kept isn't in it, but does end with the others.
+        user.MapGet("/sessions", async (HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            var (me, here, now) = (Auth.Account(ctx)!, Auth.SessionId(ctx.User), clock.GetUtcNow().UtcDateTime);
+            var (seen, issued) = (now - Auth.Sliding, now - Auth.Absolute);
+            var rows = await db.UserSessions.AsNoTracking().Where(s => s.UserId == me.Id && s.Stamp == me.SecurityStamp && s.LastSeenAt > seen && s.CreatedAt > issued).ToListAsync();
+            return rows.OrderByDescending(s => s.Id == here).ThenByDescending(s => s.LastSeenAt)
+                .Select(s => new SessionDto(s.Id, s.Device, s.Address, Media.MediaPlan.Utc(s.CreatedAt), Media.MediaPlan.Utc(s.LastSeenAt), s.Id == here));
+        });
+        user.MapDelete("/sessions/{sessionId:guid}", async (Guid sessionId, HttpContext ctx, HuntarrDb db) =>
+        {
+            if (sessionId == Auth.SessionId(ctx.User)) return Results.Conflict(new { error = "That is this browser. Sign out instead." });
+            var me = LikeEndpoints.UserId(ctx);
+            return await db.UserSessions.Where(s => s.Id == sessionId && s.UserId == me).ExecuteDeleteAsync() > 0 ? Results.NoContent() : Results.NotFound(new { error = "It was signed out already." });
+        });
+        user.MapDelete("/sessions", async (HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            var me = LikeEndpoints.UserId(ctx);
+            var u = await db.Users.SingleAsync(x => x.Id == me);
+            u.SecurityStamp = Guid.NewGuid().ToString("N");
+            await db.SaveChangesAsync();
+            await db.UserSessions.Where(s => s.UserId == me).ExecuteDeleteAsync();
+            await Auth.SignIn(ctx, u, clock); // this one carries on
+            return Results.NoContent();
+        });
 
         // A new secret each time; it only takes effect once a code from it is verified.
         user.MapPost("/2fa/setup", async (HttpContext ctx, HuntarrDb db) =>

@@ -308,6 +308,36 @@ public sealed class MediaTests : IAsyncLifetime
         var series = Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/media/collections"))!["collections"]!.AsArray())!;
         Assert.Equal("Dune Collection", (string?)series["title"]);
         Assert.Equal([("Dune", true), ("Dune 2", false)], series["films"]!.AsArray().Select(t => ((string)t!["title"]!, (bool)t["watched"]!)));
+        Assert.Empty(series["missing"]!.AsArray()); // Radarr's collections couldn't be read
+    }
+
+    [Fact] // MEDIA-46
+    public async Task Films_that_are_not_here_are_shown_with_their_series_and_cast()
+    {
+        _more["movie"] = """
+            [{"id": 1, "title": "Dune", "tmdbId": 11, "hasFile": true, "collection": {"title": "Dune Collection", "tmdbId": 9}},
+             {"id": 2, "title": "Dune 2", "tmdbId": 12, "hasFile": true, "collection": {"title": "Dune Collection", "tmdbId": 9}}, {"id": 3, "title": "Wanted", "tmdbId": 13, "hasFile": false}]
+            """;
+        _more["exclusions"] = """[{"tmdbId": 15}]""";
+        _more["rootfolder"] = "[]";
+        _more["collection"] = """
+            [{"id": 5, "title": "Dune Collection", "movies": [{"tmdbId": 11, "title": "Dune", "status": "released"}, {"tmdbId": 13, "title": "Wanted", "status": "released"}, {"tmdbId": 14, "title": "Messiah", "year": 2026, "status": "released",
+               "images": [{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/m.jpg"}]}, {"tmdbId": 15, "title": "Excluded", "status": "released"}, {"tmdbId": 16, "title": "Later", "status": "announced"}]}]
+            """;
+        _more["person/7"] = """
+            {"id": 7, "name": "Tim", "combined_credits": {"cast": [{"media_type": "movie", "id": 11, "title": "Dune", "release_date": "2021-01-01"}, {"media_type": "movie", "id": 21, "title": "Lesser", "release_date": "2019-01-01", "vote_count": 5},
+             {"media_type": "movie", "id": 22, "title": "Known", "release_date": "2018-01-01", "vote_count": 500, "poster_path": "/k.jpg"}, {"media_type": "movie", "id": 23, "title": "Talk show", "character": "Self", "release_date": "2018-01-01"},
+             {"media_type": "movie", "id": 24, "title": "To come", "release_date": "2999-01-01"}, {"media_type": "movie", "id": 25, "title": "No date"}]}}
+            """;
+        var radarr = await Create("radarr", "movies");
+        (await _http.PutAsJsonAsync("/api/settings/general", new { tmdb_api_key = "v3-key" })).EnsureSuccessStatusCode();
+        await Change(async db => { db.MediaRequests.Add(new() { UserId = 1, InstanceId = radarr, Key = 22, App = ArrApp.Radarr, Title = "Known", CreatedAt = DateTime.UtcNow }); await db.SaveChangesAsync(); });
+
+        var series = Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/media/collections"))!["collections"]!.AsArray())!;
+        var messiah = Assert.Single(series["missing"]!.AsArray())!;
+        Assert.Equal((14, "Messiah", "https://image.tmdb.org/t/p/w185/m.jpg", false), ((int)messiah["key"]!, (string)messiah["title"]!, (string?)messiah["poster"], (bool)messiah["asked"]!));
+        var person = JsonNode.Parse(await _http.GetStringAsync("/api/media/people/7"))!;
+        Assert.Equal([("Known", 2018, true), ("Lesser", 2019, false)], person["missing"]!.AsArray().Select(f => ((string)f!["title"]!, (int)f["year"]!, (bool)f["asked"]!)));
     }
 
     [Fact] // CAL-01

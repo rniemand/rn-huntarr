@@ -2,6 +2,7 @@
   import { post, message, ApiError } from '../lib/api';
   import PasswordField from '../components/PasswordField.svelte';
   import { startAfresh } from '../lib/session.svelte';
+  import { signInWithPasskey, whyNot } from '../lib/passkeys';
 
   let username = $state('');
   let password = $state('');
@@ -9,6 +10,20 @@
   let needCode = $state(false); // AUTH-03: the password was right and 2FA is on
   let error = $state('');
   let busy = $state(false);
+
+  // AUTH-09: only where it can work; without one the browser says so
+  const passkeys = !whyNot();
+  async function passkey() {
+    error = '';
+    busy = true;
+    try {
+      if (await signInWithPasskey()) startAfresh();
+    } catch (e) {
+      error = message(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -46,5 +61,6 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    {#if passkeys && !needCode}<button type="button" disabled={busy} onclick={passkey}>Sign in with a passkey</button>{/if}
   </form>
 </main>

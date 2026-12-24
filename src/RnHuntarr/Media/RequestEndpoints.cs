@@ -15,6 +15,7 @@ public sealed record RequestBody(Guid InstanceId, int Key, List<int>? Seasons = 
 /// REQ-03: Kind: movie or show; ItemId: the *arr's, once it is in the library; Ready: something of it is downloaded.</summary>
 public sealed record RequestOut(long Id, string Kind, Guid InstanceId, int Key, string Title, int Year, string? Poster, string Username, DateTimeOffset CreatedAt, bool? Approved, int? ItemId, bool Ready, string? Reason = null,
     bool Waits = false, List<int>? Seasons = null, double? Progress = null, int? SecondsLeft = null);
+public sealed record RequestRules(int? PerMonth, int? Left, bool AutoMovies, bool AutoShows);
 public sealed record DeclineBody(string? Reason);
 
 /// <summary>REQ: users ask for a movie or show; an admin has it added, or declines.</summary>
@@ -33,13 +34,12 @@ public static class RequestEndpoints
             if (kind is not ("movie" or "show")) return Invalid("kind", "Use movie or show.");
             if (term is not { Length: > 0 and <= 200 }) return Invalid("term", "Enter a name of up to 200 characters.");
             var which = kind == "movie" ? ArrApp.Radarr : ArrApp.Sonarr;
-            var found = await db.Instances.AsNoTracking().Where(i => i.App == which && i.DeletedAt == null && i.Enabled).OrderByDescending(i => i.Primary).ThenBy(i => i.Name).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
-            if (found is not { } id) return Error(StatusCodes.Status404NotFound, $"There is no {which} to ask.");
+            if (await First(db, which, ct) is not { } id) return Error(StatusCodes.Status404NotFound, $"There is no {which} to ask.");
             return await LibraryEndpoints.With(which, id, db, arr, ct, async (client, instance) =>
             {
                 var results = await client.Get<List<LookupIn>>($"{(kind == "movie" ? "movie" : "series")}/lookup?term={Uri.EscapeDataString(term)}", ct);
                 var user = LikeEndpoints.UserId(ctx);
-                var asked = (await db.MediaRequests.Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false).Select(r => r.Key).ToListAsync(ct)).ToHashSet();
+                var asked = (await db.MediaRequests.Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false && !r.Removed).Select(r => r.Key).ToListAsync(ct)).ToHashSet();
                 // REQ-10: a show's seasons, with what is here of one that is in the library
                 var shows = kind == "show" && results.Exists(r => r.Id > 0) ? (await LibraryEndpoints.AllSeries(cache, instance, client, false, ct)).Value.ToDictionary(s => s.Id) : [];
                 List<RequestSeason>? Seasons(LookupIn r) => kind != "show" ? null
@@ -50,7 +50,7 @@ public static class RequestEndpoints
             });
         });
 
-        app.MapPost("/api/media/requests", (RequestBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, NotifyRules notify, WebPush push, TimeProvider clock, CancellationToken ct) =>
+        app.MapPost("/api/media/requests", (RequestBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, NotifyRules notify, WebPush push, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, instance) =>
             {
                 if (instance.App is not (ArrApp.Radarr or ArrApp.Sonarr) || !instance.Enabled || body.Key <= 0) return Results.NotFound();
@@ -58,9 +58,14 @@ public static class RequestEndpoints
                 if (seasons is not null && (instance.App != ArrApp.Sonarr || seasons.Count is 0 or > 200 || seasons[0] <= 0)) return Invalid("seasons", "Pick at least one season of a show.");
                 var user = LikeEndpoints.UserId(ctx);
                 var mine = await db.MediaRequests.SingleOrDefaultAsync(r => r.UserId == user && r.InstanceId == body.InstanceId && r.Key == body.Key, ct);
-                if (mine is { Approved: not false } && (seasons is null || mine is { Approved: null, Seasons: null })) return Results.NoContent();
+                if (mine is { Approved: not false, Removed: false } && (seasons is null || mine is { Approved: null, Seasons: null })) return Results.NoContent();
                 if (await db.MediaRequests.CountAsync(r => r.UserId == user && r.Approved == null, ct) >= MaxWaiting)
                     return Error(StatusCodes.Status409Conflict, $"You have {MaxWaiting} requests waiting already.");
+                var rules = Auth.Account(ctx) is { Role: UserRole.User } account ? account : null; // REQ-14
+                // more of what was asked for this month already is the same request
+                if (rules?.RequestsPerMonth is { } most && !(mine is { Approved: not false } && mine.CreatedAt >= MonthStart(clock))
+                    && await ThisMonth(db, user, clock, ct) >= most)
+                    return Error(StatusCodes.Status409Conflict, most == 0 ? "Your account can't ask for anything." : $"You asked for {most} this month, which is as many as your account can. You can ask again next month.");
                 // its name comes from the *arr, not from the request
                 var found = await LookUp(client, instance.App, body.Key, ct);
                 var (known, title, year) = (found.Id > 0, found.Title, found.Year);
@@ -76,22 +81,42 @@ public static class RequestEndpoints
                 }
                 else if (known) return Error(StatusCodes.Status409Conflict, $"{title} is in the library already.");
                 var text = seasons is null ? null : string.Join(',', seasons);
-                if (mine is { Approved: not false } && mine.Seasons == text) return Results.NoContent();
+                if (mine is { Approved: not false, Removed: false } && mine.Seasons == text) return Results.NoContent();
                 if (mine is null) db.MediaRequests.Add(mine = new() { UserId = user, InstanceId = body.InstanceId, App = instance.App, Key = body.Key });
-                (mine.Title, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason, mine.Seasons, mine.Told) = (title, year, clock.GetUtcNow().UtcDateTime, null, null, text, false); // a declined one can be asked for again
+                (mine.Title, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason, mine.Seasons, mine.Told, mine.Removed) = (title, year, clock.GetUtcNow().UtcDateTime, null, null, text, false, false); // a declined one can be asked for again
                 try { await db.SaveChangesAsync(ct); }
                 catch (DbUpdateException) when (db.MediaRequests.AsNoTracking().Any(r => r.UserId == user && r.InstanceId == body.InstanceId && r.Key == body.Key)) { return Results.NoContent(); } // pressed twice
                 var (name, what) = (await db.Users.Where(u => u.Id == user).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone", $"{(year > 0 ? $"{title} ({year})" : title)}{Said(seasons)}");
+                if ((instance.App == ArrApp.Radarr ? rules?.AutoMovieProfile : rules?.AutoShowProfile) is { } profile && await First(db, instance.App, ct) == instance.Id) // REQ-14: the profile is one of the first instance's
+                    try
+                    {
+                        if (await Approve(client, mine, new(profile, null), db, cache, ct) is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+                        {
+                            notify.MediaRequested(name, what, instance, added: true);
+                            return Results.Ok(new { approved = true });
+                        }
+                    }
+                    catch (Exception e) when (!ct.IsCancellationRequested) // then an admin answers it, as for others
+                    {
+                        logs.CreateLogger("RnHuntarr.Requests").LogWarning("Couldn't add {Title} for {User} by itself, so it waits for an admin: {Error}", title, name, ArrErrors.Describe(e, instance.App));
+                    }
                 notify.MediaRequested(name, what, instance);
                 push.SendAdmins(user, $"{name} asks for {what}", "Approve or decline it under Requests.", "/media/requests"); // REQ-13
                 return Results.NoContent();
             }));
 
+        // REQ-14: Left: how many more this month; null: no limit.
+        app.MapGet("/api/media/requests/rules", async (HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var rules = Auth.Account(ctx) is { Role: UserRole.User } account ? account : null;
+            return new RequestRules(rules?.RequestsPerMonth, rules?.RequestsPerMonth is { } most ? Math.Max(0, most - await ThisMonth(db, rules.Id, clock, ct)) : null, rules?.AutoMovieProfile is not null, rules?.AutoShowProfile is not null);
+        });
+
         // An admin sees everyone's, a user their own.
         app.MapGet("/api/media/requests", async (bool? progress, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
-            var rows = await db.MediaRequests.AsNoTracking().Where(r => admin || r.UserId == user)
+            var rows = await db.MediaRequests.AsNoTracking().Where(r => !r.Removed && (admin || r.UserId == user))
                 .Join(db.Users, r => r.UserId, u => u.Id, (r, u) => new { Request = r, u.Username }).OrderByDescending(r => r.Request.CreatedAt).ToListAsync(ct);
             if (rows.Count == 0) return [];
             var asked = rows.Select(r => r.Request.InstanceId).ToHashSet();
@@ -127,35 +152,17 @@ public static class RequestEndpoints
         app.MapDelete("/api/media/requests/{requestId:long}", async (long requestId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
-            return await db.MediaRequests.Where(r => r.Id == requestId && (admin || r.UserId == user)).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+            var one = db.MediaRequests.Where(r => r.Id == requestId && !r.Removed && (admin || r.UserId == user));
+            // REQ-14: what was added counts for the month, so removing it from the list doesn't free a place
+            if (!admin && await one.Where(r => r.Approved == true).ExecuteUpdateAsync(u => u.SetProperty(r => r.Removed, true), ct) > 0) return Results.NoContent();
+            return await one.ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
         });
 
         // REQ-04: adds it as Discover does (DISC-02, FIND-02). Everyone who asked for it has their answer.
         app.MapPost("/api/media/requests/{requestId:long}/approve", async (long requestId, DiscoverAdd body, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (await db.MediaRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct) is not { } request) return Error(StatusCodes.Status404NotFound, "This request was taken back.");
-            return await LibraryEndpoints.With(request.App, request.InstanceId, db, arr, ct, async (client, _) =>
-            {
-                var (found, seasons) = (await LookUp(client, request.App, request.Key, ct), Numbers(request.Seasons));
-                if (found.Id > 0) // else it was added by hand
-                {
-                    if (seasons is not null) await LibraryEndpoints.AddSeasons(client, request.InstanceId, found.Id, seasons, cache, ct); // REQ-10
-                }
-                else
-                {
-                    if (body.QualityProfileId is not > 0) return Invalid("quality_profile_id", "Required.");
-                    var added = request.App == ArrApp.Radarr ? await LibraryEndpoints.AddMovie(client, request.InstanceId, body, cache, request.Key, ct)
-                        : await LibraryEndpoints.AddShow(client, request.InstanceId, body, cache, () => LibraryEndpoints.LookUpTvdbShow(client, request.Key, ct), ct, seasons);
-                    if (added is not Microsoft.AspNetCore.Http.HttpResults.NoContent) return added;
-                }
-                await Answer(db, request, true);
-                if (seasons is not null && found.Seasons.Count > 0) // who asked for the whole show still waits for the rest of it
-                {
-                    var all = string.Join(',', found.Seasons);
-                    await db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Approved == null && r.Seasons == null).ExecuteUpdateAsync(u => u.SetProperty(r => r.Seasons, all));
-                }
-                return Results.NoContent();
-            });
+            return await LibraryEndpoints.With(request.App, request.InstanceId, db, arr, ct, (client, _) => Approve(client, request, body, db, cache, ct));
         });
 
         app.MapPost("/api/media/requests/{requestId:long}/decline", async (long requestId, DeclineBody? body, HuntarrDb db, WebPush push, CancellationToken ct) =>
@@ -169,6 +176,47 @@ public static class RequestEndpoints
             return Results.NoContent();
         });
     }
+
+    /// <summary>Adds what was asked for and answers everyone who asked; 204, or why it couldn't be added.</summary>
+    private static async Task<IResult> Approve(ArrClient client, MediaRequest request, DiscoverAdd body, HuntarrDb db, ArrCache cache, CancellationToken ct)
+    {
+        var (found, seasons) = (await LookUp(client, request.App, request.Key, ct), Numbers(request.Seasons));
+        if (found.Id > 0) // else it was added by hand
+        {
+            if (seasons is not null) await LibraryEndpoints.AddSeasons(client, request.InstanceId, found.Id, seasons, cache, ct); // REQ-10
+        }
+        else
+        {
+            if (body.QualityProfileId is not > 0) return Invalid("quality_profile_id", "Required.");
+            var added = request.App == ArrApp.Radarr ? await LibraryEndpoints.AddMovie(client, request.InstanceId, body, cache, request.Key, ct)
+                : await LibraryEndpoints.AddShow(client, request.InstanceId, body, cache, () => LibraryEndpoints.LookUpTvdbShow(client, request.Key, ct), ct, seasons);
+            if (added is not Microsoft.AspNetCore.Http.HttpResults.NoContent) return added;
+        }
+        await Answer(db, request, true);
+        if (seasons is not null && found.Seasons.Count > 0) // who asked for the whole show still waits for the rest of it
+        {
+            var all = string.Join(',', found.Seasons);
+            await db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Approved == null && r.Seasons == null).ExecuteUpdateAsync(u => u.SetProperty(r => r.Seasons, all));
+        }
+        return Results.NoContent();
+    }
+
+    /// <summary>The instance users ask: the app's primary one.</summary>
+    internal static Task<Guid?> First(HuntarrDb db, ArrApp app, CancellationToken ct) => db.Instances.AsNoTracking().Where(i => i.App == app && i.DeletedAt == null && i.Enabled)
+        .OrderByDescending(i => i.Primary).ThenBy(i => i.Name).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
+
+    /// <summary>REQ-14: what this account asked for since the month began, by this server's calendar. A declined request doesn't count.</summary>
+    private static Task<int> ThisMonth(HuntarrDb db, int user, TimeProvider clock, CancellationToken ct)
+    {
+        var since = MonthStart(clock);
+        return db.MediaRequests.CountAsync(r => r.UserId == user && r.Approved != false && r.CreatedAt >= since, ct);
+    }
+
+    private static DateTime MonthStart(TimeProvider clock) => TimeZoneInfo.ConvertTimeToUtc(new DateTime(clock.GetLocalNow().Year, clock.GetLocalNow().Month, 1), clock.LocalTimeZone);
+
+    /// <summary>MEDIA-46: the films this account asked for already, by TMDB id.</summary>
+    internal static async Task<HashSet<(Guid, int)>> Asked(HuntarrDb db, int user, CancellationToken ct) =>
+        [.. (await db.MediaRequests.Where(r => r.UserId == user && r.Approved != false && !r.Removed).Select(r => new { r.InstanceId, r.Key }).ToListAsync(ct)).Select(r => (r.InstanceId, r.Key))];
 
     /// <summary>Everyone waiting for the same: another's other seasons are a request of their own, unless the whole show comes.</summary>
     private static IQueryable<MediaRequest> Same(HuntarrDb db, MediaRequest request, bool approved)

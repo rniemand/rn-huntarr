@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type Hls from 'hls.js';
-  import { message } from '../lib/api';
+  import { message, post } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { fetchSubtitle, languageName, sendSubtitle } from '../lib/subtitles.svelte';
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
+  import { Party } from '../lib/party.svelte';
+  import { linkTo, names, type RoomState } from '../lib/together';
+  import { toast } from '../lib/toast.svelte';
   import WatchControls from '../components/WatchControls.svelte';
   import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
@@ -81,9 +84,40 @@
     skipped = null;
   }
 
+  // WATCH-45
+  let party = $state.raw<Party | null>(null);
+  const waitingFor = $derived.by(() => {
+    const room = party?.heard?.state;
+    return room && !room.paused && !room.running && !party!.busy ? names(room.members.filter((m) => m.waiting).map((m) => m.name)) : '';
+  });
+  function join(code: string) {
+    party = new Party(code, id, item, video!, () => shown.duration, (to) => navigate(linkTo(to), true), () => {
+      apart();
+      toast('Nobody is watching together there any more.', false);
+    });
+    resumed = 0;
+  }
+  function apart() {
+    const alone = party;
+    party = null;
+    alone?.leave();
+    history.replaceState(history.state, '', location.pathname);
+  }
+  async function together() {
+    if (!video || !stream) return;
+    try {
+      const room = await post<RoomState>('/api/watch-together', { instance_id: id, item_id: Number(playing), position: video.currentTime, paused: video.paused });
+      if (closed || party) return;
+      history.replaceState(history.state, '', linkTo(room)); // a reload comes back to it
+      join(room.code);
+    } catch (e) {
+      toast(message(e), false);
+    }
+  }
+
   // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
   const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
-  const go = (to: Next | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}`, true); };
+  const go = (to: Next | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}${party?.heard ? `?together=${party.heard.state.code}` : ''}`, true); };
   const goNext = () => go(shown.next);
   let auto = $state(autoNext()); // WATCH-32
   const wait = () => (auto && shown.next ? 10 : 0);
@@ -205,6 +239,7 @@
 
   function drop() {
     save();
+    party?.loading();
     // before the video goes: Chrome goes on showing the last line of a track that's taken away after it
     for (const track of video?.textTracks ?? []) track.mode = 'disabled';
     hls?.destroy();
@@ -226,7 +261,12 @@
         subtitle = preferred(started.subtitles)?.key ?? null;
         if (burned) return void open(); // the same again, with it in the picture
       }
+      if (party) {
+        const there = await party.arrive(playing);
+        if (closed || mine !== attempt || !there) return; // `stream` ends with the next one
+      }
       if (saved === null) saved = place = resumed = fromStart ? 0 : started.position;
+      if (party) [place, resumed] = [Math.min(party.position(), Math.max(0, started.duration - 1)), 0];
       if (started.mode !== 'direct' && lib.default.isSupported()) {
         const Lib = lib.default;
         hls = new Lib({
@@ -249,7 +289,8 @@
         video.src = started.url;
         video.currentTime = place;
       }
-      video.play().catch(() => {}); // a browser may want a click first: the controls are there
+      if (party) party.opened();
+      else video.play().catch(() => {}); // a browser may want a click first: the controls are there
     } catch (e) {
       if (mine === attempt && !closed) fail(message(e));
     }
@@ -308,6 +349,8 @@
       [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
       if (fromStart) history.replaceState(history.state, '', location.pathname); // once: a reload carries on
+      const code = new URLSearchParams(location.search).get('together');
+      if (code && !party && video) join(code);
       void open();
     });
   });
@@ -318,6 +361,7 @@
     addEventListener('pagehide', leave);
     return () => {
       closed = true;
+      party?.leave();
       removeEventListener('pagehide', leave);
       drop();
     };
@@ -327,7 +371,7 @@
 <svelte:window onkeydown={here} onpointerdown={here} />
 <main class="watch" class:filled data-cues={cues} data-cue-color={look.color} data-cue-back={look.back}>
   <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
-  <video bind:this={video} playsinline hidden={!!error}
+  <video bind:this={video} playsinline preload="auto" hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
     onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); asking = auto && !!shown.next && alone >= unattended; left = asking || sleep === 'end' ? 0 : wait(); if (sleep === 'end') setSleep(null); }}
@@ -341,6 +385,9 @@
     {/key}
   </video>
   <div class="offers">
+    {#if party && !error && (party.blocked || waitingFor)}
+      <div class="resumed" role="status">{#if party.blocked}You are in. <button type="button" onclick={() => void video?.play().catch(() => {})}>Play along</button>{:else}<span class="pad">Waiting for {waitingFor}…</span>{/if}</div>
+    {/if}
     {#if resumed && !error}
       <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
     {/if}
@@ -361,6 +408,7 @@
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
       {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}
+      {party} onstart={together} onleave={apart}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
@@ -409,6 +457,7 @@
   .offers { position: absolute; z-index: 1; inset: auto calc(1rem + env(safe-area-inset-right)) calc(8rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; pointer-events: none; }
   .offers > * { pointer-events: auto; }
+  .pad { padding: 0.35rem 0.4rem 0.35rem 0; }
   .skip-part { margin-left: auto; display: flex; gap: 0.5rem; }
   .skip-part button { background: rgb(0 0 0 / 0.8); }
   .resumed { display: flex; align-items: center; gap: 0.75rem;

@@ -37,6 +37,8 @@ public sealed class WatchSessions : IDisposable
     {
         if (_playing.TryGetValue((user, instance, item), out var p)) _playing[(user, instance, item)] = p with { At = _clock.GetUtcNow(), Position = position, Duration = duration };
     }
+    /// <summary>WATCH-45</summary>
+    public string? TitleOf(int user, Guid instance, int item) => _playing.GetValueOrDefault((user, instance, item))?.Title;
     public ILookup<int, Playing> Now()
     {
         var now = _clock.GetUtcNow();

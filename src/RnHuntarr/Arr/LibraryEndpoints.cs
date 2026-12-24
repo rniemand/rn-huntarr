@@ -848,16 +848,7 @@ public static partial class LibraryEndpoints
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
                 var library = AllMovies(cache, instance, client, refresh == true, ct);
-                var found = cache.Get(instance, "collections", refresh == true, async t =>
-                {
-                    var collections = client.Get<List<RadarrCollectionIn>>("collection", t);
-                    var excluded = client.Get<List<RadarrExclusionIn>>("exclusions", t);
-                    var profiles = client.Get<List<RadarrProfile>>("qualityprofile", t);
-                    var folders = client.Get<List<RadarrRootFolder>>("rootfolder", t);
-                    await Task.WhenAll(collections, excluded, profiles, folders);
-                    return new RadarrCollectionsIn(collections.Result, excluded.Result.Select(e => e.TmdbId).ToList(), profiles.Result,
-                        folders.Result.Select(f => f.Path).ToList());
-                }, ct);
+                var found = FilmSeries(cache, instance, client, refresh == true, ct);
                 await Task.WhenAll(library, found);
                 ArrCache.Describe(response, library.Result, found.Result);
                 var (all, owned) = (found.Result.Value, library.Result.Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId).ToDictionary(m => m.TmdbId));
@@ -1698,6 +1689,18 @@ public static partial class LibraryEndpoints
 
     /// <summary>CACHE-04: a Sonarr show changed (monitored). <paramref name="episodes"/>: its episodes too (a season's or an
     /// episode's monitored flag, a file deleted), which the calendar shows; <paramref name="gone"/>: it left the library.</summary>
+    /// <summary>LIB-69, MEDIA-46: Radarr's collections with what is excluded, and what adding a film needs.</summary>
+    internal static Task<CacheResult<RadarrCollectionsIn>> FilmSeries(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) => cache.Get(instance, "collections", refresh, async t =>
+    {
+        var collections = client.Get<List<RadarrCollectionIn>>("collection", t);
+        var excluded = client.Get<List<RadarrExclusionIn>>("exclusions", t);
+        var profiles = client.Get<List<RadarrProfile>>("qualityprofile", t);
+        var folders = client.Get<List<RadarrRootFolder>>("rootfolder", t);
+        await Task.WhenAll(collections, excluded, profiles, folders);
+        return new RadarrCollectionsIn(collections.Result, excluded.Result.Select(e => e.TmdbId).ToList(), profiles.Result,
+            folders.Result.Select(f => f.Path).ToList());
+    }, ct);
+
     public static async Task SeriesChanged(ArrCache cache, Guid id, int seriesId, bool episodes = false, bool gone = false)
     {
         if (seriesId <= 0)
