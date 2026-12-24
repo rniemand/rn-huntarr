@@ -4,6 +4,8 @@
   import { api, get, post, message } from '../lib/api';
   import { fileName as file, isRemoval, jobLabel, loadEncoding, pageOf, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
+  import { pickPage } from '../lib/pick';
+  import { Picker } from '../lib/pick.svelte';
   import { copyText, toast } from '../lib/toast.svelte';
   import { bytes } from '../lib/sabnzbd';
   import { setUrlParam, urlParam } from '../lib/url';
@@ -44,13 +46,17 @@
   const wanted = $derived(qText.trim() || qKind || qStatus ? `&q=${encodeURIComponent(qText.trim())}&kind=${qKind}&status=${qStatus}` : '');
   let applied = $state('');
   const clearFilters = () => { qText = qKind = qStatus = ''; activePage = 1; };
+  const picker = new Picker(); // ENC-40: the ticked waiting jobs, on any page
   let seq = 0; // a slow answer to an older filter doesn't overwrite a newer one
   const load = () => {
     const [mine, filter] = [++seq, wanted];
     return loadEncoding(queueSize, activePage, recentPage, filter).then((q) => {
       if (mine !== seq) return;
+      if (filter !== applied) picker.clear(); // nothing out of sight stays ticked
       queue = q;
       applied = filter;
+      const started = q.active.filter((j) => j.status === 'running' && picker.ids.has(j.id)).map((j) => j.id);
+      if (started.length) picker.ids = new Set([...picker.ids].filter((id) => !started.includes(id)));
       error = '';
       activePage = Math.min(activePage, pagesOf(q.matching));
       recentPage = Math.min(recentPage, pagesOf(q.finished));
@@ -132,6 +138,18 @@
   const move = (j: EncodeJob, index: number, done?: string) => act(() => post(`/api/encoding/jobs/${j.id}/move`, { index }), done ? () => done : undefined);
   // while filtered a row's place in the whole queue isn't known, so no dragging; a move to the top or bottom isn't seen, so it's said
   const filtered = $derived(!!(wanted || applied));
+
+  // ENC-40: hold, resume or move the ticked jobs together. They stay ticked, so they can be held and moved.
+  const waitingIds = $derived((queue?.active ?? []).filter((j) => j.status !== 'running').map((j) => j.id));
+  const elsewhere = $derived(picker.ids.size - waitingIds.filter((id) => picker.ids.has(id)).length);
+  function actPicked(what: 'hold' | 'release' | 'move', done: string, index?: number) {
+    const ids = [...picker.ids];
+    act(() => post<{ jobs: number }>(`/api/encoding/${what}`, { job_ids: ids, index }), ({ jobs: n }) => {
+      const rest = ids.length - n;
+      const why = what === 'hold' ? 'held already, or started or finished meanwhile' : what === 'release' ? 'not held' : 'started or finished meanwhile';
+      return `${done.replace('#', `${formatCount(n)} ${n === 1 ? 'job' : 'jobs'}`)}${rest ? ` ${formatCount(rest)} left alone: ${why}.` : ''}`;
+    });
+  }
   let dragging = $state<EncodeJob | null>(null);
   let over = $state<number | null>(null);
   function drop(target: EncodeJob) {
@@ -241,9 +259,21 @@
         {#if applied}<span class="muted small" role="status"><Count n={queue.matching} /> of <Count n={total} /></span>{/if}
       </div>
       {#if error}<LoadError small text={error} retry={load} />{/if}
+      {#if picker.ids.size}
+        <div class="bulk" role="toolbar" aria-label="Selected jobs">
+          <strong class="small" role="status"><Count n={picker.ids.size} /> selected</strong>
+          {#if elsewhere > 0}<span class="muted small">{formatCount(elsewhere)} not on this page</span>{/if}
+          <IconButton labelled icon={icons.pause} text="Hold" label="Hold the selected jobs" disabled={busy} onclick={() => actPicked('hold', 'Held #.')} />
+          <IconButton labelled icon={icons.play} text="Resume" label="Resume the selected jobs that are held" disabled={busy} onclick={() => actPicked('release', 'Resumed #.')} />
+          <IconButton labelled icon={icons.moveTop} text="Top" label="Move the selected jobs to the top of the queue" disabled={busy} onclick={() => actPicked('move', 'Moved # to the top of the queue.', 0)} />
+          <IconButton labelled icon={icons.moveBottom} text="Bottom" label="Move the selected jobs to the bottom of the queue" disabled={busy} onclick={() => actPicked('move', 'Moved # to the bottom of the queue.', total)} />
+          <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+        </div>
+      {/if}
       <div class="table-wrap">
         <table class="small stack">
-          <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>Type</th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
+          <thead><tr><th class="act"><input type="checkbox" checked={waitingIds.length > 0 && waitingIds.every((id) => picker.ids.has(id))} disabled={!waitingIds.length}
+            onclick={() => (picker.ids = pickPage(picker.ids, waitingIds))} aria-label="Select the waiting jobs on this page" /></th><th class="act" aria-label="Drag to reorder"></th><th>Type</th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
           <tbody>
             {#each queue.active as j (j.id)}
               {@const waiting = j.status !== 'running'}
@@ -256,6 +286,8 @@
                 ondragleave={() => { if (over === j.id) over = null; }}
                 ondrop={(e) => { e.preventDefault(); if (waiting) drop(j); }}
                 ondragend={() => { dragging = null; over = null; }}>
+                <td class="act">{#if waiting}<input type="checkbox" checked={picker.ids.has(j.id)} onclick={(e) => picker.pick(waitingIds, j.id, e.shiftKey)}
+                  aria-label={`Select ${file(j.source_path)}`} />{/if}</td>
                 <td class="act grip" aria-hidden="true">{#if waiting && !filtered}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
                 <td><span class="badge type"><span class="icon" aria-hidden="true" style:mask-image={`url("${typeIcon}")`}></span>{type}</span></td>
                 <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.source_path)}</a>{@render command(j)}</td>
@@ -294,7 +326,7 @@
                 </td>
               </tr>
             {:else}
-              <tr><td colspan="8" class="muted">No job matches. <button type="button" class="link" onclick={clearFilters}>Clear the filters</button></td></tr>
+              <tr><td colspan="9" class="muted">No job matches. <button type="button" class="link" onclick={clearFilters}>Clear the filters</button></td></tr>
             {/each}
           </tbody>
         </table>

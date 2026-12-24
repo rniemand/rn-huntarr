@@ -493,6 +493,41 @@ public sealed class VideoEncodingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Several_waiting_files_are_held_resumed_and_moved_together()
+    {
+        var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        await Post($"/api/instances/{id}/series/7/seasons/1/encode");
+        await Post($"/api/instances/{id}/series/7/seasons/2/encode");
+        var q = await Queue();
+        Assert.Equal(["Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S02E01.mkv"], Files(q, "active"));
+        var ids = q["active"]!.AsArray().Select(j => j!["id"]!.GetValue<long>()).ToArray();
+        async Task<int> Do(string what, object body) => (await Post($"/api/encoding/{what}", HttpStatusCode.OK, body))["jobs"]!.GetValue<int>();
+
+        // together and in the order they had, whatever the order asked in; an unknown job is left out
+        Assert.Equal(2, await Do("move", new { job_ids = new[] { ids[2], ids[1], 9999 }, index = 0 }));
+        Assert.Equal(["Show - S01E02.mkv", "Show - S02E01.mkv", "Show - S01E01.mkv"], Files(await Queue(), "active"));
+        Assert.Equal(2, await Do("move", new { job_ids = new[] { ids[1], ids[2] }, index = 3 }));
+        Assert.Equal(["Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S02E01.mkv"], Files(await Queue(), "active"));
+
+        Assert.Equal(2, await Do("hold", new { job_ids = new[] { ids[0], ids[1] } }));
+        Assert.Equal(1, await Do("hold", new { job_ids = ids })); // two are held already
+        Assert.Equal(3, (await Queue())["held"]!.GetValue<int>());
+        Assert.Equal(2, await Do("release", new { job_ids = new[] { ids[0], ids[2] } }));
+
+        // one that is encoding isn't stopped, nor moved
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+        await Until(q => q["running"]!.GetValue<int>() == 1 && Files(q, "active")[0] == "Show - S02E01.mkv"); // "slow": it encodes until stopped
+        Assert.Equal(0, await Do("hold", new { job_ids = new[] { ids[2] } }));
+        Assert.Equal(1, await Do("move", new { job_ids = ids, index = 0 }));
+        Assert.Equal(1, (await Queue())["running"]!.GetValue<int>());
+
+        await Post("/api/encoding/hold", HttpStatusCode.BadRequest, new { });
+        await Post("/api/encoding/move", HttpStatusCode.BadRequest, new { job_ids = ids });
+        await Post("/api/encoding/cancel");
+    }
+
+    [Fact]
     public async Task An_encode_no_smaller_than_its_original_is_discarded_and_not_queued_again()
     {
         var id = await Instance("sonarr", new { video_encoding_sonarr = true, video_preset_sonarr = "Fast 1080p30" });

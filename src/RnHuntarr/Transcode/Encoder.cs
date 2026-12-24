@@ -561,22 +561,44 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         return true;
     }
 
+    /// <summary>ENC-40: holds the waiting files among these. One that has started meanwhile goes on: its progress would be lost.</summary>
+    public static async Task<int> HoldWaiting(HuntarrDb db, IEnumerable<long> jobIds, CancellationToken ct)
+    {
+        var n = 0;
+        foreach (var ids in jobIds.Distinct().Chunk(500)) // conditional, as a lane may be claiming one
+            n += await db.EncodeJobs.Where(j => ids.Contains(j.Id) && j.Status == EncodeStatus.Queued)
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, EncodeStatus.Held), ct);
+        return n;
+    }
+
+    /// <summary>ENC-40: puts the held files among these back in the queue, where they were.</summary>
+    public async Task<int> ReleaseHeld(HuntarrDb db, IEnumerable<long> jobIds, CancellationToken ct)
+    {
+        var n = 0;
+        foreach (var ids in jobIds.Distinct().Chunk(500))
+            n += await db.EncodeJobs.Where(j => ids.Contains(j.Id) && j.Status == EncodeStatus.Held)
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, EncodeStatus.Queued), ct);
+        if (n > 0) Wake();
+        return n;
+    }
+
     /// <summary>
-    /// VENC-08: moves a waiting (queued or held) file to <paramref name="index"/> among the waiting files, 0 first. The waiting files
-    /// swap their existing sort keys, so files queued later still go last. False when the file isn't waiting.
+    /// VENC-08: moves waiting (queued or held) files to <paramref name="index"/> among the other waiting files, 0 first, in the order they
+    /// had (ENC-40). The waiting files swap their existing sort keys, so files queued later still go last. Returns how many were waiting.
     /// </summary>
-    public static async Task<bool> Move(HuntarrDb db, long jobId, int index, CancellationToken ct)
+    public static async Task<int> Move(HuntarrDb db, IEnumerable<long> jobIds, int index, CancellationToken ct)
     {
         var waiting = await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held)
             .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).ToListAsync(ct);
-        var job = waiting.Find(j => j.Id == jobId);
-        if (job is null) return false;
+        var ids = jobIds.ToHashSet();
+        var moved = waiting.Where(j => ids.Contains(j.Id)).ToList();
+        if (moved.Count == 0) return 0;
         var keys = waiting.Select(j => j.Position ?? j.Id).ToList();
-        waiting.Remove(job);
-        waiting.Insert(Math.Clamp(index, 0, waiting.Count), job);
+        waiting.RemoveAll(j => ids.Contains(j.Id));
+        waiting.InsertRange(Math.Clamp(index, 0, waiting.Count), moved);
         for (var i = 0; i < waiting.Count; i++) waiting[i].Position = keys[i];
         await db.SaveChangesAsync(ct);
-        return true;
+        return moved.Count;
     }
 
     /// <summary>ENC-05: puts the original back in place of the encoded file, then has Lidarr rescan. Returns an error, or null.</summary>

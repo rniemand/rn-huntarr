@@ -19,6 +19,7 @@ public sealed record MediaDetails(string? Container, double Duration, long BitRa
 public static class VideoEndpoints
 {
     public sealed record MoveBody(int? Index);
+    public sealed record JobsBody(List<long>? JobIds, int? Index);
 
     public static void MapVideoEndpoints(this IEndpointRouteBuilder app)
     {
@@ -149,10 +150,21 @@ public static class VideoEndpoints
 
         // VENC-08: move a waiting file to a place among the waiting files (0 first).
         app.MapPost("/api/encoding/jobs/{jobId:long}/move", async (long jobId, MoveBody body, HuntarrDb db, CancellationToken ct) =>
-            body.Index is not { } index ? Results.ValidationProblem(new Dictionary<string, string[]> { ["index"] = ["Required."] })
-                : await Encoder.Move(db, jobId, index, ct) ? Results.NoContent()
+            body.Index is not { } index ? Required("index")
+                : await Encoder.Move(db, [jobId], index, ct) > 0 ? Results.NoContent()
                 : Results.Json(new { error = "Only a waiting file can be moved." }, statusCode: StatusCodes.Status409Conflict));
+
+        // ENC-40: the same for several jobs. Those not waiting (or not held) any more are left alone; the answer says how many it was done to.
+        app.MapPost("/api/encoding/hold", async (JobsBody body, HuntarrDb db, CancellationToken ct) =>
+            body.JobIds is not { } ids ? Required("job_ids") : Results.Ok(new { Jobs = await Encoder.HoldWaiting(db, ids, ct) }));
+        app.MapPost("/api/encoding/release", async (JobsBody body, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+            body.JobIds is not { } ids ? Required("job_ids") : Results.Ok(new { Jobs = await encoder.ReleaseHeld(db, ids, ct) }));
+        app.MapPost("/api/encoding/move", async (JobsBody body, HuntarrDb db, CancellationToken ct) =>
+            body.JobIds is not { } ids ? Required("job_ids") : body.Index is not { } index ? Required("index")
+                : Results.Ok(new { Jobs = await Encoder.Move(db, ids, index, ct) }));
     }
+
+    private static IResult Required(string field) => Results.ValidationProblem(new Dictionary<string, string[]> { [field] = ["Required."] });
 
     /// <summary>VENC-02: queues a show's downloaded episode files, of one season or (null) all of them.</summary>
     private static Task<IResult> EncodeSeries(Guid id, int seriesId, int? season, HuntarrDb db, ArrClientFactory arr, HandBrake handBrake,
