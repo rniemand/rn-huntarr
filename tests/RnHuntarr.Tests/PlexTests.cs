@@ -59,6 +59,7 @@ public sealed class PlexTests : IAsyncLifetime
             if (_plexDown) throw new HttpRequestException("refused");
             return _noTranscoder ? Status(HttpStatusCode.NotFound) : Image(Uri.UnescapeDataString(path[(path.IndexOf("&url=", StringComparison.Ordinal) + 5)..]));
         }
+        if (path.Contains("?&")) return Status(HttpStatusCode.BadRequest); // as Plex does
         if (path == "/library/metadata/10/art/300") return Image("original");
         if (path.StartsWith("/:/", StringComparison.Ordinal))
         {

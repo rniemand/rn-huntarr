@@ -87,7 +87,7 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
     }
 
     public async Task<List<PlexItem>> GetEpisodes(PlexSettings plex, string token, long show, GeneralSettings general, CancellationToken ct) =>
-        [.. (await Read(plex, token, $"/library/metadata/{show}/allLeaves?", general, ct)).Select(i => Item(i, false, null))];
+        [.. (await Read(plex, token, $"/library/metadata/{show}/allLeaves", general, ct)).Select(i => Item(i, false, null))];
 
     /// <summary>PLEX-09: every movie and show in Plex with its artwork and description.</summary>
     public async Task<(List<PlexTitle> Movies, List<PlexTitle> Shows)> GetArt(PlexSettings plex, GeneralSettings general, CancellationToken ct)
@@ -107,7 +107,7 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
 
     /// <summary>PLEX-10</summary>
     public async Task<List<PlexEpisode>> GetEpisodeArt(PlexSettings plex, long show, GeneralSettings general, CancellationToken ct) =>
-        [.. (await Read(plex, plex.ApiKey, $"/library/metadata/{show}/allLeaves?", general, ct))
+        [.. (await Read(plex, plex.ApiKey, $"/library/metadata/{show}/allLeaves", general, ct))
             .Select(i => new PlexEpisode((int)Num(i, "parentIndex"), (int)Num(i, "index"), Str(i, "thumb"), Str(i, "summary")))];
 
     /// <summary>PLEX-11: a picture, made smaller by Plex: the originals are often a few MB.</summary>
@@ -140,7 +140,7 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
         var all = new List<JsonElement>();
         for (var start = 0; ; start += Page)
         {
-            var page = Items(await GetJson(plex, token, $"{path}&X-Plex-Container-Start={start}&X-Plex-Container-Size={Page}", general, ct), "Metadata").ToList();
+            var page = Items(await GetJson(plex, token, $"{path}{(path.Contains('?') ? '&' : '?')}X-Plex-Container-Start={start}&X-Plex-Container-Size={Page}", general, ct), "Metadata").ToList();
             var kept = wanted is null ? page : page.Where(wanted).ToList();
             all.AddRange(kept);
             if (page.Count != Page || kept.Count == 0) return all;
