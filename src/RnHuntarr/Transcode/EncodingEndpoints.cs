@@ -64,6 +64,7 @@ public static class EncodingEndpoints
                 Queued = counts.GetValueOrDefault(EncodeStatus.Queued),
                 Running = counts.GetValueOrDefault(EncodeStatus.Running),
                 Held = counts.GetValueOrDefault(EncodeStatus.Held), // VENC-07
+                Failed = counts.GetValueOrDefault(EncodeStatus.Failed), // ENC-31
                 Finished = Finished.Sum(s => counts.GetValueOrDefault(s)),
                 Active = active,
                 Recent = done,
@@ -163,6 +164,23 @@ public static class EncodingEndpoints
             await db.EncodeJobs.FindAsync([jobId], ct) is not { } job ? Results.NotFound()
                 : await encoder.Restore(db, job, ct) is { } error ? Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict)
                 : Results.NoContent());
+
+        // ENC-31: queue a failed job again, or every one.
+        app.MapPost("/api/encoding/jobs/{jobId:long}/retry", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        {
+            if (await db.EncodeJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId, ct) is not { } job) return Results.NotFound();
+            var (queued, off) = await encoder.Retry(db, jobId, ct);
+            return queued > 0 ? Results.NoContent() : Results.Json(new
+            {
+                error = job.Status != EncodeStatus.Failed ? "Only a failed job can be tried again."
+                    : off > 0 ? $"Turn on {job.App} encoding in Settings → Encoding first." : "This file is queued again already, or was done since.",
+            }, statusCode: StatusCodes.Status409Conflict);
+        });
+        app.MapPost("/api/encoding/retry", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        {
+            var (queued, off) = await encoder.Retry(db, null, ct);
+            return new { Queued = queued, Off = off };
+        });
 
         // ENC-17: download an encoded file's original from the backup folder. The path comes from the job, never the request.
         app.MapGet("/api/encoding/jobs/{jobId:long}/backup", async (long jobId, HuntarrDb db, CancellationToken ct) =>

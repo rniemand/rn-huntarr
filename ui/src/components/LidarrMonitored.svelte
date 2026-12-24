@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
+  import LoadError from './LoadError.svelte';
   import MonitoredTable, { type Column } from './MonitoredTable.svelte';
   import { albumState, date, type Album } from '../lib/library';
   import { bytes } from '../lib/sabnzbd';
@@ -19,11 +21,14 @@
   let error = $state('');
   const name = (a: Row) => a.artist_name ?? '';
   // ties keep artist, then album order
-  const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => (albums = a.filter((x) => recent || x.monitored)
-    .sort((x, y) => byTitle(name(x), name(y)) || byTitle(x.title, y.title))));
+  const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => {
+    albums = a.filter((x) => recent || x.monitored).sort((x, y) => byTitle(name(x), name(y)) || byTitle(x.title, y.title));
+    error = '';
+  });
+  export const reloading = () => data.reloading; // for the page's Reload button (UI-65)
   const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
   $effect(() => {
-    data.load(refresh > opened).catch((e) => (error = message(e)));
+    data.load(refresh > opened).catch((e) => (albums ? toast(message(e), false) : (error = message(e)))); // a table already shown stays (UI-48)
   });
 
   // LIB-62: the names of the artists' quality profiles. Without them the column shows a dash; the table works on.
@@ -51,7 +56,7 @@
 
 <CacheNotice meta={data.meta} app="Lidarr" />
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if albums === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

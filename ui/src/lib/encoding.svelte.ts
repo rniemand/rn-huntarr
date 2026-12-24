@@ -14,7 +14,7 @@ export interface EncodeJob {
   eta_seconds: number | null; // ENC-13: time left while it encodes, once it can be estimated
 }
 export interface EncodeQueue {
-  enabled: boolean; sonarr: boolean; radarr: boolean; held: number; format: string; paused: boolean; queued: number; running: number; finished: number; active: EncodeJob[]; recent: EncodeJob[];
+  enabled: boolean; sonarr: boolean; radarr: boolean; held: number; format: string; paused: boolean; queued: number; running: number; failed: number; finished: number; active: EncodeJob[]; recent: EncodeJob[];
   progress: number | null; // ENC-10: the file encoding now, 0–1
   low_memory: boolean; // VENC-21/22: the next file waits for free memory or threads
 }

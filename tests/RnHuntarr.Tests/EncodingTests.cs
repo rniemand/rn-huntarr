@@ -357,6 +357,46 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.True(File.Exists(Music("01 One.mp3")));
     }
 
+    [Fact] // ENC-31
+    public async Task Failed_jobs_can_be_queued_again_one_or_all_once_each()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_format = "mp3", encoding_quality = "320" });
+        File.WriteAllText(Music("02 Two.flac"), "flac-broken");
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var q = await Idle();
+        Assert.Equal(2, q["failed"]!.GetValue<int>());
+        long Job(JsonNode queue, string name, string status) => queue["recent"]!.AsArray()
+            .First(j => Path.GetFileName(j!["source_path"]!.GetValue<string>()) == name && j["status"]!.GetValue<string>() == status)!["id"]!.GetValue<long>();
+        await Post($"/api/encoding/jobs/{Job(q, "01 One.flac", "done")}/retry", HttpStatusCode.Conflict); // it didn't fail
+        await Post("/api/encoding/jobs/99999/retry", HttpStatusCode.NotFound);
+
+        File.WriteAllText(Music("02 Two.flac"), "flac"); // the cause is gone
+        await Post($"/api/encoding/jobs/{Job(q, "02 Two.flac", "failed")}/retry", HttpStatusCode.NoContent);
+        q = await Idle();
+        Assert.Equal(("done", 1), (Outcomes(q)["02 Two.flac"], q["failed"]!.GetValue<int>()));
+        Assert.Single(q["recent"]!.AsArray(), j => j!["source_path"]!.GetValue<string>() == Music("02 Two.flac")); // in the failed one's place
+
+        // Encoding off: left, and said so.
+        await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_enabled = false }));
+        var all = await Post("/api/encoding/retry");
+        Assert.Equal((0, 1), (all["queued"]!.GetValue<int>(), all["off"]!.GetValue<int>()));
+        await Post($"/api/encoding/jobs/{Job(q, "06 Six.flac", "failed")}/retry", HttpStatusCode.Conflict);
+
+        await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_enabled = true }));
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        Assert.Equal(1, (await Post("/api/encoding/retry"))["queued"]!.GetValue<int>());
+        Assert.Equal(0, (await Post("/api/encoding/retry"))["queued"]!.GetValue<int>()); // it waits already
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+        Assert.Equal("failed", Outcomes(await Idle())["06 Six.flac"]); // still broken
+
+        // A file encoded since from the album page: its old failure isn't tried again.
+        File.WriteAllText(Music("06 Six.flac"), "flac");
+        _trackFiles = TrackFiles(["-", "-", "-", "-", "-", "06 Six.flac"]);
+        await Post($"/api/instances/{id}/trackfiles/6/encode");
+        Assert.Equal("done", Outcomes(await Idle())["06 Six.flac"]);
+        Assert.Equal(0, (await Post("/api/encoding/retry"))["queued"]!.GetValue<int>());
+    }
+
     [Fact]
     public async Task Backups_are_listed_by_artist_and_album_and_deleting_one_keeps_the_encoded_file()
     {

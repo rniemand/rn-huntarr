@@ -4,6 +4,7 @@
   import { toast } from '../lib/toast.svelte';
   import { Cached } from '../lib/cache.svelte';
   import CacheNotice from './CacheNotice.svelte';
+  import LoadError from './LoadError.svelte';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
@@ -22,10 +23,11 @@
 
   let files = $state<File[] | null>(null);
   let error = $state('');
-  const data = new Cached<File[]>(() => `/api/instances/${id}/encoding/candidates`, (f) => (files = f), true);
+  const data = new Cached<File[]>(() => `/api/instances/${id}/encoding/candidates`, (f) => { files = f; error = ''; }, true);
+  export const reloading = () => data.reloading; // for the page's Reload button (UI-65)
   const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
   $effect(() => {
-    data.load(refresh > opened).catch((e) => (error = message(e)));
+    data.load(refresh > opened).catch((e) => (files ? toast(message(e), false) : (error = message(e)))); // a table already shown stays (UI-48)
   });
 
   const PAGE_SIZE = 25;
@@ -61,7 +63,7 @@
 
 <CacheNotice meta={data.meta} app="Lidarr" />
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} />
 {:else if files === null}
   <p class="muted">Finding files to encode…</p>
 {:else if files.length === 0}

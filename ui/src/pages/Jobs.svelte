@@ -61,6 +61,11 @@
     }
   }
 
+  // ENC-31
+  const retryAll = () => act(() => post<{ queued: number; off: number }>('/api/encoding/retry'), ({ queued: n, off }) =>
+    [n ? `Queued ${formatCount(n)} failed ${n === 1 ? 'job' : 'jobs'} again.` : 'Nothing was queued.',
+      off ? `${formatCount(off)} left: encoding is off for ${off === 1 ? 'its' : 'their'} app.` : n ? '' : 'The failed files are queued already, or were done since.'].join(' ').trim());
+
   function cancelAll(e: SubmitEvent) {
     e.preventDefault();
     cancelling = false;
@@ -252,6 +257,7 @@
     <div class="head">
       <span class="muted small"><Count n={queue.finished} /> finished</span>
       <div class="actions">
+        {#if queue.failed}<button type="button" disabled={busy} onclick={retryAll}>Retry all failed (<Count n={queue.failed} />)</button>{/if}
         <button type="button" disabled={busy || queue.finished === 0}
           onclick={() => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${formatCount(r.deleted)} from the list. Files with a backup stay, so they can be restored.`)}>Clear</button>
       </div>
@@ -280,7 +286,7 @@
                     <button type="button" class="link" onclick={() => sortHistory(column as HistoryColumn)}>{text}</button>
                   </th>
                 {/each}
-                <th class="act" aria-label="Restore"></th>
+                <th class="act" aria-label="Actions"></th>
               </tr>
             </thead>
             <tbody>
@@ -296,6 +302,9 @@
                     {#if j.status === 'done' && j.backup_path}
                       <IconButton plain icon={icons.restore} text="Restore" label={`Restore the original ${file(j.source_path)}`} disabled={busy}
                         onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${file(j.source_path)}.`)} />
+                    {:else if j.status === 'failed'}
+                      <IconButton plain icon={icons.refresh} text="Retry" label={`Try ${file(j.source_path)} again`} disabled={busy}
+                        onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/retry`), () => `Queued ${file(j.source_path)} again.`)} />
                     {/if}
                   </td>
                 </tr>

@@ -78,6 +78,7 @@
   });
   let refreshed = $state(0); // Reload on a table tab reloads that tab
   let missingKey = $state(0);
+  let view = $state<{ reloading: () => boolean }>(); // the open table tab, for Reload's spinner
   // a gallery already shown stays when a reload fails (UI-48)
   const failed = (e: unknown) => (artists ? toast(message(e), false) : (error = message(e)));
   const reload = () => {
@@ -148,7 +149,7 @@
   <h1>Lidarr library{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
     <IconButton icon={icons.playlist} label="My songs: liked, disliked and playlists" href="/liked" sameTab />
-    <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={data.reloading || fmt.reloading} onclick={reload} />
+    <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={data.reloading || fmt.reloading || view?.reloading()} onclick={reload} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/lidarr/${id}/calendar`} sameTab />
   </div>
 </div>
@@ -168,17 +169,17 @@
 {/if}
 
 {#if tab === 'recent'}
-  <div role="tabpanel" id="lib-panel-recent" aria-labelledby="lib-tab-recent"><LidarrMonitored {id} refresh={refreshed} recent /></div>
+  <div role="tabpanel" id="lib-panel-recent" aria-labelledby="lib-tab-recent"><LidarrMonitored bind:this={view} {id} refresh={refreshed} recent /></div>
 {:else if tab === 'monitored'}
-  <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored"><LidarrMonitored {id} refresh={refreshed} /></div>
+  <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored"><LidarrMonitored bind:this={view} {id} refresh={refreshed} /></div>
 {:else if tab === 'missing'}
   <div role="tabpanel" id="lib-panel-missing" aria-labelledby="lib-tab-missing">
     {#key missingKey}<ArrWanted app="lidarr" instance={{ instance_id: id, name: name || 'Lidarr' } as InstanceStatus} list="missing" />{/key}
   </div>
 {:else if tab === 'encode'}
-  <div role="tabpanel" id="lib-panel-encode" aria-labelledby="lib-tab-encode"><LidarrEncodeCandidates {id} refresh={refreshed} /></div>
+  <div role="tabpanel" id="lib-panel-encode" aria-labelledby="lib-tab-encode"><LidarrEncodeCandidates bind:this={view} {id} refresh={refreshed} /></div>
 {:else if tab === 'backups'}
-  <div role="tabpanel" id="lib-panel-backups" aria-labelledby="lib-tab-backups"><LidarrBackups {id} refresh={refreshed} /></div>
+  <div role="tabpanel" id="lib-panel-backups" aria-labelledby="lib-tab-backups"><LidarrBackups bind:this={view} {id} refresh={refreshed} /></div>
 {:else}
 <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
 <CacheNotice meta={worst(data.meta, fmt.meta)} app="Lidarr" />

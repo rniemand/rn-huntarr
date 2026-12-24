@@ -28,6 +28,7 @@
   let artists = $state.raw<Artist[] | null>(null);
   let error = $state('');
   const data = new Cached<Artist[]>(() => `/api/instances/${id}/backups`, (a) => { artists = a; error = ''; });
+  export const reloading = () => data.reloading; // for the page's Reload button (UI-65)
   const failed = (e: unknown) => (artists ? toast(message(e), false) : (error = message(e)));
   const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
   $effect(() => {

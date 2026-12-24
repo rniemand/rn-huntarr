@@ -472,6 +472,57 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         return jobs.Count;
     }
 
+    private readonly SemaphoreSlim _retry = new(1); // two clicks don't queue a file twice
+
+    /// <summary>
+    /// ENC-31: queues a failed job again (or, when <paramref name="jobId"/> is null, every one) as a new job in place of the failed one, so it goes last.
+    /// Left out: files queued again already or done since, and (counted in Off) encodes of an app whose encoding is off.
+    /// </summary>
+    public async Task<(int Queued, int Off)> Retry(HuntarrDb db, long? jobId, CancellationToken ct)
+    {
+        await _retry.WaitAsync(ct);
+        try
+        {
+            var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var failed = db.EncodeJobs.Where(j => j.Status == EncodeStatus.Failed);
+            // the newest job for each file that waits, runs or went well
+            var others = (await db.EncodeJobs.AsNoTracking()
+                    .Where(j => (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held || j.Status == EncodeStatus.Done || j.Status == EncodeStatus.Skipped)
+                        && failed.Select(f => f.TrackFileId).Contains(j.TrackFileId))
+                    .Select(j => new EncodeJob { Id = j.Id, InstanceId = j.InstanceId, App = j.App, TrackFileId = j.TrackFileId, Format = j.Format, OutputPath = j.OutputPath, Status = j.Status })
+                    .ToListAsync(ct))
+                .ToLookup(Target);
+            var (queued, off, now) = (new List<EncodeJob>(), 0, clock.GetUtcNow().UtcDateTime);
+            foreach (var tries in (await failed.ToListAsync(ct)).GroupBy(Target).Where(g => jobId is null || g.Any(j => j.Id == jobId)).OrderBy(g => g.Max(j => j.Id)))
+            {
+                var last = tries.MaxBy(j => j.Id)!;
+                if (others[tries.Key].Any(o => o.Id > last.Id || o.Status is EncodeStatus.Queued or EncodeStatus.Running or EncodeStatus.Held)) continue;
+                var removal = EncodeJob.Removals.Contains(last.Format);
+                if (!removal && !(last.App switch { ArrApp.Lidarr => s.EncodingEnabled, ArrApp.Sonarr => s.VideoEncodingSonarr, _ => s.VideoEncodingRadarr }))
+                {
+                    off++;
+                    continue;
+                }
+                queued.Add(new()
+                {
+                    InstanceId = last.InstanceId, App = last.App, ArtistId = last.ArtistId, AlbumId = last.AlbumId, TrackFileId = last.TrackFileId, SourcePath = last.SourcePath,
+                    OutputPath = last.OutputPath, Format = last.Format, Quality = last.Quality, Options = removal ? null : last.Options, // a removal's is the command it ran
+                    Status = EncodeStatus.Queued, CreatedAt = now,
+                });
+                db.EncodeJobs.RemoveRange(tries);
+            }
+            db.EncodeJobs.AddRange(queued);
+            await db.SaveChangesAsync(ct);
+            if (queued.Count > 0) Wake();
+            return (queued.Count, off);
+        }
+        finally { _retry.Release(); }
+
+        // what a job does to which file: a removal, or an encode (VENC-18: each version of a video apart)
+        static (Guid, ArrApp, int, string?) Target(EncodeJob j) => (j.InstanceId, j.App, j.TrackFileId,
+            EncodeJob.Removals.Contains(j.Format) ? j.Format : j.App == ArrApp.Lidarr ? null : Path.ChangeExtension(j.OutputPath, null));
+    }
+
     /// <summary>VENC-07: holds a queued file, or stops the one encoding now and holds it (to start again from scratch). False when it can't be held.</summary>
     public async Task<bool> Hold(HuntarrDb db, EncodeJob job, CancellationToken ct)
     {
