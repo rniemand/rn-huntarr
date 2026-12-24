@@ -127,7 +127,7 @@
 <section class="card app-card">
 <header>
   <h2>History</h2>
-  <button class="danger" onclick={() => (clearing = true)} disabled={!data || loading || data.total_entries === 0}>{listed.filtered ? 'Clear these' : 'Clear'}</button>
+  <button class="danger" onclick={() => (clearing = true)} disabled={!data || loading || !!error || data.total_entries === 0}>{listed.filtered ? 'Clear these' : 'Clear'}</button>
 </header>
 <div role="tabpanel" id={`panel-${app}`} aria-labelledby={`tab-${app}`}>
 <div class="history-controls">
@@ -172,10 +172,9 @@
   </label>
 </div>
 
-{#if error}
-  <LoadError text={error} />
-{:else if !data}
-  <div class="skeleton" role="status" aria-label="Loading"></div>
+{#if error}<LoadError text={data ? `${error} Showing the list from before.` : error} retry={() => load()} />{/if}<!-- HIST-15 -->
+{#if !data}
+  {#if !error}<div class="skeleton" role="status" aria-label="Loading"></div>{/if}
 {:else if data.total_entries === 0}
   <!-- UI-34: an empty list says what to do next -->
   {#if filtered}

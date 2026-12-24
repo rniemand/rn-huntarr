@@ -17,6 +17,7 @@
   let { instance, polling = false, ontotal }: { instance: SabInstance; polling?: boolean; ontotal?: (total: number) => void } = $props();
 
   let result = $state<SabHistoryResult | null>(null);
+  let failed = $state(''); // HIST-15: the last look failed; the page before it stays
   let loading = $state(false);
 
   // Filters (SABnzbd's own search, one category, failed only), kept in this browser.
@@ -62,11 +63,14 @@
       if (mine !== latest) return;
       // The history shrank past the saved page: show its last page instead.
       if (r.history && r.history.entries.length === 0 && page > 1 && r.history.total_entries > 0) return load(r.history.total_pages);
-      result = r;
+      if (r.history || !data) result = r;
+      failed = r.history || !data ? '' : (r.error ?? 'SABnzbd could not be read.');
       if (r.history) localStorage.setItem(pageKey, String(r.history.current_page));
-      if (result.history) ontotal?.(result.history.total_entries);
+      if (r.history) ontotal?.(r.history.total_entries);
     } catch (e) {
-      if (mine === latest) result = { online: false, error: message(e), history: null };
+      if (mine !== latest) return;
+      if (data) failed = message(e);
+      else result = { online: false, error: message(e), history: null };
     } finally {
       if (mine === latest) loading = false;
     }
@@ -92,15 +96,18 @@
   async function confirmDelete(event: SubmitEvent) {
     event.preventDefault();
     if (!deleting || !data) return;
+    const item = deleting; // the dialog may be closed before the answer
     busy = true;
     try {
-      await api('DELETE', `/api/sabnzbd/instances/${instance.id}/history/${encodeURIComponent(deleting.id)}`);
+      await api('DELETE', `/api/sabnzbd/instances/${instance.id}/history/${encodeURIComponent(item.id)}`);
+      toast(`Deleted ${item.name} from ${instance.name}'s history.`);
       // The last entry of a later page takes the page with it.
       const page = data.entries.length === 1 && data.current_page > 1 ? data.current_page - 1 : data.current_page;
-      deleting = null;
+      if (deleting === item) deleting = null;
       await load(page);
     } catch (e) {
-      deleteError = message(e);
+      if (deleting) deleteError = message(e);
+      else toast(message(e), false);
     } finally {
       busy = false;
     }
@@ -139,6 +146,7 @@
   </div>
 {/if}
 
+{#if failed}<LoadError small text={`Couldn't refresh: ${failed} Showing the last known page.`} retry={() => load(asked)} />{/if}
 {#if !result}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if !data}

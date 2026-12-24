@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
+  import Shortcuts from './Shortcuts.svelte';
   import { clock, Scrub } from '../lib/scrub.svelte';
   import { message } from '../lib/api';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
@@ -117,10 +118,11 @@
 
   let menu = $state<'' | 'subtitles' | 'audio' | 'quality' | 'speed'>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
   const open = (which: 'subtitles' | 'audio' | 'quality' | 'speed', any: boolean) => (menu = menu === which || !any ? '' : which);
+  let showKeys = $state(false);
   let controls = $state<HTMLElement>();
   let away = $state(false); // nobody did anything for a while
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const shown = $derived(!away || paused || failed || !!menu || scrub.target !== null);
+  const shown = $derived(!away || paused || failed || !!menu || showKeys || scrub.target !== null);
   function wake() {
     away = false;
     clearTimeout(timer);
@@ -176,7 +178,16 @@
     scrub.commit();
   }
 
+  // WATCH-31
+  const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
+  const keys: [string, string][] = [
+    ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['F', 'Full screen'],
+    ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
+  ];
+
   function onkey(e: KeyboardEvent) {
+    if (showKeys) return; // the dialog's
     if (e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
     wake();
     if (failed) return;
@@ -186,7 +197,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -206,6 +217,7 @@
 </script>
 
 <svelte:window onkeydown={onkey} onpointermove={(e) => { if (e.pointerType === 'mouse') wake(); }} />
+<Shortcuts bind:open={showKeys} {keys} about="They work while a video is open in the player." />
 <svelte:document onfullscreenchange={() => (full = document.fullscreenElement !== null)} />
 
 <!-- The keyboard has Space and K for this; the button below says it to a screen reader. -->
@@ -311,6 +323,7 @@
           {/if}
         </div>
         {#if canPip}<IconButton icon={icons.popOut} label="Picture in picture" disabled={!ready} onclick={pip} />{/if}
+        {#if hasKeys}<IconButton icon={icons.keyboard} label="Keyboard shortcuts (?)" onclick={() => (showKeys = true)} />{/if}
         <span class="time">{clock(at)} / {clock(total)}</span>
         {#if canFill}<span class="end"><IconButton icon={full ? icons.fullScreenExit : icons.fullScreen} label={full ? 'Leave full screen' : 'Full screen'} onclick={fill} /></span>{/if}
       </div>

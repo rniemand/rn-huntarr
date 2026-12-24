@@ -5,6 +5,8 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
+  import ListSize from './ListSize.svelte';
+  import { listSize } from '../lib/listSize.svelte';
   import Modal from './Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
@@ -30,7 +32,6 @@
   // library (LIB-23): the item's page in the library browser, after /{app}/{instance}.
   interface Item { id: number; name: string; date: string | null; link: string | null; not_released?: boolean; library?: string | null;
     quality?: string | null; searches?: number | null; next_search?: string | null; hunt_off?: boolean; failing?: number | null; skipped?: boolean; off_tag?: boolean; tracks?: string | null } // tracks (LIB-39): a Lidarr album's "downloaded / total" // quality (UPG-04): the file on disk, where the app reports it (Sonarr and Radarr upgrades); searches (MISS-03): times the hunt searched it
-  const PAGE_SIZE = 10;
   const dateLabel: Record<AppName, string> = { sonarr: 'Aired', radarr: 'Released', lidarr: 'Released' };
 
   const id = untrack(() => instance.instance_id);
@@ -88,9 +89,9 @@
   const showQuality = $derived(items?.some((i) => i.quality) ?? false);
   const showSearches = $derived(items?.some((i) => i.searches != null) ?? false);
   const showTracks = $derived(items?.some((i) => i.tracks) ?? false);
-  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));
-  const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
+  const pageItems = $derived(shown.slice((current - 1) * listSize.n, current * listSize.n));
 
   function sortBy(column: Column) {
     desc = sort === column ? !desc : false;
@@ -317,6 +318,7 @@
   {/if}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
+    <ListSize total={shown.length} onchange={() => (page = 1)} />
     <span class="muted" role="status">
       {search.trim() || filtering ? `${formatCount(shown.length)} of ${plural(items.length)}` : plural(items.length)} {words.pending}
     </span>

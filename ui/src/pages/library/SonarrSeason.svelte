@@ -15,6 +15,7 @@
   import MediaInfo from '../../components/MediaInfo.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
   import { loadProgress, type Progress } from '../../lib/watch';
+  import { Downloads } from '../../lib/downloads.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
@@ -47,6 +48,8 @@
   $effect(() => {
     loadAll().catch((e) => (error = message(e)));
   });
+
+  const downloads = new Downloads('sonarr', () => id, (d) => d.media_id === Number(seriesId) && d.part_id === Number(season), () => eps.load(true)); // LIB-87
 
   // VENC-23: while something is queued, so a finished copy shows up by itself
   const waiting = $derived(!!episodes?.some((e) => e.encoding));
@@ -114,14 +117,16 @@
   async function confirmRemoveEncoded(event: SubmitEvent) {
     event.preventDefault();
     if (!removingEncoded) return;
+    const e = removingEncoded; // the dialog may be closed before the answer
     busy = true;
     try {
-      await api('DELETE', `${fileUrl(removingEncoded)}/encoded`);
-      toast(`Deleted the encoded copy of ${code(removingEncoded)}.`);
-      removingEncoded = null;
+      await api('DELETE', `${fileUrl(e)}/encoded`);
+      toast(`Deleted the encoded copy of ${code(e)}.`);
+      if (removingEncoded === e) removingEncoded = null;
       await loadEpisodes();
     } catch (err) {
-      deleteError = message(err);
+      if (removingEncoded) deleteError = message(err);
+      else toast(message(err), false);
     } finally {
       busy = false;
     }
@@ -134,14 +139,16 @@
   async function confirmDelete(event: SubmitEvent) {
     event.preventDefault();
     if (!deleting) return;
+    const e = deleting; // as above
     busy = true;
     try {
-      await api('DELETE', `/api/instances/${id}/episodes/${deleting.id}/file`);
-      toast(`Deleted the file for ${code(deleting)}.`);
-      deleting = null;
+      await api('DELETE', `/api/instances/${id}/episodes/${e.id}/file`);
+      toast(`Deleted the file for ${code(e)}.`);
+      if (deleting === e) deleting = null;
       await loadEpisodes(); // Sonarr may also unmonitor it, depending on its settings
     } catch (err) {
-      deleteError = message(err);
+      if (deleting) deleteError = message(err);
+      else toast(message(err), false);
     } finally {
       busy = false;
     }
@@ -244,12 +251,14 @@
       <tbody>
         {#each episodes as e (e.id)}
           {@const [label, tone] = episodeState(e)}
+          {@const download = downloads.badge((d) => d.episode_id === e.id)}
           <tr>
             <td class="tick"><input type="checkbox" checked={picker.ids.has(e.id)} disabled={!!batch.progress} onclick={(ev) => picker.pick(order, e.id, ev.shiftKey)} aria-label={`Select ${code(e)}`} /></td>
             <td class="lead">{e.episode_number}</td>
             <td class="primary">{e.title ?? ''} <WatchMark progress={progress[e.id]} /></td>
             <td class="muted">{date(e.air_date_utc)}</td>
-            <td><span class="badge {tone}">{label}</span></td>
+            <td>{#if e.has_file || !download}<span class="badge {tone}">{label}</span>{/if}
+              {#if download}<span class="badge {download.tone}" title={download.title || undefined}>{download.label}</span>{/if}</td>
             <td class="muted small">{e.has_file ? `${e.quality ?? 'Unknown quality'} · ${gb(e.size ?? 0)}` : ''}
               {#if e.encoded}<span class="copy"><span class="badge good">Encoded</span>
                 <IconButton plain icon={icons.details} text="Media info of encoded" label={`Media info of the encoded copy of ${code(e)}`} onclick={() => (info = `${fileUrl(e)}/info?encoded=true`)} />

@@ -5,6 +5,8 @@
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
+  import ListSize from './ListSize.svelte';
+  import { listSize } from '../lib/listSize.svelte';
   import * as icons from '../lib/icons';
   import { formatCount } from '../lib/count';
   import LoadError from './LoadError.svelte';
@@ -15,7 +17,6 @@
 
   interface Artist { mbid: string; name: string; comment: string | null; score: number; similar_to: string[]; link: string }
   interface Profile { id: number; name: string }
-  const PAGE_SIZE = 10;
 
   const id = untrack(() => instance.instance_id);
   let artists = $state<Artist[] | null>(null);
@@ -47,9 +48,9 @@
     const q = search.trim().toLowerCase();
     return (artists ?? []).filter((a) => !q || a.name.toLowerCase().includes(q) || a.similar_to.some((s) => s.toLowerCase().includes(q)));
   });
-  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));
-  const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
+  const pageItems = $derived(shown.slice((current - 1) * listSize.n, current * listSize.n));
 
   let working = $state<Record<string, string>>({});
 
@@ -144,6 +145,7 @@
   {/if}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
+    <ListSize total={shown.length} onchange={() => (page = 1)} />
     <span class="muted" role="status">{search.trim() ? `${formatCount(shown.length)} of ${plural(artists.length)}` : plural(artists.length)}</span>
   </Pager>
 {/if}

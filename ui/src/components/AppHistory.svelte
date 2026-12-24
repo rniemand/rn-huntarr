@@ -38,10 +38,9 @@
   $effect(() => poller(() => { if (!loading && !error) return load(asked, true); }, 30_000).start());
 </script>
 
-{#if error}
-  <LoadError small text={error} retry={() => load(asked)} />
-{:else if !data}
-  <div class="skeleton small" role="status" aria-label="Loading"></div>
+{#if error}<LoadError small text={error} retry={() => load(asked)} />{/if}<!-- HIST-15: above the page it was on -->
+{#if !data}
+  {#if !error}<div class="skeleton small" role="status" aria-label="Loading"></div>{/if}
 {:else if data.total_entries === 0}
   <p class="muted small">No {instance?.name ?? appTitles[app]} history yet. Searches show up here once a cycle has run.</p>
 {:else}

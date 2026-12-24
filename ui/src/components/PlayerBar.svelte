@@ -9,6 +9,7 @@
   import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
   import Modal from './Modal.svelte';
+  import Shortcuts from './Shortcuts.svelte';
   import Toasts from './Toasts.svelte';
   import { tip } from '../lib/tooltip';
   import { MediaQuery } from 'svelte/reactivity';
@@ -642,14 +643,7 @@
 
 <svelte:window onkeydown={onkey} onscroll={closeMore} onresize={closeMore} />
 
-<Modal bind:open={showKeys} title="Keyboard shortcuts">
-  <p class="muted small">They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded.</p>
-  <table class="keys">
-    <tbody>
-      {#each shortcuts as [key, what] (key)}<tr><th scope="row"><kbd>{key}</kbd></th><td>{what}</td></tr>{/each}
-    </tbody>
-  </table>
-</Modal>
+<Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
 
 <Modal bind:open={showRadio} title="Start a radio">
   {#if track}
@@ -838,6 +832,4 @@
   .queue .link { flex: 1; text-align: left; background: none; border: none; padding: 0.2rem 0; color: inherit; font: inherit; cursor: pointer; }
   .row-actions { display: flex; white-space: nowrap; }
   .head-actions { display: flex; align-items: center; gap: 0.75rem; }
-  .keys th { text-align: left; white-space: nowrap; padding-right: 1rem; font-weight: normal; }
-  kbd { padding: 0.1rem 0.4rem; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--panel-2); font: inherit; font-size: 0.85em; }
 </style>

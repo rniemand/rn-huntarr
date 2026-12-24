@@ -19,6 +19,7 @@
   import ReleasePicker, { type ReleaseSearch } from '../../components/ReleasePicker.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
   import { loadProgress, type Progress } from '../../lib/watch';
+  import { Downloads } from '../../lib/downloads.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { visible } from '../../lib/libraryPrefs.svelte';
   import { filters, keep, sorts } from './RadarrMovies.svelte';
@@ -48,6 +49,8 @@
   $effect(() => {
     load().catch((e) => (error = message(e)));
   });
+
+  const downloads = new Downloads('radarr', () => id, (d) => d.media_id === Number(movieId), () => data.load(true)); // LIB-87
 
   // LIB-42: Prev and Next, through the library gallery's movies in its order, keeping its filters and the show-unmonitored choice.
   type Listed = { id: number; title: string; year: number; monitored: boolean; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean };
@@ -128,14 +131,16 @@
   async function confirmRemoveEncoded(event: SubmitEvent) {
     event.preventDefault();
     if (!removingEncoded) return;
+    const file = removingEncoded; // the dialog may be closed before the answer
     busy = true;
     try {
-      await api('DELETE', `${fileUrl}/encoded?${versionQuery(removingEncoded)}`);
-      toast(`Deleted ${removingEncoded.name}.`);
-      removingEncoded = null;
+      await api('DELETE', `${fileUrl}/encoded?${versionQuery(file)}`);
+      toast(`Deleted ${file.name}.`);
+      if (removingEncoded === file) removingEncoded = null;
       await load();
     } catch (err) {
-      deleteError = message(err);
+      if (removingEncoded) deleteError = message(err);
+      else toast(message(err), false);
     } finally {
       busy = false;
     }
@@ -154,7 +159,8 @@
       deleting = false;
       await load(); // Radarr may also unmonitor it, depending on its settings
     } catch (err) {
-      deleteError = message(err);
+      if (deleting) deleteError = message(err);
+      else toast(message(err), false);
     } finally {
       busy = false;
     }
@@ -171,7 +177,8 @@
       toast(`Deleted ${movie?.title ?? 'the movie'} and its files.`);
       navigate(`/radarr/${id}`);
     } catch (err) {
-      deleteError = message(err);
+      if (removing) deleteError = message(err);
+      else toast(message(err), false);
       busy = false;
     }
   }
@@ -183,12 +190,14 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {@const [label, tone] = movieState(movie)}
+  {@const download = downloads.badge()}
   <CacheNotice meta={data.meta} app="Radarr" />
   <LibraryHead crumbs={[['Radarr library', `/radarr/${id}`]]} title={movie.title} src={cover(id, movie.images, 'poster')} link={['Radarr', movie.link]} prev={around.prev} next={around.next}
     reload={{ run: () => data.load(true).catch((e) => toast(message(e), false)), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[movie.year || null, movie.studio, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(' · ')}</span>
-      <span class="badge {tone}">{label}</span>
+      {#if movie.has_file || !download}<span class="badge {tone}">{label}</span>{/if}
+      {#if download}<span class="badge {download.tone}" title={download.title || undefined}>{download.label}</span>{/if}
       {#if movie.encoded}<span class="badge good">Encoded</span>{/if}
       {#if movie.encoding}<span class="badge warn">{encodeLabel[movie.encoding]}</span>{/if}
       <WatchMark progress={progress[movie.id]} />

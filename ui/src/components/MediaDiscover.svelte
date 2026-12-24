@@ -5,6 +5,8 @@
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
+  import ListSize from './ListSize.svelte';
+  import { listSize } from '../lib/listSize.svelte';
   import * as icons from '../lib/icons';
   import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
   import { formatCount } from '../lib/count';
@@ -20,7 +22,6 @@
     recommended?: boolean; trending?: boolean; popular?: boolean; similar_to?: string[]; link: string; poster: string | null;
     certification?: string | null } // DISC-05: Radarr only
   interface Profile { id: number; name: string }
-  const PAGE_SIZE = 10;
 
   const id = untrack(() => instance.instance_id);
   let configured = $state(true);
@@ -54,9 +55,9 @@
     const q = search.trim().toLowerCase();
     return (movies ?? []).filter((m) => !q || m.title.toLowerCase().includes(q) || m.genres?.some((g) => g.toLowerCase().includes(q)));
   });
-  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));
-  const pageItems = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
+  const pageItems = $derived(shown.slice((current - 1) * listSize.n, current * listSize.n));
 
   let working = $state<Record<number, string>>({});
   const name = (m: Movie) => `${m.title} (${m.year})`;
@@ -163,6 +164,7 @@
   {/if}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
+    <ListSize total={shown.length} onchange={() => (page = 1)} />
     <span class="muted" role="status">{search.trim() ? `${formatCount(shown.length)} of ${plural(movies.length)}` : plural(movies.length)}</span>
   </Pager>
 {/if}

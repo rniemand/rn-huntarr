@@ -63,16 +63,16 @@ public sealed class ArrQueueTests : IAsyncLifetime
     }
 
     [Theory] // HOME-20
-    [InlineData("sonarr", "\"seriesId\": 5, \"seasonNumber\": 0", 5, 0)]
+    [InlineData("sonarr", "\"seriesId\": 5, \"seasonNumber\": 0, \"episodeId\": 9", 5, 0, 9)]
     [InlineData("radarr", "\"movieId\": 6", 6, null)]
     [InlineData("lidarr", "\"artistId\": 7, \"albumId\": 8", 7, 8)]
     [InlineData("sonarr", "\"title\": \"x\"", null, null)] // not matched
-    public async Task Says_what_an_item_is_for(string app, string fields, int? media, int? part)
+    public async Task Says_what_an_item_is_for(string app, string fields, int? media, int? part, int? episode = null)
     {
         _queue = $$"""{"page": 1, "totalRecords": 1, "records": [{"id": 7, {{fields}}}]}""";
         var (_, body) = await Queue(await Create(app, new { api_url = $"http://{app}:1", api_key = Key }));
         var item = Assert.Single(body!["items"]!.AsArray())!;
-        Assert.Equal((media, part, media is not null), ((int?)item["media_id"], (int?)item["part_id"], (bool)item["known"]!));
+        Assert.Equal((media, part, episode, media is not null), ((int?)item["media_id"], (int?)item["part_id"], (int?)item["episode_id"], (bool)item["known"]!));
     }
 
     [Fact]
