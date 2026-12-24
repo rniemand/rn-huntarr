@@ -42,6 +42,7 @@ export interface General {
   video_keep_smaller: boolean;
   video_parallel: number;
   removal_parallel: number;
+  video_seek_pictures: boolean;
   video_auto_sonarr: boolean;
   video_auto_radarr: boolean;
   video_arr_path_sonarr: string;
@@ -103,6 +104,11 @@ export const downloads: Field<Key>[] = [
   { key: 'daily_download_limit_gb', label: 'Daily download limit (GB)', type: 'int', min: 0, max: 100000,
     help: 'Stop searching for the rest of the day once your SABnzbd instances have downloaded this much today (SABnzbd\'s own "today" total). Searching resumes at midnight. 0 turns the limit off.' },
 ];
+// WATCH-38
+export const playing: Field<Key>[] = [
+  { key: 'video_seek_pictures', label: 'Pictures on the seek bar', type: 'bool',
+    help: 'Hold the pointer over the video player\'s seek bar, or drag along it, to see a picture of that place. ffmpeg makes each picture when it is asked for, which takes the server a moment of work.' },
+];
 // ENC-01: re-encoding Lidarr files; every option starts off.
 export const encodingOn: Field<Key>[] = [
   { key: 'encoding_enabled', label: 'Enable encoding', type: 'bool',
@@ -157,7 +163,7 @@ export type Tab = 'general' | 'state' | 'discover' | 'subtitles' | 'encoding' | 
 export const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['subtitles', 'Subtitles'], ['encoding', 'Encoding'],
   ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
 export const tabOf: Record<string, Tab> = Object.fromEntries([
-  ...[...system, ...retention, ...downloads].map((f) => [f.key, 'general']),
+  ...[...system, ...retention, ...downloads, ...playing].map((f) => [f.key, 'general']),
   ['tmdb_api_key', 'discover'],
   ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
   ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
@@ -179,7 +185,7 @@ const perApp = (app: string, title: string, what: string) => [
   { key: `video_local_path_${app}`, label: `${title}'s folder in RnHuntarr`, help: 'Path mapping, mounted folder' },
 ];
 const index: { key: string; label: string; help: string }[] = [
-  ...system, ...downloads, ...retention, ...encodingOn,
+  ...system, ...downloads, ...retention, ...playing, ...encodingOn,
   { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus, ALAC' },
   { key: 'encoding_quality', label: 'Music encoding quality', help: 'The quality preset for the chosen format, bitrate' },
   ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),

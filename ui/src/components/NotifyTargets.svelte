@@ -23,7 +23,7 @@
     let n = 1;
     while (names.has(`target ${n}`)) n++;
     newDraft = { id: null, name: `Target ${n}`, kind: 'discord', has_url: false, has_token: false, enabled: true,
-      events: ['media_ready', 'item_failing', 'encode_failed', 'encode_finished', 'download_limit', 'app_offline', 'health_issue', 'backup_failed', 'sign_in_failed'],
+      events: ['media_ready', 'media_request', 'item_failing', 'encode_failed', 'encode_finished', 'download_limit', 'app_offline', 'health_issue', 'backup_failed', 'sign_in_failed'],
       quiet_start: null, quiet_end: null, last_error: null, last_error_at: null };
   }
   const time = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });

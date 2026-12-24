@@ -1,0 +1,120 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using RnHuntarr.Data;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>REQ: a user asks for a movie or show; an admin has it added, or declines.</summary>
+public sealed class RequestTests : IAsyncLifetime
+{
+    private readonly TestApp _app = new();
+    private HttpClient _admin = null!, _user = null!, _other = null!;
+    private Guid _radarr, _sonarr;
+    private bool _added, _refuses; // the movie is in Radarr; Radarr won't add one
+
+    public async Task InitializeAsync()
+    {
+        _app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "movie" when _app.Arr.Requests[^1].Method == HttpMethod.Post => _refuses ? Status(HttpStatusCode.InternalServerError) : Json("{}", HttpStatusCode.Created),
+            "movie/lookup?term=heat" or "movie/lookup?term=tmdb:949" => Json($$"""[{"id": {{(_added ? 5 : 0)}}, "title": "Heat", "year": 1995, "tmdbId": 949}, {"id": 8, "title": "Heat 2", "tmdbId": 950}]"""),
+            "movie/lookup?term=tmdb:950" => Json("""[{"id": 8, "title": "Heat 2", "tmdbId": 950}]"""),
+            "movie/lookup/tmdb?tmdbId=949" => Json("""{"title": "Heat", "year": 1995, "tmdbId": 949}"""),
+            "movie" => Json(_added ? """[{"id": 5, "title": "Heat", "year": 1995, "tmdbId": 949, "hasFile": true}]""" : "[]"),
+            "series/lookup?term=tvdb:500" => Json("""[{"title": "Firefly", "year": 2002, "tvdbId": 500}]"""),
+            "series" => Json("[]"),
+            "rootfolder" => Json("""[{"path": "/a"}]"""),
+            _ when path.Contains("lookup") => Json("[]"),
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        _admin = _app.Api();
+        async Task<Guid> Create(string app)
+        {
+            using var res = await _admin.PostAsJsonAsync($"/api/apps/{app}/instances", new { api_url = $"http://{app}:1", api_key = "0123456789abcdef0123456789abcdef" });
+            return (await res.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+        }
+        (_radarr, _sonarr) = (await Create("radarr"), await Create("sonarr"));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            foreach (var name in new[] { "guest", "other" })
+                db.Users.Add(new() { Username = name, Role = UserRole.User, PasswordHash = RnHuntarr.Auth.HashPassword(TestApp.Password), CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        (_user, _other) = (await SignIn("guest"), await SignIn("other"));
+    }
+
+    private async Task<HttpClient> SignIn(string username)
+    {
+        var client = _app.Api(signIn: false);
+        (await client.PostAsJsonAsync("/api/auth/login", new { username, password = TestApp.Password })).EnsureSuccessStatusCode();
+        return client;
+    }
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
+
+    private Task<HttpStatusCode> Ask(HttpClient who, int key) => Post(who, "/api/media/requests", new { instance_id = _radarr, key });
+    private static async Task<HttpStatusCode> Post(HttpClient who, string url, object? body = null)
+    {
+        using var res = await who.PostAsJsonAsync(url, body ?? new { });
+        return res.StatusCode;
+    }
+    private static async Task<List<JsonNode>> List(HttpClient who) => [.. (await who.GetFromJsonAsync<JsonArray>("/api/media/requests"))!.Select(r => r!)];
+
+    [Fact]
+    public async Task An_approved_request_is_added_and_answers_everyone_who_asked()
+    {
+        var hits = (await _user.GetFromJsonAsync<JsonNode>("/api/media/requests/search?kind=movie&term=heat"))!["results"]!.AsArray();
+        Assert.Equal([(949, false), (950, true)], hits.Select(h => ((int)h!["key"]!, (bool)h["here"]!)));
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await Ask(_user, 949), await Ask(_user, 949), await Ask(_other, 949)));
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NotFound), (await Ask(_user, 950), await Ask(_user, 1))); // here already; no such movie
+        Assert.Equal((1, 2), ((await List(_user)).Count, (await List(_admin)).Count));
+
+        var id = (long)(await List(_user))[0]["id"]!;
+        Assert.Equal("Heat", (string?)(await List(_user))[0]["title"]);
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (await Post(_user, $"/api/media/requests/{id}/approve", new { quality_profile_id = 6 }), await Post(_user, $"/api/media/requests/{id}/decline")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(_admin, $"/api/media/requests/{id}/approve"));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+
+        _refuses = true;
+        Assert.Equal(HttpStatusCode.BadGateway, await Post(_admin, $"/api/media/requests/{id}/approve", new { quality_profile_id = 6 }));
+        Assert.All(await List(_admin), r => Assert.Null(r["approved"])); // still waiting
+        _refuses = false;
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve", new { quality_profile_id = 6 }));
+        Assert.All(await List(_admin), r => Assert.True((bool)r["approved"]!));
+        var sent = JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Post).Body!)!;
+        Assert.Equal((949, 6, "/a", true), ((int)sent["tmdbId"]!, (int)sent["qualityProfileId"]!, (string)sent["rootFolderPath"]!, (bool)sent["addOptions"]!["searchForMovie"]!));
+    }
+
+    [Fact]
+    public async Task What_was_added_by_hand_needs_no_adding()
+    {
+        await Ask(_user, 949);
+        await Ask(_other, 949);
+        _added = true;
+        var id = (long)(await List(_user))[0]["id"]!;
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve"));
+        Assert.All(await List(_admin), r => Assert.True((bool)r["approved"]!));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task A_declined_request_can_be_asked_again_and_only_your_own_taken_back()
+    {
+        await Ask(_user, 949);
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_user, "/api/media/requests", new { instance_id = _sonarr, key = 500 }));
+        var id = (long)(await List(_user)).Single(r => (string?)r["kind"] == "movie")["id"]!;
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/decline"));
+        async Task<JsonNode?> Answer() => (await List(_user)).Single(r => (long)r["id"]! == id)["approved"];
+        Assert.False((bool)(await Answer())!);
+        await Ask(_user, 949);
+        Assert.Null(await Answer());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _other.DeleteAsync($"/api/media/requests/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{id}")).StatusCode);
+        Assert.Equal("Firefly", (string?)Assert.Single(await List(_user))["title"]);
+    }
+}

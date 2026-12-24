@@ -230,6 +230,85 @@ public sealed class MediaTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NoContent, (await Mark(sonarr, new { series_id = 1, watched = true })).StatusCode);
         Assert.Equal(["show Firefly  2 true", "movie Dune  0 false"], (await History())["items"]!.AsArray().Select(Line));
+
+        // MEDIA-35
+        var at = Uri.EscapeDataString((string)(await History())["items"]![0]!["at"]!);
+        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?at={at}", HttpStatusCode.BadRequest);
+        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?series_id=1&at={at}");
+        Assert.Equal(["movie Dune  0 false"], (await History())["items"]!.AsArray().Select(Line));
+        await Change(async db => { db.WatchProgress.Add(new() { UserId = 999, InstanceId = radarr, ItemId = 1, Watched = true, UpdatedAt = DateTime.UtcNow }); await db.SaveChangesAsync(); });
+        await Send(HttpMethod.Delete, "/api/media/history");
+        Assert.Equal(0, (int)(await History())["total"]!);
+        await Change(async db => Assert.Equal(999, (await db.WatchProgress.SingleAsync()).UserId)); // someone else's stays
+    }
+
+    [Fact] // MEDIA-34
+    public async Task Home_shows_what_comes_soon_the_next_first()
+    {
+        static string In(double days) => $"{DateTime.UtcNow.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}";
+        string Episode(int series, int number, double days, string more = "\"monitored\": true") =>
+            $$"""{"id": {{number}}, "seriesId": {{series}}, "seasonNumber": 2, "episodeNumber": {{number}}, "airDateUtc": "{{In(days)}}", {{more}} }""";
+        await Create("sonarr", "shows");
+        _calendar = $"[{Episode(1, 5, 9)}, {Episode(1, 4, 2)}, {Episode(2, 1, 5)}, {Episode(1, 3, -1)}, {Episode(1, 2, 1, "\"monitored\": false")}, {Episode(2, 9, 14.5)}]";
+        Assert.Equal("Firefly S02E04, Nothing yet S02E01", Row(await Home(), "soon"));
+
+        await Create("radarr", "movies");
+        _calendar = $$"""
+            [{"id": 2, "title": "Not here", "monitored": true, "inCinemas": "{{In(1)}}", "digitalRelease": "{{In(3)}}", "physicalRelease": "{{In(8)}}" }, {"id": 1, "monitored": true, "hasFile": true, "digitalRelease": "{{In(3)}}" },
+             {"id": 3, "monitored": true, "inCinemas": "{{In(3)}}" }]
+            """;
+        var movie = Assert.Single((await Home("?refresh=true"))["soon"]!.AsArray())!;
+        Assert.Equal(("Not here", In(3)[..10]), ((string?)movie["title"], ((string)movie["at"]!)[..10]));
+    }
+
+    [Fact] // MEDIA-36
+    public async Task Albums_are_the_newest_and_what_was_played()
+    {
+        var lidarr = await Create("lidarr", "music");
+        _more["artist"] = """[{"id": 1, "artistName": "Band", "statistics": {"trackFileCount": 2}}]""";
+        _more["album"] = """
+            [{"id": 1, "artistId": 1, "title": "Old", "added": "2020-01-01T00:00:00Z", "statistics": {"trackFileCount": 1}}, {"id": 2, "artistId": 1, "title": "New", "added": "2024-01-01T00:00:00Z", "statistics": {"trackFileCount": 1}},
+             {"id": 3, "artistId": 1, "title": "Empty", "added": "2025-01-01T00:00:00Z", "statistics": {"trackFileCount": 0}}]
+            """;
+        await Change(async db =>
+        {
+            var user = (await db.Users.SingleAsync()).Id;
+            foreach (var (track, album, count, day) in new[] { (11, 1, 2, 1), (12, 1, 2, 2), (21, 2, 3, 3) })
+            {
+                db.Songs.Add(new() { InstanceId = lidarr, TrackId = track, ArtistId = 1, AlbumId = album });
+                db.TrackPlays.Add(new() { InstanceId = lidarr, TrackId = track, UserId = user, Count = count, LastPlayedAt = new(2024, 1, day, 0, 0, 0, DateTimeKind.Utc) });
+            }
+            db.TrackPlays.Add(new() { InstanceId = lidarr, TrackId = 11, UserId = user + 1, Count = 50, LastPlayedAt = DateTime.UtcNow }); // someone else's
+            await db.SaveChangesAsync();
+        });
+        var albums = JsonNode.Parse(await _http.GetStringAsync("/api/media/albums"))!;
+        string Names(string row) => string.Join(", ", albums[row]!.AsArray().Select(a => (string)a!["title"]!));
+        Assert.Equal(("New, Old", "New, Old", "Old, New", "Band"), (Names("added"), Names("recent"), Names("most"), (string?)albums["added"]![0]!["artist"]));
+    }
+
+    [Fact] // WATCH-38
+    public async Task The_seek_bars_pictures_are_there_once_turned_on()
+    {
+        var film = Path.Combine(_tv, "film.mkv");
+        await File.WriteAllTextAsync(film, "film");
+        _more["movie/1"] = $$"""{"id": 1, "title": "Dune", "hasFile": true, "movieFile": {"id": 5, "path": {{JsonSerializer.Serialize(film)}}} }""";
+        var radarr = await Create("radarr", "movies");
+        async Task<JsonNode> Start()
+        {
+            using var res = await _http.PostAsJsonAsync($"/api/instances/{radarr}/watch/1", new { });
+            return (await res.Content.ReadFromJsonAsync<JsonNode>())!;
+        }
+        var off = await Start();
+        Assert.False((bool)off["pictures"]!);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/watch/{off["session"]}/picture?at=20")).StatusCode);
+
+        (await _http.PutAsJsonAsync("/api/settings/general", new { video_seek_pictures = true })).EnsureSuccessStatusCode();
+        var on = await Start();
+        Assert.True((bool)on["pictures"]!);
+        Assert.Equal("picture of film", await _http.GetStringAsync($"/api/watch/{on["session"]}/picture?at=20"));
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/watch/{Guid.NewGuid()}/picture?at=20")).StatusCode);
+        var args = WatchPlan.Picture("a.mkv", new(1000, [new(0, "video", "h264")]), "out.jpg", 20);
+        Assert.Equal(("20", true), (args[args.IndexOf("-ss") + 1], args.IndexOf("-ss") < args.IndexOf("-i")));
     }
 
     /// <summary>MEDIA-32</summary>

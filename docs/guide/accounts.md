@@ -22,10 +22,11 @@ under **Configuration → Users**, with a name, a role and a first password that
 
 | Role | Can |
 |---|---|
-| **User** | Play and download everything in [My Media](video.md), and fetch a missing subtitle while watching. No settings, no apps, no deleting. |
+| **User** | Play and download everything in [My Media](video.md), fetch a missing subtitle while watching, and ask for movies and shows. No settings, no apps, no deleting. |
 | **Admin** | Everything, like you. |
 
 - Everyone has their own likes, playlists, ratings, watch progress and My List.
+- **Requests:** someone asks for a movie or show under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline. A [notification](dashboard.md#notifications) can tell you.
 - **Everyone sees the whole library.** There's no limit by age rating or library.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.

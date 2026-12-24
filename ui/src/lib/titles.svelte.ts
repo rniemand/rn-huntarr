@@ -2,7 +2,7 @@
 // between pages and Back doesn't start from nothing.
 import { get } from './api';
 import { Cached } from './cache.svelte';
-import type { Files, MediaArtists, MediaHome, MediaTitle, MediaTitles } from './media';
+import type { Files, MediaAlbums, MediaArtists, MediaHome, MediaTitle, MediaTitles } from './media';
 
 class Kept<T> {
   data = $state.raw<T | null>(null);
@@ -23,6 +23,7 @@ export const filesOf = (t: MediaTitle): Files | undefined =>
   t.kind === 'show' ? showCodecs.of[`${t.instance_id}/${t.id}`] : { codecs: t.codec ? [t.codec] : [], uhd: t.uhd };
 export const home = new Kept<MediaHome>('/api/media/home');
 export const artists = new Kept<MediaArtists>('/api/media/artists'); // USERS-26
+export const albums = new Kept<MediaAlbums>('/api/media/albums'); // MEDIA-36
 /** USERS-25: the enabled libraries, which say what My Media has; null until known. */
 export const sources = $state<{ list: { instance_id: string; app: string; name: string; primary: boolean }[] | null }>({ list: null });
 let asking: Promise<void> | null = null; // the side panel and the page ask at the same moment

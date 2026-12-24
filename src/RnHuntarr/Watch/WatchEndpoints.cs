@@ -19,9 +19,9 @@ public static class WatchEndpoints
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
     }
-    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35).</summary>
+    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35); Pictures: the seek bar has them (WATCH-38).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -106,7 +106,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original), seriesId));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original), seriesId, s.VideoSeekPictures && probe.Video is not null));
                 }
                 catch (Win32Exception)
                 {
@@ -211,6 +211,15 @@ public static class WatchEndpoints
                 (SegmentState.Failed, var why) => Error(StatusCodes.Status500InternalServerError, UserAccess.Message(ctx, why!, "The server can't read this subtitle.")),
                 _ => Ended(),
             });
+
+        // WATCH-38
+        app.MapGet("/api/watch/{session:guid}/picture", async (Guid session, double at, HttpResponse response, HuntarrDb db, WatchSessions sessions, Media.EpisodePictures pictures, CancellationToken ct) =>
+        {
+            if (!await db.GeneralSettings.Select(s => s.VideoSeekPictures).SingleAsync(ct) || sessions.Source(session) is not { } source) return Ended();
+            if (await pictures.At(source.Path, source.Probe, Math.Clamp(double.IsFinite(at) ? at : 0, 0, Math.Max(0, source.Probe.Duration)), ct) is not { } jpeg) return Results.NotFound();
+            response.Headers.CacheControl = "private, max-age=3600";
+            return Results.Bytes(jpeg, "image/jpeg");
+        });
 
         app.MapDelete("/api/watch/{session:guid}", (Guid session, WatchSessions sessions) => sessions.End(session) ? Results.NoContent() : Results.NotFound());
     }

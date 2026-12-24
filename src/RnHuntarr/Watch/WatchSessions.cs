@@ -97,6 +97,9 @@ public sealed class WatchSessions : IDisposable
     /// <summary>WATCH-02: the file of a direct stream.</summary>
     public string? DirectFile(Guid id) => Use(id) is { Folder: null } s ? s.Path : null;
 
+    /// <summary>WATCH-38: what a stream plays, to take a picture from.</summary>
+    public (string Path, MediaProbe Probe)? Source(Guid id) => Use(id) is { } s ? (s.Path, s.Probe) : null;
+
     public string? Playlist(Guid id) => Use(id) is { Folder: not null } s ? WatchPlan.Playlist(s.Probe.Duration, s.Cuts) : null;
 
     private Stream? Use(Guid id)

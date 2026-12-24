@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { api, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { about, first, playing, upNext, type MediaCard } from '../../lib/media';
+  import { about, first, onDay, playing, upNext, type MediaCard } from '../../lib/media';
   import { home } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { resumeAt, saved } from '../../lib/watch';
@@ -51,12 +51,14 @@
   const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}`;
   const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${formatCount(c.new)} new episodes`,
     c.kind === 'movie' && c.year, data?.continue.includes(c) && upNext(c), c.instance_name].filter(Boolean).map(String);
-  const airedOn = (c: MediaCard) => new Date(c.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); // MEDIA-22
   const added = (c: MediaCard) => [c.kind === 'movie' || !c.new ? c.year || null : (c.code ?? `${formatCount(c.new)} new episodes`), c.instance_name].filter(Boolean).join(' · ');
 </script>
 
 {#snippet aired(c: MediaCard)}
-  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} detail={airedOn(c)} />
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} detail={onDay(c.at)} />
+{/snippet}
+{#snippet soon(c: MediaCard)}
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.code ?? (c.year || null), c.instance_name].filter(Boolean).join(' · ')} detail={onDay(c.at)} />
 {/snippet}
 {#snippet poster(c: MediaCard)}
   <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} check={c.watched ? 'Watched' : ''}
@@ -87,6 +89,7 @@
     <MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
     <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     <MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
+    <MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->
     <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
     <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
   {/if}

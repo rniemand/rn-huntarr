@@ -10,11 +10,12 @@
   import EpisodeMenu from './EpisodeMenu.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, episodes }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, episodes, filled, onfilled, pictures }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void;
-    episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null } = $props();
+    episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
+    filled: boolean; onfilled: (on: boolean) => void; pictures: string | null } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -188,7 +189,7 @@
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['T', 'Sleep timer'], ['F', 'Full screen'],
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'],
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -203,7 +204,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), t: () => open('sleep', true) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), t: () => open('sleep', true), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -220,6 +221,16 @@
     hover = e.pointerType === 'mouse' && width ? Math.max(0, Math.min(1, (e.clientX - left) / width)) * total : null;
   }
   const bubble = $derived(scrub.target ?? hover);
+
+  // WATCH-38: the picture there, one for every 10 seconds, once the pointer rests: each is made when it's asked for
+  const spot = $derived(pictures && bubble !== null && total ? Math.floor(bubble / 10) * 10 : null);
+  let picture = $state<string | null>(null);
+  $effect(() => {
+    picture = null;
+    if (spot === null) return;
+    const t = setTimeout(() => (picture = `${pictures}?at=${spot}`), 150);
+    return () => clearTimeout(t);
+  });
 </script>
 
 <svelte:window onkeydown={onkey} onpointermove={(e) => { if (e.pointerType === 'mouse') wake(); }} />
@@ -254,6 +265,8 @@
             {/if}
           </div>
         {/if}
+        <!-- WATCH-36 -->
+        <IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />
         <div class="pick">
           <IconButton icon={icons.sleep} on={sleep !== null} label={sleepName} onclick={() => open('sleep', true)} />
           {#if menu === 'sleep'}
@@ -274,7 +287,8 @@
           {#each loaded as [from, to] (from)}<span class="loaded" style:left={part(from)} style:right={`calc(100% - ${part(to)})`}></span>{/each}
           <span class="played" style:width={part(at)}></span>
         </div>
-        {#if bubble !== null && total}<span class="bubble" style:left={part(bubble)} aria-hidden="true">{clock(bubble)}</span>{/if}
+        {#if bubble !== null && total}<span class="bubble" style:--at={part(bubble)} aria-hidden="true">
+          {#key picture}{#if picture}<img src={picture} alt="" onerror={(e) => e.currentTarget.remove()} />{/if}{/key}{clock(bubble)}</span>{/if}
         <input type="range" min="0" max={total} step="any" value={at} disabled={!ready} aria-label="Seek" aria-valuetext={`${clock(at)} of ${clock(total)}`}
           oninput={(e) => scrub.drag(Number(e.currentTarget.value))} onchange={scrub.commit} onpointerup={(e) => { scrub.commit(); letGo(e); }} />
       </div>
@@ -412,8 +426,10 @@
   .rail span { position: absolute; inset-block: 0; }
   .loaded { background: rgb(255 255 255 / 0.35); }
   .played { left: 0; background: var(--accent); }
-  .bubble { position: absolute; bottom: 100%; transform: translateX(-50%); padding: 0.1rem 0.45rem; border-radius: 5px; background: rgb(0 0 0 / 0.85); font-size: 0.85rem;
-    font-variant-numeric: tabular-nums; pointer-events: none; }
+  .bubble { position: absolute; left: var(--at); bottom: 100%; transform: translateX(-50%); padding: 0.1rem 0.45rem; border-radius: 5px; background: rgb(0 0 0 / 0.85); font-size: 0.85rem;
+    font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; }
+  .bubble:has(img) { left: clamp(7.5rem, var(--at), 100% - 7.5rem); padding: 0.25rem; }
+  .bubble img { display: block; width: 14rem; height: auto; margin-bottom: 0.15rem; border-radius: 4px; }
   input[type='range'] { display: block; height: 100%; min-height: 0; margin: 0; padding: 0; border: none; background: none; appearance: none; cursor: pointer; }
   .track input { position: absolute; inset: 0; width: 100%; touch-action: none; }
   .volume input { height: 2.75rem; }

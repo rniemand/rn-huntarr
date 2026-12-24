@@ -1,0 +1,193 @@
+<script lang="ts">
+  import { api, get, message, post } from '../../lib/api';
+  import { episodeChoices, episodesFrom, type Episodes } from '../../lib/episodes';
+  import * as icons from '../../lib/icons';
+  import { onDay } from '../../lib/media';
+  import { loadRequests, requests, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
+  import { session } from '../../lib/session.svelte';
+  import { sources } from '../../lib/titles.svelte';
+  import { toast } from '../../lib/toast.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import Modal from '../../components/Modal.svelte';
+
+  // REQ-02..04: a user finds a movie or show and asks for it; an admin sees what everyone asked for, and answers.
+  const admin = session.role === 'admin';
+  let error = $state('');
+  const failed = (e: unknown) => toast(message(e), false);
+  const load = () => loadRequests().then(() => (error = '')).catch((e) => (requests.list ? failed(e) : (error = message(e))));
+  $effect(() => void load());
+
+  const kinds = $derived([['movie', 'Movies', 'radarr'], ['show', 'Shows', 'sonarr']].filter(([, , app]) => !sources.list || sources.list.some((s) => s.app === app)));
+  let kind = $state('movie');
+  const asking = $derived(kinds.some(([k]) => k === kind) ? kind : (kinds[0]?.[0] ?? 'movie'));
+  let term = $state('');
+  let found = $state<{ instance_id: string; results: RequestHit[] } | null>(null);
+  let searched = $state('');
+  let searching = $state(false);
+  let working = $state<number | null>(null); // a hit's key, or a request's id
+
+  async function find(e?: SubmitEvent) {
+    e?.preventDefault();
+    const q = term.trim();
+    if (!q || searching) return;
+    searching = true;
+    try {
+      found = await get(`/api/media/requests/search?kind=${asking}&term=${encodeURIComponent(q)}`);
+      searched = q;
+    } catch (err) {
+      failed(err);
+    } finally {
+      searching = false;
+    }
+  }
+  async function ask(hit: RequestHit) {
+    working = hit.key;
+    try {
+      await post('/api/media/requests', { instance_id: found!.instance_id, key: hit.key });
+      hit.requested = true;
+      toast(`Asked for ${named(hit)}.`);
+      await load();
+    } catch (e) {
+      failed(e);
+    } finally {
+      working = null;
+    }
+  }
+  const named = (r: { title: string; year: number | null }) => (r.year ? `${r.title} (${r.year})` : r.title);
+
+  async function change(r: MediaRequest, run: () => Promise<unknown>, done: string) {
+    working = r.id;
+    try {
+      await run();
+      toast(done);
+      await load();
+      return true;
+    } catch (e) {
+      failed(e);
+      return false;
+    } finally {
+      working = null;
+    }
+  }
+  const remove = (r: MediaRequest) => change(r, () => api('DELETE', `/api/media/requests/${r.id}`), waits(r) && !admin ? `Took back the request for ${named(r)}.` : `Removed the request for ${named(r)}.`);
+  const decline = (r: MediaRequest) => change(r, () => post(`/api/media/requests/${r.id}/decline`), `Declined ${named(r)}.`);
+
+  // Approving asks what adding needs, starting with what was chosen last on Discover and Search
+  let approving = $state<MediaRequest | null>(null);
+  let choices = $state<{ profiles: { id: number; name: string }[]; root_folders: string[] } | null>(null);
+  let profile = $state(0);
+  let folder = $state('');
+  let episodes = $state<Episodes>('all');
+  const prefKey = (r: MediaRequest) => `rn-huntarr.home.discover.${r.instance_id}`;
+  async function approve(r: MediaRequest) {
+    [approving, choices] = [r, null];
+    try {
+      const got = await get<{ profiles: { id: number; name: string }[]; root_folders: string[] }>(`/api/instances/${r.instance_id}/lookup?term=${r.kind === 'movie' ? 'tmdb' : 'tvdb'}:${r.key}`);
+      if (approving !== r) return;
+      const last = (() => { try { return JSON.parse(localStorage.getItem(prefKey(r)) ?? '{}') ?? {}; } catch { return {}; } })();
+      profile = (got.profiles.find((p) => p.id === last.profile) ?? got.profiles[0])?.id ?? 0;
+      folder = got.root_folders.includes(last.folder) ? last.folder : (got.root_folders[0] ?? '');
+      episodes = episodesFrom(last.episodes);
+      choices = got;
+    } catch (e) {
+      failed(e);
+      if (approving === r) approving = null;
+    }
+  }
+  async function add(e: SubmitEvent) {
+    e.preventDefault();
+    const r = approving!;
+    if (await change(r, () => post(`/api/media/requests/${r.id}/approve`, { quality_profile_id: profile, root_folder: folder || null, ...(r.kind === 'show' && { monitor: episodes }) }), `Approved ${named(r)}: it is being searched for.`)) approving = null;
+  }
+  const page = (r: MediaRequest) => `/media/${r.kind}/${r.instance_id}/${r.item_id}`;
+  const list = $derived([...(requests.list ?? [])].sort((a, b) => Number(waits(b)) - Number(waits(a)))); // else the newest first, as they come
+</script>
+
+<MediaHeader>
+  <h1>Requests</h1>
+  {#if !admin}
+    <p class="muted">Ask for a movie or show that isn't here yet. It is added once an admin approves.</p>
+    <form onsubmit={find}>
+      {#if kinds.length > 1}
+        <select aria-label="What to ask for" value={asking} onchange={(e) => { kind = e.currentTarget.value; found = null; }}>{#each kinds as [k, label] (k)}<option value={k}>{label}</option>{/each}</select>
+      {/if}
+      <input type="search" bind:value={term} maxlength="200" placeholder={`Find a ${asking} by name`} aria-label={`Find a ${asking} by name`} />
+      <button class="primary" disabled={searching || !term.trim()}>{searching ? 'Searching…' : 'Search'}</button>
+    </form>
+    {#if found}
+      <p class="muted small" role="status">{found.results.length ? `Found for “${searched}”:` : `Nothing found for “${searched}”.`}</p>
+      <ul>
+        {#each found.results as hit (hit.key)}
+          <li>
+            {#if hit.poster}<img src={hit.poster} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLElement).classList.add('gone')} />{:else}<span class="blank"></span>{/if}
+            <div class="what"><span class="title">{named(hit)}</span>{#if hit.overview}<p class="muted small overview">{hit.overview}</p>{/if}</div>
+            {#if hit.here}<span class="badge good">In the library</span>
+            {:else if hit.requested}<span class="badge good">Requested</span>
+            {:else}<button type="button" disabled={working !== null} aria-label={`Request ${named(hit)}`} onclick={() => ask(hit)}>Request</button>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <h2>Your requests</h2>
+  {/if}
+  {#if error}
+    <LoadError text={error} retry={load} />
+  {:else if !requests.list}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else if !list.length}
+    <p class="muted">{admin ? 'Nobody asked for anything. Users ask for movies and shows here, and you approve or decline.' : 'Nothing yet.'}</p>
+  {:else}
+    <ul>
+      {#each list as r (r.id)}
+        {@const [text, tone] = stateOf(r)}
+        <li>
+          {#if r.poster}<img src={r.poster} alt="" loading="lazy" />{:else}<span class="blank"></span>{/if}
+          <div class="what">
+            {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
+            <span class="muted small">{[r.kind === 'movie' ? 'Movie' : 'Show', admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="badge {tone}">{text}</span>
+          </div>
+          {#if admin && waits(r)}
+            <button type="button" class="primary" disabled={working !== null} aria-label={`Approve ${named(r)}`} onclick={() => approve(r)}>Approve</button>
+            <button type="button" disabled={working !== null} aria-label={`Decline ${named(r)}`} onclick={() => decline(r)}>Decline</button>
+          {:else}
+            <IconButton plain icon={icons.clear} disabled={working !== null} label={`${waits(r) ? 'Take back' : 'Remove'} the request for ${named(r)}`} onclick={() => remove(r)} />
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</MediaHeader>
+
+<Modal bind:open={() => approving !== null, (v) => { if (!v) approving = null; }} title={approving ? `Approve ${named(approving)}` : 'Approve'}>
+  {#if !choices}
+    <p role="status"><span class="spinner"></span> Loading…</p>
+  {:else}
+    <form class="approve" onsubmit={add}>
+      <label>Quality profile<select bind:value={profile}>{#each choices.profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
+      {#if approving?.kind === 'show'}<label>Download<select bind:value={episodes}>{#each episodeChoices as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>{/if}
+      {#if choices.root_folders.length > 1}<label>Root folder<select bind:value={folder}>{#each choices.root_folders as f (f)}<option value={f}>{f}</option>{/each}</select></label>{/if}
+      <div class="buttons">
+        <button type="button" onclick={() => (approving = null)}>Cancel</button>
+        <button class="primary" disabled={!profile || working !== null}>{working !== null ? 'Adding…' : 'Approve and add'}</button>
+      </div>
+    </form>
+  {/if}
+</Modal>
+
+<style>
+  form { flex-flow: row wrap; gap: 0.5rem; max-width: 50rem; margin-bottom: 1rem; }
+  form input { flex: 1; min-width: 12rem; }
+  .approve { flex-flow: column; margin: 0; }
+  .approve label { display: flex; flex-direction: column; gap: 0.2rem; }
+  .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+  ul { list-style: none; margin: 0 0 1.5rem; padding: 0; max-width: 50rem; }
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+  img, .blank { flex: none; width: 2.75rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2); }
+  img:global(.gone) { visibility: hidden; }
+  .what { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; overflow-wrap: anywhere; }
+  .title { font-weight: 600; color: inherit; }
+  .overview { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+</style>

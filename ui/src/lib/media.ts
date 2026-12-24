@@ -17,6 +17,9 @@ export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] 
 export interface MediaArtist { instance_id: string; instance_name: string | null; id: number; name: string; poster: string | null; songs: number }
 export interface MediaArtists { artists: MediaArtist[]; unreachable: Unreachable[] }
 export interface ArtistAlbum { id: number; title: string; type: string | null; release_date: string | null; cover: string | null; songs: number }
+/** MEDIA-36 */
+export interface AlbumCard { instance_id: string; instance_name: string | null; id: number; title: string; artist_id: number; artist: string; cover: string | null; added: string | null }
+export interface MediaAlbums { added: AlbumCard[]; recent: AlbumCard[]; most: AlbumCard[]; unreachable: Unreachable[] }
 export interface ArtistPage { id: number; name: string; overview: string | null; poster: string | null; albums: ArtistAlbum[] }
 export interface MediaSong { id: number; file_id: number; disc: number; number: string | null; title: string | null; duration: number } // ms
 export interface AlbumPage extends Omit<ArtistAlbum, 'songs'> { artist_id: number; artist: string; songs: MediaSong[] }
@@ -28,7 +31,7 @@ export interface MediaCard {
   code: string | null; episode_title: string | null; season: number; new: number;
   picture: string | null; // MEDIA-15: an episode's own
 }
-export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; aired: MediaCard[]; unreachable: Unreachable[] }
+export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; aired: MediaCard[]; soon: MediaCard[]; unreachable: Unreachable[] }
 
 export const keyOf = (t: Pick<MediaTitle, 'instance_id' | 'id'>) => `${t.instance_id}/${t.id}`;
 export const playing = (c: MediaCard) => `/watch/${c.kind === 'movie' ? 'radarr' : 'sonarr'}/${c.instance_id}/${c.id}`;
@@ -51,6 +54,16 @@ export function sorted(titles: MediaTitle[], sort: string): MediaTitle[] {
   const value = sorts[sort]?.[1];
   return [...titles].sort((a, b) => (value ? value(b) - value(a) : 0) || byTitle(a.title, b.title));
 }
+
+/** MEDIA-33: the episodes that aren't here: coming (the next first), without a date yet, and those that aired. */
+export function notHere<T extends { has_file: boolean; air_date_utc: string | null }>(episodes: T[], now: number) {
+  const gone = episodes.filter((e) => !e.has_file);
+  const airs = (e: T) => Date.parse(e.air_date_utc ?? '');
+  return { coming: gone.filter((e) => airs(e) > now).sort((a, b) => airs(a) - airs(b)), undated: gone.filter((e) => Number.isNaN(airs(e))), missing: gone.filter((e) => airs(e) <= now) };
+}
+/** "Fri 3 Jan", in this browser's zone; with the year when it's another. */
+export const onDay = (at: string) => new Date(at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short',
+  ...(new Date(at).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 
 /** "47 min", "2 h 10 min"; null when the length isn't known. */
 export const lasts = (minutes: number) => (minutes > 0 ? [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' ') : null);

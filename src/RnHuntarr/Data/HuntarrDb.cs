@@ -39,6 +39,7 @@ public class HuntarrDb : DbContext
     public DbSet<TrackPlay> TrackPlays => Set<TrackPlay>();
     public DbSet<WatchProgress> WatchProgress => Set<WatchProgress>();
     public DbSet<MediaListItem> MediaList => Set<MediaListItem>();
+    public DbSet<MediaRequest> MediaRequests => Set<MediaRequest>();
     public DbSet<SkippedArtist> SkippedArtists => Set<SkippedArtist>();
     public DbSet<SkippedAlbum> SkippedAlbums => Set<SkippedAlbum>();
     public DbSet<Song> Songs => Set<Song>();
@@ -85,6 +86,7 @@ public class HuntarrDb : DbContext
         b.Entity<TrackPlay>().ToTable("track_plays").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId }).IsUnique();
         b.Entity<WatchProgress>().ToTable("watch_progress").HasIndex(p => new { p.UserId, p.InstanceId, p.ItemId }).IsUnique();
         b.Entity<MediaListItem>().ToTable("media_list").HasIndex(l => new { l.UserId, l.InstanceId, l.ItemId }).IsUnique();
+        b.Entity<MediaRequest>().ToTable("media_requests").HasIndex(r => new { r.UserId, r.InstanceId, r.Key }).IsUnique();
         b.Entity<SkippedArtist>().ToTable("skipped_artists").HasIndex(a => new { a.UserId, a.InstanceId, a.ArtistId }).IsUnique();
         b.Entity<SkippedAlbum>().ToTable("skipped_albums").HasIndex(a => new { a.UserId, a.InstanceId, a.AlbumId }).IsUnique();
         b.Entity<Song>().ToTable("songs").HasIndex(s => new { s.InstanceId, s.TrackId }).IsUnique();

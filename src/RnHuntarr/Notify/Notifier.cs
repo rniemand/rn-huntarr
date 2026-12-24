@@ -11,9 +11,9 @@ public static class NotifyEvents
 {
     public const string EncodeFailed = "encode_failed", EncodeFinished = "encode_finished", DownloadLimit = "download_limit",
         AppOffline = "app_offline", AppOnline = "app_online", HealthIssue = "health_issue", SignInFailed = "sign_in_failed",
-        HuntCommandFailed = "hunt_command_failed", ItemFailing = "item_failing", BackupFailed = "backup_failed", MediaReady = "media_ready", WeeklySummary = "weekly_summary", Test = "test", QuietSummary = "quiet_summary";
+        HuntCommandFailed = "hunt_command_failed", ItemFailing = "item_failing", BackupFailed = "backup_failed", MediaReady = "media_ready", WeeklySummary = "weekly_summary", MediaRequest = "media_request", Test = "test", QuietSummary = "quiet_summary";
     /// <summary>What a target can pick; <c>app_online</c> rides on <c>app_offline</c>.</summary>
-    public static readonly string[] All = [MediaReady, WeeklySummary, ItemFailing, EncodeFailed, EncodeFinished, DownloadLimit, AppOffline, HealthIssue, BackupFailed, SignInFailed, HuntCommandFailed];
+    public static readonly string[] All = [MediaReady, WeeklySummary, MediaRequest, ItemFailing, EncodeFailed, EncodeFinished, DownloadLimit, AppOffline, HealthIssue, BackupFailed, SignInFailed, HuntCommandFailed];
     public static readonly string[] Defaults = [.. All.Except([HuntCommandFailed, WeeklySummary])];
 
     /// <summary>The target setting that lets this event through.</summary>

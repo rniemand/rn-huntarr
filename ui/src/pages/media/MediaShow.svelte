@@ -3,7 +3,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { firstUp, lasts, small, upTo } from '../../lib/media';
+  import { firstUp, lasts, notHere, onDay, small, upTo } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
@@ -27,7 +27,7 @@
   // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
   interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
     genres: string[] | null; ratings: { value: number } | null }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; episode_file_id: number; codec: string | null; uhd: string | null }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; air_date_utc: string | null; episode_file_id: number; codec: string | null; uhd: string | null }
   let { id, seriesId, season }: { id: string; seriesId: string; season?: string } = $props(); // the page is built again for each show
 
   let show = $state<Show | null>(null);
@@ -62,7 +62,9 @@
   });
   const open = $derived(season !== undefined && seasons.includes(Number(season)) ? Number(season) : (opened ?? seasons[0]));
   const listed = $derived(here.filter((e) => e.season_number === open));
-  const missing = $derived(episodes.filter((e) => e.season_number === open && !e.has_file).length);
+  // MEDIA-33
+  const airs = $derived(notHere(episodes, Date.now()).coming[0]);
+  const absent = $derived(notHere(episodes.filter((e) => e.season_number === open), Date.now()));
   const done = (list: Episode[]) => list.length > 0 && list.every(isWatched);
 
   /** In the address, in place of this one, so Back leaves the show; not through navigate(), which would scroll to the top. */
@@ -145,6 +147,7 @@
     <MediaHero title={show.title} {art} poster={cover(id, show.images, 'poster')} {facts}>
       {#if done(here)}<WatchMark progress={{ item_id: 0, position: 0, duration: 0, watched: true }} />{/if}
       {#if show.overview}<Overview text={show.overview} />{/if}
+      {#if airs}<p>{code(airs)}{airs.title && airs.title !== 'TBA' ? ` · ${airs.title}` : ''} airs <strong>{onDay(airs.air_date_utc!)}</strong>.</p>{/if}
       {#if !here.length}<p>No episode is downloaded, so there is nothing to play.</p>{/if}
       <div class="actions">
         {#if up}
@@ -198,8 +201,15 @@
           </li>
         {/each}
       </ol>
-      {#if missing}
-        <p class="muted small"><Count n={missing} /> {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
+      {#if absent.coming.length}
+        <h3>Not out yet</h3>
+        <ul class="coming small">
+          {#each absent.coming as e (e.id)}<li><span>{e.episode_number} · {e.title || 'Untitled'}</span><time class="muted" datetime={e.air_date_utc}>{onDay(e.air_date_utc!)}</time></li>{/each}
+        </ul>
+      {/if}
+      {#if absent.undated.length}<p class="muted small"><Count n={absent.undated.length} /> {absent.undated.length === 1 ? 'episode has' : 'episodes have'} no air date yet.</p>{/if}
+      {#if absent.missing.length}
+        <p class="muted small"><Count n={absent.missing.length} /> {absent.missing.length === 1 ? "episode that aired isn't" : "episodes that aired aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
       {/if}
     {/if}
     <MoreLike {id} itemId={seriesId} bind:trailer />
@@ -220,7 +230,10 @@
   .season { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
   .season h2 { margin: 0; }
   ol { list-style: none; margin: 0 0 1rem; padding: 0; }
-  li { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; grid-template-rows: auto 1fr; gap: 0.35rem 1.25rem; padding: 1rem 0; border-bottom: 1px solid var(--border); }
+  .coming { list-style: none; margin: 0.4rem 0 1rem; padding: 0; max-width: 40rem; }
+  .coming li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .coming time { flex: none; }
+  ol li { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; grid-template-rows: auto 1fr; gap: 0.35rem 1.25rem; padding: 1rem 0; border-bottom: 1px solid var(--border); }
   .still { grid-row: 1 / 3; position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; background: var(--panel-2); }
   .play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff;
     transition: background var(--ease); }
@@ -235,7 +248,7 @@
   .story { grid-column: 2 / 4; margin: 0; max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
   @media (max-width: 600px) {
-    li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }
+    ol li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }
     .still { grid-row: 1; align-self: start; }
     .mark { flex-direction: column; }
     .mark :global(.icon-btn) { width: 44px; height: 44px; }

@@ -580,6 +580,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("video_preset_sonarr");
 
+                    b.Property<bool>("VideoSeekPictures")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("video_seek_pictures");
+
                     b.Property<DateTime?>("WeeklySummaryAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("weekly_summary_at");
@@ -1021,6 +1025,55 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("media_list", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.MediaRequest", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("app");
+
+                    b.Property<bool?>("Approved")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("approved");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("Key")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("media_requests", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.NotificationTarget", b =>

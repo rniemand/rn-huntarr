@@ -65,6 +65,7 @@ WATCH-01..19 are in `docs/SPEC.md`, §29.
 | `GET /api/watch/{session}/file` | Direct play, with ranges. |
 | `GET /api/watch/{session}/index.m3u8`, `…/{n}.ts` | Converted. A segment waits for ffmpeg, at most 30 s, then 503. |
 | `GET /api/watch/{session}/subtitles/{key}` | One subtitle as WebVTT. |
+| `GET /api/watch/{session}/picture?at=` | The picture at that second, for the seek bar (WATCH-38). |
 | `DELETE /api/watch/{session}` | Ends the stream. Sent with `fetch(…, { keepalive: true })`, since `sendBeacon` can't carry the CSRF header. |
 | `PUT /api/instances/{id}/watch/{item_id}/progress` `{position, duration}` | Saves the place, for every episode in the file. |
 | `GET /api/instances/{id}/watch?series_id=` | `[{item_id, series_id, position, duration, watched, updated_at}]` for the library pages. Without `series_id`, all of the instance's. |

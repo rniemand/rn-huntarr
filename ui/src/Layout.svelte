@@ -14,6 +14,7 @@
   import { poller } from './lib/poll';
   import { mediaHome } from './lib/userPaths';
   import { loadSources, sources } from './lib/titles.svelte';
+  import { loadRequests, requests, waits } from './lib/requests.svelte';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
@@ -101,6 +102,13 @@
   const healthPoll = poller(() => loadHealth(), 60000);
   if (admin) healthPoll.run();
   $effect(() => (admin ? healthPoll.start() : undefined));
+
+  // REQ-03: how many wait for an answer; without other accounts nobody asks
+  const requestsPoll = poller(loadRequests, 60000);
+  const answers = admin && session.mode === 'login';
+  if (answers) requestsPoll.run();
+  $effect(() => (answers ? requestsPoll.start() : undefined));
+  const asked = $derived(admin ? (requests.list ?? []).filter(waits).length : 0);
 
   const songs = $derived([mySongs.path, 'My Songs', playlist]); // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open
   const myMedia = $derived(mediaPath ? [[mediaPath, 'My Media', media]] : []); // MEDIA-01
@@ -233,7 +241,7 @@
     {/each}
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
-      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{:else if href === mediaPath && asked > 0}<span class="badge count" aria-label={`${formatCount(asked)} ${asked === 1 ? 'request waits' : 'requests wait'} for an answer`}>{formatCount(asked)}</span>{/if}</a>
     {/snippet}
     {#each links as [href, label, icon] (href)}
       {#if href === mySongs.path}

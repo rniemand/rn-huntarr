@@ -1,0 +1,16 @@
+namespace RnHuntarr.Data;
+
+/// <summary>REQ-01: a movie or show a user asks for, one row per user and title.</summary>
+public sealed class MediaRequest
+{
+    public long Id { get; set; }
+    public int UserId { get; set; }
+    public Guid InstanceId { get; set; } // the Radarr or Sonarr it is for
+    public ArrApp App { get; set; }
+    public int Key { get; set; } // TMDB's id of a movie, TVDB's of a show
+    public string Title { get; set; } = "";
+    public int Year { get; set; }
+    public DateTime CreatedAt { get; set; }
+    /// <summary>Null: not answered yet.</summary>
+    public bool? Approved { get; set; }
+}

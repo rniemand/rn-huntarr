@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
@@ -22,6 +23,9 @@ public sealed record MediaSource(Guid InstanceId, ArrApp App, string Name, bool 
 /// <summary>USERS-26..28: Music; only what is downloaded. Songs: how many. Duration is in milliseconds, as Lidarr gives it.</summary>
 public sealed record MediaArtist(Guid InstanceId, string? InstanceName, int Id, string Name, string? Poster, int Songs);
 public sealed record MediaArtists(List<MediaArtist> Artists, List<MediaUnreachable> Unreachable);
+/// <summary>MEDIA-36: Added: when Lidarr got to know it.</summary>
+public sealed record MediaAlbumCard(Guid InstanceId, string? InstanceName, int Id, string Title, int ArtistId, string Artist, string? Cover, DateTimeOffset? Added);
+public sealed record MediaAlbums(List<MediaAlbumCard> Added, List<MediaAlbumCard> Recent, List<MediaAlbumCard> Most, List<MediaUnreachable> Unreachable);
 public sealed record MediaArtistPage(int Id, string Name, string? Overview, string? Poster, List<MediaArtistAlbum> Albums);
 public sealed record MediaArtistAlbum(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int Songs);
 public sealed record MediaAlbumPage(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int ArtistId, string Artist, List<MediaSong> Songs);
@@ -91,13 +95,29 @@ public static class MediaEndpoints
             var listed = await Listed(db, ctx, ct);
             var read = await Every<MediaRows>(db, arr, ct, async (i, name, client) =>
             {
+                // MEDIA-22, 34: whole days, so that the entry is good for the day; "calendar/" has it refreshed with the rest (CACHE-04)
+                var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+                string Day(int days) => $"{today.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}";
+                List<ICacheResult> parts = [];
+                async Task<List<T>> Calendar<T>(int from, string more)
+                {
+                    try
+                    {
+                        var found = await cache.Get(i, $"calendar/{Day(from)}/{Day(MediaPlan.SoonDays + 1)}", refresh == true, t => client.Get<List<T>>(
+                            $"calendar?start={Day(from)}&end={Day(MediaPlan.SoonDays + 1)}&unmonitored=true{more}", t), ct);
+                        parts.Add(found);
+                        return found.Value;
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested) { return []; } // only its rows go without
+                }
                 if (i.App == ArrApp.Radarr)
                 {
                     var movies = await Films(cache, i, client, refresh, ct);
-                    return ([movies], MediaPlan.Movies(i, name, movies.Value, progress[i.Id], listed[i.Id]));
+                    parts.Add(movies);
+                    return (parts, MediaPlan.Movies(i, name, movies.Value, progress[i.Id], listed[i.Id], await Calendar<RadarrCalendarMovie>(0, ""), now));
                 }
                 var shows = await Series(cache, i, client, refresh, ct);
-                List<ICacheResult> parts = [shows];
+                parts.Add(shows);
                 List<SonarrImport> imports = [];
                 try
                 {
@@ -108,18 +128,7 @@ public static class MediaEndpoints
                     imports = found.Value.Records ?? [];
                 }
                 catch (Exception) when (!ct.IsCancellationRequested) { } // only that row goes without
-                List<SonarrCalendarIn> calendar = [];
-                try
-                {
-                    // MEDIA-22: whole days, so that the entry is good for the day; "calendar/" has it refreshed with the rest (CACHE-04)
-                    var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-                    var (from, to) = ($"{today.AddDays(-MediaPlan.AiredDays):yyyy-MM-ddTHH:mm:ssZ}", $"{today.AddDays(1):yyyy-MM-ddTHH:mm:ssZ}");
-                    var found = await cache.Get(i, $"calendar/{from}/{to}", refresh == true, t => client.Get<List<SonarrCalendarIn>>(
-                        $"calendar?start={from}&end={to}&unmonitored=true&includeSeries=true", t), ct);
-                    parts.Add(found);
-                    calendar = found.Value;
-                }
-                catch (Exception) when (!ct.IsCancellationRequested) { } // only that row goes without
+                var calendar = await Calendar<SonarrCalendarIn>(-MediaPlan.AiredDays, "&includeSeries=true");
                 var going = new ConcurrentBag<MediaCard>();
                 await Parallel.ForEachAsync(MediaPlan.Begun(shows.Value, progress[i.Id]), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (show, token) =>
                 {
@@ -131,12 +140,12 @@ public static class MediaEndpoints
                     catch (Exception) when (!token.IsCancellationRequested) { } // this show isn't there until Sonarr answers
                 });
                 return (parts, new MediaRows([.. going], MediaPlan.Listed(i, name, shows.Value, listed[i.Id]), [], MediaPlan.Episodes(i, name, shows.Value, imports),
-                    MediaPlan.Aired(i, name, shows.Value, calendar, now)));
+                    MediaPlan.Aired(i, name, shows.Value, calendar, now), MediaPlan.Soon(i, name, shows.Value, calendar, now)));
             });
             static List<MediaCard> Newest(IEnumerable<MediaCard> cards) => [.. cards.OrderByDescending(c => c.At).Take(MediaPlan.Most)];
             var rows = read.Select(r => r.Value).OfType<MediaRows>().ToList();
             return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
-                Newest(rows.SelectMany(r => r.Episodes)), Newest(rows.SelectMany(r => r.Aired)), Unreachable(ctx.Response, read));
+                Newest(rows.SelectMany(r => r.Episodes)), Newest(rows.SelectMany(r => r.Aired)), [.. rows.SelectMany(r => r.Soon).OrderBy(c => c.At).Take(MediaPlan.Most)], Unreachable(ctx.Response, read));
         });
 
         // MEDIA-31
@@ -172,6 +181,23 @@ public static class MediaEndpoints
             var items = new List<MediaCard>();
             foreach (var (_, card) in all.Skip((Math.Clamp(page ?? 1, 1, 100_000) - 1) * size).Take(size)) items.Add(await card());
             return new MediaHistory(items, all.Count, Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-35: out of the history, which is what the places are, so it's no longer watched either. An entry is all with its moment.
+        app.MapDelete("/api/media/{id:guid}/history", async (Guid id, [FromQuery(Name = "series_id")] int? seriesId, [FromQuery(Name = "movie_id")] int? movieId, DateTimeOffset at,
+            HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            if (seriesId is > 0 == movieId is > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["series_id"] = ["Either series_id or movie_id is required."] });
+            var (user, moment) = (LikeEndpoints.UserId(ctx), at.UtcDateTime);
+            await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.UpdatedAt == moment && (seriesId > 0 ? p.SeriesId == seriesId : p.SeriesId == 0 && p.ItemId == movieId))
+                .ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/media/history", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            await db.WatchProgress.Where(p => p.UserId == user).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
         });
 
         // MEDIA-32: apart from the title's page, which doesn't wait for it. What a source can't say is left out.
@@ -226,6 +252,29 @@ public static class MediaEndpoints
                     .Select(a => new MediaArtist(i.Id, name, a.Id, a.ArtistName, SearchIndex.Cover(i.Id, a.Images, "poster"), a.Statistics!.TrackFileCount))]);
             }, music: true);
             return new MediaArtists([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-36: albums: the newest here, and by what this user played.
+        app.MapGet("/api/media/albums", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            var plays = (await db.TrackPlays.AsNoTracking().Where(p => p.UserId == user)
+                .Join(db.Songs, p => new { p.InstanceId, p.TrackId }, s => new { s.InstanceId, s.TrackId }, (p, s) => new { p.InstanceId, s.AlbumId, p.Count, p.LastPlayedAt }).ToListAsync(ct))
+                .GroupBy(p => (p.InstanceId, p.AlbumId)).ToDictionary(g => g.Key, g => (Count: g.Sum(p => p.Count), Last: g.Max(p => p.LastPlayedAt)));
+            var read = await Every<List<MediaAlbumCard>>(db, arr, ct, async (i, name, client) =>
+            {
+                var artists = LibraryEndpoints.Artists(cache, i, client, refresh == true, ct);
+                var albums = LibraryEndpoints.AllAlbums(cache, i, client, refresh == true, ct);
+                await Task.WhenAll(artists, albums);
+                var names = artists.Result.Value.ToDictionary(a => a.Id, a => a.ArtistName);
+                return ([artists.Result, albums.Result], [.. albums.Result.Value.Where(a => a.Statistics?.TrackFileCount > 0 && names.ContainsKey(a.ArtistId))
+                    .Select(a => new MediaAlbumCard(i.Id, name, a.Id, a.Title, a.ArtistId, names[a.ArtistId], SearchIndex.Cover(i.Id, a.Images, "cover"), a.Added))]);
+            }, music: true);
+            var all = read.SelectMany(r => r.Value ?? []).ToList();
+            var played = all.Where(a => plays.ContainsKey((a.InstanceId, a.Id))).ToList();
+            (int Count, DateTime Last) Of(MediaAlbumCard a) => plays[(a.InstanceId, a.Id)];
+            return new MediaAlbums([.. all.Where(a => a.Added is not null).OrderByDescending(a => a.Added).Take(MediaPlan.Most)], [.. played.OrderByDescending(a => Of(a).Last).Take(MediaPlan.Most)],
+                [.. played.OrderByDescending(a => Of(a).Count).ThenByDescending(a => Of(a).Last).Take(MediaPlan.Most)], Unreachable(ctx.Response, read));
         });
 
         // USERS-27

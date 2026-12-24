@@ -3,7 +3,7 @@ import { api, get, post, put, statusMessage } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
-  previous: Next | null; series_id: number; file_id: number; heights: number[]; skips: Skip[] } // position: where to carry on (WATCH-07)
+  previous: Next | null; series_id: number; file_id: number; heights: number[]; skips: Skip[]; pictures: boolean } // position: where to carry on (WATCH-07)
 
 /** WATCH-33: when the video pauses by itself: in so many minutes, or at the end of this one. */
 export type Sleep = null | 15 | 30 | 60 | 'end';

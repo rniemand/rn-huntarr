@@ -9,13 +9,15 @@
 
 ## My Media
 
-- **Home:** carry on where you left off, what aired in the last two weeks, what's new, and your list.
+- **Home:** carry on where you left off, what aired in the last two weeks, what's coming in the next two, what's new, and your list.
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR and video format.
 - **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
-- **Music:** every artist with something downloaded.
-- **My List** for later, and **History** for what you watched and when.
+- **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
+- **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
+- **Requests:** people with a [user account](accounts.md) ask for a movie or show; you approve or decline.
 - **On a title's page:** the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover).
+- **A show's page** says when the next episode airs, and which ones aren't out yet.
 - Mark a movie, episode, season or whole show as watched.
 - Download any movie, episode, album or song.
 
@@ -41,7 +43,8 @@ named in the logs.
 
 ## The player
 
-- **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself.
+- **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself, and asks whether you're
+  still watching when nobody has touched anything for a few episodes.
 - **Skip intro**, **Skip recap** and **Next episode** at the credits, when the file has chapters with such names.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
@@ -49,6 +52,8 @@ named in the logs.
 - **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size there too.
 - **Episodes** lists the whole show, so you can jump to any episode.
 - **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode.
+- **Fill the screen** with a wide film, by cutting off its edges.
+- **Pictures on the seek bar** show where you're going. Turn them on in [Settings](settings.md) → General: they give the server a little work.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection.
 
 | Key | Does |
@@ -57,7 +62,7 @@ named in the logs.
 | `←` `→` | Back / forward 10 seconds (on a phone, double-tap the sides) |
 | `↑` `↓` | Volume |
 | `0`–`9` | Jump to that tenth of the video |
-| `F` | Full screen |
+| `F` / `Z` | Full screen / fill the screen |
 | `M` | Mute |
 | `A` / `C` | Audio track / subtitles |
 | `P` / `N` | Previous / next episode |

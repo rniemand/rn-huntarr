@@ -927,26 +927,7 @@ public static partial class LibraryEndpoints
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
-            return With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
-            {
-                var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
-                var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
-                if (folder is null)
-                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Radarr's root folders."] });
-                var movie = await client.Get<JsonObject>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
-                movie["qualityProfileId"] = body.QualityProfileId;
-                movie["rootFolderPath"] = folder;
-                movie["monitored"] = true;
-                movie["minimumAvailability"] = "released";
-                movie["addOptions"] = new JsonObject { ["searchForMovie"] = true, ["monitor"] = "movieOnly" };
-                try { await client.Post("movie", movie, ct); }
-                finally
-                {
-                    await cache.Invalidate(id, "movies", "discover", "collections"); // CACHE-04
-                    await cache.InvalidatePrefix(id, "calendar/");
-                }
-                return Results.NoContent();
-            });
+            return With(ArrApp.Radarr, id, db, arr, ct, (client, _) => AddMovie(client, id, body, cache, tmdbId, ct));
         });
 
         // DISC-03: ignores a discovered movie: a Radarr import list exclusion, so Discover and the import lists skip it.
@@ -1529,7 +1510,7 @@ public static partial class LibraryEndpoints
         return await LookUpTvdbShow(client, tvdb, ct);
     }
 
-    private static async Task<(JsonObject? Show, int TvdbId, IResult? Error)> LookUpTvdbShow(ArrClient client, int tvdb, CancellationToken ct)
+    internal static async Task<(JsonObject? Show, int TvdbId, IResult? Error)> LookUpTvdbShow(ArrClient client, int tvdb, CancellationToken ct)
     {
         var show = (await client.Get<List<JsonObject>>($"series/lookup?term=tvdb:{tvdb}", ct))
             .FirstOrDefault(s => s["tvdbId"]?.GetValue<int>() == tvdb);
@@ -1538,8 +1519,30 @@ public static partial class LibraryEndpoints
             : (show, tvdb, null);
     }
 
+    /// <summary>DISC-02, REQ-04</summary>
+    internal static async Task<IResult> AddMovie(ArrClient client, Guid id, DiscoverAdd body, ArrCache cache, int tmdbId, CancellationToken ct)
+    {
+        var folders = await client.Get<List<RadarrRootFolder>>("rootfolder", ct);
+        var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r)?.Path : folders.FirstOrDefault()?.Path;
+        if (folder is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Radarr's root folders."] });
+        var movie = await client.Get<JsonObject>($"movie/lookup/tmdb?tmdbId={tmdbId}", ct);
+        movie["qualityProfileId"] = body.QualityProfileId;
+        movie["rootFolderPath"] = folder;
+        movie["monitored"] = true;
+        movie["minimumAvailability"] = "released";
+        movie["addOptions"] = new JsonObject { ["searchForMovie"] = true, ["monitor"] = "movieOnly" };
+        try { await client.Post("movie", movie, ct); }
+        finally
+        {
+            await cache.Invalidate(id, "movies", "discover", "collections"); // CACHE-04
+            await cache.InvalidatePrefix(id, "calendar/");
+        }
+        return Results.NoContent();
+    }
+
     /// <summary>SDISC-02, FIND-02: adds the looked-up show with the chosen profile and folder, and searches for the chosen episodes (SDISC-04).</summary>
-    private static async Task<IResult> AddShow(ArrClient client, Guid id, DiscoverAdd body, ArrCache cache,
+    internal static async Task<IResult> AddShow(ArrClient client, Guid id, DiscoverAdd body, ArrCache cache,
         Func<Task<(JsonObject? Show, int TvdbId, IResult? Error)>> lookUp, CancellationToken ct)
     {
         var monitor = body.Monitor ?? "all";

@@ -17,6 +17,7 @@ public sealed class EpisodePictures(Ffmpeg ffmpeg, WatchSessions sessions, Cover
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim _slots = new(2);
+    private readonly SemaphoreSlim _seeks = new(2);
     // two episodes can share a file: whoever asks for the same one waits for the first. By the id's remainder, so there is nothing to clean up.
     private readonly SemaphoreSlim[] _same = [.. Enumerable.Range(0, 16).Select(_ => new SemaphoreSlim(1))];
     private readonly ConcurrentDictionary<(Guid, int), DateTimeOffset> _failed = new();
@@ -57,6 +58,31 @@ public sealed class EpisodePictures(Ffmpeg ffmpeg, WatchSessions sessions, Cover
         {
             _failed[(instance, fileId)] = clock.GetUtcNow();
             return null;
+        }
+    }
+
+    /// <summary>WATCH-38: the picture at a place in a video being watched, null when there is none. Not kept: the browser does.</summary>
+    public async Task<byte[]?> At(string path, MediaProbe probe, double at, CancellationToken ct)
+    {
+        if (probe.Video is null) return null;
+        await _seeks.WaitAsync(ct);
+        var temp = Path.Combine(Path.GetTempPath(), $"rnh-seek-{Guid.NewGuid():N}.jpg");
+        try
+        {
+            using var limit = new CancellationTokenSource(Limit, clock);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+            await ffmpeg.Encode(WatchPlan.Picture(path, probe, temp, at), null, linked.Token);
+            return File.Exists(temp) && await File.ReadAllBytesAsync(temp, ct) is { Length: > 0 } jpeg ? jpeg : null;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is EncodeException or OperationCanceledException or Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return null; // the bar shows the time alone
+        }
+        finally
+        {
+            _seeks.Release();
+            try { File.Delete(temp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a killed ffmpeg may still hold it
         }
     }
 

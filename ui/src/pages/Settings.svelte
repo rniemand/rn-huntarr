@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, removals, allFields,
+  import { system, stateful, security, advanced, notify, retention, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, removals, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
@@ -387,6 +387,11 @@
         {/if}
       </fieldset>
     {/if}
+
+    <fieldset class="card">
+      <legend>Video player</legend>
+      <SearchFields fields={playing} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
 
     <fieldset class="card">
       <legend>Downloads</legend>

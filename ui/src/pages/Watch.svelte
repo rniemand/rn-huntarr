@@ -14,7 +14,7 @@
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'] }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -84,13 +84,23 @@
     return () => clearInterval(t);
   });
   let cues = $state(savedCueSize()); // WATCH-34
+  let filled = $state(false); // WATCH-36: until the player closes
+  // WATCH-37: after this many episodes that nobody touched anything during, the next one waits
+  const unattended = 3;
+  let alone = 0; // episodes started by the countdown since anyone did anything
+  let asking = $state(false);
+  const here = () => (alone = 0);
   function setAuto(on: boolean) {
     saveAutoNext((auto = on));
     if (left !== null) left = wait();
   }
   $effect(() => {
     if (!left) return;
-    const t = setTimeout(() => (left! > 1 ? left!-- : goNext()), 1000);
+    const t = setTimeout(() => {
+      if (left! > 1) return void left!--;
+      alone++;
+      goNext();
+    }, 1000);
     return () => clearTimeout(t);
   });
 
@@ -260,7 +270,7 @@
       audio = null;
       late = at = 0;
       clearTimeout(offer);
-      [place, saved, resumed, renewals, left] = [0, null, 0, 0, null];
+      [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
       if (fromStart) history.replaceState(history.state, '', location.pathname); // once: a reload carries on
       void open();
@@ -279,12 +289,13 @@
   });
 </script>
 
-<main class="watch" data-cues={cues}>
+<svelte:window onkeydown={here} onpointerdown={here} />
+<main class="watch" class:filled data-cues={cues}>
   <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
-    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); left = sleep === 'end' ? 0 : wait(); if (sleep === 'end') setSleep(null); }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); asking = auto && !!shown.next && alone >= unattended; left = asking || sleep === 'end' ? 0 : wait(); if (sleep === 'end') setSleep(null); }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
@@ -306,6 +317,7 @@
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
+      {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
@@ -313,6 +325,7 @@
   {#if left !== null && !error}
     <div class="problem next">
       {#if shown.next}
+        {#if asking}<p role="alert">Still watching? {unattended + 1} episodes have played with nobody touching anything.</p>{/if}
         <p role="status">Next: <strong>{named(shown.next)}</strong></p>
         {#if left}<p class="muted">Starts in {left} s</p>{/if}
         <label class="check"><input type="checkbox" checked={auto} onchange={(e) => setAuto(e.currentTarget.checked)} /> Play the next episode by itself</label>
@@ -333,6 +346,7 @@
   .watch { position: fixed; inset: 0; overflow: hidden; color-scheme: dark; background: #000; color: var(--text);
     --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .filled video { object-fit: cover; } /* WATCH-36 */
   video[hidden] { display: none; }
   video::cue { background: rgb(0 0 0 / 0.6); }
   /* WATCH-34: of the browser's own size, which follows the video's */

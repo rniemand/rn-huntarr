@@ -328,10 +328,10 @@
   const admin = session.role === 'admin';
   const shortcuts: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 5 seconds'], ['P / N', 'Previous / next song'], ['M', 'Mute / unmute'],
-    ['/ or Ctrl+Space', 'Search'], admin ? ['G then H, M, J, Y, L or S', 'Go to Home, My Songs, Jobs, History, Logs or Settings'] : ['G then H or M', 'Go to My Media or My Songs'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
+    ['/ or Ctrl+Space', 'Search'], admin ? ['G then H, M, V, C, J, Y, L or S', 'Go to Home, My Songs, My Media, Calendar, Jobs, History, Logs or Settings'] : ['G then H or M', 'Go to My Media or My Songs'], ['L', 'Like / unlike the song'], ['R', 'Repeat: off, the queue, this song'], ['S', 'Shuffle the songs after this one'], ['?', 'These shortcuts'],
   ];
   const goKeys: Record<string, () => string> = { h: () => '/', m: () => mySongs.path,
-    ...(admin && { j: () => '/jobs', y: () => '/?app=history', l: () => '/logs', s: () => '/settings' }) };
+    ...(admin && { v: () => '/media', c: () => '/calendar', j: () => '/jobs', y: () => '/?app=history', l: () => '/logs', s: () => '/settings' }) };
   let goAt = 0;
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;

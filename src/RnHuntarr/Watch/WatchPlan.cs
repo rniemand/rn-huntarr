@@ -233,13 +233,14 @@ public static partial class WatchPlan
     private static int OutputWidth(MediaStream v, Quality q) =>
         (v.Width == 0 ? q.Width : (int)(v.Width * Math.Min(1, Math.Min((double)q.Width / v.Width, (double)q.Height / Math.Max(1, v.Height))))) / 2 * 2;
 
-    /// <summary>MEDIA-15: one frame, a fifth of the way in, 480 px wide.</summary>
-    public static List<string> Picture(string path, MediaProbe probe, string output)
+    /// <summary>MEDIA-15: one frame, a fifth of the way in, 480 px wide. WATCH-38: or the key frame before <paramref name="at"/>, smaller: quick, as nothing after it is decoded.</summary>
+    public static List<string> Picture(string path, MediaProbe probe, string output, double? at = null)
     {
         var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
         // a JPEG has no pixel shape, so a DVD's are made square; sar is 0 when it isn't known, and a width of 0 keeps the file's
-        return ["-v", "error", "-nostdin", "-y", "-ss", (Math.Max(0, probe.Duration) / 5).ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
-            "-map", $"0:{video.Index}", "-frames:v", "1", "-vf", $"scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1,{Filters(video, 480, 480)}",
+        var size = at is null ? 480 : 240;
+        return ["-v", "error", "-nostdin", "-y", .. at is null ? Array.Empty<string>() : ["-noaccurate_seek", "-skip_frame", "nokey"], "-ss", (at ?? Math.Max(0, probe.Duration) / 5).ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
+            "-map", $"0:{video.Index}", "-frames:v", "1", "-vf", $"scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1,{Filters(video, size, size)}",
             "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", output];
     }
 

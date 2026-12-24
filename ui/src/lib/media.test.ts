@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { about, first, firstUp, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { notHere, about, first, firstUp, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, ...more });
@@ -59,7 +59,7 @@ const card = (title: string, more: Partial<MediaCard> = {}): MediaCard => ({ kin
 
 test('Home opens with what was watched last, else with what is newest', () => {
   const old = card('Old'), fresh = card('Fresh', { kind: 'show', at: '2024-06-01T00:00:00Z' });
-  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], aired: [], list: [], unreachable: [], ...more });
+  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], aired: [], soon: [], list: [], unreachable: [], ...more });
   expect(first(rows({ continue: [old], episodes: [fresh] }))?.title).toBe('Old');
   expect(first(rows({ movies: [old], episodes: [fresh] }))?.title).toBe('Fresh');
   expect(first(rows({ movies: [old] }))?.title).toBe('Old');
@@ -82,4 +82,10 @@ test('upTo (MEDIA-27) keeps specials apart and takes a file whole', () => {
   const all = [[0, 1, 9], [1, 1, 1], [1, 2, 2], [2, 1, 3], [2, 2, 3], [2, 3, 4]].map(([season_number, episode_number, episode_file_id]) => ({ season_number, episode_number, episode_file_id }));
   const codes = (n: number) => upTo(all, all[n]).map((e) => `${e.season_number}x${e.episode_number}`).join(' ');
   expect([codes(0), codes(2), codes(3)]).toEqual(['0x1', '1x1 1x2', '1x1 1x2 2x1 2x2']);
+});
+
+test('episodes that are not here are still to come, without a date, or missing', () => {
+  const e = (id: number, air_date_utc: string | null, has_file = false) => ({ id, has_file, air_date_utc });
+  const { coming, undated, missing } = notHere([e(1, '2024-01-01T00:00:00Z', true), e(2, '2024-01-02T00:00:00Z'), e(3, '2024-03-01T00:00:00Z'), e(4, '2024-02-01T00:00:00Z'), e(5, null)], Date.parse('2024-01-15T00:00:00Z'));
+  expect([coming, undated, missing].map((list) => list.map((x) => x.id))).toEqual([[4, 3], [5], [2]]);
 });

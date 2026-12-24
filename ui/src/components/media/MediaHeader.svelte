@@ -5,6 +5,8 @@
   import { message } from '../../lib/api';
   import { artists, loadSources, sources, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
+  import { requests } from '../../lib/requests.svelte';
+  import { session } from '../../lib/session.svelte';
   import { songCount } from '../../lib/playlists.svelte';
   import PosterTile from '../PosterTile.svelte';
   import MediaTiles from './MediaTiles.svelte';
@@ -16,7 +18,8 @@
   const has = (...apps: string[]) => !!sources.list?.some((s) => apps.includes(s.app));
   const videos = $derived(!sources.list || has('sonarr', 'radarr') || !has('lidarr'));
   const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
-    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [['/media/list', 'My List'], ['/media/history', 'History']] : [])]);
+    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [['/media/list', 'My List'], ['/media/history', 'History']] : []),
+    ...(videos && (session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : [])]); // REQ-01: an admin has no use for it before someone asks
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
   const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path);

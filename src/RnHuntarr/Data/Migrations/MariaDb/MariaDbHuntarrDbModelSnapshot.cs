@@ -597,6 +597,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(200)")
                         .HasColumnName("video_preset_sonarr");
 
+                    b.Property<bool>("VideoSeekPictures")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("video_seek_pictures");
+
                     b.Property<DateTime?>("WeeklySummaryAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("weekly_summary_at");
@@ -1059,6 +1063,57 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("media_list", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.MediaRequest", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("app");
+
+                    b.Property<bool?>("Approved")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("approved");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("Key")
+                        .HasColumnType("int")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("media_requests", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

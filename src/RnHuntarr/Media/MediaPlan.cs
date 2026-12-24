@@ -14,9 +14,10 @@ public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUn
 public sealed record MediaPerson(string Name, string? Role, string? Picture);
 /// <summary>MEDIA-32: Trailer: YouTube's id; Collection: the film series it is in, with Together its other movies that are here.</summary>
 public sealed record MediaMore(string? Trailer, List<MediaPerson> Cast, string? Collection, List<MediaTitle> Together, List<MediaTitle> Similar);
-public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired);
+public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired, List<MediaCard> Soon);
+/// <summary>Soon: MEDIA-34, the next first; the other rows have the newest first.</summary>
 public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired,
-    List<MediaUnreachable> Unreachable);
+    List<MediaCard> Soon, List<MediaUnreachable> Unreachable);
 
 /// <summary>What stands in Home's rows, one instance at a time; the endpoint merges them, newest first.</summary>
 public static partial class MediaPlan
@@ -30,6 +31,8 @@ public static partial class MediaPlan
 
     /// <summary>MEDIA-22: how many days back an episode counts as recently aired.</summary>
     public const int AiredDays = 14;
+    /// <summary>MEDIA-34: how many days ahead something counts as coming soon.</summary>
+    public const int SoonDays = 14;
 
     /// <summary>MEDIA-19: "H.264 MKV": the picture's codec, by one name for the *arr's several (x264, h264, AVC), and the kind of file. Null: not known.</summary>
     public static string? Codec(string? path, RadarrMediaInfo? info)
@@ -60,7 +63,8 @@ public static partial class MediaPlan
     /// <summary>WATCH-07: opened for a moment isn't begun: it would start from the beginning.</summary>
     internal static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;
 
-    public static MediaRows Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress, IEnumerable<MediaListItem> list)
+    public static MediaRows Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress, IEnumerable<MediaListItem> list,
+        List<RadarrCalendarMovie> calendar, DateTimeOffset now)
     {
         var places = progress.ToDictionary(p => p.ItemId);
         MediaCard Card(RadarrMovieIn m, DateTimeOffset at) => new("movie", i.Id, name, m.Id, 0, m.Title, m.Year, at, SearchIndex.Cover(i.Id, m.Images, "poster"),
@@ -69,7 +73,16 @@ public static partial class MediaPlan
         var here = movies.Where(m => m.HasFile).ToList();
         return new([.. here.Where(m => places.TryGetValue(m.Id, out var p) && HasPlace(p) && !p.Hidden).Select(m => Card(m, Utc(places[m.Id].UpdatedAt)))],
             [.. here.Join(list, m => m.Id, l => l.ItemId, (m, l) => Card(m, Utc(l.CreatedAt)))],
-            [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], [], []);
+            [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], [], [], Soon());
+
+        // MEDIA-34: when it can be had, which is not when it is in cinemas
+        List<MediaCard> Soon()
+        {
+            var known = movies.ToDictionary(m => m.Id);
+            return [.. calendar.Where(m => m.Monitored && !m.HasFile && known.ContainsKey(m.Id))
+                .Select(m => (known[m.Id], At: new[] { m.DigitalRelease, m.PhysicalRelease }.Where(d => d > now && d <= now.AddDays(SoonDays)).Min()))
+                .Where(m => m.At is not null).Select(m => Card(m.Item1, m.At!.Value))];
+        }
     }
 
     /// <summary>MEDIA-31: what was watched or begun of the titles that are still here (ids of movies, or of shows), newest first. Episodes with the same moment, a file
@@ -167,5 +180,20 @@ public static partial class MediaPlan
                     SearchIndex.Cover(i.Id, show.Images, "fanart"), show.Overview, Code: one is null ? null : WatchEndpoints.Code(one.SeasonNumber, one.EpisodeNumber),
                     EpisodeTitle: one?.Title, Season: together.Max(e => e.SeasonNumber), New: together.Count);
             }).OrderByDescending(c => c.At).Take(Most)];
+    }
+
+    /// <summary>MEDIA-34: the next episode of each show that airs within <see cref="SoonDays"/>.</summary>
+    public static List<MediaCard> Soon(Instance i, string? name, List<SonarrSeries> shows, List<SonarrCalendarIn> calendar, DateTimeOffset now)
+    {
+        var here = shows.ToDictionary(s => s.Id);
+        return [.. calendar.Where(e => e.Monitored && !e.HasFile && e.AirDateUtc > now && e.AirDateUtc <= now.AddDays(SoonDays) && here.ContainsKey(e.SeriesId))
+            .GroupBy(e => e.SeriesId).Select(g =>
+            {
+                var next = g.OrderBy(e => e.AirDateUtc).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).First();
+                var show = here[g.Key];
+                // not a season to open: nothing of it may be here yet
+                return new MediaCard("show", i.Id, name, show.Id, show.Id, show.Title, show.Year, next.AirDateUtc!.Value, SearchIndex.Cover(i.Id, show.Images, "poster"),
+                    SearchIndex.Cover(i.Id, show.Images, "fanart"), show.Overview, Code: WatchEndpoints.Code(next.SeasonNumber, next.EpisodeNumber), EpisodeTitle: next.Title);
+            })];
     }
 }

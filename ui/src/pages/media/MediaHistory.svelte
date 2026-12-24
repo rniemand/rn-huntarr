@@ -1,16 +1,17 @@
 <script lang="ts">
-  import { get, message } from '../../lib/api';
+  import { api, get, message } from '../../lib/api';
   import { formatCount } from '../../lib/count';
   import { about, playing, type MediaCard, type MediaHistory } from '../../lib/media';
   import * as icons from '../../lib/icons';
   import { listView } from '../../lib/paged.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { resumeAt, saved } from '../../lib/watch';
+  import { loadProgress, restorePlace, restorePlaces, resumeAt, saved } from '../../lib/watch';
   import Count from '../../components/Count.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
+  import Modal from '../../components/Modal.svelte';
   import Pager from '../../components/Pager.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
@@ -39,6 +40,39 @@
   }
   load(view.page);
 
+  // MEDIA-35
+  let removing = $state('');
+  let clearing = $state(false);
+  const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}/${c.at}`;
+  const failed = (e: unknown) => toast(message(e), false);
+  async function remove(c: MediaCard) {
+    removing = key(c);
+    try {
+      const places = await loadProgress(c.instance_id, c.series_id ? String(c.series_id) : undefined);
+      const was = Object.values(places).filter((p) => Date.parse(p!.updated_at!) === Date.parse(c.at) && (c.series_id || p!.item_id === c.id)).map((p): [number, typeof p] => [p!.item_id, p]);
+      await api('DELETE', `/api/media/${c.instance_id}/history?${c.series_id ? `series_id=${c.series_id}` : `movie_id=${c.id}`}&at=${encodeURIComponent(c.at)}`);
+      toast(`Removed ${[c.title, c.code].filter(Boolean).join(' ')} from the history.`, true, { label: 'Undo', run: () =>
+        (c.series_id ? restorePlaces(c.instance_id, { series_id: c.series_id }, was) : restorePlace(c.instance_id, { movie_id: c.id }, was[0]?.[1])).then(() => load(page)).catch(failed) });
+      await load(page);
+    } catch (e) {
+      failed(e);
+    } finally {
+      removing = '';
+    }
+  }
+  async function clear() {
+    removing = 'all';
+    try {
+      await api('DELETE', '/api/media/history');
+      await load(1);
+      clearing = false;
+    } catch (e) {
+      failed(e);
+    } finally {
+      removing = '';
+    }
+  }
+
   const day = (c: MediaCard) => new Date(c.at).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const days = $derived.by(() => {
     const out: [string, MediaCard[]][] = [];
@@ -54,7 +88,7 @@
 </script>
 
 <MediaHeader>
-  <h1>Watch history</h1>
+  <div class="page-head"><h1>Watch history</h1>{#if data?.total}<button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
     <LoadError text={error} retry={() => load(page)} />
@@ -66,7 +100,7 @@
     {#each days as [name, cards] (name)}
       <h2>{name}</h2>
       <ul>
-        {#each cards as c (`${c.instance_id}/${c.kind}/${c.id}/${c.at}`)}
+        {#each cards as c (key(c))}
           <li>
             <a href={about(c)}>
               {#if c.poster}<img src={c.poster} alt="" loading="lazy" />{:else}<span class="blank"></span>{/if}
@@ -78,6 +112,7 @@
             </a>
             <time class="muted small" datetime={c.at}>{time(c)}</time>
             {#if c.kind !== 'show'}<IconButton plain sameTab icon={icons.play} href={playing(c)} label={`${resumeAt(c) ? 'Resume' : 'Play'} ${[c.title, c.code].filter(Boolean).join(' ')}`} />{/if}
+            <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history: not watched any more`} onclick={() => remove(c)} />
           </li>
         {/each}
       </ul>
@@ -86,6 +121,14 @@
     {#if data.total > size}<Pager {page} pages={Math.ceil(data.total / size)} onpage={load} disabled={loading} />{/if}
   {/if}
 </MediaHeader>
+
+<Modal bind:open={clearing} title="Clear history">
+  <p>Forget everything you watched? No movie or episode is marked as watched any more, and Continue watching starts empty. This can't be undone.</p>
+  <div class="buttons">
+    <button type="button" onclick={() => (clearing = false)}>Cancel</button>
+    <button type="button" class="danger" disabled={removing !== ''} onclick={clear}>Clear history</button>
+  </div>
+</Modal>
 
 <style>
   h2 { margin: 1.25rem 0 0.4rem; font-size: 1rem; }
@@ -98,4 +141,5 @@
   .title { font-weight: 600; }
   @media not ((hover: none) and (pointer: coarse)) { a:hover .title { color: var(--accent); } }
   time { white-space: nowrap; }
+  .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
 </style>

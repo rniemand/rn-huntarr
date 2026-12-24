@@ -110,6 +110,8 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(1, 8, ErrorMessage = RangeMsg)] public int VideoParallel { get; set; } = 1;
     /// <summary>SUBS-13: how many files have their non-English subtitles or audio removed at once.</summary>
     [Range(1, 4, ErrorMessage = RangeMsg)] public int RemovalParallel { get; set; } = 1;
+    /// <summary>WATCH-38: the player's seek bar shows a picture of the place under the pointer; ffmpeg makes each when it's asked for.</summary>
+    public bool VideoSeekPictures { get; set; }
     /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>
     public bool VideoAutoSonarr { get; set; }
     public bool VideoAutoRadarr { get; set; }
