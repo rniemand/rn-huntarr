@@ -185,17 +185,32 @@ public static class EncodingEndpoints
         app.MapPost("/api/encoding/jobs/{jobId:long}/retry", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
         {
             if (await db.EncodeJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId, ct) is not { } job) return Results.NotFound();
-            var (queued, off) = await encoder.Retry(db, jobId, ct);
+            var (queued, off) = await encoder.Retry(db, new HashSet<long> { jobId }, ct);
             return queued > 0 ? Results.NoContent() : Results.Json(new
             {
                 error = job.Status != EncodeStatus.Failed ? "Only a failed job can be tried again."
                     : off > 0 ? $"Turn on {job.App} encoding in Settings → Encoding first." : "This file is queued again already, or was done since.",
             }, statusCode: StatusCodes.Status409Conflict);
         });
-        app.MapPost("/api/encoding/retry", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        app.MapPost("/api/encoding/retry", async (HttpRequest request, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
         {
-            var (queued, off) = await encoder.Retry(db, null, ct);
-            return new { Queued = queued, Off = off };
+            var (only, bad) = await Only(request, "job_ids", b => b.JobIds, ct); // ENC-42: just these
+            if (bad is not null) return bad;
+            var (queued, off) = await encoder.Retry(db, only, ct);
+            return Results.Ok(new { Queued = queued, Off = off });
+        });
+
+        // ENC-42: put the originals of several jobs back, of any album.
+        app.MapPost("/api/encoding/restore", async (HttpRequest request, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        {
+            var (only, bad) = await Only(request, "job_ids", b => b.JobIds, ct);
+            if (bad is not null || only is null) return bad ?? Results.ValidationProblem(new Dictionary<string, string[]> { ["job_ids"] = ["Required."] });
+            var jobs = new List<EncodeJob>();
+            foreach (var ids in only.Chunk(500))
+                jobs.AddRange(await db.EncodeJobs.Where(j => ids.Contains(j.Id) && j.Status == EncodeStatus.Done && j.BackupPath != null).ToListAsync(ct));
+            var (restored, errors) = await RestoreAll(db, encoder, jobs);
+            return errors.Count == 0 ? Results.Ok(new { Restored = restored })
+                : Results.Json(new { error = $"{(restored > 0 ? $"Restored {restored}, but not the rest. " : "")}{string.Join(" ", errors)}", restored }, statusCode: StatusCodes.Status409Conflict);
         });
 
         // ENC-17: download an encoded file's original from the backup folder. The path comes from the job, never the request.
@@ -329,16 +344,27 @@ public static class EncodingEndpoints
             if (bad is not null) return bad;
             var jobs = await db.EncodeJobs.Where(j => j.InstanceId == id && j.AlbumId == albumId && j.Status == EncodeStatus.Done && j.BackupPath != null)
                 .ToListAsync(ct);
-            ct = CancellationToken.None; // from here on files move: closing the page doesn't leave the album half recorded, or not rescanned
-            jobs = [.. jobs.Where(j => only?.Contains(j.Id) != false).DistinctBy(j => j.BackupPath)]; // ENC-26: a re-encoded file has several jobs, one original
-            var errors = new List<string>();
-            foreach (var job in jobs)
-                if (await encoder.Restore(db, job, ct, rescan: false) is { } error) errors.Add(error);
-            if (jobs.Count > errors.Count)
-                await encoder.Rescan(db, id, albumId, jobs.Select(j => Path.GetDirectoryName(j.SourcePath)!).Distinct(), ct);
-            return errors.Count == 0 ? Results.Ok(new { Restored = jobs.Count })
-                : Results.Json(new { error = string.Join(" ", errors.Distinct()), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
+            var (restored, errors) = await RestoreAll(db, encoder, jobs.Where(j => only?.Contains(j.Id) != false));
+            return errors.Count == 0 ? Results.Ok(new { Restored = restored })
+                : Results.Json(new { error = string.Join(" ", errors), restored }, statusCode: StatusCodes.Status409Conflict);
         });
+    }
+
+    /// <summary>Puts the originals of these done jobs back, with one rescan per album: how many, and each different error.
+    /// Never cancelled: files move, so closing the page mustn't leave an album half recorded, or not rescanned.</summary>
+    private static async Task<(int Restored, List<string> Errors)> RestoreAll(HuntarrDb db, Encoder encoder, IEnumerable<EncodeJob> jobs)
+    {
+        var (restored, errors) = (0, new List<string>());
+        foreach (var album in jobs.DistinctBy(j => j.BackupPath).GroupBy(j => (j.InstanceId, j.AlbumId)).ToList()) // ENC-26: a re-encoded file has several jobs, one original
+        {
+            var before = restored;
+            foreach (var job in album)
+                if (await encoder.Restore(db, job, CancellationToken.None, rescan: false) is { } error) errors.Add(error);
+                else restored++;
+            if (restored > before)
+                await encoder.Rescan(db, album.Key.InstanceId, album.Key.AlbumId, album.Select(j => Path.GetDirectoryName(j.SourcePath)!).Distinct(), CancellationToken.None);
+        }
+        return (restored, [.. errors.Distinct()]);
     }
 
     /// <summary>The ids an optional JSON body limits an action to; null without a body, an error when a body has none (never taken for "all").

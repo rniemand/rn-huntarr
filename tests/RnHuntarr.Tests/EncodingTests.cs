@@ -395,7 +395,14 @@ public sealed class EncodingTests : IAsyncLifetime
 
         await _http.PutAsync("/api/settings/general", JsonContent.Create(new { encoding_enabled = true }));
         await Post("/api/encoding/pause", HttpStatusCode.NoContent);
-        Assert.Equal(1, (await Post("/api/encoding/retry"))["queued"]!.GetValue<int>());
+        async Task<(HttpStatusCode, int?)> Chosen(object body) // ENC-42
+        {
+            using var res = await _http.PostAsJsonAsync("/api/encoding/retry", body);
+            return (res.StatusCode, JsonNode.Parse(await res.Content.ReadAsStringAsync())!["queued"]?.GetValue<int>());
+        }
+        Assert.Equal((HttpStatusCode.BadRequest, null), await Chosen(new { })); // not taken for all
+        Assert.Equal((HttpStatusCode.OK, 0), await Chosen(new { job_ids = new[] { Job(q, "02 Two.flac", "done"), 99999 } }));
+        Assert.Equal((HttpStatusCode.OK, 1), await Chosen(new { job_ids = new[] { Job(q, "02 Two.flac", "done"), Job(q, "06 Six.flac", "failed") } }));
         Assert.Equal(0, (await Post("/api/encoding/retry"))["queued"]!.GetValue<int>()); // it waits already
         await Post("/api/encoding/resume", HttpStatusCode.NoContent);
         Assert.Equal("failed", Outcomes(await Idle())["06 Six.flac"]); // still broken
@@ -601,6 +608,33 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
         using var clear = await _http.DeleteAsync("/api/encoding/finished");
         Assert.Equal(5, JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
+    }
+
+    [Fact] // ENC-42
+    public async Task Originals_of_several_albums_are_restored_together_but_not_of_one_being_encoded()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+        _trackFiles = TrackFiles(["01 One.flac", "02 Two.flac", "-", "-", "05 Five.m4a"]);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var jobs = db.EncodeJobs.Where(j => j.BackupPath != null).ToList().ToDictionary(j => Path.GetFileName(j.SourcePath));
+        jobs["02 Two.flac"].AlbumId = 21; // as if of another album, where something encodes
+        db.EncodeJobs.Add(new() { InstanceId = Guid.Parse(id), ArtistId = 2, AlbumId = 21, SourcePath = "x", Status = EncodeStatus.Running });
+        await db.SaveChangesAsync();
+        async Task<(HttpStatusCode, JsonNode)> Restore(object body)
+        {
+            using var res = await _http.PostAsJsonAsync("/api/encoding/restore", body);
+            return (res.StatusCode, JsonNode.Parse(await res.Content.ReadAsStringAsync())!);
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Restore(new { })).Item1);
+        var (status, answer) = await Restore(new { job_ids = new[] { jobs["01 One.flac"].Id, jobs["02 Two.flac"].Id, 99999 } });
+        Assert.Equal((HttpStatusCode.Conflict, 1), (status, answer["restored"]!.GetValue<int>()));
+        Assert.StartsWith("Restored 1, but not the rest. This album is being encoded.", answer["error"]!.GetValue<string>());
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
+        Assert.False(File.Exists(Music("02 Two.flac")));
     }
 
     [Fact] // ENC-37

@@ -1,6 +1,6 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api, get, post, message } from '../lib/api';
   import { fileName as file, isRemoval, jobLabel, loadEncoding, pageOf, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
@@ -82,7 +82,7 @@
   }
 
   // ENC-31
-  const retryAll = () => act(() => post<{ queued: number; off: number }>('/api/encoding/retry'), ({ queued: n, off }) =>
+  const retry = (ids?: number[]) => act(() => post<{ queued: number; off: number }>('/api/encoding/retry', ids && { job_ids: ids }).then((r) => { hPicker.clear(); return r; }), ({ queued: n, off }) =>
     [n ? `Queued ${formatCount(n)} failed ${n === 1 ? 'job' : 'jobs'} again.` : 'Nothing was queued.',
       off ? `${formatCount(off)} left: encoding is off for ${off === 1 ? 'its' : 'their'} app.` : n ? '' : 'The failed files are queued already, or were done since.'].join(' ').trim());
 
@@ -190,10 +190,27 @@
     const seq = ++hSeq; // a slow answer to an older filter doesn't overwrite a newer one
     get<{ total: number; items: EncodeJob[] }>(url).then((h) => {
       if (seq !== hSeq) return;
+      for (const j of h.items) hSeen.set(j.id, j);
       [history, historyError] = [h, ''];
       hPage = Math.min(hPage, Math.max(1, Math.ceil(h.total / hSize)));
     }).catch((e) => seq === hSeq && (historyError = message(e)));
   });
+  // ENC-42: ticked jobs, on any page, to retry or restore together; a changed filter clears them
+  const hPicker = new Picker();
+  const hSeen = new Map<number, EncodeJob>(); // those ticked may be on another page
+  $effect(() => { void hFilter, hStatus; untrack(() => hPicker.clear()); });
+  const canRestore = (j: EncodeJob) => j.status === 'done' && !!j.backup_path;
+  const hIds = $derived((history?.items ?? []).filter((j) => j.status === 'failed' || canRestore(j)).map((j) => j.id));
+  const hPicked = $derived([...hPicker.ids].map((id) => hSeen.get(id)!));
+  const toRetry = $derived(hPicked.filter((j) => j.status === 'failed').map((j) => j.id));
+  const toRestore = $derived(hPicked.filter(canRestore).map((j) => j.id));
+  function restorePicked() {
+    const [ids, n] = [toRestore, toRestore.length];
+    asking = { title: 'Restore original files', text: `Put the ${n === 1 ? 'original' : `${formatCount(n)} originals`} back from the backup folder?`,
+      note: `The encoded ${n === 1 ? 'file is' : 'files are'} deleted.`, button: n === 1 ? 'Restore' : `Restore ${formatCount(n)}`,
+      run: () => act(() => post<{ restored: number }>('/api/encoding/restore', { job_ids: ids }).finally(() => hPicker.clear()),
+        ({ restored: r }) => `Restored ${formatCount(r)} ${r === 1 ? 'file' : 'files'}.`) };
+  }
   function sortHistory(column: HistoryColumn) {
     hDesc = hSort === column ? !hDesc : column !== 'file' && column !== 'status'; // numbers and dates: biggest/newest first
     hSort = column;
@@ -360,7 +377,7 @@
     <div class="head">
       <span class="muted small"><Count n={queue.finished} /> finished</span>
       <div class="actions">
-        {#if queue.failed}<button type="button" disabled={busy} onclick={retryAll}>Retry all failed (<Count n={queue.failed} />)</button>{/if}
+        {#if queue.failed}<button type="button" disabled={busy} onclick={() => retry()}>Retry all failed (<Count n={queue.failed} />)</button>{/if}
         <button type="button" disabled={busy || queue.finished === 0} onclick={clear}>Clear</button>
       </div>
     </div>
@@ -379,10 +396,20 @@
       {#if !history}
         <div class="skeleton small" role="status" aria-label="Loading"></div>
       {:else}
+        {#if hPicked.length}
+          <div class="bulk" role="toolbar" aria-label="Selected finished jobs">
+            <strong class="small" role="status"><Count n={hPicked.length} /> selected</strong>
+            {#if toRetry.length}<IconButton labelled icon={icons.refresh} text={`Retry ${formatCount(toRetry.length)}`} label="Try the selected failed jobs again" disabled={busy} onclick={() => retry(toRetry)} />{/if}
+            {#if toRestore.length}<IconButton labelled icon={icons.restore} text={`Restore ${formatCount(toRestore.length)}`} label="Restore the originals of the selected jobs" disabled={busy} onclick={restorePicked} />{/if}
+            <button type="button" class="link small" onclick={() => hPicker.clear()}>Clear selection</button>
+          </div>
+        {/if}
         <div class="table-wrap">
           <table class="small stack">
             <thead>
               <tr>
+                <th class="act"><input type="checkbox" checked={hIds.length > 0 && hIds.every((id) => hPicker.ids.has(id))} disabled={!hIds.length}
+                  onclick={() => (hPicker.ids = pickPage(hPicker.ids, hIds))} aria-label="Select the jobs on this page that can be retried or restored" /></th>
                 {#each [['file', 'File'], ['status', 'Result'], ['before', 'Original'], ['after', 'New'], ['saved', 'Saved'], ['finished', 'Finished']] as [column, text] (column)}
                   <th aria-sort={ariaSort(column as HistoryColumn)} class:num={column === 'before' || column === 'after' || column === 'saved'}>
                     <button type="button" class="link" onclick={() => sortHistory(column as HistoryColumn)}>{text}</button>
@@ -394,6 +421,8 @@
             <tbody>
               {#each history.items as j (j.id)}
                 <tr>
+                  <td class="act">{#if hIds.includes(j.id)}<input type="checkbox" checked={hPicker.ids.has(j.id)} onclick={(e) => hPicker.pick(hIds, j.id, e.shiftKey)}
+                    aria-label={`Select ${file(j.source_path)}`} />{/if}</td>
                   <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.output_path ?? j.source_path)}</a><a class="muted block" href={pageOf(j)} title="Open it in the library">{folder(j.source_path)}</a>{@render command(j)}</td>
                   <td class="full"><span class="badge {tone[j.status]}">{labelOf(j)}</span> {#if j.message}<span class="muted">{j.message}</span>{/if}</td>
                   <td data-label="Original" class="num">{j.size_before ? bytes(j.size_before) : ''}</td>
@@ -401,7 +430,7 @@
                   <td data-label="Saved" class="num" class:bigger={!!j.size_before && j.size_after !== null && j.size_after > j.size_before}>{saved(j)}</td>
                   <td class="muted">{when(j.finished_at)}</td>
                   <td class="act">
-                    {#if j.status === 'done' && j.backup_path}
+                    {#if canRestore(j)}
                       <IconButton plain icon={icons.restore} text="Restore" label={`Restore the original ${file(j.source_path)}`} disabled={busy} onclick={() => restore(j)} />
                     {:else if j.status === 'failed'}
                       <IconButton plain icon={icons.refresh} text="Retry" label={`Try ${file(j.source_path)} again`} disabled={busy}
@@ -410,7 +439,7 @@
                   </td>
                 </tr>
               {:else}
-                <tr><td colspan="7" class="muted">No finished file matches.</td></tr>
+                <tr><td colspan="8" class="muted">No finished file matches.</td></tr>
               {/each}
             </tbody>
           </table>

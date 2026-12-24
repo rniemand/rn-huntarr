@@ -101,7 +101,7 @@ quality profile and folder that Radarr has for that collection.
 ## Missing subtitles
 
 The **Missing Subs** tab of Sonarr and Radarr lists files without subtitles in your language, inside the file or beside it.
-Fetch them one by one or all at once. The list comes from the
+Fetch them one by one, tick a few, or do all at once. The list comes from the
 [media scan](encoding.md#the-jobs-page), so it's quick once that has been through your library; until then the first look can take a while.
 Subtitles that another program saved show up within a day, or at once with Reload.
 

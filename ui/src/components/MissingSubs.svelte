@@ -7,6 +7,8 @@
   import { getCached, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { matches } from '../lib/library';
+  import { pickPage } from '../lib/pick';
+  import { Picker } from '../lib/pick.svelte';
   import { fetchSubtitles, job, label, languageKey, languageName, languages, plexNote, savedLanguage, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
   import { toast } from '../lib/toast.svelte';
   import * as icons from '../lib/icons';
@@ -33,6 +35,9 @@
   let page = $state(1);
   const pageSize = 50;
 
+  // SUBS-14: ticked files, on any page, to fetch together
+  const picker = new Picker();
+
   let request = 0; // only the latest answer counts: the language may change while one loads
   export async function load(refresh = false) {
     const mine = ++request;
@@ -56,6 +61,7 @@
     untrack(() => {
       report = null;
       page = 1;
+      picker.clear();
       load();
     });
   });
@@ -66,6 +72,9 @@
   const shown = $derived(files.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter)));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
+  const picked = $derived(files.filter((f) => picker.ids.has(f.file_id)));
+  const pageIds = $derived(paged.map((f) => f.file_id));
+  const cantFetch = $derived(job.running || (app === 'radarr' && !report?.open_subtitles));
   const busyWith = $derived(here && job.running ? job.outcomes.length : -1);
   let current = $state(0); // the one file a row's button is fetching
 
@@ -75,8 +84,11 @@
 
   async function run(which: MissingFile[]) {
     current = which.length === 1 ? which[0].file_id : 0;
+    if (report && got.size) report = { ...report, files }; // a new run forgets the last one's: those fetched stay off the list
     await fetchSubtitles(id, language, which);
     current = 0;
+    const tried = new Set(job.outcomes.map((o) => o.file.file_id));
+    picker.ids = new Set([...picker.ids].filter((k) => !tried.has(k))); // those not reached when it stopped stay ticked
     const n = job.outcomes.filter((o) => o.saved).length;
     if (which.length > 1) toast(`Fetched ${formatCount(n)} of ${plural(which.length, 'subtitle')}.${job.stopped ? ` ${job.stopped}` : ''}`, !job.stopped);
     else if (n) toast(`Saved ${job.outcomes[0].saved} (${fits[job.outcomes[0].match!]}).${plexNote(job.outcomes[0].plex)}`);
@@ -96,7 +108,7 @@
       {#if job.running && job.total > 1}
         <button type="button" onclick={() => (job.cancelled = true)} disabled={job.cancelled}>{job.cancelled ? 'Stopping…' : 'Stop'}</button>
       {:else}
-        <button type="button" class="primary" disabled={job.running || !shown.length || (app === 'radarr' && !report.open_subtitles)} onclick={() => run(shown)}>
+        <button type="button" class="primary" disabled={cantFetch || !shown.length} onclick={() => run(shown)}>
           {filter.trim() ? `Fetch the ${formatCount(shown.length)} shown` : `Fetch all ${formatCount(shown.length)}`}</button>
       {/if}
     </span>
@@ -138,20 +150,28 @@
   {/if}
 
   <p class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ` : ''}{plural(files.length, noun)} without {languageName(language)} subtitles · <Count n={report.checked} /> checked{loading ? ' · checking again…' : ''}</p>
+  {#if picked.length}
+    <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
+      <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+      <IconButton labelled icon={icons.subtitles} text="Fetch" label={`Fetch ${languageName(language)} subtitles for the selected ${noun}s`} disabled={cantFetch} onclick={() => run(picked)} />
+      <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+    </div>
+  {/if}
   {#if shown.length}
     <div class="table-wrap">
       <table class="small stack">
-        <thead><tr><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th><th>Audio</th><th>Subtitles</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
+        <thead><tr><th class="tick"><input type="checkbox" checked={pageIds.every((k) => picker.ids.has(k))}
+          onclick={() => (picker.ids = pickPage(picker.ids, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th><th>Audio</th><th>Subtitles</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
         <tbody>
           {#each paged as f (f.file_id)}
             <tr aria-busy={current === f.file_id}>
+              <td class="tick"><input type="checkbox" checked={picker.ids.has(f.file_id)} onclick={(e) => picker.pick(shown.map((x) => x.file_id), f.file_id, e.shiftKey)} aria-label={`Select ${label(f)}`} /></td>
               <td class="primary"><a href={`/${app}/${id}/${f.media_id}${app === 'sonarr' ? `/${f.season}` : ''}`} title={f.name}>{label(f)}</a>
                 {#if f.episode_title}<span class="muted">{f.episode_title}</span>{/if}</td>
               <td data-label="Audio">{list(f.audio) || '—'}</td>
               <td data-label="Subtitles" class="muted">{has(f)}</td>
               <td data-label="Size" class="num">{bytes(f.size)}</td>
-              <td class="act"><IconButton icon={icons.subtitles} text="Fetch" label={`Fetch ${languageName(language)} subtitles for ${label(f)}`} busy={current === f.file_id}
-                disabled={job.running || (app === 'radarr' && !report.open_subtitles)} onclick={() => run([f])} /></td>
+              <td class="act"><IconButton icon={icons.subtitles} text="Fetch" label={`Fetch ${languageName(language)} subtitles for ${label(f)}`} busy={current === f.file_id} disabled={cantFetch} onclick={() => run([f])} /></td>
             </tr>
           {/each}
         </tbody>
@@ -172,5 +192,6 @@
   .run summary { cursor: pointer; }
   .run ul { max-height: 16rem; overflow: auto; margin: 0.5rem 0 0; padding-left: 1.1rem; }
   td.primary { overflow-wrap: anywhere; }
+  .tick { width: 1%; }
   .num { text-align: right; white-space: nowrap; }
 </style>

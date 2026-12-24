@@ -501,10 +501,10 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     private readonly SemaphoreSlim _retry = new(1); // two clicks don't queue a file twice
 
     /// <summary>
-    /// ENC-31: queues a failed job again (or, when <paramref name="jobId"/> is null, every one) as a new job in place of the failed one, so it goes last.
+    /// ENC-31: queues failed jobs again (those of <paramref name="jobIds"/>, or every one when that is null) each as a new job in place of the failed one, so it goes last.
     /// Left out: files queued again already or done since, and (counted in Off) encodes of an app whose encoding is off.
     /// </summary>
-    public async Task<(int Queued, int Off)> Retry(HuntarrDb db, long? jobId, CancellationToken ct)
+    public async Task<(int Queued, int Off)> Retry(HuntarrDb db, IReadOnlySet<long>? jobIds, CancellationToken ct)
     {
         await _retry.WaitAsync(ct);
         try
@@ -519,7 +519,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                     .ToListAsync(ct))
                 .ToLookup(Target);
             var (queued, off, now) = (new List<EncodeJob>(), 0, clock.GetUtcNow().UtcDateTime);
-            foreach (var tries in (await failed.ToListAsync(ct)).GroupBy(Target).Where(g => jobId is null || g.Any(j => j.Id == jobId)).OrderBy(g => g.Max(j => j.Id)))
+            foreach (var tries in (await failed.ToListAsync(ct)).GroupBy(Target).Where(g => jobIds is null || g.Any(j => jobIds.Contains(j.Id))).OrderBy(g => g.Max(j => j.Id)))
             {
                 var last = tries.MaxBy(j => j.Id)!;
                 if (others[tries.Key].Any(o => o.Id > last.Id || o.Status is EncodeStatus.Queued or EncodeStatus.Running or EncodeStatus.Held)) continue;
