@@ -54,20 +54,21 @@
 
   // SCHED-11: the same form edits a schedule.
   let editing = $state<Schedule | null>(null);
+  let from = $state<Schedule | null>(null); // the one the form was filled from: edited, or copied (SCHED-16)
   const formTitle = $derived(editing ? 'Edit schedule' : 'Add a schedule');
   // an API limit set outside this page (D-25: any from 1 to 500) is offered as it is
-  const formActions = $derived([...actions.filter(([v]) => v !== 'backup' || info?.database !== 'mariadb' || editing?.action === v),
-    ...(editing && !actions.some(([v]) => v === editing!.action) ? [[editing.action, actionLabel(editing.action)]] : [])]);
+  const formActions = $derived([...actions.filter(([v]) => v !== 'backup' || info?.database !== 'mariadb' || from?.action === v),
+    ...(from && !actions.some(([v]) => v === from!.action) ? [[from.action, actionLabel(from.action)]] : [])]);
   function openAdd() {
-    if (editing) [hour, minute, picked, action, target] = [(serverNow.getUTCHours() + 1) % 24, 0, [], 'pause', 'global'];
-    open(null);
+    if (from) [hour, minute, picked, action, target] = [(serverNow.getUTCHours() + 1) % 24, 0, [], 'pause', 'global'];
+    open(null, null);
   }
-  function openEdit(s: Schedule) {
+  function openEdit(s: Schedule, copy = false) {
     [hour, minute, picked, action, target] = [s.hour, s.minute, [...s.days], s.action, s.target];
-    open(s);
+    open(copy ? null : s, s);
   }
-  function open(s: Schedule | null) {
-    editing = s;
+  function open(s: Schedule | null, source: Schedule | null) {
+    [editing, from] = [s, source];
     [errors, formError] = [{}, ''];
     adding = true;
   }
@@ -214,6 +215,7 @@
                   <td data-label="Last run">{#if lastRun(s)}{@const r = lastRun(s)!}{when(r.timestamp)} {@render result(r)}{:else}{s.last_fired_on ?? '—'}{/if}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
                   <td class="row-acts"><button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>
+                    <button type="button" class="link" onclick={() => openEdit(s, true)} aria-label={`Duplicate ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Duplicate</button>
                     <button type="button" class="link danger" onclick={() => (deleting = s)}>Delete</button></td>
                 </tr>
               {/each}
@@ -303,7 +305,7 @@
               {#each instances as i (i.instance_id)}<option value={`instance:${i.instance_id}`}>{appTitles[i.app]} · {i.name}</option>{/each}
             </optgroup>
           {/if}
-          {#if editing && targetLabel(editing.target) === 'Deleted instance'}<option value={editing.target}>Deleted instance</option>{/if}
+          {#if from && targetLabel(from.target) === 'Deleted instance'}<option value={from.target}>Deleted instance</option>{/if}
         </select>
       </label>{/if}
     </div>

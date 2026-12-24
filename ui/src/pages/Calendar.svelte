@@ -9,7 +9,8 @@
   import { untrack } from 'svelte';
   import { get, message } from '../lib/api';
   import { byDay, releases, type Source } from '../lib/calendar';
-  import { instanceName } from '../lib/library';
+  import { instanceName, matches } from '../lib/library';
+  import { listView } from '../lib/paged.svelte';
   import { libraryPrefs, visible } from '../lib/libraryPrefs.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { tip } from '../lib/tooltip';
@@ -100,7 +101,12 @@
     localStorage.setItem(hiddenKey, hidden.join(','));
   }
 
-  const listed = $derived(byDay(visible(entries).filter((e) => !isHidden(e.app))));
+  // LIB-98: a search, kept while the app is open
+  const view = untrack(() => listView(`calendar ${id ?? 'all'}`));
+  let query = $state(view.query);
+  $effect(() => void (view.query = query));
+
+  const listed = $derived(byDay(visible(entries).filter((e) => !isHidden(e.app) && matches(`${e.title} ${e.sub ?? ''} ${e.meta}`, query))));
   const shownCount = $derived(days.reduce((n, d) => n + (listed.get(d.toDateString())?.length ?? 0), 0));
 
   // LIB-74: what the edges mean; only albums can be partly there
@@ -144,6 +150,7 @@
         {/each}
       </div>
     {/if}
+    <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
     <UnmonitoredToggle />
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
@@ -190,12 +197,13 @@
   {/each}
 </div>
 {#if sources?.length && !waiting && !errors.length && !shownCount}<!-- UI-34 -->
-  <p class="muted">Nothing this month. <button type="button" class="link" onclick={() => shift(1)}>Next month</button></p>
+  <p class="muted">{#if query.trim()}Nothing matches this month. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button> ·{:else}Nothing this month.{/if}{' '}<button type="button" class="link" onclick={() => shift(1)}>Next month</button></p>
 {/if}
 
 <style>
   .crumbs { margin-bottom: 0.75rem; }
   .sep { margin: 0 0.4rem; }
+  .find { width: 12rem; }
   .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
   .kinds { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
   .kind { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.3rem; vertical-align: -0.08rem; background: var(--muted); mask: no-repeat center / contain; }

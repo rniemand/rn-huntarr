@@ -8,7 +8,7 @@
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadContinue, loadProgress, resumeAt, restorePlace, type Next, type Progress } from '../../lib/watch';
+  import { loadContinue, loadProgress, resumeAt, restorePlace, restorePlaces, type Next, type Progress } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -89,6 +89,19 @@
     if (await mark(String(e.id), !was?.watched, { episode_id: e.id }))
       toast(`Marked ${code(e)} as ${was?.watched ? 'not watched' : 'watched'}.`, true, { label: 'Undo', run: () =>
         restorePlace(id, { series_id: Number(seriesId), episode_id: e.id }, was).then(reread).catch(failed) });
+  }
+  /** The season or show asked about, with Undo (MEDIA-26). */
+  async function markAll() {
+    const [what, season, watched] = [asking as 'season' | 'show', asking === 'season' ? open : undefined, !unmark];
+    const was = episodes.filter((e) => (e.has_file || !watched) && (season === undefined || e.season_number === season))
+      .map((e): [number, Progress | undefined] => [e.id, progress[e.id]]).filter(([, p]) => watched || p);
+    if (!(await mark(what, watched, { season }))) return;
+    toast(`Marked ${season === undefined ? show!.title : named(season)} as ${watched ? 'watched' : 'not watched'}.`, true, { label: 'Undo', run: async () => {
+      marking = what;
+      await restorePlaces(id, { series_id: Number(seriesId), season }, was).catch(failed);
+      await reread().catch(failed);
+      marking = null;
+    } });
   }
   async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number } = {}) {
     marking = what;
@@ -178,7 +191,7 @@
     <strong>{show?.title}{asking === 'season' && open !== undefined ? ` · ${named(open)}` : ''}</strong> as {unmark ? 'not watched' : 'watched'}? Where you were in each is forgotten.</p>
   <div class="buttons">
     <button type="button" onclick={() => (asking = '')}>Cancel</button>
-    <button type="button" class="primary" disabled={marking !== null} onclick={() => mark(asking, !unmark, asking === 'season' ? { season: open } : {})}>{unmark ? 'Mark as not watched' : 'Mark as watched'}</button>
+    <button type="button" class="primary" disabled={marking !== null} onclick={markAll}>{unmark ? 'Mark as not watched' : 'Mark as watched'}</button>
   </div>
 </Modal>
 

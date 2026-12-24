@@ -228,8 +228,16 @@
   let sleepAt = $state(0);
   const sleepTime = () => new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const sleepName = () => (sleep === null ? 'Sleep timer is off' : sleep === 'end' ? 'The music stops after this song' : `The music stops at ${sleepTime()}`);
-  function cycleSleep() {
-    sleep = sleepSteps[(sleepSteps.indexOf(sleep) + 1) % sleepSteps.length];
+  // PLAY-35: both are picked from a list
+  let choosing = $state<'' | 'sleep' | 'speed'>('');
+  function choose(what: 'sleep' | 'speed') {
+    more?.hidePopover();
+    choosing = what;
+  }
+  const sleepChoice = (s: Sleep) => (s === null ? 'Off' : s === 'end' ? 'After this song' : `${s} minutes`);
+  function setSleep(to: Sleep) {
+    choosing = '';
+    sleep = to;
     sleepAt = typeof sleep === 'number' ? Date.now() + sleep * 60_000 : 0;
     toast(typeof sleep === 'number' ? `The music stops in ${sleep} minutes, at ${sleepTime()}.` : `${sleepName()}.`);
   }
@@ -245,7 +253,7 @@
   });
   // PLAY-23: playback speed, remembered in this browser.
   const rateKey = 'rn-huntarr.rate';
-  const rates = [1, 1.25, 1.5, 0.75];
+  const rates = [0.75, 1, 1.25, 1.5];
   const storedRate = Number(localStorage.getItem(rateKey));
   let rate = $state(rates.includes(storedRate) ? storedRate : 1);
   $effect(() => {
@@ -254,8 +262,9 @@
     audio.playbackRate = rate;
   });
   $effect(() => localStorage.setItem(rateKey, String(rate)));
-  function cycleRate() {
-    rate = rates[(rates.indexOf(rate) + 1) % rates.length];
+  function setRate(to: number) {
+    choosing = '';
+    rate = to;
     toast(`Playback speed ${rate}×.`);
   }
   // PLAY-24: the song's title and album open the album page, its artist the artist page.
@@ -451,12 +460,12 @@
 {/snippet}
 {#snippet sleepButton()}
   <span class:on={sleep !== null}>
-    <IconButton plain icon={icons.sleep} label={`${sleepName()}. Change`} onclick={cycleSleep} />
+    <IconButton plain icon={icons.sleep} label={`${sleepName()}. Change`} onclick={() => choose('sleep')} />
   </span>
 {/snippet}
 {#snippet rateButton()}
   <span class:on={rate !== 1}>
-    <IconButton plain icon={icons.speed} text={rate === 1 ? '' : `${rate}×`} label={`Playback speed ${rate}×. Change`} onclick={cycleRate} />
+    <IconButton plain icon={icons.speed} text={rate === 1 ? '' : `${rate}×`} label={`Playback speed ${rate}×. Change`} onclick={() => choose('speed')} />
   </span>
 {/snippet}
 
@@ -568,8 +577,8 @@
       {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
       {#if track.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
       {#if track.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
-      {@render moreItem(icons.sleep, 'Sleep timer', cycleSleep, sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
-      {@render moreItem(icons.speed, 'Playback speed', cycleRate, `${rate}×`, rate !== 1)}
+      {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
+      {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
       <hr />
       {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`, true)}
       {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track.instanceId}`)}
@@ -644,6 +653,16 @@
 <svelte:window onkeydown={onkey} onscroll={closeMore} onresize={closeMore} />
 
 <Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
+
+<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'speed' ? 'Playback speed' : 'Sleep timer'}>
+  <div class="choices">
+    {#if choosing === 'speed'}
+      {#each rates as r (r)}<button type="button" class:primary={r === rate} aria-pressed={r === rate} onclick={() => setRate(r)}>{r}×</button>{/each}
+    {:else}
+      {#each sleepSteps as s (s)}<button type="button" class:primary={s === sleep} aria-pressed={s === sleep} onclick={() => setSleep(s)}>{sleepChoice(s)}</button>{/each}
+    {/if}
+  </div>
+</Modal>
 
 <Modal bind:open={showRadio} title="Start a radio">
   {#if track}
@@ -752,6 +771,7 @@
   .transport > span:not(.on) :global(.icon-btn) { color: var(--muted); }
   .transport > span :global(.icon-btn .icon) { width: 1rem; height: 1rem; }
   .active { display: contents; }
+  .choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   /* PLAY-32: the ⋮ menu */
   .more { position: fixed; inset: auto; margin: 0; min-width: 16rem; max-height: calc(100dvh - 6rem); overflow-y: auto; padding: 0.3rem; color: var(--text);
     border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }

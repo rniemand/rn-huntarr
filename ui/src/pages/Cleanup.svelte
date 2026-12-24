@@ -96,18 +96,25 @@
   }
 
   let keeping = $state('');
-  async function keep(t: CleanupTitle, on: boolean) {
-    keeping = keyOf(t);
-    const url = `/api/cleanup/${keyOf(t)}/keep`;
+  /** One title, or the ticked ones (CLEAN-07); it stops at one that fails. */
+  async function keep(rows: CleanupTitle[], on: boolean) {
+    const done: CleanupTitle[] = [];
     try {
-      await (on ? put(url) : api('DELETE', url));
-      data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === keyOf(t) ? { ...x, kept: on } : x)) };
-      toast(on ? `${t.title} won't be suggested again.` : `${t.title} can be suggested again.`, true, on ? { label: 'Undo', run: () => keep(t, false) } : undefined);
+      for (const t of rows) {
+        const key = keeping = keyOf(t);
+        const url = `/api/cleanup/${key}/keep`;
+        await (on ? put(url) : api('DELETE', url));
+        data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === key ? { ...x, kept: on } : x)) };
+        picked = new Set([...picked].filter((k) => k !== key));
+        done.push(t);
+      }
     } catch (e) {
       toast(message(e), false);
     } finally {
       keeping = '';
     }
+    const what = done.length === 1 ? done[0].title : titles(done.length);
+    if (done.length) toast(on ? `${what} won't be suggested again.` : `${what} can be suggested again.`, true, on ? { label: 'Undo', run: () => keep(done, false) } : undefined);
   }
 
   let deleting = $state.raw<CleanupTitle[] | null>(null);
@@ -167,7 +174,9 @@
           <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
         {:else}
           <strong class="small"><Count n={pickedRows.length} /> selected · {sum(pickedRows)}</strong>
-          <IconButton plain icon={icons.trash} tone="danger" text="Delete" label="Delete the selected titles and their files" onclick={() => (deleting = pickedRows)} />
+          <IconButton labelled icon={tab === 'kept' ? icons.restore : icons.keep} text={tab === 'kept' ? 'Suggest again' : 'Keep'} busy={!!keeping}
+            label={tab === 'kept' ? 'Suggest the selected titles again' : "Keep the selected titles: don't suggest them again"} onclick={() => keep(pickedRows, tab !== 'kept')} />
+          <IconButton labelled icon={icons.trash} tone="danger" text="Delete" label="Delete the selected titles and their files" disabled={!!keeping} onclick={() => (deleting = pickedRows)} />
           <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
         {/if}
       </div>
@@ -195,7 +204,7 @@
               <td class="muted">{date(t.since)}</td>
               <td class="row-action">
                 <IconButton icon={t.kept ? icons.restore : icons.keep} text={t.kept ? 'Suggest again' : 'Keep'} label={t.kept ? `Suggest ${t.title} again` : `Keep ${t.title}: don't suggest it again`}
-                  busy={keeping === keyOf(t)} disabled={!!keeping || !!batch.progress} onclick={() => keep(t, !t.kept)} />
+                  busy={keeping === keyOf(t)} disabled={!!keeping || !!batch.progress} onclick={() => keep([t], !t.kept)} />
                 <IconButton icon={icons.trash} tone="danger" text="Delete" label={`Delete ${t.title} and its files`} disabled={!!batch.progress} onclick={() => (deleting = [t])} />
               </td>
             </tr>

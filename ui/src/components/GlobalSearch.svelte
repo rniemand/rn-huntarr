@@ -1,14 +1,16 @@
 <script lang="ts">
   import { get, getSearch, message } from '../lib/api';
   import { navigate, openView } from '../lib/router.svelte';
-  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, jobs, cleanup, calendar, search as searchIcon } from '../lib/icons';
+  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, jobs, cleanup, calendar, search as searchIcon, queue as queueIcon } from '../lib/icons';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { findSettings } from '../lib/settingsFields';
   import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
-  import { entry, playNow } from '../lib/player.svelte';
+  import { enqueue, entry, playNow } from '../lib/player.svelte';
   import { session } from '../lib/session.svelte';
   import IconButton from './IconButton.svelte';
   import LoadError from './LoadError.svelte';
+  import Toasts from './Toasts.svelte';
+  import { toast } from '../lib/toast.svelte';
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
   // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape, Cancel or a click on the backdrop closes it.
@@ -113,14 +115,12 @@
 
   /** MOB-04: also opened from the search buttons in the layout, for touch devices. */
   export function show() {
-    query = searched = '';
-    hits = [];
-    error = '';
-    selected = 0;
     loadPlaylists();
     if (admin) get<InstanceStatus[]>('/api/status').then((all) => (connected = (['sonarr', 'radarr', 'lidarr'] as const).filter((a) => all.some((i) => i.app === a)))).catch(() => {});
     dialog.showModal();
     input?.focus();
+    input?.select(); // LIB-97: what was searched last is still there; typing replaces it
+    search();
     get(`/api/search?q=${params}`).catch(() => {}); // builds the indexes while the user types
   }
 
@@ -173,11 +173,18 @@
     if (row.kind) navigate(row.path);
     else openView(row.path);
   }
-  function playSong(row: Row) {
+  function songOf(row: Row) {
     const s = row.song!;
+    return entry({ instanceId: row.instance_id!, trackFileId: s.track_file_id, trackId: s.track_id, artistId: s.artist_id, albumId: s.album_id,
+      title: row.title, artist: s.artist, album: s.album, albumUrl: row.path, cover: row.image ?? null });
+  }
+  function playSong(row: Row) {
     dialog.close();
-    playNow([entry({ instanceId: row.instance_id!, trackFileId: s.track_file_id, trackId: s.track_id, artistId: s.artist_id, albumId: s.album_id,
-      title: row.title, artist: s.artist, album: s.album, albumUrl: row.path, cover: row.image ?? null })]);
+    playNow([songOf(row)]);
+  }
+  function queueSong(row: Row) {
+    enqueue([songOf(row)]);
+    toast(`Added ${row.title} to the queue.`);
   }
 
   function onInputKey(e: KeyboardEvent) {
@@ -249,13 +256,15 @@
               <span class="muted small">{hit.about}</span>
             </span>
           </a>
-          {#if hit.song?.track_file_id}<IconButton icon={play} label={`Play ${hit.title}`} onclick={() => playSong(hit)} plain />{/if}
+          {#if hit.song?.track_file_id}<IconButton icon={play} label={`Play ${hit.title}`} onclick={() => playSong(hit)} plain />
+            <IconButton icon={queueIcon} label={`Add ${hit.title} to the queue`} onclick={() => queueSong(hit)} plain />{/if}
           {#if hit.link}<IconButton icon={openIcon} label="Open in {hit.instance_name}" href={hit.link} plain />{/if}
         </li>
       {/each}
     </ul>
     <p class="muted small hint">↑ ↓ to choose · Enter to open · Shift+Enter to play a song · Esc to close</p>
   </div>
+  <Toasts />
 </dialog>
 
 <style>

@@ -103,6 +103,14 @@ export const saveProgress = (instance: string, item: string, position: number, d
 export const restorePlace = (instance: string, of: { movie_id: number } | { series_id: number; episode_id: number }, was: Progress | undefined) =>
   put(`/api/media/${instance}/watched`, was?.updated_at ? { ...of, watched: was.watched, position: was.position, duration: was.duration, updated_at: was.updated_at } : { ...of, watched: false });
 
+/** MEDIA-26: takes back marking a season or a whole show: each episode's place as it was. `was` has one entry for each episode that changed. */
+export async function restorePlaces(instance: string, of: { series_id: number; season?: number }, was: [episode: number, place: Progress | undefined][]) {
+  const had = was.filter(([, p]) => p?.updated_at);
+  if (!had.length) return void (await put(`/api/media/${instance}/watched`, { ...of, watched: false }));
+  // Those with nothing first: a file with two episodes is one place, and so ends with the one it had.
+  for (const [episode_id, p] of [...was.filter(([, p]) => !p?.updated_at), ...had]) await restorePlace(instance, { series_id: of.series_id, episode_id }, p);
+}
+
 /** Once the place saved last is there. */
 export const saved = () => saving;
 
