@@ -13,7 +13,7 @@ export const route = $state({ path: location.pathname });
 // UI-36: each history entry remembers how far down its page was scrolled; Back and Forward go back there (once the page
 // is tall enough again: its data loads after it opens). A new page starts at the top. Kept for this tab, not a reload.
 history.scrollRestoration = 'manual';
-const newEntry = () => crypto.randomUUID();
+const newEntry = () => Math.random().toString(36).slice(2); // not crypto.randomUUID, which plain http doesn't have (UI-76)
 let entry: string = history.state?.entry ?? newEntry();
 if (!history.state?.entry) history.replaceState({ ...history.state, entry }, '');
 const scrolled = new Map<string, number>();

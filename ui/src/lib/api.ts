@@ -1,7 +1,7 @@
 // Fetch wrapper for the RnHuntarr API: JSON in and out, the CSRF header on state-changing requests (SEC-05),
 // and a hook for 401s so the app can go back to the login page.
 
-import { connection } from './connection.svelte';
+import { connection, unanswered } from './connection.svelte';
 
 export class ApiError extends Error {
   constructor(
@@ -77,7 +77,8 @@ async function send(method: string, path: string, body?: unknown, keepalive = me
     connection.lost = true; // UI-38: no answer at all
     throw new ApiError(0, "Can't reach RnHuntarr.");
   }
-  connection.lost = false;
+  connection.lost = unanswered(res);
+  if (connection.lost) throw new ApiError(0, "Can't reach RnHuntarr.");
   if (res.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
   if (!res.ok) throw await toError(res);
   return res;

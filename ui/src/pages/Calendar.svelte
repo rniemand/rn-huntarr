@@ -154,6 +154,7 @@
     <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
     <UnmonitoredToggle />
     {#if !id}<CalendarLink />{/if}
+    <button type="button" onclick={goToday}>Today</button>
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
       <select aria-label="Month" value={month.getMonth()} onchange={(e) => (month = new Date(month.getFullYear(), Number(e.currentTarget.value), 1))}>
@@ -162,7 +163,6 @@
       <select aria-label="Year" value={month.getFullYear()} onchange={(e) => (month = new Date(Number(e.currentTarget.value), month.getMonth(), 1))}>
         {#each years as y (y)}<option value={y}>{y}</option>{/each}
       </select>
-      <button type="button" onclick={goToday}>Today</button>
       <IconButton icon={icons.next} label="Next month" onclick={() => shift(1)} />
     </div>
   </div>

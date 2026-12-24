@@ -120,6 +120,17 @@ public sealed class RequestTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _other.DeleteAsync($"/api/media/requests/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{id}")).StatusCode);
         Assert.Equal("Firefly", (string?)Assert.Single(await List(_user))["title"]);
+
+        // REQ-16
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (await Post(_other, $"/api/media/requests/{id}/restore"), await Post(_admin, $"/api/media/requests/{id}/restore")));
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound), (await Post(_user, $"/api/media/requests/{id}/restore"), await Post(_user, $"/api/media/requests/{id}/restore")));
+        Assert.Null(await Answer());
+        Assert.Equal(HttpStatusCode.NoContent, (await _admin.DeleteAsync($"/api/media/requests/{id}")).StatusCode); // an admin puts back another's
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/restore"));
+        Assert.Equal(2, (await List(_user)).Count);
+        await _user.DeleteAsync($"/api/media/requests/{id}");
+        await Ask(_user, 949);
+        Assert.Equal(HttpStatusCode.Conflict, await Post(_user, $"/api/media/requests/{id}/restore")); // asked for again meanwhile
     }
 
     [Fact] // REQ-14
@@ -146,6 +157,9 @@ public sealed class RequestTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{one["id"]}")).StatusCode); // off the list, but it was added
         Assert.Empty(await List(_user));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_user, $"/api/media/requests/{one["id"]}/restore")); // REQ-16
+        Assert.Single(await List(_user));
+        await _user.DeleteAsync($"/api/media/requests/{one["id"]}");
         Assert.Equal((0, HttpStatusCode.Conflict), (await Left(), await Post(_user, "/api/media/requests", new { instance_id = _sonarr, key = 500 })));
         Assert.Equal(HttpStatusCode.NoContent, await Rules(new { requests_per_month = 2 }));
         Assert.Equal(HttpStatusCode.NoContent, await Post(_user, "/api/media/requests", new { instance_id = _sonarr, key = 500 }));

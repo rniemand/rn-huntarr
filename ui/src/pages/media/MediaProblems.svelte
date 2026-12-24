@@ -39,11 +39,11 @@
       await load();
     }
   }
-  async function run(p: Problem, what: () => Promise<unknown>, done: string) {
+  async function run(p: Problem, what: () => Promise<unknown>, done: string, undo?: () => unknown) {
     working = p.id;
     try {
       await what();
-      toast(done);
+      toast(done, true, undo && { label: 'Undo', run: undo });
       solving = null;
       await load();
     } catch (e) {
@@ -84,7 +84,8 @@
           {/if}
           {#if !isOpen(p) || p.mine}
             <IconButton plain icon={icons.clear} disabled={working !== null} label={`${isOpen(p) ? 'Take back' : 'Remove'} the report about ${nameOf(p)}`}
-              onclick={() => run(p, () => api('DELETE', `/api/media/problems/${p.id}`), `${isOpen(p) ? 'Took back' : 'Removed'} the report about ${nameOf(p)}.`)} />
+              onclick={() => run(p, () => api('DELETE', `/api/media/problems/${p.id}`), `${isOpen(p) ? 'Took back' : 'Removed'} the report about ${nameOf(p)}.`,
+                () => post(`/api/media/problems/${p.id}/restore`).then(load).catch(failed))} /><!-- PROB-06 -->
           {/if}
         </li>
       {/each}

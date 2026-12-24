@@ -8,6 +8,7 @@
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
+  import { whyNot } from '../lib/watch';
   import Modal from './Modal.svelte';
   import Shortcuts from './Shortcuts.svelte';
   import Toasts from './Toasts.svelte';
@@ -146,14 +147,9 @@
   async function failed() {
     const song = track;
     if (!song) return;
-    let reason = "Can't reach RnHuntarr.";
-    let reached = true;
-    try {
-      const r = await fetch(`/api/instances/${song.instanceId}/trackfiles/${song.trackFileId}/stream`, { headers: { Range: 'bytes=0-0' } });
-      reason = r.ok ? "Your browser can't play this file." : ((await r.json().catch(() => null))?.error ?? `Can't play this file (${r.status}).`);
-    } catch {
-      reached = false; // no other song would play either
-    }
+    const { status, error } = await whyNot(`/api/instances/${song.instanceId}/trackfiles/${song.trackFileId}/stream`);
+    const reason = status === 200 ? "Your browser can't play this file." : error;
+    const reached = status !== 0; // else no other song would play either
     if (track?.key !== song.key) return; // moved on meanwhile
     const following = player.index + 1 < player.queue.length ? player.index + 1 : player.repeat === 'all' && player.queue.length > 1 ? 0 : -1;
     if (!player.paused && reached && following >= 0 && ++failures < MAX_FAILURES) {

@@ -1,5 +1,6 @@
 // WATCH-01/02/06: starting a stream for the video player, what this browser can play, and how far each item is watched.
 import { api, get, post, put, statusMessage } from './api';
+import { unanswered } from './connection.svelte';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
@@ -127,6 +128,7 @@ export const endStream = (session: string) => void api('DELETE', `/api/watch/${s
 export async function whyNot(url: string): Promise<{ status: number; error: string }> {
   try {
     const res = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+    if (unanswered(res)) return { status: 0, error: "Can't reach RnHuntarr." };
     const body = res.ok ? null : await res.json().catch(() => null);
     void res.body?.cancel().catch(() => {});
     return { status: res.ok ? 200 : res.status, error: body?.error ?? statusMessage(res.status) };

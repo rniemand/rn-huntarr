@@ -149,13 +149,27 @@ public static class RequestEndpoints
         });
 
         // Taken back; an admin can clear anyone's.
-        app.MapDelete("/api/media/requests/{requestId:long}", async (long requestId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/media/requests/{requestId:long}", async (long requestId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
             var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
             var one = db.MediaRequests.Where(r => r.Id == requestId && !r.Removed && (admin || r.UserId == user));
             // REQ-14: what was added counts for the month, so removing it from the list doesn't free a place
             if (!admin && await one.Where(r => r.Approved == true).ExecuteUpdateAsync(u => u.SetProperty(r => r.Removed, true), ct) > 0) return Results.NoContent();
-            return await one.ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+            if (await one.AsNoTracking().SingleOrDefaultAsync(ct) is not { } row || await one.ExecuteDeleteAsync(ct) == 0) return Results.NotFound();
+            removed.Keep(requestId, row, user);
+            return Results.NoContent();
+        });
+
+        // REQ-16: Undo, for whoever removed it. As it was, so nobody is told again.
+        app.MapPost("/api/media/requests/{requestId:long}/restore", async (long requestId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (await db.MediaRequests.Where(r => r.Id == requestId && r.UserId == user && r.Removed).ExecuteUpdateAsync(u => u.SetProperty(r => r.Removed, false), ct) > 0) return Results.NoContent();
+            if (removed.Take<MediaRequest>(requestId, user) is not { } row || !await db.Users.AnyAsync(u => u.Id == row.UserId, ct)) return Error(StatusCodes.Status404NotFound, "This request can't be brought back any more.");
+            if (await db.MediaRequests.AnyAsync(r => r.UserId == row.UserId && r.InstanceId == row.InstanceId && r.Key == row.Key, ct)) return Error(StatusCodes.Status409Conflict, $"{row.Title} was asked for again meanwhile.");
+            db.MediaRequests.Add(row);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
 
         // REQ-04: adds it as Discover does (DISC-02, FIND-02). Everyone who asked for it has their answer.

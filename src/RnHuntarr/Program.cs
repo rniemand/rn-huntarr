@@ -77,6 +77,7 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeMemory>(); // VENC-21
 builder.Services.AddSingleton<RnHuntarr.Watch.WatchSessions>(); // WATCH-13
 builder.Services.AddSingleton<RnHuntarr.Watch.Together>(); // WATCH-45
 builder.Services.AddSingleton<RnHuntarr.Media.EpisodePictures>(); // MEDIA-15
+builder.Services.AddSingleton<RnHuntarr.Media.RemovedRows>(); // REQ-16, PROB-06
 builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeWatcher>();

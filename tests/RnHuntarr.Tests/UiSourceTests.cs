@@ -10,6 +10,16 @@ public sealed class UiSourceTests
         throw new DirectoryNotFoundException("ui/src not found above the test output.");
     }
 
+    [Fact] // UI-76: browsers leave these out over plain http
+    public void The_ui_starts_and_copies_over_plain_http()
+    {
+        var offenders = Directory.EnumerateFiles(UiSource(), "*.*", SearchOption.AllDirectories)
+            .Where(f => (f.EndsWith(".svelte") || f.EndsWith(".ts")) && !f.EndsWith(".test.ts"))
+            .Where(f => File.ReadAllText(f) is var text && (text.Contains("crypto.randomUUID(") || text.Contains("crypto.subtle") || text.Contains("navigator.clipboard") && Path.GetFileName(f) != "toast.svelte.ts"))
+            .Select(Path.GetFileName);
+        Assert.Empty(offenders);
+    }
+
     [Fact]
     public void The_ui_never_renders_html_from_strings()
     {

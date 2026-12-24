@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { post, message, ApiError } from '../lib/api';
+  import { copyText } from '../lib/toast.svelte';
   import LoadError from './LoadError.svelte';
 
   // AUTH-04: QR code + secret with copy, then a code to switch it on. Used by the User page (in a modal, started at
@@ -29,8 +30,8 @@
 
   async function copy() {
     if (!setup) return;
-    await navigator.clipboard.writeText(setup.secret);
-    copied = true;
+    copied = await copyText(setup.secret, 'Key copied.');
+    if (!copied) error = "Couldn't copy: the browser refused. Select the key and copy it."; // the setup wizard shows no toasts
     setTimeout(() => (copied = false), 2000);
   }
 

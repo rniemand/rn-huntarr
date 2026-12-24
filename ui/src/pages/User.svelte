@@ -10,6 +10,7 @@
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
+  import PushToggle from '../components/media/PushToggle.svelte';
 
   // AUTH-04: change username, change password, 2FA on/off. UI-12: Account / Two-factor tabs; each change in a static modal.
   interface User { username: string; two_factor_enabled: boolean }
@@ -147,14 +148,14 @@
   }
 </script>
 
-<h1>User</h1>
+<h1>Account</h1>
 
 {#if loadError}
   <LoadError text={loadError} />
 {:else if !user}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
-  <Tabs {tabs} bind:active={tab} label="User" />
+  <Tabs {tabs} bind:active={tab} label="Account" />
   <div class="user-page" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
     {#if tab === 'account'}
       <section class="card rows">
@@ -167,6 +168,7 @@
           <button onclick={() => openModal('password')}>Change</button>
         </div>
       </section>
+      <PushToggle /><!-- REQ-17 -->
     {:else if tab === 'passkeys'}
       <p class="muted">Sign in with your fingerprint, face or the PIN of your device. A passkey stands in for your password and the two-factor code, and works only at the address it was made for.</p>
       {#if cant}<p class="note">{cant}</p>{/if}

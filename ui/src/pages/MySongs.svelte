@@ -182,7 +182,7 @@
       {#key playlistId}<PlaylistView id={playlistId} onchange={loadPlaylists} />{/key}
     {:else}
       <h2>Playlists</h2>
-      <p class="muted">Pick a playlist on the left, make a new one, or save the current queue as one.</p>
+      <p class="muted">Pick a playlist, make a new one, or save the current queue as one.</p>
       <form class="save" onsubmit={(e) => create(e, current)}>
         <input bind:value={newName} maxlength="100" placeholder="Name" aria-label="Name for the current queue" disabled={!current.length} />
         <button type="submit" disabled={busy || !current.length || !newName.trim()}>Save current queue</button>

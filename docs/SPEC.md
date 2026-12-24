@@ -462,6 +462,7 @@ At the user's request (S55 Sonarr, S56 Radarr and Lidarr): lets an *arr pick up 
 - **AUTH-07** (at the user's request) The password boxes of the sign-in, setup, first password change and User pages have a **Show** button.
 - **AUTH-08** (at the user's request) **Account → Devices** lists where this account is signed in: browser and system, when it was last used, and which one this is. Each can be signed out, or all others at once (`GET, DELETE /api/user/sessions`, `DELETE …/{id}`; `user_sessions`). A cookie names its session, and one whose row is gone is refused. Browsers signed in before this existed aren't listed until they sign in again; **Sign out the others** ends those too. Signing a device out doesn't stop its messages (REQ-11).
 - **AUTH-09** (at the user's request) **Passkeys** (WebAuthn): **Account → Passkeys** adds one, after the password, at most 20; the sign-in page then has **Sign in with a passkey**, in place of the password and the two-factor code. The device must check who it is (user verification). A passkey works at the address it was made for, and only over https or on localhost. Challenges are signed, last 5 minutes and work once; attempts count for the sign-in limit. An admin's password reset and `RESET_AUTH` remove them (`GET, POST /api/user/passkeys`, `POST …/challenge`, `DELETE …/{id}`; `POST /api/auth/passkey`, `…/challenge`; `passkeys`).
+- **AUTH-10** (at the user's request) The sign-in page says what to do about a forgotten password or a lost phone: ask an admin, or for the first account `RESET_AUTH` (AUTH-06).
 
 ### 14.1 Security requirements (from upstream audit — must be fixed, not ported)
 
@@ -637,6 +638,8 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-73** (at the user's request) Global search (UI-52) also finds My Media's pages (My Media, Movies, Shows, Music, My List, Watch history) and, with a sign-in, Account and, for admins, Users.
 - **UI-74** (at the user's request) The installed app's icon has shortcuts (long press, or right-click) to My Media, My Songs and Calendar.
 - **UI-75** (at the user's request) Global search (UI-52) also finds My Media's **Problems** and **Your thumbs**. The setup wizard (AUTH-02) leaves out two-factor when nobody has to sign in.
+- **UI-76** (at the user's request) The UI works over plain http at a network address, where browsers leave out `crypto.randomUUID` and `navigator.clipboard`: every Copy button copies there too. Only passkeys, messages to a device and installing need https.
+- **UI-77** (at the user's request; changes UI-38) A 502, 503 or Cloudflare 52x page from a reverse proxy counts as RnHuntarr not answering: the banner shows, and the players wait or stop as when there is no answer. RnHuntarr's own errors are JSON and don't count, nor does a 504, which may be one slow answer.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
@@ -1206,6 +1209,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-44** (at the user's request) With **Make them for every video beforehand** too (`video_seek_pictures_ahead`, off by default) a background job (`SeekPictures`, every 30 minutes) makes WATCH-38's pictures for every file the media scan knows, the newest first, one file at a time, from its key frames, and keeps them in one file each in `/config/seek-pictures`. It waits while a video is converted for a viewer, and stops with less than 5 GB free there. They go when the video goes or changes; a file that gives none isn't tried again until it changes. Until a file has them they are made on demand. `SEEK_PICTURES_BACKGROUND=false` turns the job off (the test host sets it).
 - **WATCH-45** (at the user's request) **Watch together** in the player (or `W`): who joins, by **Watch along** on My Media's Home or by the link (`?together=`), plays the same title in step. Pausing, playing, seeking and going to another episode count for everyone, whoever does it and however (a key, headphones, the lock screen). While somebody has to load, the others wait, for at most 30 seconds. A player that is a little off plays 5% faster or slower; more than 2.5 seconds, it jumps. Speed is normal for all; subtitles, sound track, quality and volume stay each viewer's own. Each opens the title with their own account, so an age limit (USERS-36) holds, and an account with one doesn't see the rooms on Home. Rooms are in memory (at most 50, of 20 players): a restart ends them, and one that is empty for 10 minutes. API in `docs/PLAYER.md`, §4.
 - **WATCH-46** (at the user's request) When RnHuntarr can't be reached the player says so, asks every 3 seconds, and carries on by itself from the same place once it answers. It stays paused if it was, if the sleep timer ran out, or after more than 5 minutes.
+- **WATCH-47** (at the user's request) When direct play fails though the file can be read, it is tried once more as it is before it is converted (WATCH-02), as the connection may have been gone for a moment. Not when the browser says it can't decode it, nor twice within a minute.
 
 ### Safety
 
@@ -1434,6 +1438,8 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **REQ-13** (at the user's request) Admins can have messages on their device too (REQ-11): of a new request and of a reported problem (PROB-03), except their own.
 - **REQ-14** (at the user's request) **Requests** beside a user on the Users page sets their rules: **movies and shows are added at once**, each with a quality profile, without an admin's answer, and **at most so many a month** (by the server's calendar; declined ones don't count). The Requests page says how many are left. What was added at once is in the notification (`PUT /api/users/{id}/requests`, `GET /api/media/requests/rules`).
 - **REQ-15** (at the user's request) A tapped message (REQ-11) opens in a RnHuntarr window that is open already, unless it is playing a video; else in a new one.
+- **REQ-16** (at the user's request) Taking back or removing a request can be undone from its toast: it returns as it was, and nobody is told again (`POST /api/media/requests/{id}/restore`, for whoever removed it, within 10 minutes and until a restart).
+- **REQ-17** (at the user's request) The switch for messages to this device (REQ-11) is on the Account page too.
 
 ### Problems — `PROB` (at the user's request)
 
@@ -1442,6 +1448,7 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **PROB-03** A report sends the `problem_report` notification (NOTIFY-04, on for new targets), a message to admins' devices, and counts in the number beside My Media.
 - **PROB-04** An admin marks one **solved**, with a line about what was done if they like (`POST /api/media/problems/{id}/solve` `{answer}`). Everyone who reported the same about that title is told: on the page, with the number beside My Media, and on their device.
 - **PROB-05** (at the user's request) **Get another release** on a report, after a confirmation: the file is deleted, the release it came from is marked as failed in Sonarr or Radarr so it isn't taken again, and a search starts. The report says so and is solved by itself, with a message to who reported it, once another file is here. When the app doesn't know which release it was, it only deletes and searches, and says that (`POST /api/media/problems/{id}/replace`).
+- **PROB-06** (at the user's request) The same Undo (REQ-16) for a problem report (`POST /api/media/problems/{id}/restore`).
 
 ## 36. Calendar link — `CAL` (at the user's request)
 

@@ -40,12 +40,24 @@ export function toast(text: string, ok = true, action?: ToastAction) {
   if (!held) start(added);
 }
 
-/** Copies text to the clipboard and says so (or that the browser refused). */
-export async function copyText(text: string, done: string) {
+/** UI-76: over plain http there is no navigator.clipboard; a selected text field can still be copied from. */
+function copySelected(text: string): boolean {
+  const focused = document.activeElement;
+  const field = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+  field.style.cssText = 'position: fixed; top: 0; opacity: 0';
+  (focused?.closest('dialog') ?? document.body).append(field); // outside an open dialog nothing can be selected
+  field.select();
   try {
-    await navigator.clipboard.writeText(text);
-    toast(done);
-  } catch {
-    toast("Couldn't copy: the browser refused.", false);
+    return document.execCommand('copy');
+  } finally {
+    field.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
+}
+
+/** Copies text to the clipboard and says so (or that the browser refused). True: it was copied. */
+export async function copyText(text: string, done: string): Promise<boolean> {
+  const copied = await (navigator.clipboard ? navigator.clipboard.writeText(text).then(() => true, () => false) : copySelected(text));
+  toast(copied ? done : "Couldn't copy: the browser refused.", copied);
+  return copied;
 }

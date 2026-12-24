@@ -80,11 +80,11 @@
   }
   const named = (r: { title: string; year: number | null }) => (r.year ? `${r.title} (${r.year})` : r.title);
 
-  async function change(r: MediaRequest, run: () => Promise<unknown>, done: string) {
+  async function change(r: MediaRequest, run: () => Promise<unknown>, done: string, undo?: () => unknown) {
     working = r.id;
     try {
       await run();
-      toast(done);
+      toast(done, true, undo && { label: 'Undo', run: undo });
       await load();
       return true;
     } catch (e) {
@@ -94,7 +94,8 @@
       working = null;
     }
   }
-  const remove = (r: MediaRequest) => change(r, () => api('DELETE', `/api/media/requests/${r.id}`), waits(r) && !admin ? `Took back the request for ${named(r)}.` : `Removed the request for ${named(r)}.`);
+  const remove = (r: MediaRequest) => change(r, () => api('DELETE', `/api/media/requests/${r.id}`), waits(r) && !admin ? `Took back the request for ${named(r)}.` : `Removed the request for ${named(r)}.`,
+    () => post(`/api/media/requests/${r.id}/restore`).then(() => { void loadRules(); return load(); }).catch(failed)); // REQ-16
   // REQ-07
   let declining = $state<MediaRequest | null>(null);
   let reason = $state('');

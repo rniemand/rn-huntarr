@@ -23,9 +23,9 @@ public static partial class UserAccess
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         // what an admin set a day for, which anyone can keep; the shows a user follows; reports, which an admin solves
         "GET /api/media/{id}/leaving/{itemId}", "POST /api/media/{id}/leaving/{itemId}/keep", "GET /api/media/{id}/follow/{seriesId}", "PUT /api/media/{id}/follow/{seriesId}", "DELETE /api/media/{id}/follow/{seriesId}",
-        "POST /api/media/{id}/problems/{itemId}", "GET /api/media/problems", "POST /api/media/problems/seen", "DELETE /api/media/problems/{problemId}",
+        "POST /api/media/{id}/problems/{itemId}", "GET /api/media/problems", "POST /api/media/problems/seen", "DELETE /api/media/problems/{problemId}", "POST /api/media/problems/{problemId}/restore",
         // requests; answering them is for admins
-        "GET /api/media/requests", "GET /api/media/requests/search", "GET /api/media/requests/rules", "POST /api/media/requests", "DELETE /api/media/requests/{requestId}", $"GET {I}/series-lookup/{{tvdbId}}/image",
+        "GET /api/media/requests", "GET /api/media/requests/search", "GET /api/media/requests/rules", "POST /api/media/requests", "DELETE /api/media/requests/{requestId}", "POST /api/media/requests/{requestId}/restore", $"GET {I}/series-lookup/{{tvdbId}}/image",
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",
         $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
         // messages to their own browsers

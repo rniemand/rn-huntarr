@@ -124,10 +124,25 @@ public static class ProblemEndpoints
             });
         });
 
-        app.MapDelete("/api/media/problems/{problemId:long}", async (long problemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/media/problems/{problemId:long}", async (long problemId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
             var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
-            return await db.ProblemReports.Where(p => p.Id == problemId && (admin || p.UserId == user)).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+            var one = db.ProblemReports.Where(p => p.Id == problemId && (admin || p.UserId == user));
+            if (await one.AsNoTracking().SingleOrDefaultAsync(ct) is not { } row || await one.ExecuteDeleteAsync(ct) == 0) return Results.NotFound();
+            removed.Keep(problemId, row, user);
+            return Results.NoContent();
+        });
+
+        // PROB-06: Undo, for whoever removed it. As it was, so nobody is told again.
+        app.MapPost("/api/media/problems/{problemId:long}/restore", async (long problemId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+        {
+            if (removed.Take<ProblemReport>(problemId, LikeEndpoints.UserId(ctx)) is not { } row || !await db.Users.AnyAsync(u => u.Id == row.UserId, ct))
+                return Results.Json(new { error = "This report can't be brought back any more." }, statusCode: StatusCodes.Status404NotFound);
+            if (row.SolvedAt is null && await db.ProblemReports.AnyAsync(p => p.UserId == row.UserId && p.InstanceId == row.InstanceId && p.ItemId == row.ItemId && p.Kind == row.Kind && p.SolvedAt == null, ct))
+                return Results.Json(new { error = "The same was reported again meanwhile." }, statusCode: StatusCodes.Status409Conflict);
+            db.ProblemReports.Add(row);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
     }
 

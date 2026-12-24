@@ -93,7 +93,13 @@ public sealed class ProblemTests : IAsyncLifetime
         Assert.Equal(1, (await List(_ben)).Count(p => (bool)p["seen"]!)); // the open one isn't
         Assert.Equal(HttpStatusCode.NotFound, (await _ben.DeleteAsync($"/api/media/problems/{one["id"]}")).StatusCode); // anna's
         Assert.Equal(HttpStatusCode.NoContent, (await _anna.DeleteAsync($"/api/media/problems/{one["id"]}")).StatusCode);
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NoContent), (await Post(_ben, $"/api/media/problems/{one["id"]}/restore"), await Post(_anna, $"/api/media/problems/{one["id"]}/restore"))); // PROB-06
+        Assert.Equal("A better file", (string?)Assert.Single(await List(_anna))["answer"]);
         Assert.Equal(HttpStatusCode.NoContent, await Post(_anna, url, new { kind = "sound" })); // it came back
+        var again = (await List(_anna)).Single(p => p["solved_at"] is null)["id"];
+        await _anna.DeleteAsync($"/api/media/problems/{again}");
+        await Post(_anna, url, new { kind = "sound" });
+        Assert.Equal(HttpStatusCode.Conflict, await Post(_anna, $"/api/media/problems/{again}/restore")); // reported again meanwhile
     }
 
     [Fact] // PROB-05

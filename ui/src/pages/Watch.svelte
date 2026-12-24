@@ -27,6 +27,7 @@
   let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
   let at = $state(0); // `place`, for what shows with it
   const skip = $derived(skippable(shown.skips, at, shown.duration, !!shown.next)); // WATCH-29/30
+  let straight = -Infinity; // WATCH-47: when direct play was last tried again
   let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
   let closed = false;
   let playing = ''; // the item this is about: `item` is already the next one while this one is put away
@@ -338,13 +339,17 @@
     const mine = attempt;
     const mode = stream?.mode;
     const paused = !!video?.paused;
+    const unsure = video?.error?.code !== MediaError.MEDIA_ERR_DECODE; // else the file is what it can't play
     const { status, error: why } = await whyNot(url);
     if (closed || mine !== attempt) return;
     if (status === 0) {
       still = paused;
       disconnected();
     } else if (status === 410) ended(); // the file says it is longer than it is
-    else if ((status === 200 && mode === 'direct') || (status === 500 && mode === 'repackaged')) reopen();
+    else if (status === 200 && mode === 'direct' && unsure && performance.now() - straight > 60_000) { // WATCH-47: the connection may have been gone for a moment
+      straight = performance.now();
+      void open();
+    } else if ((status === 200 && mode === 'direct') || (status === 500 && mode === 'repackaged')) reopen();
     else if ((status === 404 || status === 200) && renewals++ < 2) void open(); // WATCH-13; or it was only late
     else fail(status === 200 ? "This browser couldn't play the video." : why);
   }
@@ -370,6 +375,7 @@
       }
       playing = item;
       convert = false;
+      straight = -Infinity;
       subtitle = undefined;
       audio = null;
       late = at = 0;

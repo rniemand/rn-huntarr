@@ -62,5 +62,10 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
     {#if passkeys && !needCode}<button type="button" disabled={busy} onclick={passkey}>Sign in with a passkey</button>{/if}
+    <!-- AUTH-10 -->
+    <details class="small muted"><summary>{needCode ? 'Lost your phone?' : 'Forgot your password?'}</summary>
+      <p>An admin can {needCode ? 'turn off two-factor sign-in' : 'give you a new one'} on the Users page.</p>
+      <p>Is it the first account? Start RnHuntarr once with <code>RESET_AUTH=true</code>, then take that out again. It asks for a new first account and keeps everything else.</p>
+    </details>
   </form>
 </main>
