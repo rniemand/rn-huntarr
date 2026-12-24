@@ -209,6 +209,8 @@ public sealed class MediaScannerTests : IAsyncLifetime
         await scanner.Pass(CancellationToken.None);
 
         Assert.Equal("L1:ja L3:ja", await Titles($"{radarr}/non-english-audio")); // L2's English is a commentary, L3's Japanese one still goes; L4 can't be read
+        // SUBS-16: every track is told, the English one too
+        Assert.Equal(["ja", "en"], (await List($"{radarr}/non-english-audio"))["files"]![0]!["tracks"]!.AsArray().Select(t => (string?)t!["language"]));
         Assert.Equal("L1:fr L2:fr L3:fr", await Titles($"{radarr}/non-english-subtitles"));
         Assert.Equal("L1: L2: L3:", await Titles($"{radarr}/missing-subtitles?language=en"));
 

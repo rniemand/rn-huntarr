@@ -134,4 +134,8 @@ inside the video and beside it, after asking. The English ones and any without a
 The **Non-EN Audio** tab works the same way for audio tracks. It only lists files that have English audio as well as another language, so
 anime that is only in Japanese isn't there. Audio without a language stays, and so do the subtitles.
 
+Every audio track is shown: English with a green ✓, what would be deleted with a red ✕. **English audio** says **In the file** when RnHuntarr found the
+English track itself. Until the [media scan](encoding.md#the-jobs-page) has read a file, it says that Sonarr or Radarr says so; RnHuntarr then looks in the file
+first, and deletes nothing when there's no English.
+
 If the English is a dub, the original sound is what goes. A file whose only English audio is a commentary is left alone.

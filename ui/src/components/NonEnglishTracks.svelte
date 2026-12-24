@@ -7,6 +7,7 @@
   import { pickPage, pickRows } from '../lib/pick';
   import { poller } from '../lib/poll';
   import { label, languageName, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
+  import { audioTracks } from '../lib/tracks';
   import { toast } from '../lib/toast.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
@@ -85,6 +86,10 @@
   const list = (codes: string[]) => codes.map((c) => (c && c !== 'und' ? languageName(c) : 'unlabelled')).join(', ');
   const kept = (f: MissingFile) => [...new Set(audio ? f.audio : [...(f.embedded ?? []), ...f.local])].filter((c) => !f.remove?.includes(c));
 
+  // SUBS-16: read in the file itself, not only what the *arr says
+  const sure = (f: MissingFile) => !!f.tracks && audioTracks(f).some((t) => t.fate === 'english');
+  const arr = $derived(app === 'sonarr' ? 'Sonarr' : 'Radarr');
+
   // ticked rows, by file id (shift-click ticks a range)
   let picked = $state.raw(new Set<number>());
   let lastPick: number | null = null;
@@ -107,7 +112,7 @@
     askError = '';
     try {
       const { queued } = await post<{ queued: number }>(`${base}/remove`, { file_ids: ids });
-      if (queued < ids.length) toast(`${plural(ids.length - queued, noun)} left out: already in the queue, or gone from ${app === 'sonarr' ? 'Sonarr' : 'Radarr'}.`, false);
+      if (queued < ids.length) toast(`${plural(ids.length - queued, noun)} left out: already in the queue, or gone from ${arr}.`, false);
       picked = new Set([...picked].filter((k) => !ids.includes(k)));
       asking = null;
       // shown as waiting at once; the poll then says what became of them, however quick that was
@@ -120,6 +125,17 @@
     }
   }
 </script>
+
+<!-- SUBS-16 -->
+{#snippet tracks(f: MissingFile)}
+  <ul class="tracks">
+    {#each audioTracks(f) as t, i (i)}
+      <li class="badge" class:good={t.fate === 'english'} class:bad={t.fate === 'goes'} class:muted={t.fate === 'stays'} title={t.fate === 'goes' ? 'Will be deleted' : 'Stays'}>
+        <span aria-hidden="true">{t.fate === 'english' ? '✓ ' : t.fate === 'goes' ? '✕ ' : ''}</span><strong>{t.name}</strong>{#if t.about}{' '}{t.about}{/if}<span class="unseen">{t.fate === 'goes' ? ', will be deleted' : ', stays'}</span>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 {#if error}
   <LoadError text={error} />
@@ -137,6 +153,9 @@
     <p class="warning small">RnHuntarr can't see the folders of {plural(report.unseen, noun)}, so it can't remove anything there. {report.unseen_help} Removing {kind} needs it read-write.</p>
   {/if}
   <p class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ` : ''}{plural(files.length, noun)} with {audio ? 'English and other audio' : 'non-English subtitles'} · <Count n={report.checked} /> checked{loading ? ' · checking again…' : ''}</p>
+  {#if audio && shown.length}
+    <p class="small legend"><span class="badge good">✓ English</span> stays <span class="badge bad">✕ Other language</span> is deleted <span class="badge muted">No language</span> stays</p>
+  {/if}
   {#if pickedFiles.length}
     <div class="bulk" role="toolbar" aria-label={`Selected ${noun}s`}>
       <strong class="small" role="status"><Count n={pickedFiles.length} /> selected</strong>
@@ -151,7 +170,7 @@
     <div class="table-wrap">
       <table class="small stack">
         <thead><tr><th class="tick"><input type="checkbox" checked={pageIds.length > 0 && pageIds.every((k) => picked.has(k))} disabled={!pageIds.length}
-          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th>{#if !audio}<th>Audio</th>{/if}<th>Non-English</th><th>Stays</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
+          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th>{#if audio}<th>Audio tracks</th><th>English audio</th>{:else}<th>Audio</th><th>Non-English</th><th>Stays</th>{/if}<th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
         <tbody>
           {#each paged as f (f.file_id)}
             {@const r = removals[f.file_id]}
@@ -160,9 +179,15 @@
               <td class="primary"><a href={`/${app}/${id}/${f.media_id}${app === 'sonarr' ? `/${f.season}` : ''}`} title={f.name}>{label(f)}</a>
                 {#if f.episode_title}<span class="muted">{f.episode_title}</span>{/if}
                 {#if r?.status === 'failed'}<span class="error">{r.error}</span>{/if}</td>
-              {#if !audio}<td data-label="Audio">{list(f.audio) || '—'}</td>{/if}
+              {#if audio}
+                <td data-label="Audio tracks" class="wide">{@render tracks(f)}</td>
+                <td data-label="English audio">{#if sure(f)}<span class="badge good" title="RnHuntarr found an English track in the file itself">✓ In the file</span>
+                  {:else}<span class="badge warn" title={`RnHuntarr hasn't read this file yet. It looks in the file before deleting, and leaves it alone when there is no English audio`}>{arr} says so</span>{/if}</td>
+              {:else}
+              <td data-label="Audio">{list(f.audio) || '—'}</td>
               <td data-label="Non-English" class="muted" title={list(f.remove ?? [])}>{(f.remove?.length ?? 0) > 6 ? `${list(f.remove!.slice(0, 5))} and ${formatCount(f.remove!.length - 5)} more` : list(f.remove ?? [])}</td>
               <td data-label="Stays">{list(kept(f)) || 'None'}</td>
+              {/if}
               <td data-label="Size" class="num">{bytes(f.size)}</td>
               <td class="act">
                 {#if r?.status === 'running'}<span class="muted">{Math.round((r.progress ?? 0) * 100)}%</span>{:else if r?.status === 'queued'}<span class="muted">Waiting</span>{:else if r?.status === 'held'}<span class="muted">Held</span>{/if}
@@ -182,9 +207,11 @@
 <Modal bind:open={() => asking !== null, (v) => { if (!v) asking = null; }} title={`Delete non-English ${kind}`}>
   <form onsubmit={remove}>
     {#if asking}
+      {@const unread = audio ? asking.filter((f) => !sure(f)).length : 0}
       {@const bare = asking.filter((f) => !kept(f).length).length}
       {#if asking.length === 1}
         <p>Delete {audio ? 'this audio' : 'these subtitles'} of <strong>{label(asking[0])}</strong>: {list(asking[0].remove ?? [])}?</p>
+        {#if audio}{@render tracks(asking[0])}{/if}
       {:else}
         <p>Delete the non-English {kind} of <strong>{plural(asking.length, noun)}</strong>: {list([...new Set(asking.flatMap((f) => f.remove ?? []))])}?</p>
       {/if}
@@ -192,6 +219,10 @@
         <p class="warning small">{asking.length === 1 ? 'It has' : `${formatCount(bare)} of them ${bare === 1 ? 'has' : 'have'}`} no English subtitles, so none will be left there. This can't be undone.</p>
       {:else}
         <p class="muted small">{asking.length === 1 ? `What stays: ${list(kept(asking[0]))}.` : `English ${kind} and any without a language stay.`} {audio ? "The picture and subtitles aren't touched. If the English is a dub, the original sound goes." : "The picture and sound aren't touched."} This can't be undone.</p>
+      {/if}
+      {#if audio}
+        <p class="small">{#if !unread}✓ {asking.length === 1 ? 'English audio was found in the file.' : `English audio was found in all ${formatCount(asking.length)} files.`}
+          {:else}{asking.length === 1 ? `Only ${arr} says that it has English audio.` : `Of ${formatCount(unread)} of them, only ${arr} says that there is English audio.`} RnHuntarr looks in the file first, and deletes nothing when there is none.{/if}</p>
       {/if}
       <p class="muted small">A big file can take a few minutes. It goes on when you leave this page; Jobs shows how far it is.</p>
     {/if}
@@ -209,4 +240,10 @@
   .num, .act { white-space: nowrap; }
   .num, .act { text-align: right; }
   .tick { width: 1%; }
+  .tracks { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; list-style: none; margin: 0; padding: 0; }
+  form .tracks { margin-bottom: 0.75rem; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; }
+  .legend .badge:not(:first-child) { margin-left: 0.5rem; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 600px) { td.wide { flex-basis: 100%; } }
 </style>

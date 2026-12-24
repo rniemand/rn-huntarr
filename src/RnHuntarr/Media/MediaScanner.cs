@@ -232,6 +232,17 @@ public sealed class MediaScanner : BackgroundService
     /// Audio and Subtitles are null when ffprobe couldn't read it.</summary>
     public sealed record Known(int FileId, int MediaId, long Size, string? Audio, string? Subtitles, List<string> Extra, List<SubtitleFiles.Local> Beside);
 
+    /// <summary>SUBS-16: the audio tracks of these files, in the file's order.</summary>
+    public async Task<Dictionary<int, List<AudioTrack>>> AudioTracks(Guid instance, List<int> files, CancellationToken ct)
+    {
+        var found = new Dictionary<int, List<AudioTrack>>();
+        foreach (var some in files.Chunk(500).Select(c => c.ToList()))
+            foreach (var row in await Use(db => db.MediaFiles.Where(f => f.InstanceId == instance && some.Contains(f.FileId) && f.Details != null).Select(f => new { f.FileId, f.Details }).ToListAsync(ct)))
+                found[row.FileId] = [.. JsonSerializer.Deserialize<MediaDetails>(row.Details!, Json)!.Tracks.Where(t => t.Type == "audio")
+                    .Select(t => new AudioTrack(t.Language, t.Codec, t.Profile, t.Layout, t.Channels, t.Title, t.Extra))];
+        return found;
+    }
+
     /// <summary>SCAN-06: every known file of an instance; none while the scan is off, as nothing would keep them true.</summary>
     public async Task<Dictionary<int, Known>> All(Guid instance, CancellationToken ct)
     {

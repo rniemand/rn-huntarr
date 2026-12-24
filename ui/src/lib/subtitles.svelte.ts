@@ -1,4 +1,5 @@
 import { ApiError, message, post } from './api';
+import type { AudioTrack } from './tracks';
 
 // SUBS-01, WATCH-25: the languages to look for, and the one last used.
 export const languageKey = 'rn-huntarr.subtitles.language';
@@ -25,6 +26,7 @@ export const fetchSubtitle = (instance: string, file: number, language: string) 
 export interface MissingFile {
   file_id: number; media_id: number; title: string; year: number; season: number; episodes: number[]; episode_title: string | null;
   name: string; size: number; audio: string[]; embedded: string[] | null; local: string[]; remove: string[] | null;
+  tracks: AudioTrack[] | null; // SUBS-16
 }
 export interface MissingReport { checked: number; unseen: number; unseen_help: string | null; open_subtitles: boolean; files: MissingFile[] }
 export interface Outcome { file: MissingFile; saved?: string; source?: string; match?: 'title' | 'release' | 'exact'; error?: string;

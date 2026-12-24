@@ -2,6 +2,7 @@
   import { get, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { languageName } from '../lib/subtitles.svelte';
+  import { channelsOf, codecName as codec } from '../lib/tracks';
   import Modal from './Modal.svelte';
   import LoadError from './LoadError.svelte';
 
@@ -19,13 +20,6 @@
 
   let tries = $state(0);
 
-  const codecs: Record<string, string> = {
-    h264: 'H.264 (AVC)', hevc: 'H.265 (HEVC)', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vc1: 'VC-1',
-    aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', truehd: 'Dolby TrueHD', dts: 'DTS', flac: 'FLAC', opus: 'Opus', mp3: 'MP3',
-    subrip: 'SRT', ass: 'ASS', mov_text: 'MP4 text', webvtt: 'WebVTT', hdmv_pgs_subtitle: 'PGS (pictures)', dvd_subtitle: 'VobSub (pictures)',
-  };
-  // DTS-HD and Atmos are only in the profile
-  const codec = (t: Track) => (t.codec === 'dts' && t.profile ? t.profile : (codecs[t.codec] ?? t.codec.toUpperCase()) + (t.profile?.includes('Atmos') ? ' with Atmos' : ''));
   const rate = (bits: number) => (bits >= 1e6 ? `${(bits / 1e6).toFixed(1)} Mbps` : bits > 0 ? `${Math.round(bits / 1000)} kbps` : '');
   const length = (s: number) => [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s) % 60].map((n) => String(n).padStart(2, '0')).join(':');
   const language = (code: string | null) => (code ? languageName(code) : 'Not labelled');
@@ -58,7 +52,7 @@
         <thead><tr><th>Language</th><th>Codec</th><th>Channels</th><th>Bit rate</th><th>Name</th><th></th></tr></thead>
         <tbody>
           {#each of('audio') as t, i (i)}
-            <tr><td class="primary">{language(t.language)}</td><td>{codec(t)}</td><td>{list(t.layout?.replace(/\(.*\)/, '') ?? (t.channels > 0 && `${t.channels}`), t.sample_rate > 0 && `${t.sample_rate / 1000} kHz`)}</td>
+            <tr><td class="primary">{language(t.language)}</td><td>{codec(t)}</td><td>{list(channelsOf(t), t.sample_rate > 0 && `${t.sample_rate / 1000} kHz`)}</td>
               <td>{rate(t.bit_rate) || '—'}</td><td class="muted name">{t.title ?? ''}</td><td>{@render flags(t)}</td></tr>
           {:else}<tr><td colspan="6" class="muted">No audio.</td></tr>{/each}
         </tbody>

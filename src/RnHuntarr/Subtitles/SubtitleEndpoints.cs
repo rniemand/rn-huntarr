@@ -8,9 +8,11 @@ namespace RnHuntarr.Subtitles;
 
 /// <summary>SUBS-01: a downloaded file without subtitles in the wanted language. <paramref name="Embedded"/>, <paramref name="Local"/> and
 /// <paramref name="Audio"/> are language codes ("" in Local: the file's name gives none); Embedded is null when the *arr hasn't analysed the file.
-/// <paramref name="Remove"/>: SUBS-07/11: the subtitle or audio languages that aren't English.</summary>
+/// <paramref name="Remove"/>: SUBS-07/11: the subtitle or audio languages that aren't English. <paramref name="Tracks"/>: SUBS-16: on the audio list, the audio tracks ffprobe
+/// found in the file; null when the scan hasn't read it, so that Audio is only the *arr's word.</summary>
 public sealed record MissingSubtitle(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string Name, long Size,
-    List<string> Audio, List<string>? Embedded, List<string> Local, List<string>? Remove = null);
+    List<string> Audio, List<string>? Embedded, List<string> Local, List<string>? Remove = null, List<AudioTrack>? Tracks = null);
+public sealed record AudioTrack(string? Language, string Codec, string? Profile, string? Layout, int Channels, string? Title, bool Extra);
 /// <summary><paramref name="Checked"/>: files looked at; <paramref name="Unseen"/>: those whose folder RnHuntarr can't see, judged by embedded subtitles only;
 /// <paramref name="OpenSubtitles"/>: its API key is set, which movies need.</summary>
 public sealed record MissingSubtitles(int Checked, int Unseen, string? UnseenHelp, bool OpenSubtitles, List<MissingSubtitle> Files);
@@ -220,9 +222,10 @@ public static class SubtitleEndpoints
             // some folders at a time: a network share is slow
             Parallel.ForEach((await Movies(client, instance, cache, refresh, ct)).GroupBy(m => Path.GetDirectoryName(m.Path) ?? ""),
                 new ParallelOptions { MaxDegreeOfParallelism = Folders, CancellationToken = ct }, Look);
+        var tracks = audio ? await scanner.AudioTracks(instance.Id, [.. missing.Where(m => known.GetValueOrDefault(m.FileId)?.Audio is not null).Select(m => m.FileId)], ct) : [];
         foreach (var (file, local) in beside) await scanner.PutBeside(instance.Id, file, local, ct);
         return new(seen, unseen, unseen > 0 ? VideoEndpoints.NotFound(instance.App) : null, s.HasOpenSubtitlesApiKey,
-            [.. missing.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Season).ThenBy(m => m.Episodes.FirstOrDefault())]);
+            [.. missing.Select(m => tracks.TryGetValue(m.FileId, out var found) ? m with { Tracks = found } : m).OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Season).ThenBy(m => m.Episodes.FirstOrDefault())]);
     }
 
     private static async Task<List<Item>> Movies(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct) =>
