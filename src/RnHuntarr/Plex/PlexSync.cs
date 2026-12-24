@@ -23,6 +23,14 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
 
     public void Wake() => _wake.Release();
 
+    /// <summary>PLEX-12: Sync now. Says it's syncing at once; a second press while one waits adds nothing.</summary>
+    public State SyncNow()
+    {
+        Status = Status with { Syncing = true };
+        if (_wake.CurrentCount == 0) _wake.Release();
+        return Status;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         // As HEALTH_BACKGROUND: the test host turns this off, so its fake servers see no unasked calls.

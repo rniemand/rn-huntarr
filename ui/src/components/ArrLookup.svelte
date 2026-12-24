@@ -1,3 +1,12 @@
+<script module lang="ts">
+  interface Result { key: string; title: string; year: number | null; comment: string | null; overview: string | null; genres: string[];
+    link: string; poster: string | null; path: string | null }
+  interface Profile { id: number; name: string }
+  // FIND-04: each instance's last search, kept while the app is open
+  interface Kept { term: string; searched: string; results: Result[] | null; profiles: Profile[]; folders: string[]; profile: number; folder: string; added: Record<string, true> }
+  const lookups: Record<string, Kept> = {};
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get, post, message } from '../lib/api';
@@ -6,6 +15,7 @@
   import { urlParam, setUrlParam } from '../lib/url';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import Count from './Count.svelte';
+  import LoadError from './LoadError.svelte';
 
   // FIND-01/02: the Search tab of the Lidarr, Sonarr and Radarr cards: find an artist, show or movie by name with the *arr's own
   // lookup; open it if it is in the library, or add it with the chosen quality profile.
@@ -15,25 +25,26 @@
   })[app]);
   const arr = untrack(() => appTitles[app]);
 
-  interface Result { key: string; title: string; year: number | null; comment: string | null; overview: string | null; genres: string[];
-    link: string; poster: string | null; path: string | null }
-  interface Profile { id: number; name: string }
-
   const id = untrack(() => instance.instance_id);
   const param = untrack(() => `${app}-find`); // UI-52: global search opens this with the words in the address; taken out once read (UI-27)
-  let term = $state(urlParam(param) ?? '');
-  let searched = $state('');
-  let results = $state<Result[] | null>(null);
-  let profiles = $state<Profile[]>([]);
-  let folders = $state<string[]>([]);
+  const was = urlParam(param) ? undefined : lookups[id];
+  let term = $state(urlParam(param) ?? was?.term ?? '');
+  let searched = $state(was?.searched ?? '');
+  let results = $state<Result[] | null>(was?.results ?? null);
+  let profiles = $state<Profile[]>(was?.profiles ?? []);
+  let folders = $state<string[]>(was?.folders ?? []);
   let busy = $state(false);
   let error = $state('');
   // The same choice as on the Discover tab, kept in this browser per instance.
   const prefKey = `rn-huntarr.home.discover.${id}`;
   const saved = (() => { try { return JSON.parse(localStorage.getItem(prefKey) ?? 'null') ?? {}; } catch { return {}; } })();
-  let profile = $state<number>(Number(saved.profile) || 0);
-  let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
+  let profile = $state<number>(was?.profile ?? (Number(saved.profile) || 0));
+  let folder = $state<string>(was?.folder ?? (typeof saved.folder === 'string' ? saved.folder : ''));
   let episodes = $state<Episodes>(episodesFrom(saved.episodes)); // SDISC-04
+
+  let added = $state<Record<string, true>>(was?.added ?? {});
+  const keep = () => (lookups[id] = { term, searched, results, profiles, folders, profile, folder, added });
+  $effect(() => void keep());
 
   async function find(e?: SubmitEvent) {
     e?.preventDefault();
@@ -47,6 +58,7 @@
       if (!d.profiles.some((p) => p.id === profile)) profile = d.profiles[0]?.id ?? 0;
       if (!d.root_folders.includes(folder)) folder = d.root_folders[0] ?? '';
       [results, profiles, folders, searched, added, noImage] = [d.results, d.profiles, d.root_folders, q, {}, {}];
+      keep(); // also when another tab was opened meanwhile
     } catch (err) {
       error = message(err);
     } finally {
@@ -59,7 +71,6 @@
   }
 
   let working = $state<Record<string, true>>({});
-  let added = $state<Record<string, true>>({});
   let noImage = $state<Record<string, true>>({});
   const name = (r: Result) => (r.year ? `${r.title} (${r.year})` : r.title);
   const profileName = $derived(profiles.find((p) => p.id === profile)?.name ?? '');
@@ -87,7 +98,7 @@
   <input type="search" bind:value={term} maxlength="200" placeholder={`Find ${kind === 'artist' ? 'an' : 'a'} ${kind} by name`} aria-label={`Find ${kind === 'artist' ? 'an' : 'a'} ${kind} by name`} />
   <button class="primary" disabled={busy || !term.trim()}>{busy ? 'Searching…' : 'Search'}</button>
 </form>
-{#if error}<p class="error small" role="alert">{error}</p>{/if}
+{#if error}<LoadError small text={error} retry={() => find()} />{/if}
 
 {#if results && results.length === 0}
   <p class="muted small" role="status">{arr} found no {kind} for “{searched}”.</p>

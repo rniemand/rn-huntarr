@@ -13,7 +13,7 @@
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
   import SongPager from '../components/SongPager.svelte';
-  import { Paged, songView } from '../lib/paged.svelte';
+  import { Paged, listView } from '../lib/paged.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { formatCount } from '../lib/count';
 
@@ -41,7 +41,7 @@
   });
 
   // UI-45: a search box, as playlists have
-  const view = songView('rated'); // QUEUE-19
+  const view = listView('rated'); // QUEUE-19
   let query = $state(view.query);
   $effect(() => void (view.query = query));
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);

@@ -7,6 +7,7 @@
   import Pager from './Pager.svelte';
   import ListSize from './ListSize.svelte';
   import { listSize } from '../lib/listSize.svelte';
+  import { listView } from '../lib/paged.svelte';
   import * as icons from '../lib/icons';
   import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
   import { formatCount } from '../lib/count';
@@ -49,8 +50,10 @@
     .catch((e) => (error = message(e)));
   load();
 
-  let search = $state('');
-  let page = $state(1);
+  const view = listView(`discover ${id}`); // UI-71
+  let search = $state(view.query);
+  let page = $state(view.page);
+  $effect(() => void ([view.query, view.page] = [search, page]));
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
     return (movies ?? []).filter((m) => !q || m.title.toLowerCase().includes(q) || m.genres?.some((g) => g.toLowerCase().includes(q)));

@@ -11,13 +11,13 @@
   import LikeButton from '../components/LikeButton.svelte';
   import { loadRatings } from '../lib/ratings.svelte';
   import { matches } from '../lib/library';
-  import { songView } from '../lib/paged.svelte';
+  import { listView } from '../lib/paged.svelte';
   import { formatCount } from '../lib/count';
 
   // UI-40: Recently played, newest first.
   loadRatings();
   // UI-45: a search box, as playlists have
-  const view = songView('recent'); // QUEUE-19
+  const view = listView('recent'); // QUEUE-19
   let query = $state(view.query);
   $effect(() => void (view.query = query));
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);

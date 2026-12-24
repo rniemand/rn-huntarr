@@ -1,6 +1,11 @@
+<script module lang="ts">
+  const sorts: Record<string, [string, (a: { songs: number }) => number]> = { songs: ['Most songs', (a) => a.songs] };
+</script>
+
 <script lang="ts">
   import { message } from '../../lib/api';
   import * as icons from '../../lib/icons';
+  import { gallerySortKey, savedGallerySort, sortGallery } from '../../lib/library';
   import { songCount } from '../../lib/playlists.svelte';
   import { artists } from '../../lib/titles.svelte';
   import { byTitle } from '../../lib/titleSort';
@@ -21,7 +26,9 @@
     artists.read.load().catch(failed);
   });
 
-  const all = $derived([...(data?.artists ?? [])].sort((a, b) => byTitle(a.name, b.name)));
+  let sort = $state(savedGallerySort('media-music', sorts)); // USERS-32
+  $effect(() => localStorage.setItem(gallerySortKey('media-music'), sort));
+  const all = $derived(sortGallery([...(data?.artists ?? [])].sort((a, b) => byTitle(a.name, b.name)), sorts[sort]?.[1], (a) => a.name));
   let items = $state<HTMLElement>();
 </script>
 
@@ -29,6 +36,12 @@
   <div class="page-head">
     <div class="title"><h1>Music</h1>{#if data}<span class="muted" role="status"><Count n={all.length} /></span>{/if}</div>
     <div class="tools">
+      {#if all.length}
+        <select aria-label="Sort artists" bind:value={sort}>
+          <option value="">A–Z</option>
+          {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+        </select>
+      {/if}
       <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={artists.read.reloading} onclick={() => artists.read.load(true).catch(failed)} />
     </div>
   </div>
@@ -41,7 +54,7 @@
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No music to play yet. Artists show here once Lidarr has downloaded something of theirs.</p>{/if}
   {:else}
-    <Scrubber names={all.map((a) => a.name)} {items} label="Jump to artists by letter">
+    <Scrubber names={sort ? [] : all.map((a) => a.name)} {items} label="Jump to artists by letter">
       <div class="gallery small-tiles" bind:this={items}>
         {#each all as a (`${a.instance_id}/${a.id}`)}
           <PosterTile square href={`/media/music/${a.instance_id}/${a.id}`} src={a.poster} title={a.name} subtitle={[songCount(a.songs), a.instance_name].filter(Boolean).join(' · ')} />

@@ -164,7 +164,12 @@
     searchTab = 'search';
     run();
   }
-  const forget = (h: Past) => (history = history.filter((x) => x !== h));
+  // PSRCH-14: Undo here and for the results, as Clear history has
+  function forget(h: Past) {
+    history = history.filter((x) => x !== h);
+    toast(`Deleted ${h.query ? `“${h.query}”` : 'the search'} from the search history.`, true,
+      { label: 'Undo', run: () => (history = [...history.filter((x) => !same(x, h)), h].sort((a, b) => b.at - a.at)) });
+  }
   // UI-46: cleared at once, with Undo, as elsewhere (no confirm box)
   function clearHistory() {
     const was = history;
@@ -221,13 +226,19 @@
 
   // Back to a blank form: term, search category, indexer and results. The SABnzbd category stays, for quick queueing.
   function reset() {
+    const was = [query, searchCat, indexer];
     [query, searchCat, indexer] = ['', '', ''];
-    clear();
+    clear('Cleared the search.', () => ([query, searchCat, indexer] = was));
   }
   const dirty = $derived(query !== '' || searchCat !== '' || indexer !== '' || results !== null);
 
-  function clear() {
-    [results, searched, error, sent] = [null, '', '', {}];
+  function clear(text: string, also?: () => void) {
+    const was = [results, searched, sent, words, searchedAt] as const;
+    [results, searched, error, sent, words] = [null, '', '', {}, ''];
+    toast(text, true, { label: 'Undo', run: () => {
+      [results, searched, sent, words, searchedAt] = was;
+      also?.();
+    } });
   }
 
   const label = (c: string) => (c === '*' ? 'Default' : c);
@@ -257,7 +268,7 @@
   </select>
   <button class="primary small" disabled={searching || !canSearch}
     title={canSearch ? undefined : 'Enter a search term, or choose a category to list its latest releases'}>{searching ? 'Searching…' : 'Search'}</button>
-  {#if results}<button type="button" class="small" onclick={clear}>Clear results</button>{/if}
+  {#if results}<button type="button" class="small" onclick={() => clear('Cleared the results.')}>Clear results</button>{/if}
   {#if dirty}<button type="button" class="small" onclick={reset} title="Clear the search term, category, indexer and results">Reset</button>{/if}
 </form>
 

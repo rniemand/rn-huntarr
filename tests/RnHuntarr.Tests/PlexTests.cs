@@ -115,6 +115,18 @@ public sealed class PlexTests : IAsyncLifetime
         (await _http.PutAsJsonAsync("/api/plex/accounts", new { accounts = accounts.Select(a => new { account_id = a.Account, user_id = a.User }) })).EnsureSuccessStatusCode();
 
     [Fact]
+    public async Task Sync_now_says_it_is_syncing_until_it_is_done()
+    {
+        await Connect((1, 1));
+        foreach (var _ in new[] { 1, 2 }) // pressed twice
+        {
+            var res = await _http.PostAsync("/api/plex/sync", null);
+            Assert.True((bool)(await res.Content.ReadFromJsonAsync<JsonObject>())!["syncing"]!);
+        }
+        Assert.False((await Sync()).Syncing);
+    }
+
+    [Fact]
     public async Task Each_account_gets_its_own_plays()
     {
         (await _http.PostAsJsonAsync("/api/users", new { username = "friend", password = "a-long-password-1", role = "user" })).EnsureSuccessStatusCode();

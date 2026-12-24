@@ -61,6 +61,8 @@ public static class PlexEndpoints
 
         g.MapGet("/status", (PlexSync sync) => sync.Status);
 
+        g.MapPost("/sync", (PlexSync sync) => sync.SyncNow()); // PLEX-12
+
         g.MapGet("/accounts", async (HuntarrDb db, PlexApi api, CancellationToken ct) =>
         {
             var plex = await db.PlexSettings.AsNoTracking().SingleAsync(ct);

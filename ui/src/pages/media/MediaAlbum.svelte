@@ -3,10 +3,10 @@
   import { Cached } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { date } from '../../lib/library';
-  import type { AlbumPage, MediaSong } from '../../lib/media';
+  import { lasts, type AlbumPage, type MediaSong } from '../../lib/media';
   import { current, enqueue, entry, player, playNow } from '../../lib/player.svelte';
   import { songCount } from '../../lib/playlists.svelte';
-  import { toSaved } from '../../lib/savedTracks';
+  import { shuffled, toSaved } from '../../lib/savedTracks';
   import { clock } from '../../lib/scrub.svelte';
   import { isAlbumSkipped, loadSkipped, toggleAlbum } from '../../lib/skipped.svelte';
   import { openSongMenu } from '../../lib/songMenu.svelte';
@@ -60,10 +60,11 @@
     {@const { title, songs } = album}
     <LibraryHead crumbs={[['Music', '/media/music'], [album.artist, `/media/music/${id}/${artistId}`]]} {title} src={album.cover} square
       reload={{ run: () => load(true), busy: data.reloading }}>
-      <p class="muted facts">{[album.artist, album.type, album.release_date && date(album.release_date), songCount(songs.length), skipping && 'Skipped in shuffle'].filter(Boolean).join(' · ')}</p>
+      <p class="muted facts">{[album.artist, album.type, album.release_date && date(album.release_date), songCount(songs.length), lasts(Math.round(songs.reduce((n, s) => n + s.duration, 0) / 60_000)), skipping && 'Skipped in shuffle'].filter(Boolean).join(' · ')}</p>
       {#snippet actions()}
         {#if songs.length}
           <IconButton labelled tone="primary" icon={icons.play} text="Play" label={`Play ${title}`} onclick={() => playNow(songs.map(toItem))} />
+          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle ${title}`} onclick={() => playNow(shuffled(songs.map(toItem)))} />
           <IconButton labelled icon={icons.queue} text="Queue" label={`Add ${title} to the queue`} onclick={queue} />
           <IconButton labelled icon={icons.playlistAdd} text="Add to playlist" label={`Add ${title} to a playlist`} onclick={() => adder?.show()} />
           <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />

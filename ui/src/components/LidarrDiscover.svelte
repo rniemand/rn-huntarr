@@ -7,6 +7,7 @@
   import Pager from './Pager.svelte';
   import ListSize from './ListSize.svelte';
   import { listSize } from '../lib/listSize.svelte';
+  import { listView } from '../lib/paged.svelte';
   import * as icons from '../lib/icons';
   import { formatCount } from '../lib/count';
   import LoadError from './LoadError.svelte';
@@ -42,8 +43,10 @@
     .catch((e) => (error = message(e)));
   load();
 
-  let search = $state('');
-  let page = $state(1);
+  const view = listView(`discover ${id}`); // UI-71
+  let search = $state(view.query);
+  let page = $state(view.page);
+  $effect(() => void ([view.query, view.page] = [search, page]));
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
     return (artists ?? []).filter((a) => !q || a.name.toLowerCase().includes(q) || a.similar_to.some((s) => s.toLowerCase().includes(q)));

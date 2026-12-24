@@ -22,7 +22,7 @@
   import { playsOf } from '../lib/plays.svelte';
   import Modal from './Modal.svelte';
   import SongPager from './SongPager.svelte';
-  import { Paged, songView } from '../lib/paged.svelte';
+  import { Paged, listView } from '../lib/paged.svelte';
   import SongSearch from './SongSearch.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -170,7 +170,7 @@
   }
 
   // Search (every word in the title, artist or album), sort by a heading (a third click goes back to the playlist's order), pages.
-  const view = untrack(() => songView(`playlist ${id}`)); // QUEUE-19
+  const view = untrack(() => listView(`playlist ${id}`)); // QUEUE-19
   let query = $state(view.query);
   $effect(() => void (view.query = query));
   type Column = 'title' | 'artist' | 'album' | 'rating' | 'plays';

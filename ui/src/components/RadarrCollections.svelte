@@ -1,3 +1,7 @@
+<script module lang="ts">
+  const missingOnlyOf: Record<string, boolean> = {}; // UI-71: kept while the app is open
+</script>
+
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { api, get, message, post, put } from '../lib/api';
@@ -7,6 +11,7 @@
   import * as icons from '../lib/icons';
   import type { Tone } from '../lib/library';
   import { listSize } from '../lib/listSize.svelte';
+  import { listView } from '../lib/paged.svelte';
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
   import CacheNotice from './CacheNotice.svelte';
@@ -49,9 +54,13 @@
     });
   });
 
-  let search = $state('');
-  let missingOnly = $state(true);
-  let page = $state(1);
+  const view = untrack(() => listView(`collections ${id}`)); // UI-71
+  let search = $state(view.query);
+  let missingOnly = $state(untrack(() => missingOnlyOf[id] ?? true));
+  let page = $state(view.page);
+  $effect(() => {
+    [view.query, view.page, missingOnlyOf[id]] = [search, page, missingOnly];
+  });
   const shown = $derived(listed(collections ?? [], search, missingOnly));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));

@@ -1,12 +1,9 @@
-<script module lang="ts">
-  const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-</script>
-
 <script lang="ts">
   import { untrack } from 'svelte';
   import { getCached, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
   import { matches } from '../lib/library';
+  import { listView } from '../lib/paged.svelte';
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
   import { fetchSubtitles, job, label, languageKey, languageName, languages, plexNote, savedLanguage, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
@@ -28,11 +25,10 @@
   let report = $state.raw<MissingReport | null>(null);
   let error = $state('');
   let loading = $state(false);
-  let filter = $state(untrack(() => filters[id] ?? '')); // the page is re-created for each id
-  $effect(() => {
-    filters[id] = filter;
-  });
-  let page = $state(1);
+  const view = untrack(() => listView(`subs ${id}`)); // UI-71; the page is re-created for each id
+  let filter = $state(view.query);
+  let page = $state(view.page);
+  $effect(() => void ([view.query, view.page] = [filter, page]));
   const pageSize = 50;
 
   // SUBS-14: ticked files, on any page, to fetch together
@@ -56,11 +52,13 @@
     }
   }
   export const reloading = () => loading;
+  let opening = true;
   $effect(() => {
     localStorage.setItem(languageKey, language);
     untrack(() => {
       report = null;
-      page = 1;
+      if (!opening) page = 1;
+      opening = false;
       picker.clear();
       load();
     });

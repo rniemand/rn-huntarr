@@ -6,6 +6,8 @@
   export const filters: Record<string, Filter> = {};
   type Tab = 'browser' | 'collections' | 'monitored' | 'encoded' | 'subtitles' | 'non-english' | 'non-english-audio';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
+  const copyFilters: Record<string, string> = {}; // and the Encoded tab's search
+  const copySorts = { size: true };
   // LIB-31: file-size bands, in GB (the tiles show GiB as GB too).
   const sizes: [string, string, number, number][] = [
     ['lt2', 'Under 2 GB', 0, 2], ['2-5', '2–5 GB', 2, 5], ['5-10', '5–10 GB', 5, 10], ['10-20', '10–20 GB', 10, 20], ['gt20', 'Over 20 GB', 20, Infinity],
@@ -29,7 +31,7 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
   import { untrack } from 'svelte';
-  import { api, message, post } from '../../lib/api';
+  import { ApiError, api, message, post } from '../../lib/api';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
@@ -40,7 +42,9 @@
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
   import BulkEdit from '../../components/BulkEdit.svelte';
+  import { pickPage } from '../../lib/pick';
   import { Picker } from '../../lib/pick.svelte';
+  import { bytes } from '../../lib/sabnzbd';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import Tabs from '../../components/Tabs.svelte';
@@ -135,28 +139,73 @@
   });
   const tabs: [Tab, string][] = [['browser', 'Browser'], ['collections', 'Collections'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs'], ['non-english', 'Non-EN Subs'], ['non-english-audio', 'Non-EN Audio']];
   const encoded = $derived((movies ?? []).filter((m) => m.encoded));
-  const copies = $derived(encoded.flatMap((m) => m.files.map((f) => ({ m, f }))));
-  // LIB-60: delete an encoded copy from the Encoded tab (VENC-06).
-  let removing = $state<{ m: Movie; f: MovieFile } | null>(null);
+  interface Copy { m: Movie; f: MovieFile }
+  const copies = $derived(encoded.flatMap((m) => m.files.map((f): Copy => ({ m, f }))));
+  // LIB-92: its search, sort and ticks, as Sonarr's Encoded tab (LIB-80/81)
+  const copyKey = ({ m, f }: Copy) => `${m.id} ${f.name}`;
+  const sum = (list: Copy[]) => bytes(list.reduce((n, { f }) => n + f.size, 0));
+  let copyFilter = $state(untrack(() => copyFilters[id] ?? ''));
+  $effect(() => {
+    copyFilters[id] = copyFilter;
+  });
+  let copySort = $state(savedGallerySort('radarr-encoded', copySorts));
+  $effect(() => localStorage.setItem(gallerySortKey('radarr-encoded'), copySort));
+  const shownCopies = $derived(sortGallery(copies.filter(({ m, f }) => matches(`${m.title} ${m.year} ${f.preset ?? ''} ${f.name}`, copyFilter)),
+    copySort ? ({ f }) => f.size : undefined, ({ m }) => m.title));
+  const copyPicker = new Picker<string>();
+  const picked = $derived(shownCopies.filter((c) => copyPicker.ids.has(copyKey(c)))); // only what is shown counts, so nothing unseen is deleted
+  const unseen = $derived(copies.filter((c) => copyPicker.ids.has(copyKey(c))).length - picked.length);
+  let barHeight = $state(0);
+  $effect(() => { // so a jump by letter stops below the bar (Scrubber)
+    if (tab !== 'encoded') return;
+    document.documentElement.style.setProperty('--bulk-height', `${barHeight}px`);
+    return () => document.documentElement.style.removeProperty('--bulk-height');
+  });
+  // LIB-60: delete encoded copies from the Encoded tab (VENC-06). `left` are the ones still to delete, so a retry carries on.
+  let removing = $state.raw<{ left: Copy[]; total: number; size: string } | null>(null);
+  let left = $state(0);
   let removeError = $state('');
   let busy = $state(false);
+  function ask(list: Copy[]) {
+    removeError = '';
+    left = list.length;
+    removing = { left: [...list], total: list.length, size: sum(list) };
+  }
   async function removeEncoded(event: SubmitEvent) {
     event.preventDefault();
     if (!removing || busy) return;
-    const { m, f } = removing;
+    const job = removing;
+    const first = job.left[0].f.name;
     busy = true;
     removeError = '';
+    let error = '';
     try {
-      await api('DELETE', `/api/instances/${id}/videofiles/${m.movie_file_id}/encoded?${versionQuery(f)}`);
-      toast(`Deleted ${f.name}.`);
-      m.files = m.files.filter((x) => x.name !== f.name);
-      m.encoded = m.files.length > 0;
-      removing = null;
+      // one at a time; closing the dialog stops it after the current file
+      while (job.left.length && removing === job) {
+        const { m, f } = job.left[0];
+        try {
+          await api('DELETE', `/api/instances/${id}/videofiles/${m.movie_file_id}/encoded?${versionQuery(f)}`);
+        } catch (e) {
+          if (!(job.total > 1 && e instanceof ApiError && e.status === 404)) throw e; // among several, one that's already gone is fine
+        }
+        const now = movies?.find((x) => x.id === m.id); // the list may have been read again meanwhile
+        if (now) {
+          now.files = now.files.filter((x) => x.name !== f.name);
+          now.encoded = now.files.length > 0;
+        }
+        const key = copyKey(job.left.shift()!);
+        copyPicker.ids = new Set([...copyPicker.ids].filter((k) => k !== key));
+        left = job.left.length;
+      }
     } catch (e) {
-      removeError = message(e);
-    } finally {
-      busy = false;
+      error = message(e);
     }
+    const some = `Deleted ${formatCount(job.total - job.left.length)} of ${formatCount(job.total)} encoded copies.`;
+    if (!job.left.length) toast(job.total > 1 ? `Deleted ${formatCount(job.total)} encoded copies.` : `Deleted ${first}.`);
+    else if (removing !== job) toast(`${some} ${error}`.trim(), !error);
+    else removeError = job.total > 1 ? `${some} ${error}` : error;
+    if (!job.left.length && removing === job) removing = null;
+    busy = false;
   }
   const table = $derived(tab === 'encoded' || (tab === 'browser' && libraryPrefs.radarrTable));
   // LIB-53: a table of the monitored movies
@@ -249,11 +298,14 @@
 {#snippet copyTable()}
   <div class="table-wrap">
     <table class="small stack">
-      <thead><tr>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Version</th><th>File</th><th class="num">Size</th><th class="num">Original</th><th class="act" aria-label="Actions"></th></tr></thead>
+      <thead><tr><th class="tick" aria-label="Selected"></th>{#if libraryPrefs.radarrTablePosters}<th class="thumb" aria-label="Poster"></th>{/if}<th>Title</th><th>Year</th><th>Version</th><th>File</th><th class="num">Size</th><th class="num">Original</th><th class="act" aria-label="Actions"></th></tr></thead>
       <tbody bind:this={items}>
-        {#each copies as { m, f } (`${m.id} ${f.name}`)}
+        {#each shownCopies as c (copyKey(c))}
+          {@const { m, f } = c}
           {@const src = libraryPrefs.radarrTablePosters ? cover(id, m.images, 'poster') : null}
           <tr>
+            <td class="tick"><input type="checkbox" checked={copyPicker.ids.has(copyKey(c))} aria-label={`Select ${f.name}`}
+              onclick={(e) => copyPicker.pick(shownCopies.map(copyKey), copyKey(c), e.shiftKey)} /></td>
             {#if libraryPrefs.radarrTablePosters}<td class="thumb">{#if src}<img {src} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}</td>{/if}
             <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a></td>
             <td data-label="Year">{m.year || '—'}</td>
@@ -264,7 +316,7 @@
             <td class="act">
               <span class="icon-row tight">
                 <IconButton plain icon={icons.saveFile} label={`Download ${f.name}`} href={`/api/instances/${id}/videofiles/${m.movie_file_id}/download?encoded=true&${versionQuery(f)}`} />
-                <IconButton plain icon={icons.trash} label={`Delete ${f.name}`} tone="danger" onclick={() => { removeError = ''; removing = { m, f }; }} />
+                <IconButton plain icon={icons.trash} label={`Delete ${f.name}`} tone="danger" onclick={() => ask([c])} />
               </span>
             </td>
           </tr>
@@ -288,9 +340,28 @@
   <div role="tabpanel" id="lib-panel-collections" aria-labelledby="lib-tab-collections"><RadarrCollections bind:this={series} {id} /></div>
 {:else if tab === 'encoded'}
   <div role="tabpanel" id="lib-panel-encoded" aria-labelledby="lib-tab-encoded">
-    <p class="muted small"><Count n={encoded.length} /> encoded {encoded.length === 1 ? 'movie' : 'movies'} · <Count n={copies.length} /> {copies.length === 1 ? 'version' : 'versions'}</p>
     {#if encoded.length}
-      <Scrubber names={copies.map(({ m }) => m.title)} {items} label="Jump to movies by letter">{@render copyTable()}</Scrubber>
+      {@const films = new Set(shownCopies.map(({ m }) => m.id)).size}
+      <div class="library-filters">
+        <input type="search" placeholder="Search movies, versions or files" aria-label="Search encoded movies" bind:value={copyFilter} />
+        <select aria-label="Sort encoded movies" bind:value={copySort}>
+          <option value="">A–Z</option>
+          <option value="size">Largest first</option>
+        </select>
+      </div>
+      <p class="muted small" role="status"><Count n={films} /> encoded {films === 1 ? 'movie' : 'movies'} · <Count n={shownCopies.length} /> {shownCopies.length === 1 ? 'version' : 'versions'} · {sum(shownCopies)}</p>
+      <div class="bulk pick" bind:offsetHeight={barHeight} role="toolbar" aria-label="Selected encoded copies">
+        <strong class="small" role="status"><Count n={picked.length} /> selected{picked.length ? ` · ${sum(picked)}` : ''}</strong>
+        {#if unseen > 0}<span class="muted small">{formatCount(unseen)} more outside the search, left alone</span>{/if}
+        <button type="button" class="link small" disabled={busy || !shownCopies.length} onclick={() => (copyPicker.ids = pickPage(copyPicker.ids, shownCopies.map(copyKey)))}>
+          {shownCopies.length && picked.length === shownCopies.length ? 'Select none' : 'Select all'}</button>
+        <IconButton labelled icon={icons.trash} text="Delete" label="Delete the selected encoded copies" tone="danger" disabled={busy || !picked.length} onclick={() => ask(picked)} />
+      </div>
+      {#if shownCopies.length}
+        <Scrubber names={copySort ? [] : shownCopies.map(({ m }) => m.title)} {items} label="Jump to movies by letter">{@render copyTable()}</Scrubber>
+      {:else}
+        <p class="muted">No encoded movie matches. <button type="button" class="link" onclick={() => (copyFilter = '')}>Clear the search</button></p>
+      {/if}
     {:else}
       <p class="muted">No movie has an encoded copy yet.</p>
     {/if}
@@ -328,14 +399,20 @@
   </div>
 {/if}
 
-<Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title="Delete encoded copy">
+<Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title={removing && removing.total > 1 ? 'Delete encoded copies' : 'Delete encoded copy'}>
   <form onsubmit={removeEncoded}>
-    <p>Delete <strong class="file">{removing?.f.name}</strong>?</p>
-    <p class="muted small">Only this encoded file in the video folder is deleted; the original and any other versions stay. This can't be undone.</p>
+    {#if removing && removing.total > 1}
+      <p>Delete the <Count n={removing.total} /> selected encoded copies ({removing.size})?</p>
+      <p class="muted small">Only these encoded files in the video folder are deleted; the originals and any other versions stay. This can't be undone.</p>
+      {#if busy}<p class="muted small" role="status"><Count n={removing.total - left} /> of <Count n={removing.total} /> deleted. Cancel stops after the current file.</p>{/if}
+    {:else}
+      <p>Delete <strong class="file">{removing?.left[0]?.f.name}</strong>?</p>
+      <p class="muted small">Only this encoded file in the video folder is deleted; the original and any other versions stay. This can't be undone.</p>
+    {/if}
     {#if removeError}<p class="error small" role="alert">{removeError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (removing = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>Delete encoded copy</button>
+      <button class="danger" disabled={busy}>{removing && removing.total > 1 ? `Delete ${formatCount(left)} encoded ${left === 1 ? 'copy' : 'copies'}` : 'Delete encoded copy'}</button>
     </div>
   </form>
 </Modal>
@@ -345,6 +422,8 @@
   /* covers the poster (PosterTile's 2 / 3 art); only the button takes clicks */
   .over { position: absolute; inset: 0 0 auto; aspect-ratio: 2 / 3; display: flex; align-items: flex-end; padding: 0.4rem; pointer-events: none; }
   .over span { display: flex; border-radius: var(--radius-sm); background: var(--panel); pointer-events: auto; }
+  /* in view while the table scrolls: under the player, over the rows and the letter bar */
+  .pick { position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.25rem); z-index: 6; }
   .num { text-align: right; white-space: nowrap; }
   .tick { width: 1%; }
   .tick input { margin: 0; vertical-align: middle; }

@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { get, put, message } from '../lib/api';
+  import { get, post, put, message } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
   import { poller } from '../lib/poll';
+  import { toast } from '../lib/toast.svelte';
   import ConnectionForm from '../components/ConnectionForm.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -15,6 +16,7 @@
 
   let tab = $state<'connection' | 'accounts'>('connection');
   let configured = $state<boolean | null>(null); // null until read
+  let on = $state(false);
   let data = $state<Accounts | null>(null);
   let saved = $state('');
   let status = $state<Status | null>(null);
@@ -30,7 +32,8 @@
   async function load() {
     error = '';
     try {
-      configured = !!(await get<{ api_url: string }>('/api/plex/settings')).api_url;
+      const settings = await get<{ api_url: string; enabled: boolean }>('/api/plex/settings');
+      [configured, on] = [!!settings.api_url, settings.enabled];
       if (!configured) return;
       const read = await get<Accounts>('/api/plex/accounts');
       [data, saved] = [read, JSON.stringify(chosen(read))];
@@ -42,6 +45,9 @@
   const statusPoll = poller(async () => (status = await get<Status>('/api/plex/status')), 5000);
   statusPoll.run();
   onDestroy(statusPoll.start());
+  // PLEX-12: only with something to sync
+  const canSync = $derived(on && saved !== '' && saved !== '[]');
+  const syncNow = () => post<Status>('/api/plex/sync').then((s) => (status = s)).catch((e) => toast(message(e), false));
 
   const tabs = [['connection', 'Connection'], ['accounts', 'Accounts']] as const;
 
@@ -117,6 +123,7 @@
       <p class="muted small">{status.syncing ? 'Syncing…' : status.synced_at ? `Last synced ${new Date(status.synced_at).toLocaleString()}.` : 'Not synced yet.'}
         Titles that aren't in Sonarr or Radarr are named in the <a href="/logs">logs</a>.</p>
       {#if status.error}<p class="error small">{status.error}</p>{/if}
+      {#if canSync}<button type="button" class="small" disabled={status.syncing} onclick={syncNow}>Sync now</button>{/if}
     {/if}
   </section>
 </div>
