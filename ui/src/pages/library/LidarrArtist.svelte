@@ -1,6 +1,10 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { get, post, message } from '../../lib/api';
+  import { onDestroy } from 'svelte';
+  import { get, post, put, message } from '../../lib/api';
+  import { BatchSearch } from '../../lib/batchSearch.svelte';
+  import { Picker } from '../../lib/pick.svelte';
+  import { pickPage } from '../../lib/pick';
   import { toast } from '../../lib/toast.svelte';
   import { encoding } from '../../lib/encoding.svelte';
   import { cover, albumState, showStatus, matches, neighbours, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
@@ -143,6 +147,32 @@
     }
   }
 
+  // LIB-85: ticked albums, searched for, encoded or (un)monitored one after another. What was searched or encoded is unticked, so what fails stays.
+  const picker = new Picker();
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the page
+  let doing = $state('');
+  const shown = $derived(visible(albums ?? []));
+  const picked = $derived(shown.filter((a) => picker.ids.has(a.id)));
+  const toSearch = $derived(picked.filter((a) => a.monitored));
+  const toEncode = $derived(picked.filter((a) => a.encodable));
+  const untick = (a: Album) => (picker.ids = new Set([...picker.ids].filter((k) => k !== a.id)));
+  async function runPicked(what: string, rows: Album[], did: string, act: (a: Album) => Promise<unknown>) {
+    doing = what;
+    await batch.run(rows, act, (n) => `${formatCount(n)} album${n === 1 ? '' : 's'}`, did);
+    await list.load().catch((e) => toast(message(e), false));
+  }
+  const searchPicked = () => runPicked('Searching', toSearch, 'searched', async (a) => {
+    await post(`/api/instances/${id}/albums/${a.id}/search`);
+    untick(a);
+  });
+  const encodePicked = () => runPicked('Queuing', toEncode, 'queued to encode', async (a) => {
+    if (!(await post<{ queued: number }>(`/api/instances/${id}/albums/${a.id}/encode`)).queued) throw new Error(`${a.title} is already encoded or queued.`);
+    untick(a);
+  });
+  const monitorPicked = (monitored: boolean) => runPicked('Changing', picked.filter((a) => a.monitored !== monitored), monitored ? 'monitored' : 'unmonitored',
+    (a) => put(`/api/instances/${id}/albums/${a.id}/monitored`, { monitored }));
+
   // LIB-78: one search for everything the artist is missing. Lidarr skips an unmonitored artist, so there's no button then.
   const lacking = $derived(!!artist?.monitored && !!albums?.some((a) => a.monitored && ['Missing', 'Partial'].includes(albumState(a)[0])));
   let searchingAll = $state(false);
@@ -209,12 +239,34 @@
       {/if}
     {/snippet}
   </LibraryHead>
-  <div class="section-head"><h2>Albums</h2><UnmonitoredToggle /></div>
+  <div class="section-head"><h2>Albums</h2>
+    {#if shown.length || picker.on}<button type="button" class="link small select" disabled={!!batch.progress} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}
+    <UnmonitoredToggle /></div>
+  {#if picker.on}
+    <div class="bulk pick" role="toolbar" aria-label="Selected albums">
+      {#if batch.progress}
+        <span class="spinner" aria-hidden="true"></span>
+        <strong class="small" role="status">{doing} <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
+        <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
+      {:else}
+        <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+        <button type="button" class="link small" disabled={!shown.length} onclick={() => (picker.ids = pickPage(picker.ids, shown.map((a) => a.id)))}>{shown.length && picked.length === shown.length ? 'Select none' : 'Select all'}</button>
+        <IconButton labelled icon={icons.search} text="Search" label="Search for the selected albums that are monitored, one after another" disabled={!toSearch.length} onclick={searchPicked} />
+        {#if encoding.enabled}
+          <IconButton labelled icon={icons.encode} text="Encode" label={`Encode the selected albums' tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`} disabled={!toEncode.length} onclick={encodePicked} />
+        {/if}
+        <IconButton labelled icon={icons.monitored} text="Monitor" label="Monitor the selected albums" disabled={picked.every((a) => a.monitored)} onclick={() => monitorPicked(true)} />
+        <IconButton labelled icon={icons.unmonitored} text="Unmonitor" label="Stop monitoring the selected albums" disabled={!picked.some((a) => a.monitored)} onclick={() => monitorPicked(false)} />
+        <button type="button" class="link small" onclick={() => picker.toggle()}>Done</button>
+      {/if}
+    </div>
+  {/if}
   <div class="gallery small-tiles">
-    {#each visible(albums) as a (a.id)}
+    {#each shown as a (a.id)}
       <div class="album">
         <PosterTile href={`/lidarr/${id}/${artist.id}/${a.id}`} src={cover(id, a.images, 'cover')} title={a.title} square
           subtitle={[a.album_type, a.release_date?.slice(0, 4)].filter(Boolean).join(' · ')} badge={badge(a)} corner={format(a)} detail={albumRating(a)}
+          onpick={picker.on ? (e) => { if (!batch.progress) picker.pick(shown.map((x) => x.id), a.id, e.shiftKey); } : undefined} picked={picker.on && picker.ids.has(a.id)}
           check={encoding.enabled && a.in_format ? `Every file is ${encoding.format.toUpperCase()}` : ''} />
         <!-- ENC-11: per-album actions -->
         <div class="icon-row tight">
@@ -232,10 +284,12 @@
   </div>
   <QualityProfile {id} app="Lidarr" noun="artist" name={artist.artist_name} url={`/api/instances/${id}/artists/${artist.id}`} reload={() => one.load(true)}
     bind:open={profileOpen} bind:current={artist.quality_profile_id} bind:label={profileName} />
-  {#if !visible(albums).length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}
+  {#if !shown.length}<p class="muted">{albums.length ? 'No monitored albums.' : 'No albums.'}</p>{/if}
 {/if}
 
 <style>
   .rated { color: #ffc83d; }
+  .pick { position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.25rem); z-index: 6; } /* in view while the gallery scrolls */
+  .select { margin-right: auto; }
   .album { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 </style>

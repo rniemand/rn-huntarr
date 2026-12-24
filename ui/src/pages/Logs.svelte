@@ -1,3 +1,7 @@
+<script module lang="ts">
+  const kept = { source: 'all', instance: '', minLevel: 0 }; // LOG-10: kept while the app is open, as the library galleries' filters are
+</script>
+
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import { get } from '../lib/api';
@@ -16,9 +20,10 @@
 
   interface Line { id: number; text: string; level: number }
 
-  let source = $state('all');
-  let instance = $state('');
-  let minLevel = $state(0);
+  let source = $state(kept.source);
+  let instance = $state(kept.instance);
+  let minLevel = $state(kept.minLevel);
+  $effect(() => void Object.assign(kept, { source, instance, minLevel }));
   let search = $state('');
   let autoScroll = $state(true);
   // LOG-07: Pause holds new lines back (still capped) until Resume, so the view stays still to read
@@ -42,7 +47,10 @@
   let stream: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
-  get<InstanceStatus[]>('/api/status').then((s) => (instances = s)).catch(() => {});
+  get<InstanceStatus[]>('/api/status').then((s) => {
+    instances = s;
+    if (instance && !choices.some((i) => i.instance_id === instance)) choose(); // the kept one was removed
+  }).catch(() => {});
   const choices = $derived(instances.filter((i) => source === 'all' || i.app === source));
 
   function levelOf(text: string): number {

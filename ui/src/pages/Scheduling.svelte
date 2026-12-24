@@ -1,6 +1,7 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
   import { toast } from '../lib/toast.svelte';
+  import { poller } from '../lib/poll';
   import { onDestroy } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -91,7 +92,7 @@
     hour = (serverNow.getUTCHours() + 1) % 24; // default: the next full hour on the server
   }
 
-  async function load() {
+  async function load(quiet = false) {
     try {
       const [s, r, st, c] = await Promise.all([
         get<Schedule[]>('/api/schedules'),
@@ -101,10 +102,14 @@
       ]);
       [schedules, runs, instances, caps] = [s, r, st, c];
     } catch (e) {
-      loadError = message(e);
+      if (!schedules) loadError = message(e);
+      else if (!quiet) toast(message(e), false); // what's shown stays
     }
   }
   load();
+  // SCHED-14: both tabs keep up with what runs; not while a change is being saved, which reads them itself
+  let changing = $state(0);
+  $effect(() => poller(() => { if (!changing && !busy && !loadError) return load(true); }, 30_000).start());
   get<SystemInfo>('/api/system/info').then(takeInfo).catch(() => {});
 
   // SCHED-13: a schedule's latest run still in the history (its last 50 are kept, newest first)
@@ -140,13 +145,16 @@
     }
   }
 
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>, done = '') {
+    changing++;
     try {
       await work();
+      if (done) toast(done);
     } catch (e) {
       toast(message(e), false);
     }
     await load();
+    changing--;
   }
 
   const toggle = (s: Schedule) => run(() => put(`/api/schedules/${s.id}`, { enabled: !s.enabled }));
@@ -155,7 +163,7 @@
     e.preventDefault();
     const s = deleting!;
     deleting = null;
-    run(() => api('DELETE', `/api/schedules/${s.id}`));
+    run(() => api('DELETE', `/api/schedules/${s.id}`), `Deleted: ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}.`);
   }
   const clearOverride = (c: Cap) => run(() => api('DELETE', `/api/instances/${c.instance_id}/cap-override`));
 </script>
@@ -225,7 +233,7 @@
     <section class="card">
       <div class="heading">
         <h2>Execution history</h2>
-        <button type="button" class="link small" onclick={load}>Refresh</button>
+        <button type="button" class="link small" onclick={() => load()}>Refresh</button>
       </div>
       {#if runs.length === 0}
         <p class="muted">Nothing has run yet.</p>

@@ -4,7 +4,7 @@
   import { pickRows, pickPage } from '../lib/pick';
   import LoadError from './LoadError.svelte';
   import { toast } from '../lib/toast.svelte';
-  import { api, ApiError, get, put, message } from '../lib/api';
+  import { api, ApiError, get, post, put, message } from '../lib/api';
   import * as icons from '../lib/icons';
   import { openSongMenu, type SongAction } from '../lib/songMenu.svelte';
   import { cover } from '../lib/library';
@@ -12,7 +12,7 @@
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
-  import { playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
+  import { loadPlaylists, playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -122,9 +122,20 @@
   let deleting = $state(false);
   async function deletePlaylist() {
     busy = true;
+    const gone = { name: savedName, tracks: (rows ?? []).map((r) => savedOf(r.song)) };
     try {
       await api('DELETE', `/api/saved-queues/${id}`);
       deleting = false;
+      // QUEUE-18: Undo makes it again; the page may have been left by then
+      toast(`Deleted “${gone.name}”.`, true, { label: 'Undo', run: async () => {
+        try {
+          await post('/api/saved-queues', gone);
+          toast(`“${gone.name}” is back.`);
+        } catch (e) {
+          toast(message(e), false);
+        }
+        loadPlaylists();
+      } });
       onchange();
       navigate('/queues');
     } catch (e) {
@@ -324,7 +335,7 @@
 <SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => toast(text)} />
 
 <Modal bind:open={deleting} title="Delete playlist">
-  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})? This can't be undone.</p>
+  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})?</p>
   <div class="actions">
     <button type="button" onclick={() => (deleting = false)}>Cancel</button>
     <button type="button" class="danger" disabled={busy} onclick={deletePlaylist}>Delete</button>
