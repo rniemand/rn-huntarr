@@ -34,7 +34,7 @@
   import { ApiError, api, message, post } from '../../lib/api';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
+  import { cover, gb, gallerySortKey, instanceName, savedGallerySort, sortGallery, toggleFavorite, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
   import Modal from '../../components/Modal.svelte';
   import * as icons from '../../lib/icons';
@@ -81,16 +81,6 @@
   });
   let sort = $state(savedGallerySort('radarr', sorts));
   $effect(() => localStorage.setItem(gallerySortKey('radarr'), sort));
-  async function toggleFavorite(m: Movie) {
-    const on = !m.favorite;
-    m.favorite = on;
-    try {
-      await setFavorite(id, m.id, on);
-    } catch (e) {
-      m.favorite = !on;
-      toast(message(e), false);
-    }
-  }
   // LIB-59: encode a movie's file from its poster.
   const encodeLabel = { queued: 'Queued', running: 'Encoding', held: 'Held' };
   let queuing = $state<Record<number, boolean>>({});
@@ -276,7 +266,7 @@
             {#if picker.on}<td class="tick"><input type="checkbox" checked={picker.ids.has(m.id)} aria-label={`Select ${m.title}`}
               onclick={(e) => picker.pick(list.map((x) => x.id), m.id, e.shiftKey)} /></td>{/if}
             <td class="act"><IconButton plain icon={m.favorite ? icons.liked : icons.like}
-              label={m.favorite ? `Remove ${m.title} from favourites` : `Add ${m.title} to favourites`} onclick={() => toggleFavorite(m)} /></td>
+              label={m.favorite ? `Remove ${m.title} from favourites` : `Add ${m.title} to favourites`} onclick={() => toggleFavorite(id, 'movies', m)} /></td>
             {#if libraryPrefs.radarrTablePosters}<td class="thumb">{#if src}<img {src} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}</td>{/if}
             <td class="primary"><a href={`/radarr/${id}/${m.id}`}>{m.title}</a>
               <span class="line muted">{[m.year || null, m.certification, ...(m.has_file ? [m.quality ?? 'Unknown', gb(m.size_on_disk)] : [])].filter(Boolean).join(' · ')}</span></td>

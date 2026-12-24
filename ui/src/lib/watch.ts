@@ -21,6 +21,11 @@ export function skippable(skips: Skip[], at: number, duration: number, hasNext: 
 export interface AudioTrack { key: number; language: string | null; label: string }
 
 /** WATCH-09: an episode to play; code: S01E02. */
+/** WATCH-32: whether the next episode starts by itself, kept in this browser. */
+const autoKey = 'rn-huntarr.watch.auto-next';
+export const autoNext = () => localStorage.getItem(autoKey) !== 'off';
+export const saveAutoNext = (on: boolean) => localStorage.setItem(autoKey, on ? 'on' : 'off');
+
 export interface Next { item_id: number; code: string; title: string | null }
 
 // ffmpeg's codec names, each with a typical file of it (HEVC and AV1: 10-bit, as most are)

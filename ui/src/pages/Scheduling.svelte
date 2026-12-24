@@ -165,6 +165,16 @@
     changing--;
   }
 
+  // SCHED-17
+  let starting = $state('');
+  async function runNow(s: Schedule) {
+    starting = s.id;
+    await run(async () => {
+      const r = await post<Run>(`/api/schedules/${s.id}/run`);
+      toast(r.message, r.status !== 'error');
+    });
+    starting = '';
+  }
   const toggle = (s: Schedule) => run(() => put(`/api/schedules/${s.id}`, { enabled: !s.enabled }));
   let deleting = $state<Schedule | null>(null); // MOB-27: asked in the app's Modal (UI-06)
   function remove(e: SubmitEvent) {
@@ -214,7 +224,8 @@
                   <td data-label="Next run">{nextLabel(s)}</td>
                   <td data-label="Last run">{#if lastRun(s)}{@const r = lastRun(s)!}{when(r.timestamp)} {@render result(r)}{:else}{s.last_fired_on ?? '—'}{/if}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
-                  <td class="row-acts"><button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>
+                  <td class="row-acts"><button type="button" class="link" disabled={!!starting} onclick={() => runNow(s)} aria-label={`Run now: ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>{starting === s.id ? 'Running…' : 'Run now'}</button>
+                    <button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>
                     <button type="button" class="link" onclick={() => openEdit(s, true)} aria-label={`Duplicate ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Duplicate</button>
                     <button type="button" class="link danger" onclick={() => (deleting = s)}>Delete</button></td>
                 </tr>

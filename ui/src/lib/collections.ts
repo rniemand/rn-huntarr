@@ -18,6 +18,12 @@ export const isMissing = (m: CollectionMovie) => m.movie_id === null && m.out &&
 export const listed = (all: MovieCollection[], text: string, missingOnly: boolean) => all.filter((c) =>
   (!missingOnly || c.movies.some(isMissing)) && (matches(c.title, text) || c.movies.some((m) => matches(m.title, text))));
 
+/** LIB-104: how many are missing, for sorting; fewest first leaves the complete ones to the end. */
+const lacks = (c: MovieCollection) => c.movies.filter(isMissing).length;
+export const collectionSorts: Record<string, [string, (c: MovieCollection) => number]> = {
+  nearly: ['Nearly complete first', (c) => -(lacks(c) || Infinity)], missing: ['Most missing first', lacks],
+};
+
 /** "2 of 4 in your library · 1 missing · 1 not out yet · 1 ignored" */
 export function tally(c: MovieCollection): string {
   const n = (test: (m: CollectionMovie) => boolean) => c.movies.filter(test).length;

@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api, getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
+  import { BatchSearch } from '../lib/batchSearch.svelte';
+  import { Picker } from '../lib/pick.svelte';
+  import { pickPage } from '../lib/pick';
+  import Count from './Count.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import ListSize from './ListSize.svelte';
@@ -67,6 +71,25 @@
     }
   }
 
+  // DISC-07: several at once; what fails stays ticked, and only what the search leaves counts.
+  const picker = new Picker<string>();
+  const batch = new BatchSearch();
+  onDestroy(batch.stop);
+  const picked = $derived(shown.filter((x) => picker.ids.has(x.mbid)));
+  const pageKeys = $derived(pageItems.map((x) => x.mbid));
+  let doing = $state('');
+  async function actPicked(what: 'add' | 'ignore') {
+    doing = what === 'add' ? 'Adding' : 'Ignoring';
+    const body = what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined;
+    const at = new Map(artists?.map((x, i) => [x.mbid, i]));
+    await batch.run(picked, async (x) => {
+      await post(`/api/instances/${id}/artist-discover/${x.mbid}/${what}`, body);
+      artists = artists?.filter((o) => o.mbid !== x.mbid) ?? null;
+      picker.ids = new Set([...picker.ids].filter((k) => k !== x.mbid));
+    }, plural, what === 'add' ? 'added' : 'ignored',
+      what === 'ignore' ? async (rows) => { for (const x of rows.sort((a, b) => at.get(a.mbid)! - at.get(b.mbid)!)) await unignore(x, at.get(x.mbid)!); } : undefined);
+  }
+
   async function act(a: Artist, what: 'add' | 'ignore') {
     working[a.mbid] = what === 'add' ? 'Adding…' : 'Ignoring…';
     try {
@@ -115,12 +138,28 @@
   {#if shown.length === 0}
     <p class="muted small">No suggestion matches this search. <button type="button" class="link" onclick={() => (search = '')}>Clear the search</button></p>
   {:else}
+    {#if picked.length || batch.progress}
+      <div class="bulk" role="toolbar" aria-label="Selected suggestions">
+        {#if batch.progress}
+          <span class="spinner" aria-hidden="true"></span>
+          <strong class="small" role="status">{doing} <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
+          <button type="button" class="link small" onclick={batch.stop}>Stop after this one</button>
+        {:else}
+          <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+          <IconButton labelled icon={icons.download} text="Download" disabled={!profile} label={`Add the selected suggestions to Lidarr with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile`} onclick={() => actPicked('add')} />
+          <IconButton labelled icon={icons.ignore} tone="danger" text="Ignore" label="Ignore the selected suggestions: add them to Lidarr's import list exclusions" onclick={() => actPicked('ignore')} />
+          <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+        {/if}
+      </div>
+    {/if}
     <div class="table-wrap">
       <table class="small disc">
-        <thead><tr><th>Artist</th><th></th></tr></thead>
+        <thead><tr><th class="tick"><input type="checkbox" checked={pageKeys.every((k) => picker.ids.has(k))} disabled={!!batch.progress}
+          onclick={() => (picker.ids = pickPage(picker.ids, pageKeys))} aria-label="Select every suggestion on this page" /></th><th>Artist</th><th></th></tr></thead>
         <tbody>
           {#each pageItems as a (a.mbid)}
             <tr aria-busy={a.mbid in working}>
+              <td class="tick"><input type="checkbox" checked={picker.ids.has(a.mbid)} disabled={!!batch.progress} onclick={(e) => picker.pick(pageKeys, a.mbid, e.shiftKey)} aria-label={`Select ${a.name}`} /></td>
               <td class="name">
                 <div class="artist">
                   {#if noImage[a.mbid]}<span class="noimage"></span>
@@ -134,10 +173,10 @@
               </td>
               <td class="row-action">
                 {#if working[a.mbid]}<span class="spinner" role="status" aria-label={`${working[a.mbid]} ${a.name}`}></span>{/if}
-                <IconButton icon={icons.download} text="Download" disabled={!profile || a.mbid in working}
+                <IconButton icon={icons.download} text="Download" disabled={!profile || !!batch.progress || a.mbid in working}
                   label={`Add ${a.name} to Lidarr with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile and search for the albums`}
                   onclick={() => act(a, 'add')} />
-                <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={a.mbid in working}
+                <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={!!batch.progress || a.mbid in working}
                   label={`Ignore ${a.name}: add it to Lidarr's import list exclusions`} onclick={() => act(a, 'ignore')} />
               </td>
             </tr>
@@ -160,6 +199,8 @@
   .disc td { padding-block: 0.15rem; }
   .artist { display: flex; gap: 0.6rem; align-items: center; }
   .artist img, .noimage { flex: none; width: 46px; aspect-ratio: 1; border-radius: 3px; background: var(--border); object-fit: cover; }
+  .tick { width: 1%; }
+  .tick input { margin: 0; }
   .because { margin: 0.1rem 0 0; }
   .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .row-action .spinner { vertical-align: middle; margin-right: 0.35rem; }
@@ -168,6 +209,7 @@
     .disc thead { display: none; }
     .disc tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
     .disc td { border: none; }
+    .disc .tick { width: auto; align-self: flex-start; }
     .disc .name { flex: 1; }
     .disc .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }

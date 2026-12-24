@@ -11,7 +11,7 @@
   import { Downloads } from '../../lib/downloads.svelte';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { searchNote, type SearchAnswer } from '../../lib/history';
-  import { bySeason, cover, gb, neighbours, savedGallerySort, sortGallery, type ArrImage, showStatus } from '../../lib/library';
+  import { bySeason, cover, gb, neighbours, savedGallerySort, sortGallery, toggleFavorite, type ArrImage, showStatus } from '../../lib/library';
   import { loadContinue, type Next } from '../../lib/watch';
   import { navigate } from '../../lib/router.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -25,7 +25,7 @@
   import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import QualityProfile from '../../components/QualityProfile.svelte';
-  import { filters, keep, missingOnly, sorts, statuses } from './SonarrShows.svelte';
+  import { favoritesOnly, filters, keep, missingOnly, sorts, statuses } from './SonarrShows.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
 
@@ -36,6 +36,7 @@
     id: number; title: string; year: number; status: string | null; network: string | null; monitored: boolean;
     overview: string | null; seasons: Season[] | null; statistics: Stats | null; images: ArrImage[] | null; link: string | null;
     quality_profile_id: number; // LIB-61
+    favorite: boolean; // LIB-103
   }
 
   let { id, seriesId }: { id: string; seriesId: string } = $props();
@@ -56,7 +57,7 @@
   });
 
   // LIB-64: the library's shows, to switch to another from the breadcrumb.
-  type Listed = Pick<Series, 'id' | 'title' | 'year' | 'status' | 'monitored' | 'statistics' | 'images'>;
+  type Listed = Pick<Series, 'id' | 'title' | 'year' | 'status' | 'monitored' | 'statistics' | 'images' | 'favorite'>;
   let listed = $state.raw<Listed[] | null>(null);
   const library = new Cached<Listed[]>(() => `/api/instances/${id}/series`, (all) => (listed = all));
   $effect(() => {
@@ -65,7 +66,7 @@
   const shows = $derived<Choice[] | null>(listed && listed.map((s) => ({ id: s.id, title: s.title, year: s.year, image: cover(id, s.images, 'poster'), href: `/sonarr/${id}/${s.id}` })));
   // LIB-83: Prev and Next, through the library gallery's shows in its order, keeping its filters and the show-unmonitored choice.
   const around = $derived.by(() => {
-    const shown = sortGallery(visible(listed ?? []).filter((s) => keep(s, filters[id], missingOnly[id], statuses[id]) || String(s.id) === seriesId), sorts[savedGallerySort('sonarr', sorts)]?.[1], (s) => s.title);
+    const shown = sortGallery(visible(listed ?? []).filter((s) => keep(s, filters[id], missingOnly[id], statuses[id], favoritesOnly[id]) || String(s.id) === seriesId), sorts[savedGallerySort('sonarr', sorts)]?.[1], (s) => s.title);
     return neighbours(shown, seriesId, 'show', (s) => s.title, (s) => `/sonarr/${id}/${s.id}`);
   });
 
@@ -217,6 +218,8 @@
         {/if}
         <MonitorToggle button bind:monitored={series.monitored} url={`/api/instances/${id}/series/${series.id}/monitored`} />
         <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change quality profile of ${series.title}`} onclick={() => (profileOpen = true)} />
+        <IconButton labelled icon={series.favorite ? icons.liked : icons.like} text={series.favorite ? 'Unfavourite' : 'Favourite'}
+          label={series.favorite ? `Unfavourite ${series.title}` : `Favourite ${series.title}`} onclick={() => toggleFavorite(id, 'series', series!)} />
         {#if encoding.sonarr && series.statistics?.episode_file_count}
           <IconButton labelled icon={icons.encodeVideo} text="Encode show" label={`Encode show: every downloaded episode of ${series.title}`} busy={encodingShow} onclick={encodeShow} />
         {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
+  import { player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -26,6 +26,9 @@
   import { toSaved } from '../lib/savedTracks';
   import { played } from '../lib/recent.svelte';
   import { countPlay } from '../lib/plays.svelte';
+  import { Picker } from '../lib/pick.svelte';
+  import { pickPage } from '../lib/pick';
+  import { matches } from '../lib/library';
   import { swipe, type Swipe } from '../lib/swipe';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -282,6 +285,19 @@
   let picker = $state<SongPicker>(); // PLAY-30
   let saver = $state<AddToPlaylist>(); // QUEUE-11: save the queue as a playlist (or add it to one) from the queue window
   const savable = $derived(player.queue.map(toSaved).filter((t) => t !== null));
+  // QUEUE-23: find songs in the queue; ticked ones play next or leave together. Only what's shown counts.
+  let find = $state('');
+  const ticks = new Picker<string>();
+  const listed = $derived(showQueue ? player.queue.filter((q) => matches(`${q.title} ${q.artist} ${q.album}`, find)).map((q) => q.key) : []);
+  const ticked = $derived(new Set(listed.filter((k) => ticks.ids.has(k))));
+  $effect(() => {
+    if (!showQueue) untrack(() => { find = ''; ticks.clear(); });
+  });
+  function removeTicked() {
+    const gone = removeMany(ticked);
+    ticks.clear();
+    toast(`Removed ${formatCount(gone.length)} ${gone.length === 1 ? 'song' : 'songs'} from the queue.`, true, { label: 'Undo', run: () => restoreMany(gone) });
+  }
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
   function dropAt(i: number) {
@@ -684,13 +700,29 @@
       <button type="button" class="small" onclick={() => { clearQueue(); showQueue = false; }}>Clear queue</button>
     </span>
   </div>
+  <div class="queue-find">
+    <input type="search" placeholder="Find a song" aria-label="Find a song in the queue" bind:value={find} />
+    <button type="button" class="link small" disabled={!listed.length} onclick={() => (ticks.ids = pickPage(ticks.ids, listed))}>{listed.length && ticked.size === listed.length ? 'Select none' : 'Select all'}</button>
+  </div>
+  {#if ticked.size}
+    <div class="bulk" role="toolbar" aria-label="Selected songs">
+      <strong class="small" role="status"><Count n={ticked.size} /> selected</strong>
+      <IconButton labelled icon={icons.playNext} text="Play next" label="Play the selected songs next" onclick={() => { upNextMany(ticked); ticks.clear(); }} />
+      <IconButton labelled icon={icons.clear} tone="danger" text="Remove" label="Remove the selected songs from the queue" onclick={removeTicked} />
+      <button type="button" class="link small" onclick={() => ticks.clear()}>Clear selection</button>
+    </div>
+  {/if}
+  {#if !listed.length}<p class="muted">No song in the queue matches. <button type="button" class="link" onclick={() => (find = '')}>Clear the search</button></p>{/if}
+  {@const found = new Set(listed)}
   <ol class="queue">
     {#each player.queue as q, i (q.key)}
-      <li class:current={i === player.index} class:drop-target={dragOver === i && dragFrom !== i} class:dragged={dragFrom === i}
+      {#if found.has(q.key)}
+      <li value={i + 1} class:current={i === player.index} class:drop-target={dragOver === i && dragFrom !== i} class:dragged={dragFrom === i}
         draggable="true" ondragstart={(e) => { dragFrom = i; e.dataTransfer?.setData('text/plain', q.title); }}
         ondragover={(e) => { if (dragFrom !== null) { e.preventDefault(); dragOver = i; } }}
         ondragleave={() => { if (dragOver === i) dragOver = null; }}
         ondrop={(e) => { e.preventDefault(); dropAt(i); }} ondragend={() => { [dragFrom, dragOver] = [null, null]; }}>
+        <input type="checkbox" checked={ticked.has(q.key)} aria-label={`Select ${q.title}`} onclick={(e) => ticks.pick(listed, q.key, e.shiftKey)} />
         <button type="button" class="link" onclick={() => playAt(i)} aria-current={i === player.index || undefined}>
           {q.title} <span class="muted">· {q.artist} – {q.album}</span>
         </button>
@@ -701,6 +733,7 @@
           <IconButton plain icon={icons.clear} label={`Remove ${q.title} from the queue`} onclick={() => { remove(i); toast(`Removed ${q.title} from the queue.`, true, { label: 'Undo', run: () => restore(i, q) }); }} />
         </span>
       </li>
+      {/if}
     {/each}
   </ol>
 </Modal>
@@ -844,6 +877,8 @@
   audio { display: none; }
   .queue { max-height: 60vh; overflow-y: auto; margin: 0; padding-left: 1.75rem; }
   .queue-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+  .queue-find { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+  .queue-find input { flex: 1; min-width: 0; max-width: 20rem; }
   .queue li { display: flex; align-items: center; gap: 0.5rem; }
   .queue li.current { font-weight: 600; }
   .queue li[draggable='true'] { cursor: grab; }

@@ -25,7 +25,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     List<string>? Genres = null, DateTimeOffset? Added = null, ArrRating? Ratings = null, // MEDIA-09
     string? Certification = null, int Runtime = 0, // MEDIA-12
     DateTimeOffset? PreviousAiring = null, // CLEAN-03
-    int TvdbId = 0); // PLEX-09
+    int TvdbId = 0, // PLEX-09
+    bool Favorite = false); // LIB-103
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
@@ -189,7 +190,8 @@ public sealed record Lookup(List<LookupResult> Results, List<RadarrProfile> Prof
 public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int TrackCount, int TotalTrackCount, long SizeOnDisk);
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null,
-    int QualityProfileId = 0); // LIB-55
+    int QualityProfileId = 0, // LIB-55
+    bool Favorite = false); // LIB-103
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
@@ -260,6 +262,10 @@ public static partial class LibraryEndpoints
     [GeneratedRegex("^([0-9]+)/plex-([0-9]+)-(thumb|art)-([0-9]+)\\.jpg$")]
     private static partial Regex PlexCoverPath();
 
+    /// <summary>LIB-34, LIB-103: the ids of an instance's favourites.</summary>
+    private static async Task<HashSet<int>> Favorites(HuntarrDb db, Guid id, CancellationToken ct) =>
+        [.. await db.FavoriteMovies.Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)];
+
     public static void MapLibraryEndpoints(this IEndpointRouteBuilder app)
     {
         // shortcut: whole lists in one response, filtered in the browser; page them here if huge libraries make it slow.
@@ -270,7 +276,8 @@ public static partial class LibraryEndpoints
             {
                 var cached = await AllSeries(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
-                return Results.Ok(cached.Value.OrderByTitle(s => s.Title).ToList());
+                var favorites = await Favorites(db, id, ct);
+                return Results.Ok(cached.Value.Select(s => s with { Favorite = favorites.Contains(s.Id) }).OrderByTitle(s => s.Title).ToList());
             }));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, bool? refresh, HttpContext ctx, HuntarrDb db,
@@ -281,7 +288,7 @@ public static partial class LibraryEndpoints
                 cached.Describe(ctx.Response);
                 var series = cached.Value;
                 if (!Auth.IsAdmin(ctx)) return Results.Ok(series with { Path = null }); // USERS-11
-                return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug) });
+                return Results.Ok(series with { Link = Link(instance, "series", series.TitleSlug), Favorite = (await Favorites(db, id, ct)).Contains(seriesId) });
             }, item: "show"));
 
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/episodes", (Guid id, int seriesId, bool? refresh, HttpResponse response,
@@ -398,7 +405,7 @@ public static partial class LibraryEndpoints
                 var movies = cached.Value;
                 var copies = paths.EncodedCopies(ArrApp.Radarr); // one pass of the folder, not a lookup per movie
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                var favorites = (await db.FavoriteMovies.AsNoTracking().Where(f => f.InstanceId == id).Select(f => f.MovieId).ToListAsync(ct)).ToHashSet();
+                var favorites = await Favorites(db, id, ct);
                 var jobs = await EncodeJobs(db, id, ct);
                 var presets = await EncodedWith(db, id, ct);
                 return Results.Ok(movies.Select(m =>
@@ -461,7 +468,8 @@ public static partial class LibraryEndpoints
             {
                 var cached = await Artists(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
-                return Results.Ok(cached.Value.OrderByTitle(a => a.ArtistName).ToList());
+                var favorites = await Favorites(db, id, ct);
+                return Results.Ok(cached.Value.Select(a => a with { Favorite = favorites.Contains(a.Id) }).OrderByTitle(a => a.ArtistName).ToList());
             }));
 
         // LIB-37: every album in the library, with its artist's name, for the library's Monitored tab.
@@ -500,7 +508,7 @@ public static partial class LibraryEndpoints
                 var cached = await Artist(cache, instance, client, artistId, refresh == true, ct);
                 cached.Describe(response);
                 var artist = cached.Value;
-                return Results.Ok(artist with { Link = Link(instance, "artist", artist.ForeignArtistId) });
+                return Results.Ok(artist with { Link = Link(instance, "artist", artist.ForeignArtistId), Favorite = (await Favorites(db, id, ct)).Contains(artistId) });
             }, item: "artist"));
 
         app.MapGet("/api/instances/{id:guid}/artists/{artistId:int}/albums", (Guid id, int artistId, bool? refresh, HttpResponse response,
@@ -742,6 +750,7 @@ public static partial class LibraryEndpoints
             {
                 try { await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct); }
                 finally { await SeriesChanged(cache, id, seriesId, gone: true); }
+                await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == seriesId).ExecuteDeleteAsync(ct); // LIB-103
                 await db.CleanupKeeps.Where(k => k.InstanceId == id && k.ItemId == seriesId).ExecuteDeleteAsync(ct); // CLEAN-05
                 return Results.NoContent();
             }));

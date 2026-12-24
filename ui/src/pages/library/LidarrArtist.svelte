@@ -9,7 +9,7 @@
   import { Downloads } from '../../lib/downloads.svelte';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { searchNote, type SearchAnswer } from '../../lib/history';
-  import { cover, albumState, showStatus, albumOrderKey, albumOrders, matches, neighbours, savedAlbumOrder, savedGallerySort, sortAlbums, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, albumState, showStatus, albumOrderKey, albumOrders, matches, neighbours, savedAlbumOrder, savedGallerySort, sortAlbums, sortGallery, toggleFavorite, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import { bytes } from '../../lib/sabnzbd';
   import TitleSwitcher, { type Choice } from '../../components/TitleSwitcher.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
@@ -26,14 +26,14 @@
   import { artistSongs, shuffled, toSaved } from '../../lib/savedTracks';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
-  import { filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
+  import { favoritesOnly, filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleArtist } from '../../lib/skipped.svelte';
   import { loadRatings, ratedIn, summary } from '../../lib/ratings.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
 
   // LIB-06: one artist: details, then the albums as a gallery of covers.
-  interface Artist { id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null; quality_profile_id: number }
+  interface Artist { favorite: boolean; id: number; artist_name: string; status: string | null; monitored: boolean; overview: string | null; statistics: LidarrStats | null; images: ArrImage[] | null; link: string | null; quality_profile_id: number }
 
   let { id, artistId }: { id: string; artistId: string } = $props();
   let artist = $state<Artist | null>(null);
@@ -49,14 +49,14 @@
   const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
   const downloads = new Downloads('lidarr', () => id, (d) => d.media_id === Number(artistId), () => list.load(true)); // LIB-91
   // LIB-36, LIB-83: Prev and Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
-  let artists = $state<{ id: number; artist_name: string; monitored: boolean; statistics?: LidarrStats | null; images: ArrImage[] | null }[] | null>(null);
+  let artists = $state<{ favorite: boolean; id: number; artist_name: string; monitored: boolean; statistics?: LidarrStats | null; images: ArrImage[] | null }[] | null>(null);
   const all = new Cached<NonNullable<typeof artists>>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
   $effect(() => {
     all.load().catch(() => {}); // only the buttons depend on it
   });
   const choices = $derived<Choice[] | null>(artists && artists.map((a) => ({ id: a.id, title: a.artist_name, image: cover(id, a.images, 'poster'), href: `/lidarr/${id}/${a.id}` }))); // LIB-101
   const around = $derived.by(() => {
-    const shown = sortGallery(visible(artists ?? []).filter((a) => (matches(a.artist_name, filters[id] ?? '') && (!missingOnly[id] || gaps(a) > 0)) || String(a.id) === artistId), sorts[savedGallerySort('lidarr', sorts)]?.[1], (a) => a.artist_name);
+    const shown = sortGallery(visible(artists ?? []).filter((a) => (matches(a.artist_name, filters[id] ?? '') && (!missingOnly[id] || gaps(a) > 0) && (!favoritesOnly[id] || a.favorite)) || String(a.id) === artistId), sorts[savedGallerySort('lidarr', sorts)]?.[1], (a) => a.artist_name);
     return neighbours(shown, artistId, 'artist', (a) => a.artist_name, (a) => `/lidarr/${id}/${a.id}`);
   });
   // PLAY-03: Play all / Queue all: the artist's downloaded tracks, oldest album first (the album list's order), each album
@@ -245,6 +245,8 @@
           <IconButton labelled icon={icons.encode} text="Encode artist" label={`Encode ${artist.artist_name}'s tracks that don't match the encoding settings to ${encoding.format.toUpperCase()}`}
             busy={encodingArtist} onclick={encodeArtist} />
         {/if}
+        <IconButton labelled icon={artist.favorite ? icons.liked : icons.like} text={artist.favorite ? 'Unfavourite' : 'Favourite'}
+          label={artist.favorite ? `Unfavourite ${artist.artist_name}` : `Favourite ${artist.artist_name}`} onclick={() => toggleFavorite(id, 'artists', artist!)} />
         <IconButton labelled on={skipping} tone="warn" icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), artist!.artist_name)}
           label={skipping ? `Shuffle and continuous play skip ${artist.artist_name}. Stop skipping` : `Skip ${artist.artist_name} in Shuffle and continuous play`} />
         <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change ${artist.artist_name}'s quality profile`} onclick={() => (profileOpen = true)} />

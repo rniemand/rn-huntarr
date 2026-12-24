@@ -1,8 +1,16 @@
+<script module lang="ts">
+  const lists: Record<string, string> = {}; // DISC-07: kept while the app is open
+</script>
+
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api, getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
+  import { BatchSearch } from '../lib/batchSearch.svelte';
+  import { Picker } from '../lib/pick.svelte';
+  import { pickPage } from '../lib/pick';
+  import Count from './Count.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import ListSize from './ListSize.svelte';
@@ -54,9 +62,12 @@
   let search = $state(view.query);
   let page = $state(view.page);
   $effect(() => void ([view.query, view.page] = [search, page]));
+  type List = 'recommended' | 'trending' | 'popular';
+  let from = $state<'' | List>((lists[id] as List | undefined) ?? '');
+  $effect(() => void (lists[id] = from));
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    return (movies ?? []).filter((m) => !q || m.title.toLowerCase().includes(q) || m.genres?.some((g) => g.toLowerCase().includes(q)));
+    return (movies ?? []).filter((m) => (!from || m[from]) && (!q || m.title.toLowerCase().includes(q) || m.genres?.some((g) => g.toLowerCase().includes(q))));
   });
   const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));
@@ -73,6 +84,25 @@
     } catch (e) {
       toast(message(e), false);
     }
+  }
+
+  // DISC-07: several at once; what fails stays ticked, and only what the search leaves counts.
+  const picker = new Picker<number>();
+  const batch = new BatchSearch();
+  onDestroy(batch.stop);
+  const picked = $derived(shown.filter((x) => picker.ids.has(x.tmdb_id)));
+  const pageKeys = $derived(pageItems.map((x) => x.tmdb_id));
+  let doing = $state('');
+  async function actPicked(what: 'add' | 'ignore') {
+    doing = what === 'add' ? 'Adding' : 'Ignoring';
+    const body = what === 'add' ? { quality_profile_id: profile, root_folder: folder || null, ...(kind === 'show' && { monitor: episodes }) } : undefined;
+    const at = new Map(movies?.map((x, i) => [x.tmdb_id, i]));
+    await batch.run(picked, async (x) => {
+      await post(`/api/instances/${id}/${route}/${x.tmdb_id}/${what}`, body);
+      movies = movies?.filter((o) => o.tmdb_id !== x.tmdb_id) ?? null;
+      picker.ids = new Set([...picker.ids].filter((k) => k !== x.tmdb_id));
+    }, plural, what === 'add' ? 'added' : 'ignored',
+      what === 'ignore' ? async (rows) => { for (const x of rows.sort((a, b) => at.get(a.tmdb_id)! - at.get(b.tmdb_id)!)) await unignore(x, at.get(x.tmdb_id)!); } : undefined);
   }
 
   async function act(m: Movie, what: 'add' | 'ignore') {
@@ -125,17 +155,40 @@
         </select>
       </label>
     {/if}
+    {#if kind === 'movie'}
+      <label>Show
+        <select bind:value={from} onchange={() => (page = 1)}>
+          <option value="">All suggestions</option><option value="recommended">Recommended</option><option value="trending">Trending</option><option value="popular">Popular</option>
+        </select>
+      </label>
+    {/if}
     <input type="search" bind:value={search} oninput={() => (page = 1)} placeholder="Search" aria-label="Search suggestions" />
   </div>
   {#if shown.length === 0}
-    <p class="muted small">No suggestion matches this search. <button type="button" class="link" onclick={() => (search = '')}>Clear the search</button></p>
+    <p class="muted small">No suggestion matches. <button type="button" class="link" onclick={() => { search = ''; from = ''; }}>Clear the filters</button></p>
   {:else}
+    {#if picked.length || batch.progress}
+      <div class="bulk" role="toolbar" aria-label="Selected suggestions">
+        {#if batch.progress}
+          <span class="spinner" aria-hidden="true"></span>
+          <strong class="small" role="status">{doing} <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
+          <button type="button" class="link small" onclick={batch.stop}>Stop after this one</button>
+        {:else}
+          <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+          <IconButton labelled icon={icons.download} text="Download" disabled={!profile} label={`Add the selected suggestions to ${arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile`} onclick={() => actPicked('add')} />
+          <IconButton labelled icon={icons.ignore} tone="danger" text="Ignore" label="Ignore the selected suggestions: add them to {arr}'s import list exclusions" onclick={() => actPicked('ignore')} />
+          <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+        {/if}
+      </div>
+    {/if}
     <div class="table-wrap">
       <table class="small disc">
-        <thead><tr><th>{kind === 'show' ? 'Show' : 'Movie'}</th>{#if kind === 'movie'}<th class="rating">Age rating</th>{/if}<th>Genres</th><th></th></tr></thead>
+        <thead><tr><th class="tick"><input type="checkbox" checked={pageKeys.every((k) => picker.ids.has(k))} disabled={!!batch.progress}
+          onclick={() => (picker.ids = pickPage(picker.ids, pageKeys))} aria-label="Select every suggestion on this page" /></th><th>{kind === 'show' ? 'Show' : 'Movie'}</th>{#if kind === 'movie'}<th class="rating">Age rating</th>{/if}<th>Genres</th><th></th></tr></thead>
         <tbody>
           {#each pageItems as m (m.tmdb_id)}
             <tr aria-busy={m.tmdb_id in working}>
+              <td class="tick"><input type="checkbox" checked={picker.ids.has(m.tmdb_id)} disabled={!!batch.progress} onclick={(e) => picker.pick(pageKeys, m.tmdb_id, e.shiftKey)} aria-label={`Select ${name(m)}`} /></td>
               <td class="name">
                 <div class="movie">
                   {#if m.poster}<img src={m.poster} alt="" loading="lazy" />{:else}<span class="noposter"></span>{/if}
@@ -153,10 +206,10 @@
               <td class="muted">{m.genres?.slice(0, 3).join(', ') || '—'}</td>
               <td class="row-action">
                 {#if working[m.tmdb_id]}<span class="spinner" role="status" aria-label={`${working[m.tmdb_id]} ${name(m)}`}></span>{/if}
-                <IconButton icon={icons.download} text="Download" disabled={!profile || m.tmdb_id in working}
+                <IconButton icon={icons.download} text="Download" disabled={!profile || !!batch.progress || m.tmdb_id in working}
                   label={`Add ${name(m)} to ${arr} with the ${profiles.find((p) => p.id === profile)?.name ?? ''} profile${kind === 'show' ? `: ${episodeChoices.find(([v]) => v === episodes)![1].toLowerCase()}` : ' and search for it'}`}
                   onclick={() => act(m, 'add')} />
-                <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={m.tmdb_id in working}
+                <IconButton icon={icons.ignore} tone="danger" text="Ignore" disabled={!!batch.progress || m.tmdb_id in working}
                   label={`Ignore ${name(m)}: add it to ${arr}'s import list exclusions`} onclick={() => act(m, 'ignore')} />
               </td>
             </tr>
@@ -168,7 +221,7 @@
   <Pager bind:page {pages}>
     <span class="spacer"></span>
     <ListSize total={shown.length} onchange={() => (page = 1)} />
-    <span class="muted" role="status">{search.trim() ? `${formatCount(shown.length)} of ${plural(movies.length)}` : plural(movies.length)}</span>
+    <span class="muted" role="status">{search.trim() || from ? `${formatCount(shown.length)} of ${plural(movies.length)}` : plural(movies.length)}</span>
   </Pager>
 {/if}
 
@@ -178,6 +231,8 @@
   .opts input { flex: 1; min-width: 10rem; padding-block: 0.2rem; }
   .disc td { padding-block: 0.15rem; }
   .disc .badge { margin-left: 0.35rem; }
+  .tick { width: 1%; }
+  .tick input { margin: 0; }
   .because { margin: 0.1rem 0 0; }
   .movie { display: flex; gap: 0.6rem; align-items: flex-start; }
   .movie img, .noposter { flex: none; width: 46px; aspect-ratio: 2 / 3; border-radius: 3px; background: var(--border); object-fit: cover; }
@@ -190,7 +245,8 @@
     .disc thead { display: none; }
     .disc tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; border-bottom: 1px solid var(--border); }
     .disc td { border: none; }
-    .disc .name { flex: 1 0 100%; }
+    .disc .tick { width: auto; align-self: flex-start; }
+    .disc .name { flex: 1 1 calc(100% - 4.5rem); min-width: 0; }
     .disc .unrated { display: none; }
     .disc .row-action { flex-basis: 100%; text-align: left; padding-bottom: 0.4rem; }
   }

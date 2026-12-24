@@ -28,6 +28,7 @@ export { default as pause } from 'bootstrap-icons/icons/pause-fill.svg?url';
 export { default as play } from 'bootstrap-icons/icons/play-fill.svg?url';
 export { default as skipBack } from 'bootstrap-icons/icons/skip-start-fill.svg?url';
 export { default as stop } from 'bootstrap-icons/icons/stop-fill.svg?url'; // WATCH-24
+export { default as autoNext } from 'bootstrap-icons/icons/collection-play.svg?url'; // WATCH-32
 export { default as skipForward } from 'bootstrap-icons/icons/skip-end-fill.svg?url';
 export { default as queue } from 'bootstrap-icons/icons/music-note-list.svg?url';
 export { default as continuous } from 'bootstrap-icons/icons/broadcast.svg?url';

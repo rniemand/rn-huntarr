@@ -6,7 +6,7 @@
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { navigate } from '../../lib/router.svelte';
-  import { cover, gb, neighbours, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
+  import { cover, gb, neighbours, savedGallerySort, sortGallery, toggleFavorite, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import TitleSwitcher, { type Choice } from '../../components/TitleSwitcher.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
@@ -79,18 +79,6 @@
   }
 
   let searching = $state(false);
-  async function toggleFavorite() {
-    if (!movie) return;
-    const on = !movie.favorite;
-    movie.favorite = on;
-    try {
-      await setFavorite(id, movie.id, on);
-    } catch (err) {
-      movie.favorite = !on;
-      toast(message(err), false);
-    }
-  }
-
   async function search() {
     searching = true;
     try {
@@ -224,7 +212,7 @@
         <MonitorToggle button bind:monitored={movie.monitored} url={`/api/instances/${id}/movies/${movie.id}/monitored`} />
         <IconButton labelled icon={icons.sliders} text="Change quality" label={`Change quality profile of ${movie.title}`} onclick={() => (profileOpen = true)} />
         <IconButton labelled icon={movie.favorite ? icons.liked : icons.like} text={movie.favorite ? 'Unfavourite' : 'Favourite'}
-          label={movie.favorite ? `Unfavourite ${movie.title}` : `Favourite ${movie.title}`} onclick={toggleFavorite} />
+          label={movie.favorite ? `Unfavourite ${movie.title}` : `Favourite ${movie.title}`} onclick={() => toggleFavorite(id, 'movies', movie!)} />
         <IconButton labelled icon={icons.trash} tone="danger" text="Delete movie" label={`Delete movie and files: ${movie.title}`}
           onclick={() => { deleteError = ''; removing = true; }} />
       {/if}

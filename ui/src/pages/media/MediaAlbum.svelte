@@ -2,7 +2,7 @@
   import { message } from '../../lib/api';
   import { Cached } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
-  import { date } from '../../lib/library';
+  import { day } from '../../lib/library';
   import { lasts, type AlbumPage, type MediaSong } from '../../lib/media';
   import { current, enqueue, entry, player, playNow } from '../../lib/player.svelte';
   import { songCount } from '../../lib/playlists.svelte';
@@ -65,7 +65,7 @@
     {@const { title, songs } = album}
     <LibraryHead crumbs={[['Music', '/media/music'], [album.artist, `/media/music/${id}/${artistId}`]]} {title} src={album.cover} square
       reload={{ run: () => load(true), busy: data.reloading }}>
-      <p class="muted facts">{[album.artist, album.type, album.release_date && date(album.release_date), songCount(songs.length), lasts(Math.round(songs.reduce((n, s) => n + s.duration, 0) / 60_000)), skipping && 'Skipped in shuffle'].filter(Boolean).join(' · ')}</p>
+      <p class="muted facts">{[album.artist, album.type, album.release_date && day(album.release_date), songCount(songs.length), lasts(Math.round(songs.reduce((n, s) => n + s.duration, 0) / 60_000)), skipping && 'Skipped in shuffle'].filter(Boolean).join(' · ')}</p>
       {#snippet actions()}
         {#if songs.length}
           <IconButton labelled tone="primary" icon={icons.play} text="Play" label={`Play ${title}`} onclick={() => playNow(songs.map(toItem))} />

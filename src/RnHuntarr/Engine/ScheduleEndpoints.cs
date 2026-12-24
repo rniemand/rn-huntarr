@@ -36,6 +36,10 @@ public static class ScheduleEndpoints
         app.MapDelete("/api/schedules/{id:guid}", (Guid id, HuntarrDb db) =>
             db.Schedules.Where(s => s.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
 
+        // SCHED-17
+        app.MapPost("/api/schedules/{id:guid}/run", async (Guid id, Scheduler scheduler, CancellationToken ct) =>
+            await scheduler.RunNow(id, ct) is { } r ? Results.Ok(new ScheduleRunDto(r.Timestamp, r.ScheduleId, r.Action, r.Target, r.Status, r.Message)) : Results.NotFound());
+
         app.MapGet("/api/schedules/history", (HuntarrDb db) =>
             db.ScheduleRuns.AsNoTracking().OrderByDescending(r => r.Id).Take(Scheduler.KeepRuns)
                 .Select(r => new ScheduleRunDto(r.Timestamp, r.ScheduleId, r.Action, r.Target, r.Status, r.Message)).ToList());

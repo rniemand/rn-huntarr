@@ -2,7 +2,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { api, get, post, message } from '../../lib/api';
-  import { cover, date, albumState, neighbours, albumOrderKey, savedAlbumOrder, sortAlbums, type Album } from '../../lib/library';
+  import { cover, day, albumState, neighbours, albumOrderKey, savedAlbumOrder, sortAlbums, type Album } from '../../lib/library';
   import { visible } from '../../lib/libraryPrefs.svelte';
   import { lasts } from '../../lib/media';
   import * as icons from '../../lib/icons';
@@ -225,7 +225,7 @@
     src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]} prev={around.prev} next={around.next}
     reload={{ run: () => load(true).catch((e) => toast(message(e), false)), busy: reads.some((r) => r.reloading) }}>
     <div class="facts">
-      <span class="muted">{[album.album_type, date(album.release_date), lasts(Math.round(tracks.reduce((n, t) => n + t.duration, 0) / 60_000))].filter(Boolean).join(' · ')}</span>
+      <span class="muted">{[album.album_type, day(album.release_date), lasts(Math.round(tracks.reduce((n, t) => n + t.duration, 0) / 60_000))].filter(Boolean).join(' · ')}</span>
       {#if !download || label === 'Downloaded' || label === 'Partial'}<span class="badge {tone}">{label}</span>{/if}
       {#if download}<span class="badge {download.tone}" title={download.title || undefined}>{download.label}</span>{/if}
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}

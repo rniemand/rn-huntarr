@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 const page = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
 Object.defineProperty(globalThis, 'localStorage', { value: page.localStorage, configurable: true });
 
-const { player, entry, playNow, startContinuous, startRadio } = await import('./player.svelte');
+const { player, entry, playNow, removeMany, restoreMany, startContinuous, upNextMany, startRadio } = await import('./player.svelte');
 const { toasts } = await import('./toast.svelte');
 
 const song = (id: number) => entry({ instanceId: 'x', trackFileId: id, trackId: id, artistId: 7, albumId: 1, title: `Song ${id}`, artist: 'Seven', album: '', albumUrl: '', cover: null });
@@ -55,4 +55,17 @@ test('a radio without songs leaves the queue alone', async () => {
   found = [];
   expect(await startRadio(radio, 'Seven')).toBe(false);
   expect([files(), player.continuous]).toEqual([[1, 2], null]);
+});
+
+test('several songs leave the queue or move up at once, and the playing one stays', () => {
+  playNow([1, 2, 3, 4, 5].map(song), 2);
+  const keys = (...at: number[]) => new Set(at.map((i) => player.queue[i].key));
+  upNextMany(keys(0, 2, 4));
+  expect([files(), player.index]).toEqual([[2, 3, 1, 5, 4], 1]);
+  const gone = removeMany(keys(0, 2, 4));
+  expect([files(), player.index]).toEqual([[3, 5], 0]);
+  restoreMany(gone);
+  expect([files(), player.index]).toEqual([[2, 3, 1, 5, 4], 1]);
+  removeMany(keys(1, 2)); // the playing one goes: the next that's left plays
+  expect([files(), player.index]).toEqual([[2, 5, 4], 1]);
 });

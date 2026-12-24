@@ -7,7 +7,7 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -28,7 +28,7 @@
   let closed = false;
   let playing = ''; // the item this is about: `item` is already the next one while this one is put away
   let offer: ReturnType<typeof setTimeout> | undefined;
-  let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: there is none
+  let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: it doesn't start by itself
   let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
   let audio: number | null = null; // WATCH-21: the sound track picked for this one
   let late = $state(0); // WATCH-20: the subtitle shows this many seconds later than its file says, or earlier below 0
@@ -63,6 +63,12 @@
   const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
   const go = (to: Next | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}`, true); };
   const goNext = () => go(shown.next);
+  let auto = $state(autoNext()); // WATCH-32
+  const wait = () => (auto && shown.next ? 10 : 0);
+  function setAuto(on: boolean) {
+    saveAutoNext((auto = on));
+    if (left !== null) left = wait();
+  }
   $effect(() => {
     if (!left) return;
     const t = setTimeout(() => (left! > 1 ? left!-- : goNext()), 1000);
@@ -259,7 +265,7 @@
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
-    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); left = shown.next ? 10 : 0; }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); left = wait(); }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
@@ -277,7 +283,7 @@
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
-      next={shown.next && named(shown.next)} onnext={goNext} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onfind={shown.file_id ? find : null}
+      next={shown.next && named(shown.next)} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
@@ -285,10 +291,11 @@
   {/if}
   {#if left !== null && !error}
     <div class="problem next">
-      {#if left && shown.next}
+      {#if shown.next}
         <p role="status">Next: <strong>{named(shown.next)}</strong></p>
-        <p class="muted">Starts in {left} s</p>
-        <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left = null)}>Cancel</button>
+        {#if left}<p class="muted">Starts in {left} s</p>{/if}
+        <label class="check"><input type="checkbox" checked={auto} onchange={(e) => setAuto(e.currentTarget.checked)} /> Play the next episode by itself</label>
+        <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left ? (left = null) : close())}>{left ? 'Cancel' : 'Close'}</button>
       {:else}
         <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>
         <button type="button" class="primary" onclick={close} {@attach (b) => b.focus()}>Close</button> <button type="button" onclick={startOver}>Play again</button>
@@ -321,4 +328,5 @@
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
   .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
   .next p { margin: 0 0 0.75rem; }
+  .next .check { justify-content: center; margin-bottom: 0.75rem; }
 </style>

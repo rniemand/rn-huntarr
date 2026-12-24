@@ -7,9 +7,9 @@
   import { api, get, message, post, put } from '../lib/api';
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import { Cached } from '../lib/cache.svelte';
-  import { isMissing, listed, tally, type CollectionMovie, type MovieCollection } from '../lib/collections';
+  import { collectionSorts, isMissing, listed, tally, type CollectionMovie, type MovieCollection } from '../lib/collections';
   import * as icons from '../lib/icons';
-  import type { Tone } from '../lib/library';
+  import { gallerySortKey, savedGallerySort, sortGallery, type Tone } from '../lib/library';
   import { listSize } from '../lib/listSize.svelte';
   import { listView } from '../lib/paged.svelte';
   import type { InstanceStatus } from '../lib/settings';
@@ -61,7 +61,9 @@
   $effect(() => {
     [view.query, view.page, missingOnlyOf[id]] = [search, page, missingOnly];
   });
-  const shown = $derived(listed(collections ?? [], search, missingOnly));
+  let sort = $state(savedGallerySort('radarr-collections', collectionSorts)); // LIB-104
+  $effect(() => localStorage.setItem(gallerySortKey('radarr-collections'), sort));
+  const shown = $derived(sortGallery(listed(collections ?? [], search, missingOnly), collectionSorts[sort]?.[1], (c) => c.title));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));
   const paged = $derived(shown.slice((current - 1) * listSize.n, current * listSize.n));
@@ -144,6 +146,10 @@
       </label>
     {/if}
     <input type="search" placeholder="Search collections and movies" aria-label="Search collections and movies" bind:value={search} oninput={() => (page = 1)} />
+    <select aria-label="Sort collections" bind:value={sort} onchange={() => (page = 1)}>
+      <option value="">A–Z</option>
+      {#each Object.entries(collectionSorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
+    </select>
     <label class="check"><input type="checkbox" bind:checked={missingOnly} onchange={() => (page = 1)} /> With missing films only</label>
   </div>
   {#if batch.progress}

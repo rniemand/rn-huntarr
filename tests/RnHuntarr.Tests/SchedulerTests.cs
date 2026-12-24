@@ -296,6 +296,19 @@ public sealed class ScheduleApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Runs_an_entry_now_and_still_at_its_own_time() // SCHED-17
+    {
+        await CreateInstance();
+        var s = await Body(await _http.PostAsJsonAsync("/api/schedules", new { hour = 10, minute = 15, action = "api-5", target = "global" }));
+        var url = $"/api/schedules/{s.GetProperty("id").GetGuid()}/run";
+        var run = await Body(await _http.PostAsync(url, null));
+        Assert.Equal(("success", "Hourly cap set to 5 on TV."), (run.GetProperty("status").GetString(), run.GetProperty("message").GetString()));
+        await _app.Services.GetRequiredService<Scheduler>().Tick();
+        Assert.Equal(2, (await _http.GetFromJsonAsync<JsonElement[]>("/api/schedules/history"))!.Length);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/schedules/{Guid.NewGuid()}/run", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task History_is_newest_first_and_names_the_entry()
     {
         await CreateInstance();

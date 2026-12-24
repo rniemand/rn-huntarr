@@ -176,11 +176,41 @@ export function shuffleUpcoming() {
 }
 
 /** UI-23: puts a removed entry back where it was (Undo), keeping the current song current. */
-export function restore(index: number, item: QueueItem) {
-  const at = Math.min(index, player.queue.length);
-  if (!player.queue.length) return playNow([item]);
-  player.queue.splice(at, 0, item);
-  if (at <= player.index) player.index++;
+export const restore = (index: number, item: QueueItem) => restoreMany([{ index, item }]);
+/** QUEUE-23: the same for several, in the order they stood. */
+export function restoreMany(gone: { index: number; item: QueueItem }[]) {
+  if (!player.queue.length) return playNow(gone.map((g) => g.item));
+  for (const { index, item } of gone) {
+    const at = Math.min(index, player.queue.length);
+    player.queue.splice(at, 0, item);
+    if (at <= player.index) player.index++;
+  }
+  save();
+}
+
+/** QUEUE-23: takes several entries out; what restoreMany needs to put them back. */
+export function removeMany(keys: Set<string>) {
+  const gone = player.queue.flatMap((item, index) => (keys.has(item.key) ? [{ index, item }] : []));
+  if (!gone.length) return gone;
+  const stays = !gone.some((g) => g.index === player.index);
+  const before = player.index - gone.filter((g) => g.index < player.index).length;
+  player.queue = player.queue.filter((q) => !keys.has(q.key));
+  if (!player.queue.length) clear();
+  else if (stays) {
+    player.index = before;
+    save();
+  } else go(Math.min(before, player.queue.length - 1), !player.paused);
+  return gone;
+}
+
+/** QUEUE-23: moves several entries, in their order, to straight after the current one. */
+export function upNextMany(keys: Set<string>) {
+  const playing = current()?.key;
+  const moves = (q: QueueItem) => keys.has(q.key) && q.key !== playing;
+  const [moved, rest] = [player.queue.filter(moves), player.queue.filter((q) => !moves(q))];
+  const index = rest.findIndex((q) => q.key === playing);
+  rest.splice(index + 1, 0, ...moved);
+  [player.queue, player.index] = [rest, index];
   save();
 }
 

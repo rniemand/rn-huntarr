@@ -213,6 +213,26 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.False(await Favorite(2)); // deleting the movie drops its favourite (the fake Radarr still lists it)
     }
 
+    [Theory]
+    [InlineData("sonarr", "series")]
+    [InlineData("lidarr", "artists")]
+    public async Task Shows_and_artists_can_be_marked_as_favourites(string app, string kind) // LIB-103
+    {
+        var id = await Create(app);
+        async Task<List<int>> Favorites() =>
+            [.. (await Get($"/api/instances/{id}/{kind}")).Item2!.AsArray().Where(x => x!["favorite"]!.GetValue<bool>()).Select(x => x!["id"]!.GetValue<int>())];
+        var first = (await Get($"/api/instances/{id}/{kind}")).Item2!.AsArray().Select(x => x!["id"]!.GetValue<int>()).First(x => app == "sonarr" || x == 2); // the fake Lidarr has only this one's page
+        Assert.Empty(await Favorites());
+
+        using (var put = await _http.PutAsync($"/api/instances/{id}/{kind}/{first}/favorite", null)) Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        using (var put = await _http.PutAsync($"/api/instances/{id}/movies/{first}/favorite", null)) Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+        Assert.Equal([first], await Favorites());
+        Assert.True((await Get($"/api/instances/{id}/{kind}/{first}")).Item2!["favorite"]!.GetValue<bool>());
+
+        using (await _http.DeleteAsync($"/api/instances/{id}/{kind}/{first}/favorite")) { }
+        Assert.Empty(await Favorites());
+    }
+
     [Fact]
     public async Task Lists_lidarr_artists_by_name_and_albums_by_release()
     {

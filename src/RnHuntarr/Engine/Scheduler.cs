@@ -63,6 +63,14 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         _checked = local;
     }
 
+    /// <summary>SCHED-17: runs an entry now, on or off; its next run stays as it was. Null when there is no such entry.</summary>
+    public async Task<ScheduleRun?> RunNow(Guid id, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        return await db.Schedules.FindAsync([id], ct) is { } schedule ? await Fire(db, schedule, scope.ServiceProvider, ct) : null;
+    }
+
     /// <summary>The last time at or before <paramref name="local"/> that the entry was due.</summary>
     private static DateTime? LastDue(Schedule schedule, DateTime local) => Enumerable.Range(0, 8)
         .Select(back => DateOnly.FromDateTime(local).AddDays(-back))
@@ -72,7 +80,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
 
     public static string WeekDayName(DateOnly day) => WeekDays[((int)day.DayOfWeek + 6) % 7];
 
-    private async Task Fire(HuntarrDb db, Schedule schedule, IServiceProvider services, CancellationToken ct, DateTime? missed = null)
+    private async Task<ScheduleRun> Fire(HuntarrDb db, Schedule schedule, IServiceProvider services, CancellationToken ct, DateTime? missed = null)
     {
         var backup = schedule.Action == "backup";
         var (status, message) = backup
@@ -80,11 +88,12 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
             : Apply(db, schedule.Action, schedule.Target);
         if (missed is { } due) message += $" It was due at {due:yyyy-MM-dd HH:mm}, when RnHuntarr wasn't running.";
         if (backup && status == "error") services.GetRequiredService<Notify.NotifyRules>().BackupFailed(message); // before the save below: a full disk fails that too
-        db.ScheduleRuns.Add(new ScheduleRun
+        var run = new ScheduleRun
         {
             Timestamp = clock.GetUtcNow().UtcDateTime, ScheduleId = schedule.Id, Action = schedule.Action, Target = schedule.Target,
             Status = status, Message = message,
-        });
+        };
+        db.ScheduleRuns.Add(run);
         await db.SaveChangesAsync(ct);
         var old = await db.ScheduleRuns.OrderByDescending(r => r.Id).Skip(KeepRuns).Select(r => r.Id).ToListAsync(ct);
         if (old.Count > 0) await db.ScheduleRuns.Where(r => old.Contains(r.Id)).ExecuteDeleteAsync(ct);
@@ -96,6 +105,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         }
         else log.LogInformation("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
         if (status == "success" && !backup) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
+        return run;
     }
 
     /// <summary>Changes the targeted instances (tracked, saved by the caller). Returns the run status and message.</summary>

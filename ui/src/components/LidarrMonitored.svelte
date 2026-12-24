@@ -6,7 +6,7 @@
   import CacheNotice from './CacheNotice.svelte';
   import LoadError from './LoadError.svelte';
   import MonitoredTable, { type Column } from './MonitoredTable.svelte';
-  import { albumState, date, type Album } from '../lib/library';
+  import { albumState, date, day, type Album } from '../lib/library';
   import { bytes } from '../lib/sabnzbd';
   import { byTitle } from '../lib/titleSort';
   import { formatCount } from '../lib/count';
@@ -46,7 +46,7 @@
     { id: 'artist', label: 'Artist', text: name, href: (a) => `/lidarr/${id}/${a.artist_id}` },
     untrack(() => recent) ? { id: 'added', label: 'Added', text: (a) => date(a.added ?? null), by: (a) => time(a.added) }
       : { id: 'quality', label: 'Artist quality', text: (a) => profiles[a.artist_quality_profile_id ?? 0] ?? '—' },
-    { id: 'released', label: 'Released', text: (a) => date(a.release_date), by: (a) => time(a.release_date) },
+    { id: 'released', label: 'Released', text: (a) => day(a.release_date), by: (a) => time(a.release_date) },
     { id: 'tracks', label: 'Tracks', num: true, text: (a) => (a.statistics ? `${formatCount(a.statistics.track_file_count)} / ${formatCount(a.statistics.track_count)}` : '—'),
       by: (a) => a.statistics?.track_file_count ?? -1 },
     { id: 'size', label: 'Size', num: true, text: (a) => (a.statistics?.size_on_disk ? bytes(a.statistics.size_on_disk) : '—'), by: (a) => a.statistics?.size_on_disk ?? -1 },

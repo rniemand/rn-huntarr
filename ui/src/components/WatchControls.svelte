@@ -9,8 +9,8 @@
   import type { AudioTrack, Subtitle } from '../lib/watch';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
-    converted: boolean; failed: boolean; next: string | null; onnext: () => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
+  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+    converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void } = $props();
 
@@ -253,7 +253,8 @@
         <IconButton icon={icons.back10} label="Back 10 seconds" disabled={!ready} onclick={() => scrub.skip(-10)} />
         <IconButton icon={icons.forward10} label="Forward 10 seconds" disabled={!ready} onclick={() => scrub.skip(10)} />
         {#if previous}<IconButton icon={icons.skipBack} label={`Previous episode: ${previous}`} onclick={onprevious} />{/if}
-        {#if next}<IconButton icon={icons.skipForward} label={`Next episode: ${next}`} onclick={onnext} />{/if}
+        {#if next}<IconButton icon={icons.skipForward} label={`Next episode: ${next}`} onclick={onnext} />
+          <IconButton icon={icons.autoNext} on={auto} label={auto ? 'The next episode starts by itself. Turn off' : 'The next episode waits for you. Start it by itself'} onclick={() => onauto(!auto)} />{/if}
         <div class="volume">
           <IconButton icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
           <input type="range" min="0" max="1" step="0.05" bind:value={volume} oninput={() => (muted = false)} onpointerup={letGo} aria-label="Volume" style:--p={`${(muted ? 0 : volume) * 100}%`} />
@@ -351,6 +352,7 @@
   .buttons { display: flex; align-items: center; gap: 0.35rem; }
   .over :global(.icon-btn) { width: 2.75rem; height: 2.75rem; border-color: transparent; background: transparent; }
   .over :global(.icon-btn .icon) { width: 1.4rem; height: 1.4rem; }
+  .over :global(.icon-btn.on) { color: var(--accent); } /* WATCH-32 */
   .volume { display: flex; align-items: center; }
   .volume input { width: 6rem; }
   .time { padding: 0 0.5rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -386,7 +388,7 @@
   .volume input::-webkit-slider-thumb { margin-top: -5px; }
   input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #fff; }
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
-  @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to thirteen, in two rows */
+  @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to fourteen, in two rows */
     .time { order: -1; flex: 1 0 100%; }
     .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } } /* a line of its own: there is no room beside the buttons */
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */

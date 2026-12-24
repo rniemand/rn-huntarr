@@ -1,5 +1,6 @@
 // LIB-02/04/06/07: shared bits of the read-only library pages.
-import { api, get } from './api';
+import { api, get, message } from './api';
+import { toast } from './toast.svelte';
 import type { InstanceStatus } from './settings';
 import { byTitle } from './titleSort';
 
@@ -45,9 +46,19 @@ export function showStatus(status: string): [string, Tone] {
 export const dateOf = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
 
 export const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
-/** LIB-34: mark or unmark a Radarr movie as a favourite. */
-export const setFavorite = (instance: string, movie: number, on: boolean) =>
-  api(on ? 'PUT' : 'DELETE', `/api/instances/${instance}/movies/${movie}/favorite`);
+/** The same for a date-only value (an album's release), which names a day, not a moment. */
+export const day = (iso: string | null) => (iso ? dateOf(iso).toLocaleDateString() : '—');
+/** LIB-34, LIB-103: marks or unmarks a movie, show or artist as a favourite; the heart changes at once, and back if that fails. */
+export async function toggleFavorite(instance: string, kind: 'movies' | 'series' | 'artists', item: { id: number; favorite: boolean }) {
+  const on = !item.favorite;
+  item.favorite = on;
+  try {
+    await api(on ? 'PUT' : 'DELETE', `/api/instances/${instance}/${kind}/${item.id}/favorite`);
+  } catch (e) {
+    item.favorite = !on;
+    toast(message(e), false);
+  }
+}
 export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : '—');
 /** Sonarr seasons in order, specials (season 0) last. */
 export const bySeason = <T extends { season_number: number }>(seasons: T[] | null | undefined) =>

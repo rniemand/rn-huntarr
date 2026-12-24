@@ -138,7 +138,7 @@
   <h1>Clean up</h1>
   <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={read.reloading} onclick={() => load(true)} />
 </div>
-<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so. Favourite movies and anything on someone's My List aren't suggested.</p>
+<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so. Favourites and anything on someone's My List aren't suggested.</p>
 
 {#if error}
   <LoadError text={error} />

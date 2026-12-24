@@ -2,6 +2,7 @@
   export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
   export const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
   export const statuses: Record<string, string> = {}; // LIB-54, the same
+  export const favoritesOnly: Record<string, boolean> = {}; // LIB-103, the same
   type Sortable = { year: number; statistics: { episode_file_count: number; episode_count: number; size_on_disk?: number } | null };
   const gaps = (s: Sortable) => Math.max(0, (s.statistics?.episode_count ?? 0) - (s.statistics?.episode_file_count ?? 0));
   // UI-43: the gallery's sorts
@@ -10,8 +11,8 @@
     missing: ['Most missing', gaps], size: ['Largest', (s) => s.statistics?.size_on_disk ?? 0],
   };
   /** Whether the gallery's filters keep a show (the show page's Prev and Next go by it too). */
-  export const keep = (s: Sortable & { title: string; status: string | null }, filter = '', missing = false, status = '') =>
-    matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status);
+  export const keep = (s: Sortable & { title: string; status: string | null; favorite: boolean }, filter = '', missing = false, status = '', favorites = false) =>
+    matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status) && (!favorites || s.favorite);
   type Tab = 'browser' | 'monitored' | 'encoded' | 'subtitles' | 'non-english' | 'non-english-audio';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
@@ -44,7 +45,7 @@
   // LIB-02: a Sonarr instance's shows as a gallery of posters. LIB-18: each poster shows its season count (specials not counted).
   interface Season { season_number: number; monitored: boolean; statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null }
   interface Series {
-    id: number; title: string; year: number; network: string | null; status: string | null; overview: string | null; monitored: boolean; quality_profile_id: number; images: ArrImage[] | null;
+    id: number; title: string; year: number; favorite: boolean; network: string | null; status: string | null; overview: string | null; monitored: boolean; quality_profile_id: number; images: ArrImage[] | null;
     seasons: Season[] | null;
     statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null;
   }
@@ -70,6 +71,10 @@
   $effect(() => {
     statuses[id] = status;
   });
+  let favorites = $state(untrack(() => favoritesOnly[id] ?? false)); // LIB-103
+  $effect(() => {
+    favoritesOnly[id] = favorites;
+  });
   const found = $derived([...new Set([...(series ?? []).map((s) => s.status ?? ''), status])].filter(Boolean).sort()); // the statuses this library has
   let sort = $state(savedGallerySort('sonarr', sorts));
   $effect(() => localStorage.setItem(gallerySortKey('sonarr'), sort));
@@ -87,7 +92,7 @@
   let foreign = $state<NonEnglishTracks>(); // SUBS-07/11: of the one open
   let gallery = $state<HTMLDivElement>();
   const picker = new Picker(); // LIB-68
-  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => keep(s, filter, missing, status)), sorts[sort]?.[1], (s) => s.title));
+  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => keep(s, filter, missing, status, favorites)), sorts[sort]?.[1], (s) => s.title));
 
   // LIB-53: the Browser tab (the gallery), and a table of the monitored seasons of monitored shows.
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
@@ -144,11 +149,12 @@
       {#each found as s (s)}<option value={s}>{showStatus(s)[0]}</option>{/each}
     </select>
     <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
+    <label class="check small"><input type="checkbox" bind:checked={favorites} /> Favourites</label>
     <select aria-label="Sort shows" bind:value={sort}>
       <option value="">A–Z</option>
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
-    {#if filter.trim() || status || missing}<button type="button" class="link" onclick={() => { filter = ''; status = ''; missing = false; }}>Clear</button>{/if}
+    {#if filter.trim() || status || missing || favorites}<button type="button" class="link" onclick={() => { filter = ''; status = ''; missing = favorites = false; }}>Clear</button>{/if}
   </div>
 {/if}
 <CacheNotice meta={tab === 'encoded' ? tree.meta : data.meta} app="Sonarr" />
@@ -185,7 +191,7 @@
   <div role="tabpanel" id="lib-panel-non-english-audio" aria-labelledby="lib-tab-non-english-audio"><NonEnglishTracks bind:this={foreign} {id} app="sonarr" kind="audio" /></div>
 {:else}
   <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
-  <p class="muted small">{filter.trim() || missing || status || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(series.length)}` : formatCount(series.length)} shows{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <p class="muted small">{filter.trim() || missing || status || favorites || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(series.length)}` : formatCount(series.length)} shows{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
   <BulkEdit {picker} app="Sonarr" noun="show" url={`/api/instances/${id}/series`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((s) => s.title)} items={gallery} label="Jump to shows by letter">
   <div class="gallery" bind:this={gallery}>
@@ -193,7 +199,7 @@
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
         subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
         have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)} size={s.statistics?.size_on_disk ? bytes(s.statistics.size_on_disk) : ''}
-        status={s.status ? showStatus(s.status) : null} text={s.overview ?? ''}
+        status={s.status ? showStatus(s.status) : null} favorite={s.favorite} text={s.overview ?? ''}
         onpick={picker.on ? (e) => picker.pick(shown.map((x) => x.id), s.id, e.shiftKey) : undefined} picked={picker.on && picker.ids.has(s.id)} />
     {/each}
   </div>

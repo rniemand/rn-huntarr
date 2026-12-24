@@ -1,6 +1,7 @@
 <script module lang="ts">
   export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
   export const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
+  export const favoritesOnly: Record<string, boolean> = {}; // LIB-103, the same
   type Sortable = { statistics?: { size_on_disk: number; album_count: number; track_count: number; track_file_count: number } | null };
   export const gaps = (a: Sortable) => Math.max(0, (a.statistics?.track_count ?? 0) - (a.statistics?.track_file_count ?? 0));
   // UI-43: the gallery's sorts (the artist page's Next follows the same order)
@@ -42,7 +43,7 @@
   import { formatCount } from '../../lib/count';
 
   // LIB-06: a Lidarr instance's artists as a gallery.
-  interface Artist { id: number; artist_name: string; monitored: boolean; quality_profile_id: number; statistics: LidarrStats | null; images: ArrImage[] | null }
+  interface Artist { id: number; artist_name: string; favorite: boolean; monitored: boolean; quality_profile_id: number; statistics: LidarrStats | null; images: ArrImage[] | null }
 
   let { id }: { id: string } = $props();
   let name = $state('');
@@ -55,6 +56,10 @@
   let missing = $state(untrack(() => missingOnly[id] ?? false)); // LIB-48
   $effect(() => {
     missingOnly[id] = missing;
+  });
+  let favorites = $state(untrack(() => favoritesOnly[id] ?? false)); // LIB-103
+  $effect(() => {
+    favoritesOnly[id] = favorites;
   });
   let sort = $state(savedGallerySort('lidarr', sorts));
   $effect(() => localStorage.setItem(gallerySortKey('lidarr'), sort));
@@ -94,7 +99,7 @@
     untrack(() => fmt.load().catch(() => {}));
   });
   const todo = (a: Artist) => formats?.[a.id] === false;
-  const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a)) && (!missing || gaps(a) > 0)), sorts[sort]?.[1], (a) => a.artist_name));
+  const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a)) && (!missing || gaps(a) > 0) && (!favorites || a.favorite)), sorts[sort]?.[1], (a) => a.artist_name));
   const albums = (n: number) => `${formatCount(n)} album${n === 1 ? '' : 's'}`;
 
   // LIB-40: the library in numbers, above the gallery.
@@ -159,12 +164,13 @@
     <UnmonitoredToggle />
     <input type="search" placeholder="Search artists" aria-label="Search artists" bind:value={filter} />
     <label class="check small"><input type="checkbox" bind:checked={missing} /> Missing files</label>
+    <label class="check small"><input type="checkbox" bind:checked={favorites} /> Favourites</label>
     {#if formats}<label class="check small"><input type="checkbox" bind:checked={todoOnly} /> Not all {encoding.format.toUpperCase()}</label>{/if}
     <select aria-label="Sort artists" bind:value={sort}>
       <option value="">A–Z</option>
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
-    {#if filter.trim() || missing || todoOnly}<button type="button" class="link" onclick={() => { filter = ''; missing = todoOnly = false; }}>Clear</button>{/if}
+    {#if filter.trim() || missing || todoOnly || favorites}<button type="button" class="link" onclick={() => { filter = ''; missing = todoOnly = favorites = false; }}>Clear</button>{/if}
   </div>
 {/if}
 
@@ -215,12 +221,12 @@
     </div>
   {/if}
   </div>
-  <p class="muted small">{filter.trim() || todoOnly || missing || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(artists.length)}` : formatCount(artists.length)} artists{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
+  <p class="muted small">{filter.trim() || todoOnly || missing || favorites || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(artists.length)}` : formatCount(artists.length)} artists{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>
   <BulkEdit {picker} app="Lidarr" noun="artist" url={`/api/instances/${id}/artists`} {id} items={shown} reload={() => data.load()} />
   <Scrubber names={sort ? [] : shown.map((a) => a.artist_name)} items={gallery} label="Jump to artists by letter">
   <div class="gallery" bind:this={gallery}>
     {#each shown as a (a.id)}
-      <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square
+      <PosterTile href={`/lidarr/${id}/${a.id}`} src={cover(id, a.images, 'poster')} title={a.artist_name} square favorite={a.favorite}
         subtitle={a.statistics ? albums(a.statistics.album_count) : ''} detail={songs(a.statistics)} badge={a.monitored ? null : ['Unmonitored', 'warn']}
         have={a.statistics?.track_file_count} total={a.statistics?.track_count}
         check={formats?.[a.id] ? `Every file is ${encoding.format.toUpperCase()}` : ''}

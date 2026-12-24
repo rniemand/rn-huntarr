@@ -224,21 +224,26 @@ public static class LikeEndpoints
             return Results.NoContent();
         });
 
-        app.MapPut("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db, TimeProvider clock) =>
+        // LIB-34, LIB-103
+        foreach (var (kind, arr) in new[] { ("movies", ArrApp.Radarr), ("series", ArrApp.Sonarr), ("artists", ArrApp.Lidarr) })
         {
-            if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Radarr)) return Results.NotFound();
-            if (!db.FavoriteMovies.Any(f => f.InstanceId == id && f.MovieId == movieId))
+            var path = $"/api/instances/{{id:guid}}/{kind}/{{itemId:int}}/favorite";
+            app.MapPut(path, (Guid id, int itemId, HuntarrDb db, TimeProvider clock) =>
             {
-                db.FavoriteMovies.Add(new FavoriteMovie { InstanceId = id, MovieId = movieId, CreatedAt = clock.GetUtcNow().UtcDateTime });
-                db.SaveChanges();
-            }
-            return Results.NoContent();
-        });
-        app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}/favorite", (Guid id, int movieId, HuntarrDb db) =>
-        {
-            db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDelete();
-            return Results.NoContent();
-        });
+                if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == arr)) return Results.NotFound();
+                if (!db.FavoriteMovies.Any(f => f.InstanceId == id && f.MovieId == itemId))
+                {
+                    db.FavoriteMovies.Add(new FavoriteMovie { InstanceId = id, MovieId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+                    db.SaveChanges();
+                }
+                return Results.NoContent();
+            });
+            app.MapDelete(path, (Guid id, int itemId, HuntarrDb db) =>
+            {
+                db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == itemId).ExecuteDelete();
+                return Results.NoContent();
+            });
+        }
     }
 
     /// <summary>The signed-in account's id; a bypass request (no account) counts as the first account (USERS-02).</summary>

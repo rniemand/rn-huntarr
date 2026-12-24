@@ -11,15 +11,17 @@ export class BatchSearch {
   /** The search under way finishes; no more start. */
   stop = () => { this.#stopped = true; };
 
-  async run<T>(rows: T[], search: (row: T) => Promise<unknown>, count: (n: number) => string, did = 'searched') {
+  async run<T>(rows: T[], search: (row: T) => Promise<unknown>, count: (n: number) => string, did = 'searched', undo?: (rows: T[]) => unknown) {
     let [done, failed, reason] = [0, 0, ''];
     const found: (number | undefined)[] = [];
+    const ok: T[] = [];
     this.#stopped = false;
     for (const row of rows) {
       if (this.#stopped) break;
       this.progress = { at: ++done, of: rows.length };
       try {
         found.push(((await search(row)) as SearchAnswer)?.grabbed);
+        ok.push(row);
       } catch (e) {
         failed++;
         reason = message(e);
@@ -28,6 +30,7 @@ export class BatchSearch {
     this.progress = null;
     const n = found.length && found.every((x) => x !== undefined) ? found.reduce((a, b) => a! + b!, 0)! : null;
     const all = `${formatCount(done - failed)} of ${count(rows.length)} ${did}${n === null ? '' : `, ${n ? formatCount(n) : 'no'} download${n === 1 ? '' : 's'} found`}`;
-    toast(failed ? `${all}; ${formatCount(failed)} failed: ${reason}` : `${all}.`, !failed);
+    toast(failed ? `${all}; ${formatCount(failed)} failed: ${reason}` : `${all}.`, !failed,
+      undo && ok.length ? { label: 'Undo', run: () => undo(ok) } : undefined);
   }
 }
