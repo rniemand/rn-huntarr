@@ -9,6 +9,7 @@
   import Modal from './Modal.svelte';
   import Pager from './Pager.svelte';
   import { matches } from '../lib/library';
+  import { sortName } from '../lib/titleSort';
   import { bytes } from '../lib/sabnzbd';
   import { encoding, loadEncoding } from '../lib/encoding.svelte';
   import * as icons from '../lib/icons';
@@ -34,7 +35,32 @@
   let filter = $state('');
   let page = $state(1);
   const name = (f: File) => f.path.split(/[\\/]/).pop() ?? f.path;
-  const shown = $derived((files ?? []).filter((f) => matches(`${f.artist_name ?? ''} ${f.folder ?? ''} ${name(f)}`, filter)));
+  const from = (f: File) => (f.from_backup ? 'Backup' : f.lossy ? 'Lossy file' : 'This file');
+
+  // ENC-38: a heading sorts by it, a second click reverses; size starts with the largest. Until then, and for ties, it's by artist, then path.
+  const columns = {
+    file: ['File', name], folder: ['Album folder', (f: File) => sortName(f.folder ?? '')], artist: ['Artist', (f: File) => sortName(f.artist_name ?? '')],
+    quality: ['Quality', (f: File) => f.quality ?? ''], from: ['Encoded from', from], size: ['Size', (f: File) => f.size],
+  } as const;
+  type Column = keyof typeof columns;
+  let sort = $state<Column | null>(null);
+  let desc = $state(false);
+  const { compare } = new Intl.Collator(undefined, { numeric: true });
+  // Apart from the filter, and each key made once: there can be 100,000 files.
+  const sorted = $derived.by(() => {
+    if (!files || !sort) return files ?? [];
+    const key = columns[sort][1];
+    const way = desc ? -1 : 1;
+    return files.map((f) => [key(f), f] as const)
+      .sort(([a], [b]) => way * (typeof a === 'string' ? compare(a, b as string) : a - (b as number))).map(([, f]) => f);
+  });
+  function sortBy(column: Column) {
+    desc = sort === column ? !desc : column === 'size';
+    sort = column;
+    page = 1;
+  }
+  const ariaSort = (column: Column) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
+  const shown = $derived(sorted.filter((f) => matches(`${f.artist_name ?? ''} ${f.folder ?? ''} ${name(f)}`, filter)));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const rows = $derived(shown.slice((Math.min(page, pages) - 1) * PAGE_SIZE, Math.min(page, pages) * PAGE_SIZE));
   const size = $derived(shown.reduce((n, f) => n + f.size, 0));
@@ -84,7 +110,11 @@
   </div>
   <div class="card table-wrap">
     <table class="small">
-      <thead><tr><th>File</th><th>Album folder</th><th>Artist</th><th>Quality</th><th>Encoded from</th><th class="num">Size</th><th></th></tr></thead>
+      <thead><tr>
+        {#each Object.keys(columns) as Column[] as c (c)}
+          <th aria-sort={ariaSort(c)} class:num={c === 'size'}><button type="button" class="link" onclick={() => sortBy(c)}>{columns[c][0]}</button></th>
+        {/each}
+        <th></th></tr></thead>
       <tbody>
         {#each rows as f (f.id)}
           <tr>
@@ -92,7 +122,7 @@
             <td><a href={`/lidarr/${id}/${f.artist_id}/${f.album_id}`}>{f.folder ?? ''}</a></td>
             <td><a href={`/lidarr/${id}/${f.artist_id}`}>{f.artist_name ?? ''}</a></td>
             <td class="muted">{f.quality ?? '—'}</td>
-            <td>{#if f.from_backup}<span class="badge good">Backup</span>{:else if f.lossy}<span class="badge warn" title="No better original in the backup folder: re-encoding loses a little quality">Lossy file</span>{:else}<span class="muted">This file</span>{/if}</td>
+            <td>{#if f.from_backup}<span class="badge good">{from(f)}</span>{:else if f.lossy}<span class="badge warn" title="No better original in the backup folder: re-encoding loses a little quality">{from(f)}</span>{:else}<span class="muted">{from(f)}</span>{/if}</td>
             <td class="muted num">{bytes(f.size)}</td>
             <td class="row-action">
               <IconButton icon={icons.encode} tone="primary" text="Encode" label={`Encode ${name(f)} to ${fmt}`} busy={busy === `file:${f.id}`}
@@ -122,5 +152,8 @@
 <style>
   .filter { width: min(20rem, 100%); }
   .row { display: inline-flex; align-items: center; gap: 0.75rem; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
   .name { overflow-wrap: anywhere; }
 </style>

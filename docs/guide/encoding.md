@@ -38,7 +38,7 @@ Both are included in the Docker image.
 ### Using it
 
 - Queue a song, an album or an artist with its **Encode** button, or see everything that isn't in your format yet in the
-  library's **Encode candidates** tab. Filter that list to encode only what it shows. A green tick marks albums that are done.
+  library's **Encode candidates** tab. Filter that list to encode only what it shows, or click a heading to sort it, such as Size for the largest files first. A green tick marks albums that are done.
 - **Lossy files count too.** Encode also re-encodes an MP3 or AAC that isn't in your chosen format and quality, which loses
   some quality again. When its original is in the backup folder, that is used instead. Lossy files are never turned into FLAC or ALAC.
 - **Restore** puts an original back, for one song or the album. You can also download it.
