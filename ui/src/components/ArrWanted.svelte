@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { api, get, post, message } from '../lib/api';
+  import { api, get, post, put, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import IconButton from './IconButton.svelte';
@@ -9,6 +9,7 @@
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import * as icons from '../lib/icons';
   import { pickPage, pickRows } from '../lib/pick';
+  import { poller } from '../lib/poll';
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -56,6 +57,15 @@
     .then((list) => { items = list; error = ''; })
     .catch((e) => (error = message(e)));
   load();
+  // MISS-06: keeps up with what the hunts and imports do. Not while something is changed here, nor with a list asked for before that; one that fails leaves it as it is.
+  let changes = 0;
+  const idle = () => !!items && !error && !busy && !ignoring && !batch.progress && !Object.keys(working).length;
+  $effect(() => poller(async () => {
+    const before = changes;
+    if (!idle()) return;
+    const list = await get<Item[]>(path);
+    if (idle() && before === changes) items = list;
+  }, 30_000).start());
 
   // STATE-10: failing is how many of the item's downloads failed in a row, null until that is a few
   const never = (i: Item) => i.skipped || i.off_tag; // STATE-11, HUNT-29
@@ -102,11 +112,15 @@
     if (!ignoring) return;
     busy = true;
     ignoreError = '';
-    for (const { id: row } of ignoring) {
+    changes++;
+    const gone: Item[] = [];
+    for (const item of ignoring) {
+      const row = item.id;
       working[row] = 'Ignoring…';
       try {
         await post(`${path}/${row}/ignore`);
         items = items?.filter((i) => i.id !== row) ?? null;
+        gone.push(item);
         if (!ignoring) break; // closed meanwhile: stop there
         ignoring = ignoring.filter((i) => i.id !== row); // what failed stays, to try again
       } catch (e) {
@@ -117,6 +131,20 @@
     }
     busy = false;
     if (!ignoring?.length) ignoring = null;
+    const what = (of: Item[]) => (of.length === 1 ? of[0].name : plural(of.length));
+    if (gone.length) toast(`Unmonitored ${what(gone)}.`, true, { label: 'Undo', run: () => monitor(gone) });
+  }
+  // MISS-07: monitored again, and back in the list
+  async function monitor(rows: Item[]) {
+    try {
+      for (const item of rows) {
+        await put(`/api/instances/${id}/${kind[app]}/${item.id}/monitored`, { monitored: true });
+        changes++;
+        if (items && !items.some((i) => i.id === item.id)) items = [...items, item];
+      }
+    } catch (e) {
+      toast(message(e), false);
+    }
   }
 
   // UPG-03: search for one item now, as the *arrs offer it: an automatic search (the *arr grabs the best release) or a
@@ -139,6 +167,7 @@
   // STATE-11: the hunts leave these alone (or not any more); they stay listed and monitored.
   async function setSkipped(rows: Item[], skip: boolean) {
     busy = true;
+    changes++;
     try {
       for (const item of rows) {
         working[item.id] = 'Saving…';

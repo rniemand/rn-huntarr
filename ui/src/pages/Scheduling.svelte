@@ -2,6 +2,7 @@
   import LoadError from '../components/LoadError.svelte';
   import { toast } from '../lib/toast.svelte';
   import { poller } from '../lib/poll';
+  import { nextRun, weekDays as days } from '../lib/schedule';
   import { onDestroy } from 'svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -16,7 +17,6 @@
   interface Cap { instance_id: string; app: AppName; hourly_cap: number; cap_override: number | null }
   interface SystemInfo { server_time: string; timezone: string; database: 'sqlite' | 'mariadb' }
 
-  const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   const dayShort = (d: string) => d[0].toUpperCase() + d.slice(1, 3);
   const limits = [5, 10, 20, 30, 50, 100];
   const actions: [string, string][] = [
@@ -125,6 +125,13 @@
     return i ? `${appTitles[i.app]} · ${i.name}` : 'Deleted instance';
   }
   const dayLabel = (d: string[]) => (d.length === 0 || d.length === 7 ? 'Every day' : d.map(dayShort).join(', '));
+  // SCHED-15: on the server's clock, so written from its UTC parts
+  function nextLabel(s: Schedule): string {
+    const at = info && nextRun(s, serverNow);
+    if (!at) return '—';
+    const ahead = Math.round((Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()) - Date.UTC(serverNow.getUTCFullYear(), serverNow.getUTCMonth(), serverNow.getUTCDate())) / 86_400_000);
+    return `${ahead === 0 ? 'Today' : ahead === 1 ? 'Tomorrow' : at.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })} ${pad(s.hour)}:${pad(s.minute)}`;
+  }
   const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 
   async function add(event: SubmitEvent) {
@@ -145,11 +152,11 @@
     }
   }
 
-  async function run(work: () => Promise<unknown>, done = '') {
+  async function run(work: () => Promise<unknown>, done = '', undo?: () => unknown) {
     changing++;
     try {
       await work();
-      if (done) toast(done);
+      if (done) toast(done, true, undo && { label: 'Undo', run: undo });
     } catch (e) {
       toast(message(e), false);
     }
@@ -163,7 +170,8 @@
     e.preventDefault();
     const s = deleting!;
     deleting = null;
-    run(() => api('DELETE', `/api/schedules/${s.id}`), `Deleted: ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}.`);
+    run(() => api('DELETE', `/api/schedules/${s.id}`), `Deleted: ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}.`,
+      () => run(() => post('/api/schedules', { hour: s.hour, minute: s.minute, days: s.days, action: s.action, target: s.target, enabled: s.enabled }))); // SCHED-15
   }
   const clearOverride = (c: Cap) => run(() => api('DELETE', `/api/instances/${c.instance_id}/cap-override`));
 </script>
@@ -194,7 +202,7 @@
       {:else}
         <div class="table-wrap">
           <table class="small stack">
-            <thead><tr><th>Time</th><th>Days</th><th>Action</th><th>Applies to</th><th>Last run</th><th>On</th><th></th></tr></thead>
+            <thead><tr><th>Time</th><th>Days</th><th>Action</th><th>Applies to</th><th>Next run</th><th>Last run</th><th>On</th><th></th></tr></thead>
             <tbody>
               {#each schedules as s (s.id)}
                 <tr class:off={!s.enabled}>
@@ -202,6 +210,7 @@
                   <td class="primary">{dayLabel(s.days)}</td>
                   <td>{actionLabel(s.action)}</td>
                   <td>{s.action === 'backup' ? '—' : targetLabel(s.target)}</td>
+                  <td data-label="Next run">{nextLabel(s)}</td>
                   <td data-label="Last run">{#if lastRun(s)}{@const r = lastRun(s)!}{when(r.timestamp)} {@render result(r)}{:else}{s.last_fired_on ?? '—'}{/if}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
                   <td class="row-acts"><button type="button" class="link" onclick={() => openEdit(s)} aria-label={`Edit ${actionLabel(s.action)} at ${pad(s.hour)}:${pad(s.minute)}`}>Edit</button>

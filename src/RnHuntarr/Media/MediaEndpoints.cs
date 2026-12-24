@@ -28,7 +28,8 @@ public sealed record MediaAlbumPage(int Id, string Title, string? Type, DateTime
 public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, string? Title, int Duration);
 
 /// <summary>MEDIA-13: a movie, or of a show an episode, a season or, without either, all of it.</summary>
-public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched);
+/// <summary>Position, Duration and UpdatedAt: MEDIA-24's Undo, for one movie or episode: exactly as it was before it was marked.</summary>
+public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched, double? Position, double? Duration, DateTimeOffset? UpdatedAt);
 
 /// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
 public static class MediaEndpoints
@@ -248,6 +249,8 @@ public static class MediaEndpoints
             {
                 if (body.Watched is not { } watched || body.MovieId is > 0 == body.SeriesId is > 0)
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["watched"] = ["watched and either movie_id or series_id are required."] });
+                if (body.UpdatedAt is not null && (body.MovieId is null && body.EpisodeId is null || body.Position is not >= 0 || body.Duration is not >= 0))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["updated_at"] = ["Needs a movie or an episode, with its position and duration."] });
                 if (instance.App != (body.MovieId is > 0 ? ArrApp.Radarr : ArrApp.Sonarr)) return Results.NotFound();
                 var (series, ids) = (body.SeriesId ?? 0, new List<int>());
                 if (body.MovieId is { } movie) ids.Add(movie);
@@ -261,10 +264,11 @@ public static class MediaEndpoints
                 }
                 var user = LikeEndpoints.UserId(ctx);
                 var rows = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && ids.Contains(p.ItemId));
-                if (!watched) await rows.ExecuteDeleteAsync(ct);
+                if (!watched && body.UpdatedAt is null) await rows.ExecuteDeleteAsync(ct);
                 else
                 {
                     var now = clock.GetUtcNow().UtcDateTime; // one moment for all: the show goes on after the last of them
+                    var at = body.UpdatedAt?.UtcDateTime is { } was && was < now ? was : now;
                     // MEDIA-06: marking isn't playing, so a show that was removed from Continue watching stays away
                     var show = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.SeriesId == series);
                     var hidden = series > 0 && await show.AnyAsync(ct) && !await show.AnyAsync(p => !p.Hidden, ct);
@@ -274,7 +278,8 @@ public static class MediaEndpoints
                         foreach (var item in ids)
                         {
                             if (!found.TryGetValue(item, out var row)) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item, Hidden = hidden });
-                            (row.SeriesId, row.Watched, row.Position, row.UpdatedAt) = (series, true, 0, now);
+                            (row.SeriesId, row.Watched, row.Position, row.Duration, row.UpdatedAt) =
+                                body.UpdatedAt is null ? (series, true, 0, row.Duration, at) : (series, watched, body.Position!.Value, body.Duration!.Value, at);
                         }
                         await db.SaveChangesAsync(ct);
                     }

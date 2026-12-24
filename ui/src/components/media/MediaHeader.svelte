@@ -1,14 +1,16 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { search } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { message } from '../../lib/api';
-  import { loadSources, sources, titles } from '../../lib/titles.svelte';
+  import { artists, loadSources, sources, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
+  import { songCount } from '../../lib/playlists.svelte';
+  import PosterTile from '../PosterTile.svelte';
   import MediaTiles from './MediaTiles.svelte';
   import { formatCount } from '../../lib/count';
 
-  // MEDIA-02/10: My Media's links and search box. While something is searched, the results stand in for the page.
+  // MEDIA-02/10/25: My Media's links and search box. While something is searched, the results stand in for the page.
   let { children }: { children: Snippet } = $props();
   // USERS-25: Music once there is a Lidarr; alone without a Sonarr or Radarr
   const has = (...apps: string[]) => !!sources.list?.some((s) => apps.includes(s.app));
@@ -28,10 +30,23 @@
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
   const searching = $derived(!!text.trim());
+  const music = $derived(has('lidarr'));
+  let reading = $state(0);
+  function read(kept: typeof titles | typeof artists) {
+    reading++;
+    kept.read.load().catch((e) => toast(message(e), false)).finally(() => reading--);
+  }
   $effect(() => {
-    if (searching && !titles.data) titles.read.load().catch((e) => toast(message(e), false));
+    if (searching && videos && !titles.data) untrack(() => read(titles));
   });
-  const found = $derived(search(titles.data?.titles ?? [], text));
+  $effect(() => {
+    if (searching && music && !artists.data) untrack(() => read(artists));
+  });
+  const found = $derived(videos ? search(titles.data?.titles ?? [], text) : []);
+  const singers = $derived(music ? search((artists.data?.artists ?? []).map((a) => ({ ...a, title: a.name })), text) : []);
+  const parts = $derived([found.length && `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}`,
+    singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`].filter(Boolean));
+  const kinds = $derived(!videos ? 'artists' : music ? 'movies, shows and artists' : 'movies and shows');
 </script>
 
 <div class="media-head">
@@ -40,16 +55,31 @@
       <a {href} aria-current={here === href ? (title ? 'true' : 'page') : undefined} onclick={() => (text = '')}>{label}</a>
     {/each}
   </nav>
-  {#if videos}
-    <input type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" bind:value={text}
-      onkeydown={(e) => { if (e.key === 'Escape') text = ''; }} />
-  {/if}
+  <input type="search" placeholder={`Search ${kinds}`} aria-label={`Search ${kinds}`} bind:value={text}
+    onkeydown={(e) => { if (e.key === 'Escape') text = ''; }} />
 </div>
 
-{#if searching && titles.data}
+{#snippet singing()}
+  {#if singers.length}
+    <h2>Artists</h2>
+    <div class="gallery small-tiles">
+      {#each singers as a (`${a.instance_id}/${a.id}`)}
+        <PosterTile square href={`/media/music/${a.instance_id}/${a.id}`} src={a.poster} title={a.name} subtitle={[songCount(a.songs), a.instance_name].filter(Boolean).join(' · ')} />
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#if searching && (titles.data || artists.data)}
   <h1>Search</h1>
-  <p class="muted small" role="status">{found.length ? `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}` : `No movie or show has “${text.trim()}” in its title.`}</p>
-  <MediaTiles titles={found} kinds />
+  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading ? 'Searching…' : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
+  <!-- what the page is about comes first -->
+  {#if here === '/media/music'}{@render singing()}{/if}
+  {#if found.length}
+    {#if singers.length}<h2>Movies and shows</h2>{/if}
+    <MediaTiles titles={found} kinds />
+  {/if}
+  {#if here !== '/media/music'}{@render singing()}{/if}
 {:else}
   {@render children()}
 {/if}

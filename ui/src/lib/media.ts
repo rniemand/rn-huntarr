@@ -69,9 +69,9 @@ export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.
 
 export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Titles with the text in them, accents ignored; those that start with it first. */
-export function search(titles: MediaTitle[], text: string): MediaTitle[] {
+export function search<T extends { title: string }>(titles: T[], text: string): T[] {
   const q = plain(text.trim());
   if (!q) return [];
-  const starts = (t: MediaTitle) => (plain(t.title).startsWith(q) ? 0 : 1);
+  const starts = (t: T) => (plain(t.title).startsWith(q) ? 0 : 1);
   return titles.filter((t) => plain(t.title).includes(q)).sort((a, b) => starts(a) - starts(b) || byTitle(a.title, b.title));
 }

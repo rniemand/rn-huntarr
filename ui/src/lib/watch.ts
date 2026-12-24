@@ -1,5 +1,5 @@
 // WATCH-01/02/06: starting a stream for the video player, what this browser can play, and how far each item is watched.
-import { api, get, post, statusMessage } from './api';
+import { api, get, post, put, statusMessage } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
@@ -87,7 +87,7 @@ export async function whyNot(url: string): Promise<{ status: number; error: stri
 }
 
 /** WATCH-06/08: how far an episode or movie is; position 0 when watched to the end. */
-export interface Progress { item_id: number; position: number; duration: number; watched: boolean }
+export interface Progress { item_id: number; position: number; duration: number; watched: boolean; updated_at?: string }
 
 /** WATCH-07: where the player will carry on, as the server decides it (WatchPlan.StartAt); 0: from the start. */
 export const resumeAt = (p: Pick<Progress, 'position' | 'duration'> | undefined) => (p && p.position > 30 && p.position < p.duration ? p.position - 5 : 0);
@@ -98,6 +98,10 @@ let saving: Promise<void> = Promise.resolve();
 export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
   saving = api<void>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => {});
 };
+
+/** MEDIA-24: takes back marking one movie or episode: its place as it was, or none. */
+export const restorePlace = (instance: string, of: { movie_id: number } | { series_id: number; episode_id: number }, was: Progress | undefined) =>
+  put(`/api/media/${instance}/watched`, was?.updated_at ? { ...of, watched: was.watched, position: was.position, duration: was.duration, updated_at: was.updated_at } : { ...of, watched: false });
 
 /** Once the place saved last is there. */
 export const saved = () => saving;

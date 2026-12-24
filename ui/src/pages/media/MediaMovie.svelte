@@ -7,7 +7,7 @@
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadProgress, resumeAt, type Progress } from '../../lib/watch';
+  import { loadProgress, resumeAt, restorePlace, type Progress } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -40,13 +40,18 @@
     movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(Boolean).map(String) : []);
 
   let marking = $state(false);
+  const reread = async () => {
+    await readProgress();
+    if (titles.data) await titles.read.load(); // so the grid behind this page has it
+  };
   async function mark() {
-    const watched = !progress?.watched;
+    const [watched, was] = [!progress?.watched, progress];
     marking = true;
     try {
       await put(`/api/media/${id}/watched`, { movie_id: Number(movieId), watched });
-      await readProgress();
-      if (titles.data) await titles.read.load(); // so the grid behind this page has it
+      toast(`Marked ${movie!.title} as ${watched ? 'watched' : 'not watched'}.`, true, { label: 'Undo', run: () =>
+        restorePlace(id, { movie_id: Number(movieId) }, was).then(reread).catch((e) => toast(message(e), false)) });
+      await reread();
     } catch (e) {
       toast(message(e), false);
     } finally {

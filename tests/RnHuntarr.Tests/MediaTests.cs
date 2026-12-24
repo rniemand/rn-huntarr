@@ -477,6 +477,29 @@ public sealed class MediaTests : IAsyncLifetime
 
     private Task<HttpResponseMessage> Mark(Guid instance, object body) => _http.PutAsync($"/api/media/{instance}/watched", JsonContent.Create(body));
 
+    [Fact] // MEDIA-24
+    public async Task Undoing_a_mark_restores_the_place_and_when_it_was_watched()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(sonarr, 1, 1);
+        await Watched(sonarr, 1, 2);
+        foreach (var (instance, item, of) in new[] { (radarr, 1, (object)new { movie_id = 1 }), (sonarr, 1, new { series_id = 1, episode_id = 1 }) })
+        {
+            async Task<JsonNode> Place() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{instance}/watch"))!.AsArray().Single(p => (int)p!["item_id"]! == item)!;
+            var was = await Place();
+            var mark = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(of))!;
+            mark["watched"] = !(bool)was["watched"]!;
+            Assert.Equal(HttpStatusCode.NoContent, (await Mark(instance, mark)).StatusCode);
+            foreach (var key in new[] { "watched", "position", "duration", "updated_at" }) mark[key] = was[key]!.DeepClone();
+            Assert.Equal(HttpStatusCode.NoContent, (await Mark(instance, mark)).StatusCode);
+            Assert.Equal(was.ToJsonString(), (await Place()).ToJsonString());
+        }
+        Assert.Equal("Firefly S01E03, Dune", Row(await Home(), "continue")); // the show still goes on after its second episode
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark(sonarr, new { series_id = 1, watched = true, position = 0, duration = 0, updated_at = "2026-01-01T00:00:00Z" })).StatusCode);
+    }
+
     [Fact]
     public async Task Marks_a_movie_watched_and_not_watched()
     {

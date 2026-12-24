@@ -8,7 +8,7 @@
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadContinue, loadProgress, resumeAt, type Next, type Progress } from '../../lib/watch';
+  import { loadContinue, loadProgress, resumeAt, restorePlace, type Next, type Progress } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -79,14 +79,26 @@
   let asking = $state<'' | 'season' | 'show'>(''); // marking forgets the place in each episode
   const all = $derived(asking === 'season' ? listed : here); // of what is asked about
   const unmark = $derived(done(all));
+  const reread = async () => {
+    await readWatched();
+    if (titles.data) await titles.read.load(); // so the grid behind this page has it
+  };
+  /** One episode isn't asked about, but can be undone (MEDIA-24). */
+  async function markOne(e: Episode) {
+    const was = progress[e.id];
+    if (await mark(String(e.id), !was?.watched, { episode_id: e.id }))
+      toast(`Marked ${code(e)} as ${was?.watched ? 'not watched' : 'watched'}.`, true, { label: 'Undo', run: () =>
+        restorePlace(id, { series_id: Number(seriesId), episode_id: e.id }, was).then(reread).catch(failed) });
+  }
   async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number } = {}) {
     marking = what;
     try {
       await put(`/api/media/${id}/watched`, { series_id: Number(seriesId), watched, ...of });
-      await readWatched();
-      if (titles.data) await titles.read.load(); // so the grid behind this page has it
+      await reread();
+      return true;
     } catch (e) {
       failed(e);
+      return false;
     } finally {
       marking = null;
       asking = '';
@@ -148,7 +160,7 @@
             <span class="mark">
               <IconButton plain icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} label={`Download ${code(e)}`} />
               <IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
-              label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => mark(String(e.id), !p?.watched, { episode_id: e.id })} />
+              label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => markOne(e)} />
             </span>
             {#if e.overview}<p class="story small">{e.overview}</p>{/if}
           </li>

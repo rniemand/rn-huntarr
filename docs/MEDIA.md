@@ -63,7 +63,7 @@ In `docs/SPEC.md`, §30.
 |------|------|
 | `GET /api/media/home` | `{continue: [], movies: [], episodes: [], aired: [], list: []}`, each at most 20 cards. The hero is chosen in the browser. |
 | `GET /api/media/titles` | All playable movies and shows, for the grids and search. |
-| `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched}` | MEDIA-13. |
+| `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched, position?, duration?, updated_at?}` | MEDIA-13; the last three are MEDIA-24's Undo. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |
 | `GET /api/instances/{id}/series/{series_id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |

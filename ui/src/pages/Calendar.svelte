@@ -1,11 +1,14 @@
 <script module lang="ts">
+  import type { CalendarEntry } from '../lib/calendar';
+
   const months: Record<string, Date> = {}; // per instance, kept while the app is open, so coming back from an item keeps the month
+  const seen: Record<string, CalendarEntry[]> = {}; // LIB-86: by source and month: shown at once, until the new answer is there
 </script>
 
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get, message } from '../lib/api';
-  import { byDay, releases, type CalendarEntry, type Source } from '../lib/calendar';
+  import { byDay, releases, type Source } from '../lib/calendar';
   import { instanceName } from '../lib/library';
   import { libraryPrefs, visible } from '../lib/libraryPrefs.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
@@ -40,7 +43,8 @@
 
   let name = $state('');
   let sources = $state.raw<Source[] | null>(null);
-  let entries = $state.raw<CalendarEntry[]>([]);
+  let found = $state.raw<Record<string, CalendarEntry[]>>({}); // by source
+  const entries = $derived(Object.values(found).flat());
   let waiting = $state(0); // for so many sources
   let errors = $state<string[]>([]);
   $effect(() => {
@@ -62,10 +66,15 @@
     const end = new Date(days[days.length - 1]);
     end.setDate(end.getDate() + 2);
     let stale = false; // a later month was asked for before this one came back
-    [errors, entries, waiting] = [[], [], sources.length];
+    const query = `start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+    const keyOf = (s: Source) => `${s.id}/${s.name}/${query}`;
+    [errors, found, waiting] = [[], Object.fromEntries(sources.map((s) => [s.id, seen[keyOf(s)] ?? []])), sources.length];
     for (const source of sources) {
-      releases(source, `start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)
-        .then((e) => { if (!stale) entries = [...entries, ...e]; })
+      releases(source, query)
+        .then((e) => {
+          seen[keyOf(source)] = e;
+          if (!stale) found = { ...found, [source.id]: e };
+        })
         .catch((e) => { if (!stale) errors.push(id ? message(e) : `${source.name || appTitles[source.app]}: ${message(e)}`); })
         .finally(() => { if (!stale) waiting--; });
     }

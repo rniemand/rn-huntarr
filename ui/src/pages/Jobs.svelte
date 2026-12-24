@@ -1,3 +1,9 @@
+<script module lang="ts">
+  type HistoryColumn = 'file' | 'status' | 'before' | 'after' | 'saved' | 'finished';
+  // ENC-44: both tabs' filters and the History tab's order, kept while the app is open
+  const kept = { qText: '', qKind: '', qStatus: '', hFilter: '', hStatus: '', hSort: 'finished' as HistoryColumn, hDesc: true };
+</script>
+
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -39,9 +45,9 @@
   let recentPage = $state(1);
   const pagesOf = (n: number) => Math.max(1, Math.ceil(n / queueSize));
   // ENC-36: the queue's search and filters, on the server too. `applied` is the one the rows on screen were read with.
-  let qText = $state('');
-  let qKind = $state('');
-  let qStatus = $state('');
+  let qText = $state(kept.qText);
+  let qKind = $state(kept.qKind);
+  let qStatus = $state(kept.qStatus);
   const kinds = [['music', 'Music'], ['episodes', 'Episodes'], ['movies', 'Movies'], ['subtitles', 'Subtitles'], ['audio', 'Audio']] as const;
   const wanted = $derived(qText.trim() || qKind || qStatus ? `&q=${encodeURIComponent(qText.trim())}&kind=${qKind}&status=${qStatus}` : '');
   let applied = $state('');
@@ -169,16 +175,17 @@
 
   // ENC-20: the History tab: finished files, filtered, sorted and paged on the server. Loads again when the count of finished
   // files changes (the queue's poll) and after an action.
-  type HistoryColumn = 'file' | 'status' | 'before' | 'after' | 'saved' | 'finished';
   const historySizes = [10, 25, 50, 100];
   const historySizeKey = 'rn-huntarr.encoder.history-size';
   let history = $state<{ total: number; items: EncodeJob[] } | null>(null);
   let historyError = $state('');
-  let hFilter = $state('');
-  let hStatus = $state(urlParam('status') === 'failed' ? 'failed' : ''); // HOME-10: Home's failed jobs open here
+  if (urlParam('status') === 'failed') Object.assign(kept, { hFilter: '', hStatus: 'failed' }); // HOME-10: Home's failed jobs open here
+  let hFilter = $state(kept.hFilter);
+  let hStatus = $state(kept.hStatus);
   setUrlParam('status', null); // UI-27: a filter doesn't stay in the address
-  let hSort = $state<HistoryColumn>('finished');
-  let hDesc = $state(true);
+  let hSort = $state(kept.hSort);
+  let hDesc = $state(kept.hDesc);
+  $effect(() => void Object.assign(kept, { qText, qKind, qStatus, hFilter, hStatus, hSort, hDesc }));
   let hPage = $state(1);
   let hSize = $state(historySizes.includes(Number(localStorage.getItem(historySizeKey))) ? Number(localStorage.getItem(historySizeKey)) : 25);
   let hTick = $state(0);
