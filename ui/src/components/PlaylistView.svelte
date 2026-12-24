@@ -12,7 +12,6 @@
   import { copyName } from '../lib/copyName';
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
-  import { isDisliked, loadLikes } from '../lib/likes.svelte';
   import { loadPlaylists, playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
   import AutoRulesFields from './AutoRulesFields.svelte';
   import { rulesText, type AutoRules } from '../lib/autoPlaylist';
@@ -28,7 +27,6 @@
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
-  loadLikes(); // LIKE-03: Shuffle leaves disliked songs out
 
   // QUEUE-04: one playlist in My Songs' main panel: its songs in a searchable, sortable, paged table. Every change (drag to
   // reorder, remove, rename, add) is saved at once; `onchange` refreshes the side panel's counts.
@@ -268,7 +266,7 @@
   <div class="icon-row tight">
     <IconButton plain icon={icons.play} text="Play" label={`Play “${savedName}”`} disabled={!playable.length} onclick={() => playNow(playable.map(toItem))} />
     <IconButton plain icon={icons.shuffle} text="Shuffle" label={`Play “${savedName}” in random order`} disabled={!playable.length}
-      onclick={() => shufflePlay(playable.map(toItem).filter((i) => !isDisliked(i)))} />
+      onclick={() => shufflePlay(playable.map(toItem))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
       onclick={() => { enqueue(fresh(playable.map(toItem))); toast(`Added ${songCount(playable.length)} to the queue.`); }} />
     {#if rules}

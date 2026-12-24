@@ -1,3 +1,4 @@
+import { lasts } from './media';
 import { byTitle } from './titleSort';
 
 interface Item { title: string; tracked_status: string | null; status: string | null; size: number; size_left: number; time_left: string | null }
@@ -6,6 +7,16 @@ interface Item { title: string; tracked_status: string | null; status: string | 
 export function seconds(left: string | null): number {
   const [, d, h, m, s] = left?.match(/^(?:(\d+)\.)?(\d+):(\d+):(\d+)/) ?? [];
   return h === undefined ? Infinity : Number(d ?? 0) * 86_400 + Number(h) * 3600 + Number(m) * 60 + Number(s);
+}
+/** HOME-24: the same to read: "1 day 2 h", "2 h 5 min". */
+export function timeLeft(left: string | null): string {
+  const s = seconds(left);
+  if (!Number.isFinite(s) || s === 0) return '—';
+  if (s < 60) return 'under a minute';
+  const days = Math.floor(s / 86_400);
+  if (!days) return lasts(Math.round(s / 60))!;
+  const h = Math.floor((s % 86_400) / 3600);
+  return `${days} ${days === 1 ? 'day' : 'days'}${h ? ` ${h} h` : ''}`;
 }
 const trouble = (i: Item) => (i.tracked_status === 'error' || i.status === 'failed' ? 0 : i.tracked_status === 'warning' || i.status === 'warning' ? 1 : 2);
 const done = (i: Item) => (i.size > 0 ? 1 - i.size_left / i.size : 0);

@@ -61,7 +61,7 @@ WATCH-01..19 are in `docs/SPEC.md`, §29.
 
 | Call | Does |
 |------|------|
-| `POST /api/instances/{id}/watch/{item_id}` `{video: [], audio: [], convert, burn}` | Starts a stream. `video`/`audio`: codecs the browser plays. `convert`: don't try direct. `burn`: a picture subtitle's key. Returns `{session, mode, url, title, detail, duration, position, watched, subtitles: [{key, language, label, forced, sdh, picture}], next: {item_id, code, title} \| null}`. 404, 409 or 503 with `{error}`. |
+| `POST /api/instances/{id}/watch/{item_id}` `{video: [], audio: [], convert, burn}` | Starts a stream. `video`/`audio`: codecs the browser plays. `convert`: don't try direct. `burn`: a picture subtitle's key. Returns `{session, mode, url, title, detail, duration, position, watched, subtitles: [{key, language, label, forced, sdh, picture}], next: {item_id, code, title} \| null, next_film: {item_id, title, year} \| null}`. 404, 409 or 503 with `{error}`. |
 | `GET /api/watch/{session}/file` | Direct play, with ranges. |
 | `GET /api/watch/{session}/index.m3u8`, `…/{n}.ts` | Converted. A segment waits for ffmpeg, at most 30 s, then 503. |
 | `GET /api/watch/{session}/subtitles/{key}` | One subtitle as WebVTT. |

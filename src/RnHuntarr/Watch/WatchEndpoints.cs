@@ -21,11 +21,13 @@ public static class WatchEndpoints
     }
     /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35); Pictures: the seek bar has them (WATCH-38).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters, FilmOut? NextFilm);
     /// <summary>WATCH-40: From: seconds into the video.</summary>
     public sealed record ChapterOut(double From, string? Title);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
+    /// <summary>WATCH-48: the film after this one in its series.</summary>
+    public sealed record FilmOut(int ItemId, string Title, int Year);
     public sealed record ProgressBody(double Position, double Duration);
     public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt);
 
@@ -40,6 +42,7 @@ public static class WatchEndpoints
                 string title;
                 string? detail = null, path;
                 NextOut? next = null, previous = null;
+                FilmOut? nextFilm = null;
                 int fileId, seriesId = 0;
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 if (instance.App == ArrApp.Sonarr)
@@ -60,6 +63,12 @@ public static class WatchEndpoints
                     var m = await client.Get<RadarrMovieIn>($"movie/{itemId}", ct);
                     if (m.MovieFile is null) return Error(StatusCodes.Status404NotFound, "This movie isn't downloaded.");
                     (title, path, fileId) = (m.Title, m.MovieFile.Path, m.MovieFile.Id);
+                    if (m.Collection is { TmdbId: > 0 })
+                        try
+                        {
+                            nextFilm = WatchPlan.NextFilm((await Media.MediaEndpoints.Films(ctx, cache, instance, client, false, ct)).Value, itemId) is { } film ? new(film.Id, film.Title, film.Year) : null;
+                        }
+                        catch (Exception) when (!ct.IsCancellationRequested) { } // an extra: this film plays without it
                 }
                 path = s.LocalPath(instance.App, path);
                 if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path))) // VENC-05: only video files, whatever the *arr says
@@ -112,7 +121,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original)));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm));
                 }
                 catch (Win32Exception)
                 {

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 
@@ -6,9 +8,9 @@ namespace RnHuntarr.Arr;
 
 /// <summary>LIB-26: one global search hit. <c>Path</c> is its RnHuntarr library page, <c>Link</c> its page in the *arr,
 /// <c>Image</c> its poster or cover through the cover endpoint (LIB-45; an episode's show, a track's album).
-/// <c>Playable</c>: something of it is downloaded (USERS-22).</summary>
+/// <c>Playable</c>: something of it is downloaded (USERS-22). <c>WatchId</c>: the downloaded movie or episode to play (UI-78).</summary>
 public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName, string Kind, string Title, string? Subtitle,
-    string Path, string? Link, string? Image = null, int Score = 0, SongRef? Song = null, bool Playable = false);
+    string Path, string? Link, string? Image = null, int Score = 0, SongRef? Song = null, bool Playable = false, int? WatchId = null);
 
 /// <summary>QUEUE-05: what a Lidarr track hit needs to be added to a playlist, or played (UI-52); null on every other hit.</summary>
 public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Artist, string Album, bool HasFile, int TrackFileId = 0);
@@ -16,7 +18,7 @@ public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Arti
 /// <summary>QUEUE-05: one song found for a playlist.</summary>
 public sealed record SongHit(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string Title, string Artist, string Album, string? Image, bool HasFile, int TrackFileId = 0);
 
-/// <summary>LIB-70: a hit as the index keeps it: its title and subtitle already in lower case, so a search only compares, and
+/// <summary>LIB-70: a hit as the index keeps it: its title and subtitle already <see cref="SearchQuery.Plain"/>, so a search only compares, and
 /// the id of the show, movie or artist it belongs to.</summary>
 public sealed record SearchEntry(SearchHit Hit, int ItemId, string Title, string? Subtitle);
 
@@ -109,7 +111,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
         var url = i.ApiUrl.TrimEnd('/');
         // The library pages' own cache entries, so search and pages share one copy (and a stale one is still good enough to search).
         string? Link(string page, string? key) => key is { Length: > 0 } ? $"{url}/{page}/{Uri.EscapeDataString(key)}" : null;
-        SearchEntry Entry(int itemId, SearchHit h) => new(h, itemId, h.Title.ToLowerInvariant(), h.Subtitle?.ToLowerInvariant());
+        SearchEntry Entry(int itemId, SearchHit h) => new(h, itemId, SearchQuery.Plain(h.Title), h.Subtitle is null ? null : SearchQuery.Plain(h.Subtitle));
         SearchHit Hit(string kind, string title, string? subtitle, string path, string? link, List<ArrImage>? images, string type, bool playable) =>
             new(i.App, i.Id, i.Name, kind, title, subtitle, $"/{i.App.ToString().ToLowerInvariant()}/{i.Id}{path}", link, Cover(i.Id, images, type), Playable: playable);
         if (deep) await For(i, general, cache, false); // the lists it needs are then in the cache; asked of the *arr once
@@ -130,13 +132,13 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
                             foreach (var e in episodes.Value.Episodes)
                                 if (!string.IsNullOrWhiteSpace(e.Title))
                                     hits.Add(Entry(s.Id, Hit("Episode", e.Title, $"{s.Title} · S{e.SeasonNumber:00}E{e.EpisodeNumber:00}",
-                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug), s.Images, "poster", e.HasFile)));
+                                        $"/{s.Id}/{e.SeasonNumber}", Link("series", s.TitleSlug), s.Images, "poster", e.HasFile) with { WatchId = e.HasFile ? e.Id : null }));
                         });
                     break;
                 case ArrApp.Radarr:
                     if (!deep)
                         foreach (var m in (await LibraryEndpoints.AllMovies(cache, i, client, false, ct)).Value)
-                            hits.Add(Entry(m.Id, Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster", m.HasFile)));
+                            hits.Add(Entry(m.Id, Hit("Movie", m.Title, m.Year > 0 ? m.Year.ToString() : null, $"/{m.Id}", Link("movie", m.TitleSlug), m.Images, "poster", m.HasFile) with { WatchId = m.HasFile ? m.Id : null }));
                     break;
                 case ArrApp.Lidarr:
                     var (artistList, albumList) = (LibraryEndpoints.Artists(cache, i, client, false, ct), LibraryEndpoints.AllAlbums(cache, i, client, false, ct));
@@ -181,7 +183,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
 
     /// <summary>How well <paramref name="query"/> matches a hit, best first; 0 = no match.</summary>
     public static int Score(string query, string title, string? subtitle) =>
-        new SearchQuery(query).Score(title.ToLowerInvariant(), subtitle?.ToLowerInvariant());
+        new SearchQuery(query).Score(SearchQuery.Plain(title), subtitle is null ? null : SearchQuery.Plain(subtitle));
 
     /// <summary>Shows, movies and artists before albums, before episodes and tracks, at the same score.</summary>
     public static int Rank(string kind) => kind switch { "Album" => 1, "Episode" or "Track" => 2, _ => 0 };
@@ -195,12 +197,42 @@ public sealed class SearchQuery
 
     public SearchQuery(string query)
     {
-        _q = query.Trim().ToLowerInvariant();
+        _q = Plain(query);
         _wordStart = ' ' + _q;
         _words = _q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 
-    /// <summary>How well it matches a title and subtitle in lower case, best first; 0 = no match. The title counts most; the
+    /// <summary>LIB-105: lower case, accents and apostrophes gone, other punctuation one space, as the UI's <c>spaced()</c>; a name of
+    /// nothing but punctuation stays as it is.</summary>
+    public static string Plain(string text)
+    {
+        var plain = new StringBuilder(text.Length);
+        foreach (var c in text.Normalize(NormalizationForm.FormD))
+            if (char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark || c is '\'' or '’') continue;
+            else if (char.IsLetterOrDigit(c) || char.IsSurrogate(c)) plain.Append(char.ToLowerInvariant(c));
+            else if (plain.Length > 0 && plain[^1] != ' ') plain.Append(' ');
+        if (plain.Length > 0 && plain[^1] == ' ') plain.Length--;
+        return plain.Length > 0 ? plain.ToString() : text.Trim().ToLowerInvariant();
+    }
+
+    /// <summary>The word runs across words of the text, from where one starts: "spiderman" in "spider man", not "hear" in "the ark".</summary>
+    private static bool Across(string text, string word)
+    {
+        for (var start = 0; start < text.Length; start++)
+        {
+            if (start > 0 && text[start - 1] != ' ') continue;
+            var at = 0;
+            for (var i = start; i < text.Length && at < word.Length; i++)
+                if (text[i] == word[at]) at++;
+                else if (text[i] != ' ') break;
+            if (at == word.Length) return true;
+        }
+        return false;
+    }
+
+    private static bool Has(string text, string word) => text.Contains(word, StringComparison.Ordinal) || Across(text, word);
+
+    /// <summary>How well it matches a title and subtitle made <see cref="Plain"/>, best first; 0 = no match. The title counts most; the
     /// subtitle (show, artist, album, SxxEyy) only lets every word of the query be found somewhere.</summary>
     public int Score(string title, string? subtitle)
     {
@@ -208,6 +240,7 @@ public sealed class SearchQuery
         var at = title.IndexOf(_q, StringComparison.Ordinal);
         var score = at == 0 ? (title.Length == _q.Length ? 1000 : 800)
             : at > 0 ? (title[at - 1] == ' ' || title.Contains(_wordStart, StringComparison.Ordinal) ? 600 : 400)
+            : Across(title, _q) ? 400
             : EveryWord(title, subtitle) ? 200
             : 0;
         return score == 0 ? 0 : score - Math.Min(title.Length - Math.Min(_q.Length, title.Length), 199); // closer in length ranks higher
@@ -216,7 +249,7 @@ public sealed class SearchQuery
     private bool EveryWord(string title, string? subtitle)
     {
         foreach (var word in _words)
-            if (!title.Contains(word, StringComparison.Ordinal) && subtitle?.Contains(word, StringComparison.Ordinal) != true) return false;
+            if (!Has(title, word) && (subtitle is null || !Has(subtitle, word))) return false;
         return true;
     }
 }
@@ -287,8 +320,8 @@ public static class SearchEndpoints
             var scored = field switch
             {
                 "title" => tracks.Select(e => (e.Hit, Score: query.Score(e.Title, null))),
-                "artist" => tracks.Select(e => (e.Hit, Score: query.Score(e.Hit.Song!.Artist.ToLowerInvariant(), null))),
-                "album" => tracks.Select(e => (e.Hit, Score: query.Score(e.Hit.Song!.Album.ToLowerInvariant(), null))),
+                "artist" => tracks.Select(e => (e.Hit, Score: query.Score(SearchQuery.Plain(e.Hit.Song!.Artist), null))),
+                "album" => tracks.Select(e => (e.Hit, Score: query.Score(SearchQuery.Plain(e.Hit.Song!.Album), null))),
                 _ => tracks.Select(e => (e.Hit, Score: query.Score(e.Title, e.Subtitle))),
             };
             scored = scored.Where(x => x.Score > 0);

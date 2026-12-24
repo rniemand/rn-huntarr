@@ -3,6 +3,7 @@
   import { api, get, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { about, first, keyOf, onDay, playing, upNext, type MediaCard, type MediaTitle } from '../../lib/media';
+  import { poller } from '../../lib/poll';
   import { because, home } from '../../lib/titles.svelte';
   import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
@@ -28,7 +29,20 @@
   });
 
   let rooms = $state.raw<RoomState[]>([]); // WATCH-45
-  $effect(() => { get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)).catch(() => {}); });
+  $effect(() => poller(() => get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)), 30_000).start());
+
+  // MEDIA-49: coming back to the app or tab reads the rows again; nothing moves while someone is looking
+  $effect(() => {
+    let read = Date.now();
+    const back = () => {
+      if (document.hidden || Date.now() - read < 60_000) return;
+      read = Date.now();
+      home.read.load().catch(() => {}); // the rows stay; the connection banner says when RnHuntarr is away
+      because.read.load().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  });
 
   const hero = $derived(data && first(data));
   // MEDIA-06

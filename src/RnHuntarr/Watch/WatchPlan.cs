@@ -84,6 +84,14 @@ public static partial class WatchPlan
         return kind.Where(e => e.HasFile && Order(e).CompareTo(last) > 0).MinBy(Order);
     }
 
+    /// <summary>WATCH-48: the film after this one in its series, of those here, in the order Collections shows them (MEDIA-38).</summary>
+    public static RadarrMovieIn? NextFilm(IEnumerable<RadarrMovieIn> films, int id)
+    {
+        var here = films.Where(m => m.HasFile && m.Collection is { TmdbId: > 0 }).ToList();
+        return here.Find(m => m.Id == id) is not { } film ? null
+            : here.Where(m => m.Collection!.TmdbId == film.Collection!.TmdbId).OrderBy(m => m.Year).SkipWhile(m => m.Id != id).Skip(1).FirstOrDefault();
+    }
+
     /// <summary>WATCH-24: the one before, likewise; of a file with several, the one it starts with.</summary>
     public static SonarrEpisode? Previous(IEnumerable<SonarrEpisode> show, SonarrEpisode episode)
     {

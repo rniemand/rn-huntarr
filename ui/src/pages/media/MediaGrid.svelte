@@ -59,6 +59,8 @@
     writeFilter(url.searchParams, filters[grid]);
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
+  const filtering = $derived([genre, seen, picture, codec, length].filter(Boolean).length);
+  let unfolded = $state(false);
   const sortKey = `rn-huntarr.media-${grid}.sort`;
   const savedSort = localStorage.getItem(sortKey) ?? '';
   let sort = $state(savedSort in sorts ? savedSort : '');
@@ -121,6 +123,9 @@
     <div class="title"><h1>{heading}</h1>{#if data}<span class="muted"><Count n={shown.length} /></span>{/if}</div>
     <div class="tools">
       {#if all.length}
+        <!-- MEDIA-50: only on a phone; elsewhere they always show -->
+        <button type="button" class="fold" class:on={filtering > 0} aria-expanded={unfolded} aria-controls="media-filters" onclick={() => (unfolded = !unfolded)}>Filters{filtering ? ` (${filtering})` : ''}</button>
+        <div id="media-filters" class="filters" class:unfolded>
         {@render choose('Genre', 'All genres', genres, genre, (v) => (genre = v))}
         {@render choose('Picture', 'Any picture', uhds, picture, (v) => (picture = v))}
         {@render choose('Codec', 'All codecs', codecs, codec, (v) => (codec = v))}
@@ -136,6 +141,7 @@
           <option value="">Watched or not</option>
           {#each Object.entries(seens) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
+        </div>
         <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!shown.length} onclick={surprise} />
         <button type="button" aria-pressed={picker.on} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>
       {/if}
@@ -192,5 +198,14 @@
   .lists a[aria-current] { border-color: var(--accent); color: var(--text); }
   .lists .link { margin-left: 0.5rem; }
   @media (max-width: 768px) { .lists a { min-height: 44px; display: flex; align-items: center; gap: 0.3rem; } }
+  .fold { display: none; }
+  .filters { display: contents; }
+  @media (max-width: 600px) {
+    .tools { column-gap: 0.5rem; }
+    .fold { display: inline-flex; }
+    .fold.on { border-color: var(--accent); }
+    .filters { order: 1; flex-basis: 100%; display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+    .filters.unfolded { display: grid; }
+  }
   .title { display: flex; align-items: baseline; gap: 0.5rem; }
 </style>

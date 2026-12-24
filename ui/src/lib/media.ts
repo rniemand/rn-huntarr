@@ -1,4 +1,5 @@
 // MEDIA-04..10: My Media's titles and Home's cards, and how the grids sort, filter and search them.
+import { findTitles, spaced } from './library';
 import { resumeAt } from './watch';
 import { byTitle } from './titleSort';
 
@@ -124,11 +125,10 @@ export interface MediaHistory { items: MediaCard[]; total: number; unreachable: 
 /** MEDIA-32: trailer: YouTube's id. */
 export interface MediaMore { trailer: string | null; cast: { name: string; role: string | null; picture: string | null; id: number }[]; collection: string | null; together: MediaTitle[]; similar: MediaTitle[] }
 
-export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-/** Titles with the text in them, accents ignored; those that start with it first. */
+/** The titles with every word of the text (LIB-105); those that start with it first. */
 export function search<T extends { title: string }>(titles: T[], text: string): T[] {
-  const q = plain(text.trim());
+  const q = spaced(text);
   if (!q) return [];
-  const starts = (t: T) => (plain(t.title).startsWith(q) ? 0 : 1);
-  return titles.filter((t) => plain(t.title).includes(q)).sort((a, b) => starts(a) - starts(b) || byTitle(a.title, b.title));
+  const starts = (t: T) => (spaced(t.title).startsWith(q) ? 0 : 1);
+  return findTitles(titles, text).sort((a, b) => starts(a) - starts(b) || byTitle(a.title, b.title));
 }

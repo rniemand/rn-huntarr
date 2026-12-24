@@ -17,7 +17,7 @@
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false, chapters: [] as Stream['chapters'] }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, next_film: null as Stream['next_film'], subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false, chapters: [] as Stream['chapters'] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -118,7 +118,7 @@
 
   // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
   const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
-  const go = (to: Next | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}${party?.heard ? `?together=${party.heard.state.code}` : ''}`, true); };
+  const go = (to: Pick<Next, 'item_id' | 'title'> & { code?: string } | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}${party?.heard ? `?together=${party.heard.state.code}` : ''}`, true); };
   const goNext = () => go(shown.next);
   let auto = $state(autoNext()); // WATCH-32
   const wait = () => (auto && shown.next ? 10 : 0);
@@ -460,7 +460,14 @@
         <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left ? (left = null) : close())}>{left ? 'Cancel' : 'Close'}</button>
       {:else}
         <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>
-        <button type="button" class="primary" onclick={close} {@attach (b) => b.focus()}>Close</button> <button type="button" onclick={startOver}>Play again</button>
+        {#if shown.next_film}<!-- WATCH-48 -->
+          {@const film = shown.next_film}
+          <p>Next in the series: <strong>{film.title}{film.year ? ` (${film.year})` : ''}</strong></p>
+          <button type="button" class="primary" onclick={() => go(film)} {@attach (b) => b.focus()}>Play it</button> <button type="button" onclick={close}>Close</button>
+        {:else}
+          <button type="button" class="primary" onclick={close} {@attach (b) => b.focus()}>Close</button>
+        {/if}
+        <button type="button" onclick={startOver}>Play again</button>
       {/if}
     </div>
   {/if}

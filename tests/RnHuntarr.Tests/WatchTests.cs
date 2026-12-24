@@ -557,6 +557,17 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Equal(next, WatchPlan.Next(show, show.Single(e => e.Id == from))?.Id);
     }
 
+    [Theory] // WATCH-48
+    [InlineData(1, 3)] // 2 isn't downloaded
+    [InlineData(3, null)] // the last one
+    [InlineData(4, null)] // not in a series
+    public void The_next_film_is_the_first_downloaded_one_after_it_in_its_series(int from, int? next)
+    {
+        RadarrMovieIn Film(int id, int year, bool here, int series) => new(id, $"Film {id}", year, null, null, true, here, true, 0, null, 0, null, null, Collection: series > 0 ? new("Series", series) : null);
+        List<RadarrMovieIn> films = [Film(3, 2010, true, 9), Film(5, 2006, true, 8), Film(2, 2005, false, 9), Film(1, 2000, true, 9), Film(4, 1999, true, 0)];
+        Assert.Equal(next, WatchPlan.NextFilm(films, from)?.Id);
+    }
+
     [Theory] // WATCH-24
     [InlineData(5, 1)] // the file before holds 1 and 2: it starts with 1; 3 has no file
     [InlineData(2, null)] // its own file starts the show
@@ -703,7 +714,8 @@ public sealed class WatchTests : IAsyncLifetime
             "episodefile?seriesId=7" => Json("[]"),
             "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{Path1("tv/a.mp4")}}}"""),
             "series/7" => Json("""{"id": 7, "title": "Show"}"""),
-            "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),
+            "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "collection": {"title": "Films", "tmdbId": 9}, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),
+            "movie" => Json("""[{"id": 9, "title": "Film II", "year": 2022, "hasFile": true, "collection": {"tmdbId": 9}}, {"id": 5, "title": "Film", "year": 2020, "hasFile": true, "collection": {"tmdbId": 9}}]"""), // WATCH-48
             "movie/6" => Json($$$"""{"id": 6, "title": "Notes", "year": 2020, "hasFile": true, "movieFile": {"id": 32, "movieId": 6, "path": {{{Path1("movies/notes.txt")}}}}}"""),
             "movie/7" => Json($$$"""{"id": 7, "title": "Broken", "year": 2020, "hasFile": true, "movieFile": {"id": 33, "movieId": 7, "path": {{{Path1("movies/b.mkv", "broken")}}}}}"""),
             "movie/8" => Json($$$"""{"id": 8, "title": "Gone", "year": 2020, "hasFile": true, "movieFile": {"id": 34, "movieId": 8, "path": {{{JsonSerializer.Serialize(Path.Combine(_dir, "gone.mkv"))}}}}}"""),
@@ -747,6 +759,8 @@ public sealed class WatchTests : IAsyncLifetime
         _ffmpeg.Instant = 1;
         var (_, movie) = await Play(radarr, 5);
         var url = (string)movie["url"]!;
+        Assert.Equal((9, "Film II", 2022), ((int)movie["next_film"]!["item_id"]!, (string)movie["next_film"]!["title"]!, (int)movie["next_film"]!["year"]!)); // WATCH-48
+        Assert.Null(episode["next_film"]);
         Assert.Contains("#EXTM3U", await http.GetStringAsync(url));
         Assert.Equal("segment 9", await http.GetStringAsync(url.Replace("index.m3u8", "9.ts")));
         Assert.Equal($"file:{Path.GetFullPath(film)}", _ffmpeg.Runs[^1].Input);

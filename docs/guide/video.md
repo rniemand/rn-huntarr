@@ -52,7 +52,7 @@ named in the logs.
 ## The player
 
 - **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself, and asks whether you're
-  still watching when nobody has touched anything for a few episodes.
+  still watching when nobody has touched anything for a few episodes. After a film in a series it offers the next one you have.
 - **Skip intro**, **Skip recap** and **Next episode** at the credits, when the file has chapters with such names.
   **Always skip** does it by itself from then on, on this device.
 - **Find intros by their sound** (Settings → General → Video player, off by default) also finds the intro of episodes without such chapters, by comparing the episodes of a season.

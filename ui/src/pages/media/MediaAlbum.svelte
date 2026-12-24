@@ -6,7 +6,7 @@
   import { lasts, type AlbumPage, type MediaSong } from '../../lib/media';
   import { current, enqueue, entry, player, playNow } from '../../lib/player.svelte';
   import { songCount } from '../../lib/playlists.svelte';
-  import { shuffled, toSaved } from '../../lib/savedTracks';
+  import { shufflePlay, toSaved } from '../../lib/savedTracks';
   import { clock } from '../../lib/scrub.svelte';
   import { isAlbumSkipped, loadSkipped, toggleAlbum } from '../../lib/skipped.svelte';
   import { openSongMenu } from '../../lib/songMenu.svelte';
@@ -69,7 +69,7 @@
       {#snippet actions()}
         {#if songs.length}
           <IconButton labelled tone="primary" icon={icons.play} text="Play" label={`Play ${title}`} onclick={() => playNow(songs.map(toItem))} />
-          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle ${title}`} onclick={() => playNow(shuffled(songs.map(toItem)))} />
+          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle ${title}`} onclick={() => shufflePlay(songs.map(toItem), false)} />
           <IconButton labelled icon={icons.queue} text="Queue" label={`Add ${title} to the queue`} onclick={queue} />
           <IconButton labelled icon={icons.playlistAdd} text="Add to playlist" label={`Add ${title} to a playlist`} onclick={() => adder?.show()} />
           <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />

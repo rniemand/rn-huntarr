@@ -63,16 +63,24 @@ export const gb = (bytes: number) => (bytes > 0 ? `${(bytes / 1024 ** 3).toFixed
 /** Sonarr seasons in order, specials (season 0) last. */
 export const bySeason = <T extends { season_number: number }>(seasons: T[] | null | undefined) =>
   [...(seasons ?? [])].sort((a, b) => (a.season_number === 0 ? 1 : b.season_number === 0 ? -1 : a.season_number - b.season_number));
-export const matches = (text: string, filter: string) => text.toLowerCase().includes(filter.trim().toLowerCase());
+/** LIB-105: lower case, accents and apostrophes gone, other punctuation a space; a name of nothing but punctuation stays as it is. */
+export const spaced = (s: string) =>
+  s.normalize('NFD').replace(/[\p{M}'’]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || s.trim().toLowerCase();
+/** Every word is in the text, or across words from where one starts: "spiderman" is in "spider man", "hear" isn't in "the ark". Both sides `spaced`. */
+const hasWords = (text: string, words: string[]) => words.every((w) => {
+  if (text.includes(w)) return true;
+  const parts = text.split(' ');
+  return parts.some((_, i) => parts.slice(i).join('').startsWith(w));
+});
+export const matches = (text: string, filter: string) => !filter.trim() || hasWords(spaced(text), spaced(filter).split(' '));
 
 /** LIB-64: the titles with every word typed, accents and punctuation aside ("swat" finds S.W.A.T.); those that start with it first. */
 export function findTitles<T extends { title: string }>(all: T[], query: string): T[] {
-  const spaced = (s: string) => s.normalize('NFD').replace(/[\p{M}'’]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const q = spaced(query);
   if (!q) return all;
   const words = q.split(' ');
   const hits = all.map((item) => ({ item, text: spaced(item.title) }))
-    .filter(({ text }) => { const joined = text.replaceAll(' ', ''); return words.every((w) => text.includes(w) || joined.includes(w)); });
+    .filter(({ text }) => hasWords(text, words));
   const [first, rest] = [hits.filter((h) => h.text.startsWith(q)), hits.filter((h) => !h.text.startsWith(q))];
   return [...first, ...rest].map((h) => h.item);
 }

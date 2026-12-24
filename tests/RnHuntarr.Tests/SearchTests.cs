@@ -67,6 +67,8 @@ public sealed class SearchTests : IAsyncLifetime
         Assert.Null(serenity[0]!["image"]); // LIB-45: the movie has none; the episode shows its show's poster
         Assert.Equal($"/api/instances/{sonarr}/cover/7/poster.jpg", serenity[1]!["image"]!.GetValue<string>());
 
+        Assert.All(serenity, h => Assert.Null(h!["watch_id"])); // UI-78: neither is downloaded
+
         var dark = await Search("dark");
         Assert.Equal(["Dark", "Dark City", "Dark Train", "Secrets"], dark.Select(h => h!["title"]!.GetValue<string>()));
         Assert.Equal($"/lidarr/{lidarr}/2/20", dark[2]!["path"]!.GetValue<string>());
@@ -222,6 +224,13 @@ public sealed class SearchTests : IAsyncLifetime
     [InlineData("city", "Dark City", 595)]
     [InlineData("ark", "Dark", 399)]
     [InlineData("firefly job", "The Train Job", 0)]
+    [InlineData("spiderman", "Spider-Man: Homecoming", 388)] // LIB-105: punctuation, accents and spaces don't matter
+    [InlineData("wall-e", "WALL·E", 1000)]
+    [InlineData("walle", "WALL·E", 399)]
+    [InlineData("amelie", "Amélie", 1000)]
+    [InlineData("ocean's eleven", "Ocean’s Eleven", 1000)]
+    [InlineData("!!!", "!!!", 1000)]
+    [InlineData("hear", "The Ark", 0)] // not from inside a word into the next
     public void Scores_title_matches(string q, string title, int score) => Assert.Equal(score, SearchIndex.Score(q, title, null));
 
     [Fact]

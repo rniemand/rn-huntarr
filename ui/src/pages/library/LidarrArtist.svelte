@@ -23,7 +23,7 @@
   import QualityProfile from '../../components/QualityProfile.svelte';
   import * as icons from '../../lib/icons';
   import { playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
-  import { artistSongs, shuffled, toSaved } from '../../lib/savedTracks';
+  import { artistSongs, shufflePlay, toSaved } from '../../lib/savedTracks';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { favoritesOnly, filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
@@ -75,8 +75,8 @@
   async function playAll(add: boolean, shuffle = false) {
     loadingTracks = true;
     try {
-      let items = await allTracks();
-      if (shuffle) items = shuffled(items.filter((i) => !isAlbumSkipped(id, i.albumId))); // SKIP-02
+      const items = await allTracks();
+      if (shuffle && items.length) return await shufflePlay(items.filter((i) => !isAlbumSkipped(id, i.albumId)), false); // SKIP-02
       if (!items.length) toast('No downloaded tracks to play.', false);
       else if (add) {
         enqueue(items);

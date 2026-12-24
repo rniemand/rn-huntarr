@@ -6,7 +6,7 @@
   import type { ArtistPage } from '../../lib/media';
   import { enqueue, playNow } from '../../lib/player.svelte';
   import { songCount } from '../../lib/playlists.svelte';
-  import { artistSongs, shuffled, toSaved } from '../../lib/savedTracks';
+  import { artistSongs, shufflePlay, toSaved } from '../../lib/savedTracks';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleArtist } from '../../lib/skipped.svelte';
   import { toast } from '../../lib/toast.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
@@ -42,10 +42,10 @@
   async function play(shuffle: boolean, add = false) {
     busy = true;
     try {
-      let songs = await allSongs();
-      if (shuffle) {
+      const songs = await allSongs();
+      if (shuffle && songs.length) {
         await loadSkipped();
-        songs = shuffled(songs.filter((s) => !isAlbumSkipped(id, s.albumId))); // SKIP-02
+        return await shufflePlay(songs.filter((s) => !isAlbumSkipped(id, s.albumId)), false); // SKIP-02
       }
       if (!songs.length) toast('No downloaded songs to play.', false);
       else if (add) {

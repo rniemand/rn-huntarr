@@ -5,7 +5,7 @@
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
   import { poller } from '../lib/poll';
-  import { queueOrders, sortQueue, type QueueOrder } from '../lib/queueSort';
+  import { queueOrders, sortQueue, timeLeft, type QueueOrder } from '../lib/queueSort';
   import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
   import { appTitles, type InstanceStatus } from '../lib/settings';
@@ -194,7 +194,7 @@
             </td>
             <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span>{#if !i.known}{' '}<span class="badge muted" title={`${arr} can't match it to anything in its library`}>Not matched</span>{/if}</td>
             <td data-label="Progress" class="muted">{done(i)}% of {bytes(i.size)}</td>
-            <td data-label="Left" class="muted">{i.time_left ?? '—'}</td>
+            <td data-label="Left" class="muted">{timeLeft(i.time_left)}</td>
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
             <td class="row-action">
               {#if stuck(i)}<IconButton icon={icons.importFolder} text="Fix import" label="Fix import: see the files and import them" onclick={() => (fixing = { title: i.title, download_id: i.download_id! })} />{/if}

@@ -1,4 +1,5 @@
 import { get } from './api';
+import { isDisliked, loadLikes } from './likes.svelte';
 import { cover, type ArrImage } from './library';
 import { entry, playNow, type QueueItem } from './player.svelte';
 import { isSkipped, loadSkipped } from './skipped.svelte';
@@ -42,15 +43,15 @@ export async function artistSongs(id: string, artistId: string, artist: string, 
     });
 }
 
-/** Plays a list in a random order, without the artists and albums the user skips (SKIP-01/02). */
-export async function shufflePlay(items: QueueItem[]) {
-  await loadSkipped();
-  const rest = items.filter((i) => !isSkipped(i));
+/** Plays a list in a random order, without the songs the user dislikes (LIKE-06) and the artists and albums they skip (SKIP-01/02), unless `skips` is off: those were asked for. */
+export async function shufflePlay(items: QueueItem[], skips = true) {
+  await Promise.all([loadSkipped(), loadLikes()]);
+  const rest = items.filter((i) => !isDisliked(i) && !(skips && isSkipped(i)));
   if (rest.length) playNow(shuffled(rest));
   else toast('Nothing to shuffle: these songs are all disliked, or by artists or on albums you skip.', false);
 }
 
-export function shuffled<T>(items: T[]): T[] {
+function shuffled<T>(items: T[]): T[] {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

@@ -14,7 +14,7 @@
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
   // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape, Cancel or a click on the backdrop closes it.
-  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null; image: string | null; instance_id: string;
+  interface Hit { app: 'sonarr' | 'radarr' | 'lidarr'; instance_name: string; kind: string; title: string; subtitle: string | null; path: string; link: string | null; image: string | null; instance_id: string; watch_id?: number | null;
     song: { track_id: number; artist_id: number; album_id: number; artist: string; album: string; has_file: boolean; track_file_id: number } | null }
   // UI-52: besides the libraries: RnHuntarr's pages, settings and playlists and, when no library has it, finding it in each app (FIND-01).
   type Row = Pick<Hit, 'title' | 'path'> & Partial<Hit> & { icon: string; about: string };
@@ -186,6 +186,12 @@
     dialog.close();
     playNow([songOf(row)]);
   }
+  // UI-78
+  function watch(row: Row) {
+    dialog.close();
+    remember(row);
+    navigate(`/watch/${row.app}/${row.instance_id}/${row.watch_id}`);
+  }
   function queueSong(row: Row) {
     enqueue([songOf(row)]);
     toast(`Added ${row.title} to the queue.`);
@@ -201,6 +207,7 @@
       e.preventDefault();
       const row = rows[selected];
       if (e.shiftKey && row?.song?.track_file_id) playSong(row);
+      else if (e.shiftKey && row?.watch_id) watch(row);
       else go(row);
     }
   }
@@ -262,11 +269,12 @@
           </a>
           {#if hit.song?.track_file_id}<IconButton icon={play} label={`Play ${hit.title}`} onclick={() => playSong(hit)} plain />
             <IconButton icon={queueIcon} label={`Add ${hit.title} to the queue`} onclick={() => queueSong(hit)} plain />{/if}
+          {#if hit.watch_id}<IconButton icon={play} label={`Play ${hit.title}`} onclick={() => watch(hit)} plain />{/if}
           {#if hit.link}<IconButton icon={openIcon} label="Open in {hit.instance_name}" href={hit.link} plain />{/if}
         </li>
       {/each}
     </ul>
-    <p class="muted small hint">↑ ↓ to choose · Enter to open · Shift+Enter to play a song · Esc to close</p>
+    <p class="muted small hint">↑ ↓ to choose · Enter to open · Shift+Enter to play · Esc to close</p>
   </div>
   <Toasts />
 </dialog>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { findTitles, neighbours, sortAlbums, type AlbumOrder } from './library';
+import { findTitles, matches, neighbours, sortAlbums, type AlbumOrder } from './library';
 
 describe('findTitles (LIB-64)', () => {
   const all = ['The Office', 'S.W.A.T.', "Grey's Anatomy", 'Pokémon', 'Office Ladies', 'Aqua Teen Hunger Force', 'Mr. & Mrs. Smith'].map((title) => ({ title }));
@@ -17,6 +17,13 @@ describe('findTitles (LIB-64)', () => {
     expect(find('greys')).toEqual(["Grey's Anatomy"]);
     expect(find("grey's")).toEqual(["Grey's Anatomy"]);
     expect(find('mr mrs')).toEqual(['Mr. & Mrs. Smith']);
+  });
+  test('matches takes a title the same way (LIB-105)', () => {
+    for (const q of ['spiderman', 'spider man', 'home spider', '']) expect(matches('Spider-Man: Far from Home', q)).toBe(true);
+    for (const q of ['walle', 'wall-e', 'wall e']) expect(matches('WALL·E', q)).toBe(true);
+    expect(matches('Ocean’s Eleven', "ocean's eleven")).toBe(true);
+    expect(matches('The Ark', 'hear')).toBe(false); // not from inside a word into the next
+    expect([matches('!!!', '!!!'), matches('Dune', '!!!')]).toEqual([true, false]);
   });
 });
 

@@ -80,7 +80,8 @@ Docker, only RnHuntarr and the encoder are shown.
 
 ## Getting around
 
-- **Search** (`/` or `Ctrl+Space`) finds shows, episodes, movies, artists, albums, songs, settings and pages.
+- **Search** (`/` or `Ctrl+Space`) finds shows, episodes, movies, artists, albums, songs, settings and pages, and
+  plays what is downloaded. Accents, punctuation and spaces don't matter: `spiderman` finds Spider-Man.
 - **Shortcuts:** `G` then `H`, `M`, `J`, `Y`, `L` or `S` goes to Home, My Songs, Jobs, History, Logs or Settings. `?`
   lists them all while a song is loaded.
 - **Theme:** dark, light or following your device. The button is at the bottom of the side panel.

@@ -22,7 +22,7 @@
   import { pickPage } from '../../lib/pick';
   import SongBulk from '../../components/SongBulk.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
-  import { shuffled, toSaved } from '../../lib/savedTracks';
+  import { shufflePlay, toSaved } from '../../lib/savedTracks';
   import LyricsEditor from '../../components/LyricsEditor.svelte';
   import ProwlarrSearch from '../../components/ProwlarrSearch.svelte';
   import { bytes, type SabInstance } from '../../lib/sabnzbd';
@@ -239,7 +239,7 @@
       {#if album && tracks}
         {#if playable.length}
           <IconButton labelled icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
-          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle ${album.title}`} onclick={() => playNow(shuffled(playable.map(toItem)))} />
+          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle ${album.title}`} onclick={() => shufflePlay(playable.map(toItem), false)} />
         {/if}
         <IconButton labelled icon={icons.search} tone="primary" text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
         <IconButton labelled icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}

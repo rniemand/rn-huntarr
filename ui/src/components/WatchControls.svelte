@@ -128,9 +128,11 @@
   type IPhoneVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
   let full = $state(document.fullscreenElement !== null);
   const canFill = $derived(document.fullscreenEnabled || 'webkitEnterFullscreen' in video);
+  // WATCH-49: also with the phone's rotation locked; a computer refuses, and leaving full screen undoes it
+  const sideways = () => (video.videoWidth >= video.videoHeight ? (screen.orientation as ScreenOrientation & { lock?: (to: 'landscape') => Promise<void> })?.lock?.('landscape') : undefined);
   function fill() {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else if (document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(() => {});
+    else if (document.fullscreenEnabled) document.documentElement.requestFullscreen().then(sideways).catch(() => {});
     else if (ready) (video as IPhoneVideo).webkitEnterFullscreen?.();
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });

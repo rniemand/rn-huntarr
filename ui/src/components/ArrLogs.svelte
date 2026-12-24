@@ -3,7 +3,6 @@
   import { get, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import LoadError from './LoadError.svelte';
-  import { matches } from '../lib/library';
   import { formatCount } from '../lib/count';
 
   // ALOG-02: the Logs tab of a Home app card: the instance's own log, polled while the tab is open
@@ -61,7 +60,7 @@
   let query = $state('');
   let least = $state(0);
   const rank = (level: string | null) => (level === 'fatal' || level === 'error' ? 3 : level === 'warn' ? 2 : level === 'debug' || level === 'trace' ? 0 : 1);
-  const shown = $derived(entries.filter((e) => rank(e.level) >= least && matches(`${e.logger ?? ''} ${e.message ?? ''} ${e.exception ?? ''}`, query)));
+  const shown = $derived(entries.filter((e) => rank(e.level) >= least && `${e.logger ?? ''} ${e.message ?? ''} ${e.exception ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())));
 
   const tone = (level: string | null) =>
     level === 'warn' ? 'warn' : level === 'error' || level === 'fatal' ? 'bad' : level === 'debug' || level === 'trace' ? 'quiet' : '';
