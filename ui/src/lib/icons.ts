@@ -96,6 +96,7 @@ export { default as moveBottom } from 'bootstrap-icons/icons/chevron-bar-down.sv
 export { default as grip } from 'bootstrap-icons/icons/grip-vertical.svg?url';
 export { default as lyrics } from 'bootstrap-icons/icons/chat-square-quote.svg?url'; // LYR-02
 export { default as volume } from 'bootstrap-icons/icons/volume-up-fill.svg?url';
+export { default as even } from 'bootstrap-icons/icons/soundwave.svg?url'; // PLAY-40
 export { default as volumeMute } from 'bootstrap-icons/icons/volume-mute-fill.svg?url';
 export { default as star } from 'bootstrap-icons/icons/star.svg?url'; // RATE-01
 export { default as starFill } from 'bootstrap-icons/icons/star-fill.svg?url';

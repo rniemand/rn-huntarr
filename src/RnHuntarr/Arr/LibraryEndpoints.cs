@@ -37,7 +37,8 @@ public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, 
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
     string? Overview = null, int Runtime = 0, // MEDIA-12
-    string? Codec = null, string? Uhd = null); // MEDIA-19, 20
+    string? Codec = null, string? Uhd = null, // MEDIA-19, 20
+    List<string>? Audio = null, List<string>? Subtitles = null); // MEDIA-63
 /// <summary>LIB-22: an episode in Sonarr's calendar, with its show's title (Sonarr's <c>includeSeries</c>).</summary>
 public sealed record SonarrCalendarIn(int Id, int SeriesId, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, SonarrSeriesTitle? Series);
@@ -99,7 +100,7 @@ public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Statu
     DateTimeOffset? InCinemas = null, DateTimeOffset? DigitalRelease = null, DateTimeOffset? PhysicalRelease = null); // REQ-20
 public sealed record RadarrMovieCollection(string? Title, int TmdbId);
 /// <summary>MEDIA-32: someone in a movie's cast or crew (<c>credit?movieId=</c>).</summary>
-public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images, int PersonTmdbId = 0);
+public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images, int PersonTmdbId = 0, string? Job = null);
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
@@ -109,7 +110,8 @@ public sealed record RadarrMovie(int Id, string Title, int Year, string? Status,
     List<MovieEncode>? Queue = null, // VENC-18: on the movie page only
     List<string>? Genres = null, double? Rating = null, // MEDIA-11
     string? Codec = null, string? Uhd = null, // MEDIA-19, 20
-    int QualityProfileId = 0) // LIB-66
+    int QualityProfileId = 0, // LIB-66
+    List<string>? Audio = null, List<string>? Subtitles = null) // MEDIA-63: on the movie page only
 {
     public static RadarrMovie From(RadarrMovieIn m) => new(m.Id, m.Title, m.Year, m.Status,
         m.Studio, m.Monitored, m.HasFile, m.IsAvailable, m.SizeOnDisk, m.Overview, m.Runtime, m.MovieFile?.Quality?.Quality?.Name, m.Images,
@@ -207,6 +209,8 @@ public sealed record LidarrArtist(int Id, string ArtistName, string? Status, boo
     int QualityProfileId = 0, // LIB-55
     bool Favorite = false, // LIB-103
     List<string>? Genres = null); // MEDIA-59
+/// <summary>PLAY-40</summary>
+public sealed record SongLoudnessOut(double? Lufs);
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
@@ -317,10 +321,13 @@ public static partial class LibraryEndpoints
                 var jobs = await EncodeJobs(db, id, ct);
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var plex = await PlexEpisodes(cache, instance, client, seriesId, ct);
+                var spoken = await Media.TrackLanguages.Scanned(db, id, seriesId, ct);
+                Media.TrackLanguages Languages(SonarrEpisodeFile f) => spoken.GetValueOrDefault(f.Id) ?? Media.TrackLanguages.Of(f.MediaInfo);
                 return Results.Ok(Over(cached.Value.Episodes, plex)
                     .Select(e => e.HasFile && files.TryGetValue(e.EpisodeFileId, out var f) ? e with
                     {
                         Quality = f.Quality?.Quality?.Name, Size = f.Size, Codec = Media.MediaPlan.Codec(f.Path, f.MediaInfo), Uhd = Media.MediaPlan.Uhd(f.MediaInfo),
+                        Audio = Languages(f).Audio, Subtitles = Languages(f).Subtitles,
                         Encoded = paths.EncodedFor(ArrApp.Sonarr, s.LocalPath(ArrApp.Sonarr, f.Path)) is not null, Encoding = jobs.GetValueOrDefault(f.Id),
                     } : e)
                     .OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
@@ -457,7 +464,9 @@ public static partial class LibraryEndpoints
                 var cached = await cache.Get(instance, $"movie/{movieId}", refresh == true, t => client.Get<RadarrMovieIn>($"movie/{movieId}", t), ct);
                 cached.Describe(ctx.Response);
                 var movie = cache.Plex?.Over(cached.Value) ?? cached.Value; // PLEX-09
-                if (!Auth.IsAdmin(ctx)) return Results.Ok(RadarrMovie.From(movie)); // USERS-11: without the link, files, favourite and encoding
+                var spoken = movie.MovieFile is not { } own ? null : (await Media.TrackLanguages.Scanned(db, id, movieId, ct)).GetValueOrDefault(own.Id) ?? Media.TrackLanguages.Of(own.MediaInfo);
+                var shown = RadarrMovie.From(movie) with { Audio = spoken?.Audio, Subtitles = spoken?.Subtitles };
+                if (!Auth.IsAdmin(ctx)) return Results.Ok(shown); // USERS-11: without the link, files, favourite and encoding
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var files = new List<MovieFileRow>();
                 List<MovieEncode> queue = [];
@@ -478,7 +487,7 @@ public static partial class LibraryEndpoints
                         .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).ToListAsync(ct))
                         .Select(j => new MovieEncode(j.Quality, Path.ChangeExtension(j.OutputPath, null) != plain, j.Status))];
                 }
-                return Results.Ok(RadarrMovie.From(movie) with
+                return Results.Ok(shown with
                 {
                     Link = Link(instance, "movie", movie.TitleSlug),
                     Favorite = await db.FavoriteMovies.AnyAsync(f => f.InstanceId == id && f.MovieId == movieId, ct),
@@ -598,6 +607,10 @@ public static partial class LibraryEndpoints
                         statusCode: StatusCodes.Status404NotFound);
                 return TypedResults.PhysicalFile(path, type, download == true ? System.IO.Path.GetFileName(path) : null, enableRangeProcessing: true);
             }));
+
+        // PLAY-40: null when it can't be told; the player then plays it as it is.
+        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/loudness", (Guid id, int fileId, HuntarrDb db, ArrClientFactory arr, Loudness loudness, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) => Results.Ok(new SongLoudnessOut(await loudness.Of(id, fileId, async () => (await client.Get<LidarrTrackFile>($"trackfile/{fileId}", ct)).Path, ct)))));
 
         // DL-02: an album's downloaded track files as one zip, streamed as it is built. Stored, not compressed (audio already is);
         // entries keep their folders below the album's (CD1/, CD2/), and the zip is named "Artist - Album.zip".

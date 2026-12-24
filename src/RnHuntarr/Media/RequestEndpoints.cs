@@ -12,12 +12,12 @@ public sealed record RequestHit(int Key, string Title, int? Year, string? Overvi
 public sealed record RequestSeason(int Number, bool Here);
 public sealed record RequestHits(Guid InstanceId, List<RequestHit> Results);
 /// <summary>REQ-22: Rest: what is missing of those seasons. REQ-23: Mbid instead of Key for music; Album: it is one, else an artist.</summary>
-public sealed record RequestBody(Guid InstanceId, int Key, List<int>? Seasons = null, bool Rest = false, Guid? Mbid = null, bool Album = false);
+public sealed record RequestBody(Guid InstanceId, int Key, List<int>? Seasons = null, bool Rest = false, Guid? Mbid = null, bool Album = false, string? Note = null); // Note: REQ-24
 /// <summary>REQ-09: Progress: 0 to 1, while it downloads. REQ-10: Waits: nobody answered it and it isn't here yet.
 /// REQ-03: Kind: movie, show, artist or album; ItemId: the *arr's, once it is in the library; Ready: something of it is downloaded, or with Rest all that aired.</summary>
 public sealed record RequestOut(long Id, string Kind, Guid InstanceId, int Key, string Title, int Year, string? Poster, string Username, DateTimeOffset CreatedAt, bool? Approved, int? ItemId, bool Ready, string? Reason = null,
     bool Waits = false, List<int>? Seasons = null, double? Progress = null, int? SecondsLeft = null,
-    bool Rest = false, Release? Release = null, string? Mbid = null, string? Artist = null, int? AlbumId = null);
+    bool Rest = false, Release? Release = null, string? Mbid = null, string? Artist = null, int? AlbumId = null, string? Note = null);
 public sealed record RequestRules(int? PerMonth, int? Left, bool AutoMovies, bool AutoShows);
 public sealed record DeclineBody(string? Reason);
 
@@ -26,7 +26,7 @@ public static class RequestEndpoints
 {
     /// <summary>How many one account can have waiting.</summary>
     public const int MaxWaiting = 50;
-    public const int MaxReason = 300;
+    public const int MaxReason = 300, MaxNote = 300;
 
     public static void MapRequestEndpoints(this IEndpointRouteBuilder app)
     {
@@ -65,7 +65,9 @@ public static class RequestEndpoints
         app.MapPost("/api/media/requests", (RequestBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, NotifyRules notify, WebPush push, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, instance) =>
             {
-                if (instance.App == ArrApp.Lidarr && instance.Enabled && body.Mbid is { } mbid) return await AskMusic(client, instance, mbid, body.Album, ctx, db, cache, notify, push, clock, ct);
+                var note = string.IsNullOrWhiteSpace(body.Note) ? null : body.Note.Trim(); // REQ-24
+                if (note?.Length > MaxNote) return Invalid("note", $"At most {MaxNote} characters.");
+                if (instance.App == ArrApp.Lidarr && instance.Enabled && body.Mbid is { } mbid) return await AskMusic(client, instance, mbid, body.Album, note, ctx, db, cache, notify, push, clock, ct);
                 if (instance.App is not (ArrApp.Radarr or ArrApp.Sonarr) || !instance.Enabled || body.Key <= 0) return Results.NotFound();
                 var seasons = body.Seasons?.Distinct().Order().ToList();
                 if (seasons is not null && (instance.App != ArrApp.Sonarr || seasons.Count is 0 or > 200 || seasons[0] <= 0)) return Invalid("seasons", "Pick at least one season of a show.");
@@ -103,6 +105,7 @@ public static class RequestEndpoints
                 if (mine is { Approved: not false, Removed: false } && mine.Seasons == text && (mine.Approved is null || !body.Rest)) return Results.NoContent();
                 if (mine is null) db.MediaRequests.Add(mine = new() { UserId = user, InstanceId = body.InstanceId, App = instance.App, Key = body.Key });
                 mine.Rest = body.Rest || mine is { Approved: null, Rest: true };
+                mine.Note = note ?? (mine is { Id: > 0, Approved: null } ? mine.Note : null); // more seasons of what waits: what was said of it stays
                 (mine.Title, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason, mine.Seasons, mine.Told, mine.Removed) = (title, year, clock.GetUtcNow().UtcDateTime, null, null, text, false, false); // a declined one can be asked for again
                 try { await db.SaveChangesAsync(ct); }
                 catch (DbUpdateException) when (db.MediaRequests.AsNoTracking().Any(r => r.UserId == user && r.InstanceId == body.InstanceId && r.Key == body.Key)) { return Results.NoContent(); } // pressed twice
@@ -112,7 +115,7 @@ public static class RequestEndpoints
                     {
                         if (await Approve(client, mine, new(profile, null), db, cache, ct) is Microsoft.AspNetCore.Http.HttpResults.NoContent)
                         {
-                            notify.MediaRequested(name, what, instance, added: true);
+                            notify.MediaRequested(name, what, instance, note, added: true);
                             return Results.Ok(new { approved = true });
                         }
                     }
@@ -120,8 +123,8 @@ public static class RequestEndpoints
                     {
                         logs.CreateLogger("RnHuntarr.Requests").LogWarning("Couldn't add {Title} for {User} by itself, so it waits for an admin: {Error}", title, name, ArrErrors.Describe(e, instance.App));
                     }
-                notify.MediaRequested(name, what, instance);
-                push.SendAdmins(user, $"{name} asks for {what}", "Approve or decline it under Requests.", "/media/requests"); // REQ-13
+                notify.MediaRequested(name, what, instance, note);
+                push.SendAdmins(PushKinds.NewRequests, user, $"{name} asks for {what}", Asks(note), "/media/requests"); // REQ-13
                 return Results.NoContent();
             }));
 
@@ -201,7 +204,7 @@ public static class RequestEndpoints
                 return new RequestOut(q.Id, q.App == ArrApp.Radarr ? "movie" : "show", q.InstanceId, q.Key, q.Title, q.Year, known?.Poster, r.Username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.Id, ready, q.Approved == false ? q.Reason : null,
                     q.Approved is null && (known is null || known.Show is { } show && seasons is not null && !seasons.TrueForAll(n => q.Rest ? Complete(show, n, false) : Held(show, n))), seasons,
                     size > 0 ? (double)(size - downloads.Sum(c => c.Left)) / size : null, downloads.Max(c => c.Time) is { } left ? (int)left.TotalSeconds : null,
-                    q.Rest, ready || q.Rest ? null : known?.Show is { } dated && seasons is not null ? Release.Show(dated.FirstAired, dated.Status, now) ?? Release.Seasons(dated, seasons, now) : known?.Release);
+                    q.Rest, ready || q.Rest ? null : known?.Show is { } dated && seasons is not null ? Release.Show(dated.FirstAired, dated.Status, now) ?? Release.Seasons(dated, seasons, now) : known?.Release, Note: q.Note);
             }).ToList();
         });
 
@@ -242,7 +245,7 @@ public static class RequestEndpoints
             if (reason?.Length > MaxReason) return Invalid("reason", $"At most {MaxReason} characters.");
             if (await db.MediaRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct) is not { } request) return Error(StatusCodes.Status404NotFound, "This request was taken back.");
             foreach (var user in await Same(db, request, false).Select(r => r.UserId).ToListAsync(ct)) // REQ-11
-                push.Send(user, $"Your request for {request.Title} was declined", string.IsNullOrEmpty(reason) ? "No reason was given." : reason, "/media/requests");
+                push.Send(PushKinds.Requests, user, $"Your request for {request.Title} was declined", string.IsNullOrEmpty(reason) ? "No reason was given." : reason, "/media/requests");
             await Answer(db, request, false, string.IsNullOrEmpty(reason) ? null : reason);
             return Results.NoContent();
         });
@@ -320,7 +323,7 @@ public static class RequestEndpoints
     }
 
     /// <summary>REQ-23: always for an admin to answer: accounts have no profile for music.</summary>
-    private static async Task<IResult> AskMusic(ArrClient client, Instance instance, Guid id, bool album, HttpContext ctx, HuntarrDb db, ArrCache cache, NotifyRules notify, WebPush push, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> AskMusic(ArrClient client, Instance instance, Guid id, bool album, string? note, HttpContext ctx, HuntarrDb db, ArrCache cache, NotifyRules notify, WebPush push, TimeProvider clock, CancellationToken ct)
     {
         var (user, mbid) = (LikeEndpoints.UserId(ctx), id.ToString());
         var mine = await db.MediaRequests.SingleOrDefaultAsync(r => r.UserId == user && r.InstanceId == instance.Id && r.Mbid == mbid, ct);
@@ -330,12 +333,12 @@ public static class RequestEndpoints
         if ((await MusicRequests.Library(cache, instance, client, ct)).GetValueOrDefault(mbid) is { Held: true } there)
             return Error(StatusCodes.Status409Conflict, there.Ready ? $"{found.Title} is in the library already." : $"{found.Title} is being looked for already.");
         if (mine is null) db.MediaRequests.Add(mine = new() { UserId = user, InstanceId = instance.Id, App = instance.App, Mbid = mbid });
-        (mine.Title, mine.Artist, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason, mine.Told, mine.Removed) = (found.Title, found.Artist, found.Year, clock.GetUtcNow().UtcDateTime, null, null, false, false);
+        (mine.Title, mine.Artist, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason, mine.Told, mine.Removed, mine.Note) = (found.Title, found.Artist, found.Year, clock.GetUtcNow().UtcDateTime, null, null, false, false, note);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) when (db.MediaRequests.AsNoTracking().Any(r => r.UserId == user && r.InstanceId == instance.Id && r.Mbid == mbid)) { return Results.NoContent(); } // pressed twice
         var (name, what) = (await db.Users.Where(u => u.Id == user).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone", found.Artist is { Length: > 0 } by ? $"{found.Title} by {by}" : found.Title);
-        notify.MediaRequested(name, what, instance);
-        push.SendAdmins(user, $"{name} asks for {what}", "Approve or decline it under Requests.", "/media/requests");
+        notify.MediaRequested(name, what, instance, note);
+        push.SendAdmins(PushKinds.NewRequests, user, $"{name} asks for {what}", Asks(note), "/media/requests");
         return Results.NoContent();
     }
 
@@ -348,9 +351,10 @@ public static class RequestEndpoints
         if (known is { Held: false } && q.Approved != true) known = null;
         return new(q.Id, album ? "album" : "artist", q.InstanceId, 0, q.Title, q.Year, known?.Cover, username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.ArtistId, known?.Ready == true, q.Approved == false ? q.Reason : null,
             q.Approved is null && known is null, null, size > 0 ? (double)(size - downloads.Sum(c => c.Left)) / size : null, downloads.Max(c => c.Time) is { } left ? (int)left.TotalSeconds : null,
-            Release: known is { Ready: false } && known.Released > now ? new("home", known.Released) : null, Mbid: q.Mbid, Artist: q.Artist, AlbumId: known is { AlbumId: > 0 } ? known.AlbumId : null);
+            Release: known is { Ready: false } && known.Released > now ? new("home", known.Released) : null, Mbid: q.Mbid, Artist: q.Artist, AlbumId: known is { AlbumId: > 0 } ? known.AlbumId : null, Note: q.Note);
     }
 
+    private static string Asks(string? note) => note is null ? "Approve or decline it under Requests." : $"“{note}”";
     private sealed record InLibrary(int Id, bool Ready, string? Poster, SonarrSeries? Show, Release? Release);
     /// <summary>REQ-10: "1,3" as numbers.</summary>
     internal static List<int>? Numbers(string? seasons) => seasons?.Split(',').Select(int.Parse).ToList();

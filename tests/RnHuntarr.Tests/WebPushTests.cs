@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RnHuntarr.Data;
 using RnHuntarr.Notify;
@@ -38,6 +39,50 @@ public sealed class WebPushTests
     [InlineData("nonsense", false)]
     [InlineData(null, false)]
     public void Only_browser_makers_services_are_sent_to(string? endpoint, bool known) => Assert.Equal(known, WebPush.Known(endpoint));
+
+    [Fact] // NOTIFY-21, NOTIFY-22
+    public async Task An_account_chooses_what_it_hears_of_and_when()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 22, 30, 0, TimeSpan.Zero));
+        await using var app = new TestApp(clock: clock);
+        var http = app.Api();
+        app.Arr.Respond = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created));
+        (await http.PostAsJsonAsync("/api/push", new { endpoint = "https://fcm.googleapis.com/x", p256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", auth = "BTBZMqHH6r4Tts7J_aSIgg" })).EnsureSuccessStatusCode();
+        async Task<HttpStatusCode> Choose(string[] muted, string? from = null, string? until = null) { using var res = await http.PutAsJsonAsync("/api/push/choices", new { muted, quiet_start = from, quiet_end = until }); return res.StatusCode; }
+        async Task<int> Held() { using var scope = app.Services.CreateScope(); return await scope.ServiceProvider.GetRequiredService<HuntarrDb>().HeldPushes.CountAsync(); }
+        async Task Until(Func<Task<bool>> done) { for (var i = 0; !await done(); i++) { Assert.True(i < 400, "It took too long."); await Task.Delay(10); } }
+        int Sent() => app.Arr.Requests.Count;
+        var push = app.Services.GetRequiredService<WebPush>();
+        int me;
+        using (var scope = app.Services.CreateScope()) me = scope.ServiceProvider.GetRequiredService<HuntarrDb>().Users.Single().Id;
+
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (await Choose(["nonsense"]), await Choose([], "22:00:00"), await Choose([], "22:00:00", "22:00:00")));
+        Assert.Equal(HttpStatusCode.NoContent, await Choose(["follows"], "22:00:00", "07:00:00"));
+        var choices = (await http.GetFromJsonAsync<JsonNode>("/api/push/choices"))!;
+        Assert.Equal((6, "follows", "22:00:00"), (choices["kinds"]!.AsArray().Count, (string)Assert.Single(choices["muted"]!.AsArray())!, (string)choices["quiet_start"]!));
+
+        push.Send(PushKinds.Follows, me, "Not wanted", "", "/media");
+        push.Send(PushKinds.Requests, me, "Dune is ready", "", "/media");
+        await Until(async () => await Held() == 1);
+        await push.SendHeld(default);
+        Assert.Equal((0, 1), (Sent(), await Held())); // still quiet
+        clock.Advance(TimeSpan.FromHours(9));
+        await push.SendHeld(default);
+        await Until(() => Task.FromResult(Sent() == 1));
+        Assert.Equal(0, await Held());
+
+        clock.Advance(TimeSpan.FromHours(16)); // the next night: more than a few come as one
+        for (var i = 1; i <= WebPush.HeldEach + 1; i++)
+        {
+            push.Send(PushKinds.Requests, me, $"Film {i}", "", "/media");
+            await Until(async () => await Held() == i);
+        }
+        clock.Advance(TimeSpan.FromHours(9));
+        await Task.WhenAll(push.SendHeld(default), push.SendHeld(default)); // never twice
+        await Until(() => Task.FromResult(Sent() >= 2));
+        await Task.Delay(100);
+        Assert.Equal(2, Sent());
+    }
 
     [Fact]
     public async Task A_browser_is_signed_up_tried_and_forgotten_once_it_is_gone()

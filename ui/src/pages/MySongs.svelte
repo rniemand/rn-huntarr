@@ -5,7 +5,7 @@
   import { navigate } from '../lib/router.svelte';
   import { player, playNow, enqueue } from '../lib/player.svelte';
   import { toItem, toSaved, fresh, type SavedTrack } from '../lib/savedTracks';
-  import { playlists, loadPlaylists, addToPlaylist, songCount, findPlaylists, manyPlaylists, rememberMySongs, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
+  import { playlists, loadPlaylists, addToPlaylist, songCount, sharing, findPlaylists, manyPlaylists, rememberMySongs, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
@@ -140,8 +140,8 @@
           ondragover={(e) => { if (takes(e) && !p.auto) { e.preventDefault(); over = p.id; } }}
           ondragleave={() => { if (over === p.id) over = null; }}
           ondrop={(e) => drop(e, p)}>
-          <a href={`/queues/${p.id}`} title={songCount(p.track_count)}>
-            <span class="icon" aria-hidden="true" style:mask-image={`url("${p.auto ? icons.autoPlaylist : icons.queue}")`}></span><span class="name">{p.name}</span>
+          <a href={`/queues/${p.id}`} title={[songCount(p.track_count), sharing(p)].filter(Boolean).join(' · ')}>
+            <span class="icon" aria-hidden="true" style:mask-image={`url("${p.auto ? icons.autoPlaylist : icons.queue}")`}></span><span class="name">{p.name}{#if sharing(p)}{' '}<span class="muted small">{sharing(p)}</span>{/if}</span>
             <span class="count muted"><Count n={p.track_count} /></span>
           </a>
           <span class="acts">

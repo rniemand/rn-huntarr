@@ -128,6 +128,21 @@ public partial class Ffmpeg(IConfiguration config)
         return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(bytes.ToArray()).ToArray();
     }
 
+    /// <summary>PLAY-40: how loud a song is as a whole, in LUFS (EBU R 128). Reads all of it.</summary>
+    public virtual async Task<double> Loudness(string path, CancellationToken ct)
+    {
+        // framelog=verbose: not a line for every tenth of a second, only the summary
+        var (code, _, error) = await Run(FfmpegExe, ["-hide_banner", "-nostats", "-v", "info", "-nostdin", "-threads", "1", "-i", $"file:{path}", "-map", "0:a:0", "-af", "ebur128=framelog=verbose", "-f", "null", "-"], ct);
+        return code == 0 && ParseLoudness(error) is { } lufs ? lufs : throw new EncodeException($"ffmpeg can't measure it: {LastLine(error)}");
+    }
+
+    /// <summary>From the filter's summary: "Integrated loudness:" and under it "I:  -9.6 LUFS".</summary>
+    public static double? ParseLoudness(string output) => IntegratedLoudness().Matches(output) is { Count: > 0 } all
+        && double.TryParse(all[^1].Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lufs) ? lufs : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bI:\s*(-?\d+(?:\.\d+)?) LUFS")]
+    private static partial System.Text.RegularExpressions.Regex IntegratedLoudness();
+
     /// <summary>LIB-79: everything the media info dialog shows of a video file.</summary>
     public virtual async Task<MediaDetails> Details(string path, CancellationToken ct)
     {

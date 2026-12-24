@@ -24,9 +24,10 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - **Liked** and **disliked** songs, **top rated** (one to five stars) and **recently played**.
 - **Playlists:** create, rename, reorder by dragging, and add songs by searching. Tick several songs to act on them together.
 - **Playlists that fill themselves:** give rules, such as rock you rated 4 and up and haven't played for a month, and the songs are picked each time you open it.
+- **Share** a playlist, and everyone with an account can play it and change its songs. Only you can rename or delete it.
 - Save the current queue as a playlist.
 
-These are your own: every [account](accounts.md) has its own likes, ratings and playlists.
+These are your own: every [account](accounts.md) has its own likes, ratings and playlists, apart from those that are shared.
 
 ## Lyrics
 
@@ -40,6 +41,8 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 ## Player extras
 
 - Sleep timer, playback speed, repeat, and dragging the queue into order.
+- **Even volume** (in the ⋮ menu) turns loud songs down, so all sound about as loud. A song you play for the first time may need a moment to be measured. Not on iPhones and iPads.
+- **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.
 - Clearing or replacing the queue can be undone.
 - Download a song or a whole album.
 - On a phone, swipe the player left or right to change songs.

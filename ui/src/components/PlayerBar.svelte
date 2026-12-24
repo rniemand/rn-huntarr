@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
+  import { takeOver, player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -31,6 +31,8 @@
   import { Picker } from '../lib/pick.svelte';
   import { pickPage } from '../lib/pick';
   import { matches } from '../lib/library';
+  import { canTurnDown, even, gain, loudness, measure, setEven } from '../lib/loudness.svelte';
+  import { savePrefs } from '../lib/prefs';
   import { swipe, type Swipe } from '../lib/swipe';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -209,10 +211,25 @@
   let muted = $state(false);
   $effect(() => {
     if (!audio) return; // a new element per song: it gets the volume too
-    audio.volume = volume;
+    audio.volume = volume * (evens && track ? gain(loudness(track)) : 1);
     audio.muted = muted;
   });
   $effect(() => localStorage.setItem(volumeKey, String(volume)));
+  // PLAY-40: this song's loudness and that of the next few, so they are known when they start
+  const evenable = canTurnDown();
+  const evens = $derived(evenable && even.on);
+  $effect(() => {
+    if (evens && !player.paused) void measure(player.queue.slice(player.index, player.index + 4).map(({ instanceId, trackFileId }) => ({ instanceId, trackFileId })));
+  });
+  function toggleEven() {
+    setEven(!even.on);
+    toast(even.on ? 'Even volume: louder songs are turned down.' : 'Even volume is off.');
+  }
+  // QUEUE-26: back at this page: what was listened to elsewhere goes on here. Leaving it: what changed here goes to the server at once.
+  function looked() {
+    if (document.visibilityState === 'hidden') return void savePrefs();
+    takeOver().then((moved) => { if (moved && audio && audio.readyState >= 1) loaded(); }).catch(() => {}); // out of reach: it stays as it is
+  }
   // LYR-02: the expander shows while the song has lyrics; opened, it stays open for the next song that has them.
   const lyrics = $derived(playingLyrics(track));
   let showLyrics = $state(false);
@@ -546,6 +563,7 @@
     {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
     {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
+    {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}{/if}
     <hr />
     {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`, true)}
     {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track!.instanceId}`)}
@@ -668,6 +686,7 @@
 {/if}
 
 <svelte:window onkeydown={onkey} onscroll={closeMore} onresize={closeMore} />
+<svelte:document onvisibilitychange={looked} />
 
 <Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
 

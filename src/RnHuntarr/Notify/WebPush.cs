@@ -12,6 +12,9 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Notify;
 
 public sealed record PushKeyOut(string Key);
+/// <summary>NOTIFY-21, 22: Kinds: what this account can choose from; Muted: what it doesn't want; the hours are the server's, Now is what time it has.</summary>
+public sealed record PushChoices(List<string> Kinds, List<string> Muted, TimeOnly? QuietStart, TimeOnly? QuietEnd, TimeOnly Now);
+public sealed record PushChoicesBody(List<string>? Muted, TimeOnly? QuietStart, TimeOnly? QuietEnd);
 public sealed record PushBody(string? Endpoint, string? P256dh, string? Auth);
 
 /// <summary>REQ-11: messages to a user's browsers, through the service of each browser's maker (Web Push: RFC 8030, encrypted by RFC 8291, signed by RFC 8292).</summary>
@@ -55,6 +58,22 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
             await db.PushSubscriptions.Where(p => p.UserId == user && p.EndpointHash == hash).ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
+        app.MapGet("/api/push/choices", async (HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            var kept = await db.Users.Where(u => u.Id == user).Select(u => new { u.MutedPushes, u.QuietStart, u.QuietEnd }).SingleOrDefaultAsync(ct);
+            return new PushChoices(Kinds(ctx), PushKinds.Muted(kept?.MutedPushes ?? ""), kept?.QuietStart, kept?.QuietEnd, TimeOnly.FromDateTime(clock.GetLocalNow().DateTime));
+        });
+        app.MapPut("/api/push/choices", async (PushChoicesBody body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var muted = body.Muted ?? [];
+            if (muted.Except([.. PushKinds.ForUsers, .. PushKinds.ForAdmins]).Any()) return Results.ValidationProblem(new Dictionary<string, string[]> { ["muted"] = ["Unknown kind of message."] });
+            if (body.QuietStart.HasValue != body.QuietEnd.HasValue) return Results.ValidationProblem(new Dictionary<string, string[]> { ["quiet_end"] = ["Set both the start and the end, or neither."] });
+            if (body.QuietStart is { } start && start == body.QuietEnd) return Results.ValidationProblem(new Dictionary<string, string[]> { ["quiet_end"] = ["The end must differ from the start."] });
+            var (user, text) = (LikeEndpoints.UserId(ctx), string.Join(',', muted.Distinct()));
+            await db.Users.Where(u => u.Id == user).ExecuteUpdateAsync(u => u.SetProperty(x => x.MutedPushes, text).SetProperty(x => x.QuietStart, body.QuietStart).SetProperty(x => x.QuietEnd, body.QuietEnd), ct);
+            return Results.NoContent();
+        });
         // A try on this browser only, with its result at once.
         app.MapPost("/api/push/test", async (PushBody body, HttpContext ctx, HuntarrDb db, WebPush push, CancellationToken ct) =>
         {
@@ -66,6 +85,7 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
         });
     }
 
+    private static List<string> Kinds(HttpContext ctx) => [.. PushKinds.ForUsers, .. Auth.IsAdmin(ctx) ? PushKinds.ForAdmins : []];
     private static bool Bytes(string? text, int length)
     {
         try { return text is { Length: <= 200 } && WebEncoders.Base64UrlDecode(text) is var b && b.Length == length && (length != 65 || b[0] == 4); }
@@ -74,35 +94,90 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     private static string Hash(string endpoint) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)));
     private static byte[] Payload(string title, string body, string url) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url });
 
-    /// <summary>Sends to every browser of an account, in the background; it never throws.</summary>
-    public void Send(int user, string title, string body, string url) => Send(db => db.PushSubscriptions.Where(p => p.UserId == user), title, body, url);
+    /// <summary>Sends to every browser of an account that wants this kind of message, in the background; it never throws. In its quiet hours the message waits (NOTIFY-22).</summary>
+    /// <param name="kind">One of <see cref="PushKinds"/>.</param>
+    public void Send(string kind, int user, string title, string body, string url) => Send(kind, db => db.Users.Where(u => u.Id == user), title, body, url);
     /// <summary>REQ-13: to every admin's browsers, but not to those of whoever it is from.</summary>
-    public void SendAdmins(int from, string title, string body, string url) =>
-        Send(db => db.PushSubscriptions.Where(p => p.UserId != from && db.Users.Any(u => u.Id == p.UserId && u.Role == UserRole.Admin)), title, body, url);
+    public void SendAdmins(string kind, int from, string title, string body, string url) => Send(kind, db => db.Users.Where(u => u.Id != from && u.Role == UserRole.Admin), title, body, url);
 
-    private void Send(Func<HuntarrDb, IQueryable<PushSubscription>> to, string title, string body, string url) => _ = Task.Run(async () =>
+    private void Send(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url) => _ = Task.Run(async () =>
     {
         try
         {
+            var now = clock.GetLocalNow().DateTime;
             List<PushSubscription> all;
             using (var scope = scopes.CreateScope())
-                all = await to(scope.ServiceProvider.GetRequiredService<HuntarrDb>()).AsNoTracking().ToListAsync();
-            var payload = Payload(title, body.Length > 300 ? body[..300] : body, url);
-            await Task.WhenAll(all.Select(async one =>
             {
-                for (var attempt = 0; await Post(one, payload, CancellationToken.None) is { } error; attempt++)
-                {
-                    if (attempt == RetryDelays.Length || error == Gone)
-                    {
-                        if (error != Gone) log.LogWarning("Couldn't send a message to one of an account's browsers: {Error}", error);
-                        return;
-                    }
-                    await Task.Delay(RetryDelays[attempt], clock);
-                }
-            }));
+                var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+                var users = (await to(db).AsNoTracking().Select(u => new { u.Id, u.MutedPushes, u.QuietStart, u.QuietEnd }).ToListAsync()).Where(u => !PushKinds.Muted(u.MutedPushes).Contains(kind))
+                    .ToDictionary(u => u.Id, u => NotificationTarget.QuietLeft(u.QuietStart, u.QuietEnd, now) is not null);
+                var ids = users.Keys.ToList();
+                all = await db.PushSubscriptions.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToListAsync();
+                foreach (var user in all.Select(p => p.UserId).Distinct().Where(u => users[u]))
+                    db.HeldPushes.Add(new() { UserId = user, Title = title, Body = body, Url = url, CreatedAt = clock.GetUtcNow().UtcDateTime });
+                await db.SaveChangesAsync();
+                all.RemoveAll(p => users[p.UserId]);
+            }
+            await Deliver(all, title, body, url);
         }
         catch (Exception e) { log.LogError(e, "Sending a message to an account's browsers failed"); }
     });
+
+    /// <summary>NOTIFY-22: more than this many together are one message.</summary>
+    public const int HeldEach = 3;
+
+    /// <summary>NOTIFY-22: sends what waited to whom it isn't quiet any more.</summary>
+    public async Task SendHeld(CancellationToken ct)
+    {
+        await sendingHeld.WaitAsync(ct); // two at a time would both read the same ones, and send them twice
+        try { await SendHeldNow(ct); }
+        finally { sendingHeld.Release(); }
+    }
+
+    private readonly SemaphoreSlim sendingHeld = new(1, 1);
+
+    private async Task SendHeldNow(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var held = await db.HeldPushes.AsNoTracking().OrderBy(h => h.Id).ToListAsync(ct);
+        if (held.Count == 0) return;
+        var (now, ids) = (clock.GetLocalNow().DateTime, held.Select(h => h.UserId).Distinct().ToList());
+        foreach (var user in await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.QuietStart, u.QuietEnd }).ToListAsync(ct))
+        {
+            if (NotificationTarget.QuietLeft(user.QuietStart, user.QuietEnd, now) is not null) continue;
+            var mine = held.Where(h => h.UserId == user.Id).ToList();
+            var last = mine[^1].Id;
+            await db.HeldPushes.Where(h => h.UserId == user.Id && h.Id <= last).ExecuteDeleteAsync(ct); // first: once at most
+            var to = await db.PushSubscriptions.AsNoTracking().Where(p => p.UserId == user.Id).ToListAsync(ct);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (mine.Count > HeldEach) await Deliver(to, $"{mine.Count} messages while it was quiet", string.Join('\n', mine.Select(m => m.Title)), "/media");
+                    else foreach (var m in mine) await Deliver(to, m.Title, m.Body, m.Url);
+                }
+                catch (Exception e) { log.LogError(e, "Sending a message to an account's browsers failed"); }
+            }, CancellationToken.None);
+        }
+    }
+
+    private Task Deliver(List<PushSubscription> all, string title, string body, string url)
+    {
+        var payload = Payload(title, body.Length > 300 ? body[..300] : body, url);
+        return Task.WhenAll(all.Select(async one =>
+        {
+            for (var attempt = 0; await Post(one, payload, CancellationToken.None) is { } error; attempt++)
+            {
+                if (attempt == RetryDelays.Length || error == Gone)
+                {
+                    if (error != Gone) log.LogWarning("Couldn't send a message to one of an account's browsers: {Error}", error);
+                    return;
+                }
+                await Task.Delay(RetryDelays[attempt], clock);
+            }
+        }));
+    }
 
     private const string Gone = "this device no longer takes them. Turn messages off and on again.";
 

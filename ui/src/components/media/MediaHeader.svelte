@@ -68,7 +68,7 @@
   let asking = $state(false);
   let people = $state(0); // MEDIA-60
   let naming = $state(false);
-  const all = $derived(videos ? titles.data?.titles ?? [] : []);
+  const all = $derived(videos ? (titles.data?.titles ?? []).filter((t) => t.here) : []);
   const allSingers = $derived(music ? (artists.data?.artists ?? []).map((a) => ({ ...a, title: a.name })) : []);
   const exact = $derived(search(all, text));
   const exactSingers = $derived(search(allSingers, text));

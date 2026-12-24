@@ -90,6 +90,18 @@ public sealed class RequestTests : IAsyncLifetime
         Assert.Equal((949, 6, "/a", true), ((int)sent["tmdbId"]!, (int)sent["qualityProfileId"]!, (string)sent["rootFolderPath"]!, (bool)sent["addOptions"]!["searchForMovie"]!));
     }
 
+    [Fact] // REQ-24
+    public async Task A_note_goes_with_a_request()
+    {
+        Task<HttpStatusCode> With(string? note) => Post(_user, "/api/media/requests", new { instance_id = _radarr, key = 949, note });
+        async Task<string?> Note() => (string?)Assert.Single(await List(_admin))["note"];
+        Assert.Equal(HttpStatusCode.BadRequest, await With(new string('x', 301)));
+        Assert.Equal(HttpStatusCode.NoContent, await With(" The long one "));
+        Assert.Equal("The long one", await Note());
+        await Post(_admin, $"/api/media/requests/{(await List(_admin))[0]["id"]}/decline");
+        Assert.Equal((HttpStatusCode.NoContent, null), (await With(null), await Note())); // another request
+    }
+
     [Fact]
     public async Task What_was_added_by_hand_needs_no_adding()
     {

@@ -1,5 +1,6 @@
 // MEDIA-04..10: My Media's titles and Home's cards, and how the grids sort, filter and search them.
 import { findTitles, spaced } from './library';
+import type { Spoken } from './spoken';
 import { resumeAt } from './watch';
 import { byTitle } from './titleSort';
 
@@ -11,6 +12,7 @@ export interface MediaTitle {
   started: boolean; // MEDIA-29: partway through it
   uhd: string | null; // MEDIA-20: "4K", "HDR" or "4K HDR"; a show's likewise
   runtime: number; // MEDIA-45: minutes, of a show an episode's; 0: not known
+  here: boolean; // MEDIA-66: false: nothing of it is downloaded; it only shows on lists
 }
 export interface Unreachable { name: string; error: string; age: number | null }
 export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] }
@@ -94,7 +96,8 @@ export const upTo = <T extends { season_number: number; episode_number: number; 
 export interface Files { codecs: string[]; uhd: string | null }
 /** MEDIA-21: "4K" and "HDR" are also in "4K HDR". */
 export const pictures = ['4K', 'HDR', '4K HDR'];
-export interface Filter { genre: string; seen: '' | Seen; picture: string; codec: string; length: string; decade: string; rating: string }
+export interface Filter { genre: string; seen: '' | Seen; picture: string; codec: string; length: string; decade: string; rating: string;
+  sound: string; subtitles: string } // MEDIA-64: codes
 export type Seen = 'unwatched' | 'started' | 'watched';
 /** MEDIA-29: '' is all of them. */
 export const seens: Record<Seen, [string, (t: MediaTitle) => boolean]> = {
@@ -110,13 +113,13 @@ export const isLength = (t: MediaTitle, length: string) => t.runtime > 0 && leng
 export const decadeOf = (t: MediaTitle) => (t.year ? String(Math.floor(t.year / 10) * 10) : '');
 export const ratings = ['9', '8', '7', '6', '5'];
 export const isRated = (t: MediaTitle, rating: string) => (t.rating ?? 0) >= Number(rating);
-const filterKeys = ['genre', 'seen', 'picture', 'codec', 'length', 'decade', 'rating'] as const;
+const filterKeys = ['genre', 'seen', 'picture', 'codec', 'length', 'decade', 'rating', 'sound', 'subtitles'] as const;
 /** MEDIA-29: the filters in an address; null when it has none. */
 export function readFilter(params: URLSearchParams): Filter | null {
   if (!filterKeys.some((k) => params.get(k))) return null;
-  const [genre, seen, picture, codec, length, decade, rating] = filterKeys.map((k) => params.get(k) ?? '');
+  const [genre, seen, picture, codec, length, decade, rating, sound, subtitles] = filterKeys.map((k) => params.get(k) ?? '');
   return { genre, seen: Object.hasOwn(seens, seen) ? (seen as Seen) : '', picture, codec, length: Object.hasOwn(lengths, length) ? length : '',
-    decade: /^\d{3}0$/.test(decade) ? decade : '', rating: ratings.includes(rating) ? rating : '' };
+    decade: /^\d{3}0$/.test(decade) ? decade : '', rating: ratings.includes(rating) ? rating : '', sound, subtitles };
 }
 export function writeFilter(params: URLSearchParams, f: Filter) {
   for (const k of filterKeys) if (f[k]) params.set(k, f[k]); else params.delete(k);
@@ -126,9 +129,10 @@ export type Fact = string | number | { text: string; href: string }[];
 export const isFact = (f: Fact | false | null | undefined): f is Fact => (Array.isArray(f) ? f.length > 0 : !!f);
 export const genreLinks = (page: 'movies' | 'shows', genres: string[] | null | undefined) =>
   (genres ?? []).slice(0, 3).map((text) => ({ text, href: `/media/${page}?${new URLSearchParams({ genre: text })}` }));
-export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.seen || seens[f.seen][1](t))
+export const keep = (t: MediaTitle, f: Filter, files?: Files, spoken?: Spoken) => (!f.genre || t.genres.includes(f.genre)) && (!f.seen || seens[f.seen][1](t))
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec))
-  && (!f.length || isLength(t, f.length)) && (!f.decade || decadeOf(t) === f.decade) && (!f.rating || isRated(t, f.rating));
+  && (!f.length || isLength(t, f.length)) && (!f.decade || decadeOf(t) === f.decade) && (!f.rating || isRated(t, f.rating))
+  && (!f.sound || !!spoken?.audio.includes(f.sound)) && (!f.subtitles || !!spoken?.subtitles.includes(f.subtitles));
 
 /** MEDIA-37 */
 export interface MediaBecause { title: string; titles: MediaTitle[]; liked: boolean }
@@ -141,7 +145,8 @@ export interface MediaCollections { collections: MediaCollection[]; unreachable:
 /** MEDIA-31 */
 export interface MediaHistory { items: MediaCard[]; total: number; unreachable: Unreachable[] }
 /** MEDIA-32: trailer: YouTube's id. */
-export interface MediaMore { trailer: string | null; cast: { name: string; role: string | null; picture: string | null; id: number }[]; collection: string | null; together: MediaTitle[]; similar: MediaTitle[] }
+export interface MediaMore { trailer: string | null; cast: { name: string; role: string | null; picture: string | null; id: number }[]; collection: string | null; together: MediaTitle[]; similar: MediaTitle[];
+  makers: { name: string; id: number }[] } // MEDIA-65
 
 /** The titles with every word of the text (LIB-105); those that start with it first. */
 export function search<T extends { title: string }>(titles: T[], text: string): T[] {

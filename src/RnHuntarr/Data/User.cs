@@ -34,6 +34,12 @@ public sealed class User
     /// <summary>REQ-14: how many movies and shows it can ask for in a calendar month; null: no limit.</summary>
     public int? RequestsPerMonth { get; set; }
 
+    /// <summary>NOTIFY-21: the kinds of messages (<see cref="Notify.PushKinds"/>) it doesn't want on its devices: "follows,leaving".</summary>
+    public string MutedPushes { get; set; } = "";
+    /// <summary>NOTIFY-22: from when to when, in the server's time, its messages wait; null: they never do.</summary>
+    public TimeOnly? QuietStart { get; set; }
+    public TimeOnly? QuietEnd { get; set; }
+
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }
 

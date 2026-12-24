@@ -5,11 +5,11 @@
   import MediaRow from './MediaRow.svelte';
 
   // MEDIA-32: under a title: its cast, its film series and titles like it. An extra: when it can't be read the page just goes without.
-  let { id, itemId, trailer = $bindable() }: { id: string; itemId: string; trailer: string | null } = $props(); // the page is built again for each title
+  let { id, itemId, trailer = $bindable(), makers = $bindable([]) }: { id: string; itemId: string; trailer: string | null; makers?: MediaMore['makers'] } = $props(); // the page is built again for each title
   let more = $state.raw<MediaMore | null>(null);
   let faceless = $state(new Set<string>()); // pictures that didn't load
   $effect(() => {
-    get<MediaMore>(`/api/media/${id}/more/${itemId}`).then((m) => ([more, trailer] = [m, m.trailer])).catch(() => {});
+    get<MediaMore>(`/api/media/${id}/more/${itemId}`).then((m) => ([more, trailer, makers] = [m, m.trailer, m.makers])).catch(() => {});
   });
 </script>
 

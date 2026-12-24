@@ -16,21 +16,21 @@ public static partial class UserAccess
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
-        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
+        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/languages", "GET /api/media/{id}/coming/{itemId}", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
         "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/ratings",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "GET /api/media/lists", "POST /api/media/lists", "PUT /api/media/lists/{listId}", "DELETE /api/media/lists/{listId}", "PUT /api/media/{id}/lists/{listId}/{itemId}", "DELETE /api/media/{id}/lists/{listId}/{itemId}", // MEDIA-47
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         // what an admin set a day for, which anyone can keep; the shows a user follows; reports, which an admin solves
         "GET /api/media/{id}/leaving/{itemId}", "POST /api/media/{id}/leaving/{itemId}/keep", "GET /api/media/{id}/follow/{seriesId}", "PUT /api/media/{id}/follow/{seriesId}", "DELETE /api/media/{id}/follow/{seriesId}", "GET /api/media/following", $"GET {I}/calendar",
-        "POST /api/media/{id}/problems/{itemId}", "GET /api/media/problems", "POST /api/media/problems/seen", "DELETE /api/media/problems/{problemId}", "POST /api/media/problems/{problemId}/restore",
+        "POST /api/media/{id}/problems/{itemId}", "GET /api/media/problems", "POST /api/media/problems/seen", "DELETE /api/media/problems/{problemId}", "POST /api/media/problems/{problemId}/restore", "POST /api/media/problems/{problemId}/messages",
         // requests; answering them is for admins
         "GET /api/media/requests", "GET /api/media/requests/search", "GET /api/media/requests/suggestions", "GET /api/media/requests/rules", "POST /api/media/requests", "DELETE /api/media/requests/{requestId}", "POST /api/media/requests/{requestId}/restore", $"GET {I}/series-lookup/{{tvdbId}}/image",
         $"GET {I}/artist-discover/{{mbid}}/image", $"GET {I}/album-lookup/{{mbid}}/image",
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",
         $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
         // messages to their own browsers
-        "GET /api/push", "POST /api/push", "POST /api/push/remove", "POST /api/push/test",
+        "GET /api/push", "POST /api/push", "POST /api/push/remove", "POST /api/push/test", "GET /api/push/choices", "PUT /api/push/choices",
         // video
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
@@ -39,7 +39,7 @@ public static partial class UserAccess
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music
         "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
-        $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
+        $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/trackfiles/{{fileId}}/loudness", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
         $"GET {I}/shuffle", $"GET {I}/song-filters", $"GET {I}/songs/{{trackId}}/genres", $"POST {I}/lyrics/{{trackId}}/lookup",
         // songs lists
         "GET /api/likes", "GET /api/likes/tracks", $"PUT {I}/likes/{{trackId}}", $"DELETE {I}/likes/{{trackId}}",

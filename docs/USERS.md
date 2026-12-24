@@ -10,7 +10,7 @@ Let other people watch and listen to your media with an account of their own, wi
 - Two roles: **admin** (everything, as today) and **user** (play and download music, shows and movies, and manage their own account).
 - The account that exists today becomes an admin.
 - An admin adds people with a first password, which must be changed at the first sign-in.
-- Everyone has their own likes, playlists, ratings and watch progress.
+- Everyone has their own likes, playlists, ratings and watch progress. A playlist can be shared (QUEUE-25).
 
 ### Decided with the owner
 
@@ -29,7 +29,6 @@ Let other people watch and listen to your media with an account of their own, wi
 | Left out | Why, or what to do instead |
 |----------|----------------------------|
 | Limiting a user to some libraries | Not wanted now. An age limit came later: USERS-36. |
-| Sharing a playlist | Playlists are private. |
 | Asking for a movie or show that isn't there | Not asked for. |
 | Signing up, invitations and "forgot password" by email | An admin adds people and resets passwords. |
 | Switching an account off for a while | Reset its password and keep the new one to yourself, or remove it. |
@@ -84,13 +83,13 @@ All below `/api`; `{i}` is `instances/{id}`.
 | Preferences | `GET, PUT prefs` |
 | Their sign-in | `GET, DELETE user/sessions`, `DELETE user/sessions/{session}`; `GET, POST user/passkeys`, `POST user/passkeys/challenge`, `DELETE user/passkeys/{passkey}` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |
-| My Media | `GET media/titles`, `media/codecs`, `media/home`, `media/because`, `media/collections`, `media/history`, `media/viewing`, `media/listening`, `media/people`, `media/ratings`, `media/{id}/more/{item}`, `media/people/{person}`, `media/{id}/leaving/{item}`; `POST media/{id}/leaving/{item}/keep`; `GET, POST media/lists`, `PUT, DELETE media/lists/{list}`, `media/{id}/lists/{list}/{item}`; `GET, PUT, DELETE media/{id}/follow/{series}`, `GET media/following`; `GET {i}/calendar` (monitored releases only); `DELETE media/history`, `media/{id}/history`; `GET, PUT, DELETE media/{id}/list/{item}`, `media/{id}/rating/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
+| My Media | `GET media/titles`, `media/codecs`, `media/languages`, `media/{id}/coming/{item}`, `media/home`, `media/because`, `media/collections`, `media/history`, `media/viewing`, `media/listening`, `media/people`, `media/ratings`, `media/{id}/more/{item}`, `media/people/{person}`, `media/{id}/leaving/{item}`; `POST media/{id}/leaving/{item}/keep`; `GET, POST media/lists`, `PUT, DELETE media/lists/{list}`, `media/{id}/lists/{list}/{item}`; `GET, PUT, DELETE media/{id}/follow/{series}`, `GET media/following`; `GET {i}/calendar` (monitored releases only); `DELETE media/history`, `media/{id}/history`; `GET, PUT, DELETE media/{id}/list/{item}`, `media/{id}/rating/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
 | A movie or show | `GET {i}/movies/{movie}`, `{i}/series/{series}`, `{i}/series/{series}/episodes`, `{i}/series/{series}/episodes/{episode}/picture` |
 | Video | `POST {i}/watch/{item}`, `PUT {i}/watch/{item}/progress`, `GET {i}/watch`, `{i}/watch/continue`; all of `watch/{session}/…` and `watch-together…`; `POST {i}/videofiles/{file}/subtitles`, `{i}/videofiles/{file}/subtitles/file`; `GET {i}/videofiles/{file}/download`, `{i}/series/{series}/seasons/{season}/download` |
 | Requests | `GET, POST media/requests`, `GET media/requests/search`, `media/requests/suggestions`, `media/requests/rules`, `DELETE media/requests/{request}`, `GET {i}/series-lookup/{tvdb}/image`, `{i}/album-lookup/{mbid}/image`, `{i}/artist-discover/{mbid}/image` |
-| Problems (their own) | `GET media/problems`, `POST media/{id}/problems/{item}`, `media/problems/seen`, `DELETE media/problems/{problem}` |
-| Messages to their device | `GET, POST push`, `POST push/remove`, `POST push/test` |
-| Music | `GET media/artists`, `media/albums`, `media/{id}/artists/{artist}`, `media/{id}/albums/{album}` (new); `GET {i}/trackfiles/{file}/stream`, `{i}/albums/{album}/download`, `{i}/artists/{artist}/tracks`, `{i}/shuffle`, `{i}/song-filters`, `{i}/songs/{track}/genres`; `POST {i}/lyrics/{track}/lookup` (with `replace`: admins only) |
+| Problems (their own) | `GET media/problems`, `POST media/{id}/problems/{item}`, `media/problems/seen`, `media/problems/{problem}/messages`, `DELETE media/problems/{problem}` |
+| Messages to their device | `GET, POST push`, `POST push/remove`, `POST push/test`, `GET, PUT push/choices` |
+| Music | `GET media/artists`, `media/albums`, `media/{id}/artists/{artist}`, `media/{id}/albums/{album}` (new); `GET {i}/trackfiles/{file}/stream`, `{i}/trackfiles/{file}/loudness`, `{i}/albums/{album}/download`, `{i}/artists/{artist}/tracks`, `{i}/shuffle`, `{i}/song-filters`, `{i}/songs/{track}/genres`; `POST {i}/lyrics/{track}/lookup` (with `replace`: admins only) |
 | Songs lists | `GET likes`, `likes/tracks`, `dislikes`, `ratings`, `ratings/tracks`, `plays`, `skipped-artists`, `skipped-albums`; `PUT, DELETE {i}/likes/{track}`, `{i}/dislikes/{track}`, `{i}/ratings/{track}`, `{i}/skipped-artists/{artist}`, `{i}/skipped-albums/{album}`; `POST {i}/plays/{track}`; all of `saved-queues` |
 | Search | `GET search`, `songs` |
 

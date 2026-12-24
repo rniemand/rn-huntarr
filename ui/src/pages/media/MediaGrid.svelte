@@ -11,8 +11,10 @@
   import { lists, loadLists, sharing } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
   import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
+  import { byName } from '../../lib/spoken';
+  import { languageName } from '../../lib/subtitles.svelte';
   import { Picker } from '../../lib/pick.svelte';
-  import { filesOf, loadShowCodecs, titles } from '../../lib/titles.svelte';
+  import { filesOf, loadShowCodecs, loadSpoken, spokenOf, titles } from '../../lib/titles.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -44,6 +46,7 @@
   // MEDIA-19: after the titles, and again when they change: a new episode may be another codec
   $effect(() => {
     if (data && kind !== 'movie') loadShowCodecs().catch(() => {}); // the posters just go without
+    if (data) loadSpoken().catch(() => {}); // MEDIA-64
   });
 
   // MEDIA-29: in the address too, so a reload, Back and a link keep them
@@ -55,13 +58,16 @@
   let length = $state(saved?.length ?? ''); // MEDIA-45
   let decade = $state(saved?.decade ?? ''); // MEDIA-56
   let rating = $state(saved?.rating ?? '');
+  let sound = $state(saved?.sound ?? ''); // MEDIA-64
+  let subtitles = $state(saved?.subtitles ?? '');
+  const filter = $derived({ genre, seen, picture, codec, length, decade, rating, sound, subtitles });
   $effect(() => {
-    filters[grid] = { genre, seen, picture, codec, length, decade, rating };
+    filters[grid] = filter;
     const url = new URL(location.href);
     writeFilter(url.searchParams, filters[grid]);
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
-  const filtering = $derived([genre, seen, picture, codec, length, decade, rating].filter(Boolean).length);
+  const filtering = $derived(Object.values(filter).filter(Boolean).length);
   let unfolded = $state(false);
   const sortKey = `rn-huntarr.media-${grid}.sort`;
   const savedSort = localStorage.getItem(sortKey) ?? '';
@@ -70,7 +76,7 @@
 
   const places = $derived(new Map((named?.items ?? []).map((i, n) => [`${i.instance_id}/${i.item_id}`, n]))); // the last added first
   const place = (t: MediaTitle) => places.get(`${t.instance_id}/${t.id}`) ?? -1;
-  const all = $derived((data?.titles ?? []).filter((t) => (list ? place(t) >= 0 : kind === 'list' ? t.listed : t.kind === kind)));
+  const all = $derived((data?.titles ?? []).filter((t) => (list ? place(t) >= 0 : kind === 'list' ? t.listed : t.kind === kind && t.here)));
   const genres = $derived([...new Set(all.flatMap((t) => t.genres))].sort());
   // MEDIA-21: only what some title has, so nothing until the shows' files are known
   const uhds = $derived(pictures.filter((p) => all.some((t) => filesOf(t)?.uhd?.includes(p))));
@@ -78,12 +84,15 @@
   const decades = $derived([...new Set(all.map(decadeOf).filter((d) => d || d === decade))].sort().reverse());
   const rated = $derived(ratings.filter((r) => r === rating || all.some((t) => isRated(t, r))));
   const long = $derived(Object.keys(lengths).filter((l) => l === length || all.some((t) => isLength(t, l))));
-  const kept = $derived(all.filter((t) => keep(t, { genre, seen, picture, codec, length, decade, rating }, filesOf(t))));
+  const sounds = $derived(byName(all.flatMap((t) => spokenOf(t)?.audio ?? [])));
+  const subbed = $derived(byName(all.flatMap((t) => spokenOf(t)?.subtitles ?? [])));
+  const kept = $derived(all.filter((t) => keep(t, filter, filesOf(t), spokenOf(t))));
   const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => (list ? place(a) - place(b) : Date.parse(b.listed ?? '') - Date.parse(a.listed ?? ''))) : sorted(kept, sort));
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   // MEDIA-28
+  const playable = $derived(shown.filter((t) => t.here));
   function surprise() {
-    const t = shown[Math.floor(Math.random() * shown.length)];
+    const t = playable[Math.floor(Math.random() * playable.length)];
     navigate(`/media/${t.kind}/${t.instance_id}/${t.id}`);
   }
   const picker = new Picker<string>(); // MEDIA-30
@@ -113,11 +122,11 @@
   let items = $state<HTMLElement>();
 </script>
 
-{#snippet choose(label: string, any: string, options: string[], value: string, set: (v: string) => void)}
+{#snippet choose(label: string, any: string, options: string[], value: string, set: (v: string) => void, named = (o: string) => o)}
   <select aria-label={label} disabled={!options.length && !value} bind:value={() => value, set}>
     <option value="">{any}</option>
-    {#each options as o (o)}<option value={o}>{o}</option>{/each}
-    {#if value && !options.includes(value)}<option {value}>{value}</option>{/if}
+    {#each options as o (o)}<option value={o}>{named(o)}</option>{/each}
+    {#if value && !options.includes(value)}<option {value}>{named(value)}</option>{/if}
   </select>
 {/snippet}
 
@@ -133,6 +142,8 @@
         {@render choose('Genre', 'All genres', genres, genre, (v) => (genre = v))}
         {@render choose('Picture', 'Any picture', uhds, picture, (v) => (picture = v))}
         {@render choose('Codec', 'All codecs', codecs, codec, (v) => (codec = v))}
+        {@render choose('Sound', 'Any sound', sounds, sound, (v) => (sound = v), languageName)}
+        {@render choose('Subtitles', 'Any subtitles', subbed, subtitles, (v) => (subtitles = v), languageName)}
         <select aria-label={`Sort ${noun}`} bind:value={sort}>
           <option value="">{kind === 'list' ? 'Newest on the list' : 'A–Z'}</option>
           {#each Object.entries(sorts).filter(([k]) => kind === 'list' || k !== 'title') as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
@@ -154,7 +165,7 @@
           {#each Object.entries(seens) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         </div>
-        <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!shown.length} onclick={surprise} />
+        <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!playable.length} onclick={surprise} />
         <button type="button" aria-pressed={picker.on} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>
       {/if}
       <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={titles.read.reloading} onclick={() => titles.read.load(true).catch(failed)} />
@@ -183,7 +194,7 @@
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No {noun} to play yet. They show here once {kind === 'movie' ? 'Radarr' : 'Sonarr'} has downloaded one.</p>{/if}
   {:else if !shown.length}
-    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = decade = rating = ''; }}>Clear the filters</button></p>
+    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = decade = rating = sound = subtitles = ''; }}>Clear the filters</button></p>
   {:else}
     <MediaBulk {picker} {shown} />
     <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>

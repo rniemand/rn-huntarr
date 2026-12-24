@@ -761,6 +761,43 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("health_hidden", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.HeldPush", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("url");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("held_pushes", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -1285,6 +1322,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("mbid");
 
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
                     b.Property<string>("Reason")
                         .HasColumnType("TEXT")
                         .HasColumnName("reason");
@@ -1574,6 +1615,37 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("plex_settings", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ProblemMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("ReportId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("report_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("text");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReportId");
+
+                    b.ToTable("problem_messages", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.ProblemReport", b =>
                 {
                     b.Property<long>("Id")
@@ -1614,6 +1686,14 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("kind");
+
+                    b.Property<bool>("NewForAdmins")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("new_for_admins");
+
+                    b.Property<bool>("NewForUser")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("new_for_user");
 
                     b.Property<string>("Note")
                         .HasColumnType("TEXT")
@@ -1843,6 +1923,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<string>("RulesJson")
                         .HasColumnType("TEXT")
                         .HasColumnName("rules_json");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("shared");
 
                     b.Property<int>("TrackCount")
                         .HasColumnType("INTEGER")
@@ -2130,6 +2214,25 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("songs", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.SongLoudness", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("file_id");
+
+                    b.Property<double?>("Lufs")
+                        .HasColumnType("REAL")
+                        .HasColumnName("lufs");
+
+                    b.HasKey("InstanceId", "FileId");
+
+                    b.ToTable("song_loudness", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.TitleAge", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -2321,10 +2424,23 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("must_change_password");
 
+                    b.Property<string>("MutedPushes")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("muted_pushes");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("password_hash");
+
+                    b.Property<TimeOnly?>("QuietEnd")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quiet_end");
+
+                    b.Property<TimeOnly?>("QuietStart")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quiet_start");
 
                     b.Property<int?>("RequestsPerMonth")
                         .HasColumnType("INTEGER")

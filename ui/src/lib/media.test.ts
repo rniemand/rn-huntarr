@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { near, notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
-  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, ...more });
+  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, here: true, ...more });
 const names = (list: MediaTitle[]) => list.map((t) => t.title);
 
 test('sorts by title with accents among their letters, and by a value with ties and missing ones after', () => {
@@ -18,7 +18,7 @@ test('search ignores accents and case, and puts titles that start with the text 
   expect(search(list, '  ')).toEqual([]);
 });
 
-const any: Filter = { genre: '', seen: '', picture: '', codec: '', length: '', decade: '', rating: '' };
+const any: Filter = { genre: '', seen: '', picture: '', codec: '', length: '', decade: '', rating: '', sound: '', subtitles: '' };
 test('filters by decade and by the least rating', () => {
   const list = [title('Old', { year: 1994, rating: 8.4 }), title('New', { year: 2003, rating: 6.9 }), title('Unknown', { year: 0, rating: null })];
   expect(names(list.filter((t) => keep(t, { ...any, decade: '1990' })))).toEqual(['Old']);
@@ -41,7 +41,7 @@ test('filters by how far it is watched, and keeps the filters in the address (ME
   const list = [title('Seen', { watched: true }), title('Halfway', { started: true }), title('New')];
   expect((['unwatched', 'started', 'watched'] as const).map((seen) => names(list.filter((t) => keep(t, { ...any, seen }))))).toEqual([['Halfway', 'New'], ['Halfway'], ['Seen']]);
   const params = new URLSearchParams('q=dune&codec=AV1');
-  const filter: Filter = { genre: 'Sci-Fi & Fantasy', seen: 'started', picture: '4K HDR', codec: '', length: '90', decade: '1990', rating: '7' };
+  const filter: Filter = { genre: 'Sci-Fi & Fantasy', seen: 'started', picture: '4K HDR', codec: '', length: '90', decade: '1990', rating: '7', sound: 'ja', subtitles: 'en' };
   writeFilter(params, filter);
   expect(params.has('codec')).toBe(false);
   expect(params.get('q')).toBe('dune');
@@ -54,6 +54,12 @@ test('filters by picture and codec, on what the files are', () => {
   const kept = (f: Partial<typeof any>) => [...Object.entries(files), ['E', undefined] as const].filter(([n, of]) => keep(title(n), { ...any, ...f }, of)).map(([n]) => n).join('');
   expect([kept({}), kept({ picture: '4K' }), kept({ picture: 'HDR' }), kept({ picture: '4K HDR' })]).toEqual(['ABCDE', 'AC', 'AB', 'A']);
   expect([kept({ codec: 'HEVC MKV' }), kept({ codec: 'H.264 MKV', picture: '4K' })]).toEqual(['AB', 'C']);
+});
+
+test('filters by the languages of the sound and the subtitles (MEDIA-64)', () => {
+  const spoken = { A: { audio: ['en', 'ja'], subtitles: ['en'] }, B: { audio: ['ja'], subtitles: [] } };
+  const kept = (f: Partial<typeof any>) => [...Object.entries(spoken), ['C', undefined] as const].filter(([n, of]) => keep(title(n), { ...any, ...f }, undefined, of)).map(([n]) => n).join('');
+  expect([kept({}), kept({ sound: 'ja' }), kept({ sound: 'ja', subtitles: 'en' }), kept({ sound: 'fr' })]).toEqual(['ABC', 'AB', 'A', '']);
 });
 
 test('a genre links to its titles', () => {

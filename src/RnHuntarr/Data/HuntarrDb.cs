@@ -46,6 +46,7 @@ public class HuntarrDb : DbContext
     public DbSet<SkippedArtist> SkippedArtists => Set<SkippedArtist>();
     public DbSet<SkippedAlbum> SkippedAlbums => Set<SkippedAlbum>();
     public DbSet<Song> Songs => Set<Song>();
+    public DbSet<SongLoudness> SongLoudness => Set<SongLoudness>();
     public DbSet<UserPref> UserPrefs => Set<UserPref>();
     public DbSet<SavedQueue> SavedQueues => Set<SavedQueue>();
     public DbSet<EncodeJob> EncodeJobs => Set<EncodeJob>();
@@ -53,10 +54,12 @@ public class HuntarrDb : DbContext
     public DbSet<EpisodeIntro> EpisodeIntros => Set<EpisodeIntro>();
     public DbSet<TitleAge> TitleAges => Set<TitleAge>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<HeldPush> HeldPushes => Set<HeldPush>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
     public DbSet<CleanupKeep> CleanupKeeps => Set<CleanupKeep>();
     public DbSet<LeavingTitle> LeavingTitles => Set<LeavingTitle>();
     public DbSet<ProblemReport> ProblemReports => Set<ProblemReport>();
+    public DbSet<ProblemMessage> ProblemMessages => Set<ProblemMessage>();
     public DbSet<FollowedShow> FollowedShows => Set<FollowedShow>();
     public DbSet<DiskSample> DiskSamples => Set<DiskSample>();
     public DbSet<NamedList> NamedLists => Set<NamedList>();
@@ -108,6 +111,7 @@ public class HuntarrDb : DbContext
         b.Entity<SkippedAlbum>().ToTable("skipped_albums").HasIndex(a => new { a.UserId, a.InstanceId, a.AlbumId }).IsUnique();
         b.Entity<Song>().ToTable("songs").HasIndex(s => new { s.InstanceId, s.TrackId }).IsUnique();
         b.Entity<Song>().HasIndex(s => new { s.InstanceId, s.ArtistId });
+        b.Entity<SongLoudness>().ToTable("song_loudness").HasKey(l => new { l.InstanceId, l.FileId });
         b.Entity<UserPref>(e =>
         {
             e.ToTable("user_prefs");
@@ -119,6 +123,7 @@ public class HuntarrDb : DbContext
         b.Entity<CleanupKeep>().ToTable("cleanup_keeps").HasIndex(k => new { k.InstanceId, k.ItemId }).IsUnique();
         b.Entity<LeavingTitle>().ToTable("leaving_titles").HasIndex(l => new { l.InstanceId, l.ItemId }).IsUnique();
         b.Entity<ProblemReport>().ToTable("problem_reports").HasIndex(p => p.UserId);
+        b.Entity<ProblemMessage>().ToTable("problem_messages").HasIndex(m => m.ReportId);
         b.Entity<FollowedShow>().ToTable("followed_shows").HasIndex(f => new { f.UserId, f.InstanceId, f.SeriesId }).IsUnique();
         b.Entity<DiskSample>().ToTable("disk_samples").HasIndex(s => new { s.InstanceId, s.Day });
         b.Entity<NamedList>().ToTable("named_lists").HasIndex(l => l.UserId);
@@ -145,6 +150,7 @@ public class HuntarrDb : DbContext
             e.ToTable("push_subscriptions").HasIndex(p => p.EndpointHash).IsUnique();
             e.Property(p => p.EndpointHash).HasMaxLength(64);
         });
+        b.Entity<HeldPush>().ToTable("held_pushes").HasIndex(p => p.UserId);
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });
         b.Entity<HealthHidden>().ToTable("health_hidden").HasKey(h => new { h.InstanceId, h.Key });
         b.Entity<NotificationTarget>().ToTable("notification_targets");

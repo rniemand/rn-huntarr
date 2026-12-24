@@ -56,7 +56,7 @@ public static partial class AgeLimit
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes", $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
         $"GET {I}/cover/{{**path}}", $"GET {I}/watch/continue", $"POST {I}/watch/{{itemId}}", $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download",
         $"GET {I}/series-lookup/{{tvdbId}}/image", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
-        $"POST {I}/videofiles/{{fileId}}/subtitles/file", "PUT /api/media/{id}/follow/{seriesId}", "POST /api/media/{id}/problems/{itemId}", "PUT /api/media/{id}/lists/{listId}/{itemId}",
+        $"POST {I}/videofiles/{{fileId}}/subtitles/file", "PUT /api/media/{id}/follow/{seriesId}", "GET /api/media/{id}/coming/{itemId}", "POST /api/media/{id}/problems/{itemId}", "PUT /api/media/{id}/lists/{listId}/{itemId}",
     };
 
     /// <summary>After authorization, so only for endpoints open to users.</summary>
@@ -80,6 +80,7 @@ public static partial class AgeLimit
                 {
                     var movie = i.App == ArrApp.Radarr;
                     var id = Route(movie ? "movieId" : "seriesId");
+                    if (id == 0 && movie) id = Route("seriesId"); // NOTIFY-20: following has one route
                     if (id == 0 && Route("fileId") is > 0 and var file)
                         id = movie ? (await client.Get<RadarrMovieFile>($"moviefile/{file}", ct)).MovieId : (await client.Get<SonarrEpisodeFile>($"episodefile/{file}", ct)).SeriesId;
                     else if (id == 0 && Route("itemId") is > 0 and var item) id = movie ? item : (await client.Get<SonarrEpisode>($"episode/{item}", ct)).SeriesId;

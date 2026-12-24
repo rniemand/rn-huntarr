@@ -17,7 +17,8 @@ public sealed record MediaPersonPage(string? Name, string? Picture, List<MediaTi
 /// <summary>MEDIA-46: a film that isn't in the library. Key: its TMDB id; Asked: this account requested it.</summary>
 public sealed record MissingFilm(Guid InstanceId, int Key, string Title, int Year, string? Poster, bool Asked);
 /// <summary>MEDIA-32: Trailer: YouTube's id; Collection: the film series it is in, with Together its other movies that are here.</summary>
-public sealed record MediaMore(string? Trailer, List<MediaPerson> Cast, string? Collection, List<MediaTitle> Together, List<MediaTitle> Similar);
+public sealed record MediaMore(string? Trailer, List<MediaPerson> Cast, string? Collection, List<MediaTitle> Together, List<MediaTitle> Similar,
+    List<MediaPerson> Makers); // MEDIA-65: a movie's directors, or who created a show
 public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired, List<MediaCard> Soon, List<MediaCard>? Leaving = null);
 /// <summary>Soon: MEDIA-34, the next first; the other rows have the newest first. Leaving: CLEAN-10, the first to go first; At is that day.</summary>
 public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired,

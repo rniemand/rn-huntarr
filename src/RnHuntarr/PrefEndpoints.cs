@@ -14,10 +14,11 @@ public static class PrefEndpoints
 
     public static void MapPrefEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/prefs", (HttpContext ctx, HuntarrDb db) =>
+        // QUEUE-26: only: just these, with commas between them, for a page that is open already.
+        app.MapGet("/api/prefs", (string? only, HttpContext ctx, HuntarrDb db) =>
         {
-            var user = LikeEndpoints.UserId(ctx);
-            return new PrefsOut(user, db.UserPrefs.AsNoTracking().Where(p => p.UserId == user).ToDictionary(p => p.Key, p => p.Value));
+            var (user, keys) = (LikeEndpoints.UserId(ctx), only?.Split(',').ToList());
+            return new PrefsOut(user, db.UserPrefs.AsNoTracking().Where(p => p.UserId == user && (keys == null || keys.Contains(p.Key))).ToDictionary(p => p.Key, p => p.Value));
         });
 
         // Sets each key to its value; a null value removes the key.

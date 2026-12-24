@@ -30,9 +30,10 @@ public sealed class NotificationTarget : IValidatableObject
     public DateTime? LastErrorAt { get; set; }
 
     /// <summary>NOTIFY-10: how long until the quiet window ends, or null outside it (or with none). A window may cross midnight.</summary>
-    public TimeSpan? QuietLeft(DateTime local)
+    public TimeSpan? QuietLeft(DateTime local) => QuietLeft(QuietStart, QuietEnd, local);
+    public static TimeSpan? QuietLeft(TimeOnly? from, TimeOnly? until, DateTime local)
     {
-        if (QuietStart is not { } start || QuietEnd is not { } end || start == end) return null;
+        if (from is not { } start || until is not { } end || start == end) return null;
         var now = TimeOnly.FromDateTime(local);
         if (!(start < end ? now >= start && now < end : now >= start || now < end)) return null;
         var left = end.ToTimeSpan() - now.ToTimeSpan();

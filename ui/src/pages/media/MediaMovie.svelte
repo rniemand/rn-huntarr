@@ -3,7 +3,7 @@
   import { Cached } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { cover, type ArrImage } from '../../lib/library';
-  import { genreLinks, isFact, lasts } from '../../lib/media';
+  import { genreLinks, isFact, lasts, type MediaMore } from '../../lib/media';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -13,6 +13,10 @@
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import Coming from '../../components/media/Coming.svelte';
+  import FollowButton from '../../components/media/FollowButton.svelte';
+  import Languages from '../../components/media/Languages.svelte';
+  import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
@@ -25,7 +29,7 @@
 
   // MEDIA-11: a movie to watch. Its files are managed in the Radarr library.
   interface Movie { id: number; title: string; year: number; has_file: boolean; overview: string | null; runtime: number; movie_file_id: number; quality: string | null; codec: string | null; uhd: string | null; images: ArrImage[] | null;
-    certification: string | null; genres: string[] | null; rating: number | null }
+    certification: string | null; genres: string[] | null; rating: number | null; audio: string[] | null; subtitles: string[] | null }
   let { id, movieId }: { id: string; movieId: string } = $props(); // the page is built again for each
 
   let movie = $state<Movie | null>(null);
@@ -45,6 +49,7 @@
     movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(isFact) : []);
 
   let trailer = $state<string | null>(null); // MEDIA-32
+  let makers = $state<MediaMore['makers']>([]); // MEDIA-65
   let marking = $state(false);
   const reread = async () => {
     await readProgress();
@@ -76,8 +81,10 @@
     <MediaHero title={movie.title} art={cover(id, movie.images, 'fanart')} poster={cover(id, movie.images, 'poster')} {facts}>
       <WatchMark {progress} />
       {#if movie.overview}<Overview text={movie.overview} />{/if}
+      <Makers by="Directed by" {makers} />
+      {#if movie.has_file}<Languages of={movie} />{/if}
       {#if movie.has_file}<LeavingNote {id} itemId={movieId} title={movie.title} />{/if}
-      {#if !movie.has_file}<p>This movie isn't downloaded, so it can't be played.</p>{/if}
+      {#if !movie.has_file}<p>This movie isn't here yet, so it can't be played.</p><Coming {id} itemId={movieId} title={movie.title} onhere={() => void data.load(true).catch(() => {})} />{/if}
       <div class="actions">
         {#if movie.has_file && known}
           {@const resume = at ? `Resume from ${clock(at)}` : 'Play'}
@@ -88,6 +95,10 @@
           <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}
             label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
         {/if}
+        {#if !movie.has_file}
+          <FollowButton movie {id} itemId={movieId} title={movie.title} />
+          <ListButton {id} itemId={movieId} title={movie.title} />
+        {/if}
         {#if movie.has_file}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
         {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
@@ -95,7 +106,7 @@
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
       </div>
     </MediaHero>
-    <MoreLike {id} itemId={movieId} bind:trailer />
+    <MoreLike {id} itemId={movieId} bind:trailer bind:makers />
   {/if}
 </MediaHeader>
 

@@ -6,7 +6,7 @@
   import { spaced } from '../../lib/library';
   import { onDay } from '../../lib/media';
   import { urlParam } from '../../lib/url';
-  import { askFor, loadRequests, news, releaseText, requests, sawAnswers, seasonText, state as stateOf, waits, type Hit, type HitKind, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
+  import { filterRequests, statuses, together, askFor, loadRequests, news, releaseText, requests, sawAnswers, seasonText, state as stateOf, waits, type Hit, type HitKind, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { poller } from '../../lib/poll';
   import { loadSources, sources } from '../../lib/titles.svelte';
@@ -90,10 +90,12 @@
     if (!hit.here && (hit.seasons?.length ?? 0) < 2) return void ask(hit);
     [picking, picked] = [hit, hit.here ? [] : missing(hit).map((s) => s.number)];
   }
+  let note = $state(''); // REQ-24
   async function ask(hit: Hit, seasons: number[] | null = null) {
     working = hitKey(hit);
     try {
-      const done = await askFor(hit.instance_id, hit.key, named(hit), seasons, hit.mbid ? { mbid: hit.mbid, album: hit.kind === 'album' } : {});
+      const done = await askFor(hit.instance_id, hit.key, named(hit), seasons, { ...(hit.mbid && { mbid: hit.mbid, album: hit.kind === 'album' }), ...(note.trim() && { note }) });
+      note = '';
       hit.requested = true;
       picking = null;
       toast(done);
@@ -121,8 +123,8 @@
       working = null;
     }
   }
-  const remove = (r: MediaRequest) => change(r, () => api('DELETE', `/api/media/requests/${r.id}`), waits(r) && !admin ? `Took back the request for ${named(r)}.` : `Removed the request for ${named(r)}.`,
-    () => post(`/api/media/requests/${r.id}/restore`).then(() => { void loadRules(); return load(); }).catch(failed)); // REQ-16
+  const remove = (r: MediaRequest, all = [r]) => change(r, () => Promise.all(all.map((x) => api('DELETE', `/api/media/requests/${x.id}`))), waits(r) && !admin ? `Took back the request for ${named(r)}.` : `Removed the request for ${named(r)}.`,
+    () => Promise.all(all.map((x) => post(`/api/media/requests/${x.id}/restore`))).then(() => { void loadRules(); return load(); }).catch(failed)); // REQ-16
   // REQ-07
   let declining = $state<MediaRequest | null>(null);
   let reason = $state('');
@@ -162,6 +164,11 @@
   const page = (r: { kind: HitKind; instance_id: string; item_id: number | null; mbid: string | null; album_id: number | null }) =>
     `/media/${r.mbid ? 'music' : r.kind}/${r.instance_id}/${r.item_id}${r.album_id ? `/${r.album_id}` : ''}`;
   const list = $derived([...(requests.list ?? [])].sort((a, b) => Number(waits(b)) - Number(waits(a)))); // else the newest first, as they come
+  // REQ-25, 26
+  let search = $state('');
+  let status = $state('');
+  const shown = $derived(together(filterRequests(list, search, status)));
+  const many = $derived(list.length > 5 || !!search || !!status);
 </script>
 
 <MediaHeader>
@@ -178,6 +185,7 @@
     </form>
     {#if found}
       <p class="muted small" role="status">{found.length ? `Found for “${searched}”:` : `Nothing found for “${searched}”.`}</p>
+      {#if found.some((h) => !h.requested && (!h.here || missing(h).length))}<label class="note">A note with what you ask for (you can leave it out)<input bind:value={note} maxlength="300" placeholder="The one from 1982, please" /></label>{/if}
       <ul>
         {#each found as hit (hitKey(hit))}
           <li>
@@ -206,23 +214,34 @@
   {:else if !list.length}
     <p class="muted">{admin ? `Nobody asked for anything. Users ask for ${has('lidarr') ? 'movies, shows and music' : 'movies and shows'} here, and you approve or decline.` : 'Nothing yet.'}</p>
   {:else}
+    {#if many}
+      <div class="tools">
+        <input type="search" class="small" bind:value={search} placeholder={admin ? 'Search title or person' : 'Search title'} aria-label={admin ? 'Search the requests by title or person' : 'Search your requests by title'} />
+        <select class="small" aria-label="Status" bind:value={status}><option value="">Any status</option>{#each Object.entries(statuses) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}</select>
+      </div>
+      {#if !shown.length}<p class="muted" role="status">No requests match. <button type="button" class="link" onclick={() => ([search, status] = ['', ''])}>Show all</button></p>{/if}
+    {/if}
     <ul>
-      {#each list as r (r.id)}
+      {#each shown as all (all[0].id)}
+        {@const r = all[0]}
         {@const [text, tone] = stateOf(r)}
         <li>
           {#if r.poster}<img class:square={r.mbid} src={r.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={r.mbid}></span>{/if}
           <div class="what">
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
-            <span class="muted small">{[kindNames[r.kind], seasonText(r.seasons), r.rest && 'the missing episodes', admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="muted small">{[kindNames[r.kind], seasonText(r.seasons), r.rest && 'the missing episodes', admin && [...new Set(all.map((x) => x.username))].join(', '), onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
             <span class="badge {tone}">{text}</span>
+            {#each all.filter((x) => x.note) as x (x.id)}<span class="small">{all.length > 1 ? `${x.username}: ` : ''}“{x.note}”</span>{/each}
             {#if r.progress !== null && !r.ready}<progress value={r.progress} aria-label={`Download of ${named(r)}`}></progress>{/if}
             {#if r.reason && (r.item_id === null || r.seasons)}<span class="small">“{r.reason}”</span>{/if}
           </div>
           {#if admin && waits(r)}
+            <div class="acts">
             <button type="button" class="primary" disabled={working !== null} aria-label={`Approve ${named(r)}`} onclick={() => approve(r)}>Approve</button>
             <button type="button" disabled={working !== null} aria-label={`Decline ${named(r)}`} onclick={() => { [declining, reason] = [r, '']; }}>Decline</button>
+            </div>
           {:else}
-            <IconButton plain icon={icons.clear} disabled={working !== null} label={`${waits(r) ? 'Take back' : 'Remove'} the request for ${named(r)}`} onclick={() => remove(r)} />
+            <IconButton plain icon={icons.clear} disabled={working !== null} label={`${waits(r) ? 'Take back' : 'Remove'} the request for ${named(r)}`} onclick={() => remove(r, all)} />
           {/if}
         </li>
       {/each}
@@ -263,6 +282,7 @@
             onchange={(e) => (picked = e.currentTarget.checked ? [...picked, s.number] : picked.filter((n) => n !== s.number))} /> Season {s.number}{#if s.here}{' '}<span class="muted small">here</span>{/if}</label>{/each}
         </div>
       </fieldset>
+      <label>A note (you can leave it out)<input bind:value={note} maxlength="300" /></label>
       <div class="buttons">
         <button type="button" onclick={() => (picking = null)}>Cancel</button>
         <button class="primary" disabled={!picked.length || working !== null}>{whole ? 'Request all' : 'Request'}</button>
@@ -286,6 +306,10 @@
   form input:not([type=checkbox]) { flex: 1; min-width: 12rem; }
   .approve { flex-flow: column; margin: 0; }
   .approve label:not(.check) { display: flex; flex-direction: column; gap: 0.2rem; }
+  .note { display: flex; flex-direction: column; gap: 0.2rem; max-width: 50rem; margin-bottom: 0.5rem; }
+  .tools { margin-bottom: 0.5rem; }
+  .tools input { flex: 0 1 18rem; min-width: 10rem; }
+  .tools select { width: auto; }
   fieldset { border: 0; margin: 0; padding: 0; }
   .seasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.4rem; margin-top: 0.5rem; max-height: 50vh; overflow-y: auto; }
   progress { width: min(15rem, 100%); }
@@ -297,4 +321,5 @@
   form select { width: auto; }
   .what { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; overflow-wrap: anywhere; }
   .title { font-weight: 600; color: inherit; }
+  .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-left: auto; } /* on a phone they go below together */
 </style>

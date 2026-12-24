@@ -112,6 +112,18 @@ addEventListener('pagehide', () => {
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(batch) }).catch(() => {});
 });
 
+/** QUEUE-26: brings in just these, on a page that is open already. False: nothing came, or this browser's own changes to them go first. */
+export async function pullSome(keys: string[]): Promise<boolean> {
+  if (!prefsPulled()) return false;
+  if (keys.some((k) => unsaved().includes(k))) return void savePrefs(), false;
+  const r = await fetch(`/api/prefs?only=${keys.join(',')}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+  if (!r.ok) return false;
+  const { user, prefs } = (await r.json()) as { user: number; prefs: Record<string, string> };
+  if (String(user) !== owner || !prefsPulled() || keys.some((k) => unsaved().includes(k))) return false; // changed here meanwhile
+  for (const k of keys) if (k in prefs) setItem.call(localStorage, k, prefs[k]);
+  return true;
+}
+
 /** Loads the user's prefs into localStorage. True when that changed anything (the page then reloads to read them). False when
  *  not signed in yet. A change made here that the server doesn't have yet stays, and is sent. Another user's prefs left in this browser are cleared; a user with none saved yet takes this browser's. */
 export async function pullPrefs(): Promise<boolean> {

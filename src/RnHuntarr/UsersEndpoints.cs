@@ -157,6 +157,7 @@ public static class UsersEndpoints
     private static async Task DeleteData(HuntarrDb db, int id)
     {
         await db.NamedListItems.Where(i => db.NamedLists.Any(l => l.Id == i.ListId && l.UserId == id)).ExecuteDeleteAsync(); // what is on a list has no user of its own
+        await db.ProblemMessages.Where(m => db.ProblemReports.Any(p => p.Id == m.ReportId && p.UserId == id)).ExecuteDeleteAsync(); // what others say about its reports
         var sql = db.GetService<ISqlGenerationHelper>();
         foreach (var type in db.Model.GetEntityTypes())
             if (type.FindProperty("UserId") is { } user)

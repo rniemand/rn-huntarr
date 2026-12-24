@@ -432,7 +432,7 @@ public sealed class MediaTests : IAsyncLifetime
         _more["credit?"] = """
             [{"personName": "Second", "character": "", "order": 1, "type": "cast", "images": [{"coverType": "headshot", "remoteUrl": "https://evil.example/x.jpg"}]},
              {"personName": "First", "character": "Paul", "order": 0, "type": "cast", "images": [{"coverType": "headshot", "remoteUrl": "https://image.tmdb.org/t/p/original/a.jpg"}]},
-             {"personName": "Director", "order": 0, "type": "crew"}]
+             {"personName": "Denis", "order": 0, "type": "crew", "job": "Director", "personTmdbId": 9}, {"personName": "Hans", "order": 1, "type": "crew", "job": "Composer"}]
             """;
         _more["movie"] = """
             [{"id": 1, "title": "Dune", "hasFile": true, "genres": ["Drama", "Sci-Fi"], "youTubeTrailerId": "abcDEF-_123", "collection": {"title": "Dune Collection", "tmdbId": 7}},
@@ -448,6 +448,7 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal(["Arrival"], more["similar"]!.AsArray().Select(t => (string)t!["title"]!));
         Assert.Equal([("First", "Paul", "https://image.tmdb.org/t/p/w185/a.jpg"), ("Second", null, null)],
             more["cast"]!.AsArray().Select(p => ((string)p!["name"]!, (string?)p["role"], (string?)p["picture"])));
+        Assert.Equal([("Denis", 0)], more["makers"]!.AsArray().Select(p => ((string)p!["name"]!, (int)p["id"]!))); // MEDIA-65; nobody's page without a TMDB key
         Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("themoviedb"));
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/media/{radarr}/more/999")).StatusCode);
     }
@@ -458,7 +459,7 @@ public sealed class MediaTests : IAsyncLifetime
     {
         _more["append_to_response"] = """
             {"videos": {"results": [{"site": "YouTube", "type": "Teaser", "key": "teaser00"}, {"site": "YouTube", "type": "Trailer", "key": "trailer0"}]},
-             "credits": {"cast": [{"name": "Nathan", "character": "Mal", "id": 7, "profile_path": "/n.jpg", "order": 0}]}, "recommendations": {"results": [{"id": 30}, {"id": 404}, {"id": 20}]}}
+             "credits": {"cast": [{"name": "Nathan", "character": "Mal", "id": 7, "profile_path": "/n.jpg", "order": 0}]}, "created_by": [{"id": 12, "name": "Joss"}], "recommendations": {"results": [{"id": 30}, {"id": 404}, {"id": 20}]}}
             """;
         _more["series"] = """
             [{"id": 1, "title": "Firefly", "tmdbId": 10, "genres": ["Western"], "statistics": {"episodeFileCount": 1}}, {"id": 2, "title": "Second", "tmdbId": 20, "statistics": {"episodeFileCount": 1}},
@@ -475,6 +476,7 @@ public sealed class MediaTests : IAsyncLifetime
         var with = await More();
         Assert.Equal(("trailer0", "Mal", "First,Second,By genre"), ((string)with["trailer"]!, (string)Assert.Single(with["cast"]!.AsArray())!["role"]!, Names(with)));
         Assert.Equal(7, (int)Assert.Single(with["cast"]!.AsArray())!["id"]!);
+        Assert.Equal((12, "Joss"), ((int)Assert.Single(with["makers"]!.AsArray())!["id"]!, (string)with["makers"]![0]!["name"]!)); // MEDIA-65
 
         _more.Remove("append_to_response"); // MEDIA-44: a person is asked with it too
         _more["person/7"] = """
@@ -733,7 +735,8 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal("Firefly, Dune", Row(home, "list"));
         Assert.Equal(["show", "movie"], home["list"]!.AsArray().Select(c => (string)c!["kind"]!));
         var titles = (await Titles())["titles"]!.AsArray();
-        Assert.Equal(["Dune", "Firefly"], titles.Where(t => t!["listed"] is not null).Select(t => (string)t!["title"]!).Order());
+        Assert.Equal([("Dune", true), ("Firefly", true), ("Not here", false), ("Nothing yet", false)], titles.Where(t => t!["listed"] is not null).Select(t => ((string)t!["title"]!, (bool)t["here"]!)).Order()); // MEDIA-66
+        Assert.All(titles.Where(t => !(bool)t!["here"]!), t => Assert.False((bool)t!["watched"]!));
         Assert.True(await On(radarr, 1));
 
         await Send(HttpMethod.Delete, $"/api/media/{radarr}/list/1");
@@ -741,6 +744,46 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal((false, "Firefly"), (await On(radarr, 1), Row(await Home(), "list")));
         await Send(HttpMethod.Put, $"/api/media/{Guid.NewGuid()}/list/1", HttpStatusCode.NotFound);
         await Send(HttpMethod.Put, $"/api/media/{await Create("lidarr", "music")}/list/1", HttpStatusCode.NotFound);
+    }
+
+    [Fact] // MEDIA-63, MEDIA-64
+    public async Task Titles_say_what_they_can_be_heard_and_read_in()
+    {
+        _more["movie/3"] = """{"id": 3, "title": "Unrated", "hasFile": true, "movieFile": {"id": 6, "movieId": 3, "mediaInfo": {"audioLanguages": "eng/fre", "subtitles": "und"}}}""";
+        _more["movie/1"] = """{"id": 1, "title": "Dune", "hasFile": true, "movieFile": {"id": 5, "movieId": 1, "mediaInfo": {"audioLanguages": "ger"}}}""";
+        _more["movie"] = """
+            [{"id": 1, "title": "Dune", "hasFile": true, "movieFile": {"id": 5}}, {"id": 2, "title": "Not here"},
+             {"id": 3, "title": "Unrated", "hasFile": true, "movieFile": {"id": 6, "mediaInfo": {"audioLanguages": "eng/fre", "subtitles": "und"}}}]
+            """;
+        _files = """[{"id": 2, "seriesId": 1, "seasonNumber": 1, "mediaInfo": {"audioLanguages": "jpn", "subtitles": "eng"}}, {"id": 3, "seriesId": 1, "seasonNumber": 1, "mediaInfo": {"audioLanguages": "jpn"}}]""";
+        var (radarr, sonarr) = (await Create("radarr", "movies"), await Create("sonarr", "shows"));
+        await Change(async db =>
+        {
+            db.MediaFiles.Add(new() { InstanceId = radarr, FileId = 5, MediaId = 1, Path = "/m/1.mkv", AudioLanguages = "en/und", SubtitleLanguages = "nl", SubtitleFiles = """[{"file": "a.fr.srt", "language": "fr"}, {"file": "a.srt"}]""" });
+            db.MediaFiles.Add(new() { InstanceId = sonarr, FileId = 2, MediaId = 1, Path = "/t/2.mkv", AudioLanguages = "ja", SubtitleLanguages = "en" });
+            db.MediaFiles.Add(new() { InstanceId = sonarr, FileId = 9, MediaId = 2, Path = "/t/9.mkv", AudioLanguages = "ko" }); // of a show without files
+            await db.SaveChangesAsync();
+        });
+        static string Said(JsonNode? of) => $"{string.Join("+", of!["audio"]!.AsArray())}|{string.Join("+", of["subtitles"]!.AsArray())}";
+        async Task<JsonNode> Get(string path) => JsonNode.Parse(await _http.GetStringAsync(path))!;
+        Assert.Equal("en|nl+fr", Said(await Get($"/api/instances/{radarr}/movies/1"))); // the scan knows better than Radarr
+        Assert.Equal("en+fr|", Said(await Get($"/api/instances/{radarr}/movies/3")));
+        Assert.Equal(["ja|en", "ja|"], (await Get($"/api/instances/{sonarr}/series/1/episodes")).AsArray().Where(e => (bool)e!["has_file"]!).OrderBy(e => (int)e!["id"]!).Select(Said));
+        Assert.Equal(["en+fr|", "en|nl+fr", "ja|en"], (await Get("/api/media/languages")).AsArray().Select(Said).Order(StringComparer.Ordinal));
+    }
+
+    [Fact] // MEDIA-66
+    public async Task A_movie_that_is_not_here_says_when_it_comes()
+    {
+        var out_ = DateTimeOffset.UtcNow.AddDays(30);
+        _more["movie"] = $$"""[{"id": 1, "title": "Dune"}, {"id": 2, "title": "Not here", "monitored": true, "digitalRelease": "{{out_:o}}"}]""";
+        _more["queue?"] = """{"records": [{"id": 1, "movieId": 2, "downloadId": "A", "size": 100, "sizeleft": 25, "timeleft": "00:05:00"}, {"id": 2, "movieId": 7, "size": 9, "sizeleft": 9}]}""";
+        var radarr = await Create("radarr", "movies");
+        var coming = JsonNode.Parse(await _http.GetStringAsync($"/api/media/{radarr}/coming/2"))!;
+        Assert.Equal(("home", 0.75, 300, true), ((string)coming["release"]!["kind"]!, (double)coming["progress"]!, (int)coming["seconds_left"]!, (bool)coming["wanted"]!));
+        coming = JsonNode.Parse(await _http.GetStringAsync($"/api/media/{radarr}/coming/1"))!;
+        Assert.Equal((null, null, false), (coming["release"], coming["progress"], (bool)coming["wanted"]!));
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/media/{radarr}/coming/99")).StatusCode);
     }
 
     /// <summary>Episode n of show 1 is file n, with this text; the page's address for its picture.</summary>

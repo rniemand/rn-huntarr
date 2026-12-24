@@ -2,9 +2,11 @@
   import { message } from '../../lib/api';
   import { pushOff, pushOn, pushState, pushTest, type PushState } from '../../lib/push';
   import { session } from '../../lib/session.svelte';
+  import PushChoices from './PushChoices.svelte';
   import { toast } from '../../lib/toast.svelte';
 
-  // REQ-11, 13: messages to this account on this device, also while RnHuntarr is closed.
+  // REQ-11, 13: messages to this account on this device, also while RnHuntarr is closed. choices: say which even while they are off here, as another device may have them on.
+  let { choices = false }: { choices?: boolean } = $props();
   const about = session.role === 'admin' ? 'when somebody asks for something or reports a problem, or something you follow has a new episode or album'
     : 'when a request is ready or declined, a problem you reported is solved, or something you follow has a new episode or album';
   let now = $state<PushState | null>(null);
@@ -32,9 +34,11 @@
   <div class="push">
     <label class="check"><input type="checkbox" checked={now === 'on'} disabled={busy} onchange={(e) => { const box = e.currentTarget; void turn(box.checked).then(() => (box.checked = now === 'on')); }} /> Send a message to this device {about}</label>
     {#if now === 'on'}<button type="button" disabled={busy} onclick={() => run(async () => { await pushTest(); toast('Sent. It should show within a few seconds.'); })}>Send a test</button>{/if}
+    {#if now === 'on' || choices}<PushChoices />{/if}<!-- NOTIFY-21 -->
   </div>
 {:else if now && why[now]}
   <p class="muted small">{why[now]}</p>
+  {#if choices}<PushChoices />{/if}
 {/if}
 
 <style>

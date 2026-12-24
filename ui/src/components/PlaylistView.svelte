@@ -40,6 +40,8 @@
   let error = $state('');
   let busy = $state(false);
   let rules = $state<AutoRules | null>(null); // QUEUE-24: it fills itself, so its songs can't be changed here
+  let shared = $state(false); // QUEUE-25
+  let owner = $state<string | null>(null); // another's: only its songs can be changed
   let saving: Promise<unknown> = Promise.resolve();
   let n = 0;
 
@@ -48,12 +50,13 @@
   let latest = 0; // a load that a newer load or a save has overtaken is dropped
   function load() {
     const mine = ++latest;
-    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string; rules: AutoRules | null }>(`/api/saved-queues/${id}`)
+    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string; rules: AutoRules | null; shared: boolean; owner: string | null }>(`/api/saved-queues/${id}`)
       .then((q) => {
         if (mine !== latest) return;
         if (name === savedName) name = q.name; // else a new name is being typed
         [savedName, errors, error, version] = [q.name, q.errors, '', q.updated_at];
         rules = q.rules;
+        [shared, owner] = [q.shared, q.owner];
         rows = q.tracks.map((song) => ({ key: n++, song }));
       })
       .catch((e) => {
@@ -70,18 +73,18 @@
   });
 
   /** Saves the playlist as `next` (shown at once; reloaded if the save fails). */
-  async function save(next: Row[], newName = savedName) {
+  async function save(next: Row[], newName = savedName, share = shared) {
     if (busy) return false;
     const before = rows;
     latest++;
     rows = next;
     busy = true;
     try {
-      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: rules ? [] : next.map((r) => savedOf(r.song)), updated_at: version, ...(rules && { rules }) });
+      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: rules ? [] : next.map((r) => savedOf(r.song)), updated_at: version, ...(rules && { rules }), ...(!owner && { shared: share }) });
       saving = request.catch(() => {});
       const saved = await request;
       version = saved.updated_at;
-      [savedName, name] = [newName.trim(), newName.trim()];
+      [savedName, name, shared] = [newName.trim(), newName.trim(), share];
       onchange();
       return true;
     } catch (e) {
@@ -94,6 +97,7 @@
     }
   }
   const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && toast('Renamed.')); };
+  const toggleShared = () => rows && save(rows, savedName, !shared).then((ok) => ok && toast(shared ? `Everyone with an account sees “${savedName}” now${rules ? '' : ', and can change its songs'}.` : `Only you see “${savedName}” now.`));
   let editing = $state<AutoRules | null>(null);
   async function saveRules(e: SubmitEvent) {
     e.preventDefault();
@@ -150,7 +154,7 @@
   let deleting = $state(false);
   async function deletePlaylist() {
     busy = true;
-    const gone = { name: savedName, tracks: rules ? [] : (rows ?? []).map((r) => savedOf(r.song)), ...(rules && { rules: $state.snapshot(rules) }) };
+    const gone = { name: savedName, tracks: rules ? [] : (rows ?? []).map((r) => savedOf(r.song)), ...(rules && { rules: $state.snapshot(rules) }), shared };
     try {
       await api('DELETE', `/api/saved-queues/${id}`);
       deleting = false;
@@ -252,14 +256,18 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <form class="head" onsubmit={rename}>
-    <input class="name" bind:value={name} maxlength="100" aria-label="Playlist name" />
-    {#if name.trim() !== savedName}
+    {#if owner}<h2 class="name">{savedName}</h2><span class="muted small">{owner} shares this{rules ? '' : '; you can change its songs'}</span>
+    {:else}<input class="name" bind:value={name} maxlength="100" aria-label="Playlist name" />{/if}
+    {#if !owner && name.trim() !== savedName}
       <button type="submit" class="primary" disabled={busy || !name.trim()}>Rename</button>
       <button type="button" onclick={() => (name = savedName)}>Cancel</button>
     {/if}
     <span class="spacer"></span>
     <button type="button" disabled={busy} onclick={duplicate}>Duplicate</button>
-    <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
+    {#if !owner}
+      <button type="button" aria-pressed={shared} disabled={busy} title="Everyone with an account sees it, and can change its songs" onclick={toggleShared}>{shared ? 'Shared' : 'Share'}</button>
+      <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
+    {/if}
   </form>
   {#each errors as e (e)}<LoadError small text={e} retry={load} />{/each}
 
@@ -276,7 +284,7 @@
         onclick={addCurrent} />
     {/if}
   </div>
-  {#if rules}<p class="small">Fills itself: {rulesText(rules)}. <button type="button" class="link" onclick={() => (editing = $state.snapshot(rules))}>Change the rules</button></p>{/if}
+  {#if rules}<p class="small">Fills itself{owner ? `, from what ${owner} played and likes` : ''}: {rulesText(rules)}. {#if !owner}<button type="button" class="link" onclick={() => (editing = $state.snapshot(rules))}>Change the rules</button>{/if}</p>{/if}
 
   <div class="tools">
     {#if !rules}
@@ -364,7 +372,7 @@
 </Modal>
 
 <Modal bind:open={deleting} title="Delete playlist">
-  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})?</p>
+  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)}){shared ? ', for everyone' : ''}?</p>
   <div class="actions">
     <button type="button" onclick={() => (deleting = false)}>Cancel</button>
     <button type="button" class="danger" disabled={busy} onclick={deletePlaylist}>Delete</button>

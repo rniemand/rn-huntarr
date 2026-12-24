@@ -9,16 +9,16 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import PushToggle from '../../components/media/PushToggle.svelte';
 
-  // NOTIFY-18, 19: the shows and artists this account follows, to look over and stop following.
+  // NOTIFY-18..20: the shows, movies and artists this account follows, to look over and stop following.
   interface Followed { instance_id: string; instance_name: string | null; id: number; title: string; year: number; poster: string | null }
-  let data = $state.raw<{ shows: Followed[]; artists: Followed[]; unreachable: Unreachable[] } | null>(null);
+  let data = $state.raw<{ shows: Followed[]; movies: Followed[]; artists: Followed[]; unreachable: Unreachable[] } | null>(null);
   let error = $state('');
   let working = $state('');
   const failed = (e: unknown) => toast(message(e), false);
   const keyOf = (s: Followed) => `${s.instance_id}/${s.id}`;
   const load = () => get<NonNullable<typeof data>>('/api/media/following').then((r) => ([data, error] = [r, ''])).catch((e) => (data ? failed(e) : (error = message(e))));
   load();
-  const groups = $derived(([['Shows', 'show', data?.shows ?? []], ['Artists', 'music', data?.artists ?? []]] as const).filter(([, , list]) => list.length));
+  const groups = $derived(([['Shows', 'show', data?.shows ?? []], ['Movies you wait for', 'movie', data?.movies ?? []], ['Artists', 'music', data?.artists ?? []]] as const).filter(([, , list]) => list.length));
   async function stop(s: Followed) {
     const path = `/api/media/${s.instance_id}/follow/${s.id}`;
     working = keyOf(s);
@@ -36,7 +36,7 @@
 
 <MediaHeader>
   <h1>Following</h1>
-  <p class="muted">You get a message when a new episode of these shows, or a new album by these artists, is ready.</p>
+  <p class="muted">You get a message when a new episode of these shows or a new album by these artists is ready, and once when a movie you wait for is here.</p>
   <PushToggle />
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
@@ -44,7 +44,7 @@
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !groups.length}
-    {#if !data.unreachable.length}<p class="muted">None yet. Press Follow on a show's or an artist's page.</p>{/if}
+    {#if !data.unreachable.length}<p class="muted">None yet. Press Follow on a show's or an artist's page, or “Tell me when it's here” on that of a movie that isn't.</p>{/if}
   {:else}
     {#each groups as [name, kind, list] (kind)}
     {#if groups.length > 1}<h2>{name}</h2>{/if}

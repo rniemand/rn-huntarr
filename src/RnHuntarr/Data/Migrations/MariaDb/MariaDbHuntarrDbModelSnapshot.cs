@@ -789,6 +789,45 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.HeldPush", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("url");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("held_pushes", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -1336,6 +1375,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(36)")
                         .HasColumnName("mbid");
 
+                    b.Property<string>("Note")
+                        .HasColumnType("longtext")
+                        .HasColumnName("note");
+
                     b.Property<string>("Reason")
                         .HasColumnType("longtext")
                         .HasColumnName("reason");
@@ -1641,6 +1684,39 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ProblemMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("ReportId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("report_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("text");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReportId");
+
+                    b.ToTable("problem_messages", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.ProblemReport", b =>
                 {
                     b.Property<long>("Id")
@@ -1681,6 +1757,14 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("kind");
+
+                    b.Property<bool>("NewForAdmins")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("new_for_admins");
+
+                    b.Property<bool>("NewForUser")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("new_for_user");
 
                     b.Property<string>("Note")
                         .HasColumnType("longtext")
@@ -1923,6 +2007,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<string>("RulesJson")
                         .HasColumnType("longtext")
                         .HasColumnName("rules_json");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("shared");
 
                     b.Property<int>("TrackCount")
                         .HasColumnType("int")
@@ -2226,6 +2314,27 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.SongLoudness", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("int")
+                        .HasColumnName("file_id");
+
+                    b.Property<double?>("Lufs")
+                        .HasColumnType("double")
+                        .HasColumnName("lufs");
+
+                    b.HasKey("InstanceId", "FileId");
+
+                    b.ToTable("song_loudness", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.TitleAge", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -2427,10 +2536,23 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("must_change_password");
 
+                    b.Property<string>("MutedPushes")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("muted_pushes");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("password_hash");
+
+                    b.Property<TimeSpan?>("QuietEnd")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("quiet_end");
+
+                    b.Property<TimeSpan?>("QuietStart")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("quiet_start");
 
                     b.Property<int?>("RequestsPerMonth")
                         .HasColumnType("int")

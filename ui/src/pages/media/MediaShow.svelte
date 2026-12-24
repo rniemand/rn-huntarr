@@ -3,9 +3,10 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { firstUp, genreLinks, isFact, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
+  import { type MediaMore, firstUp, genreLinks, isFact, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
   import { navigate, route } from '../../lib/router.svelte';
   import { askFor, loadRequests, requests } from '../../lib/requests.svelte';
+  import { spokenText } from '../../lib/spoken';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -18,6 +19,8 @@
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
+  import Languages from '../../components/media/Languages.svelte';
+  import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
@@ -35,7 +38,7 @@
   // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
   interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
     genres: string[] | null; ratings: { value: number } | null; tvdb_id: number; monitored: boolean }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; monitored: boolean; air_date_utc: string | null; episode_file_id: number; codec: string | null; uhd: string | null }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; monitored: boolean; air_date_utc: string | null; episode_file_id: number; codec: string | null; uhd: string | null; audio: string[] | null; subtitles: string[] | null }
   let { id, seriesId, season }: { id: string; seriesId: string; season?: string } = $props(); // the page is built again for each show
 
   let show = $state<Show | null>(null);
@@ -115,6 +118,9 @@
 
   // MEDIA-13
   let trailer = $state<string | null>(null); // MEDIA-32
+  let makers = $state<MediaMore['makers']>([]); // MEDIA-65
+  // MEDIA-63: once for a season whose episodes are all alike, else at each
+  const alike = $derived(new Set(listed.map((e) => spokenText(e).whole)).size === 1);
   let marking = $state<string | null>(null); // what is being marked: an episode's id, 'season' or 'show'
   let asking = $state<'' | 'season' | 'show'>(''); // marking forgets the place in each episode
   const all = $derived(asking === 'season' ? listed : here); // of what is asked about
@@ -183,6 +189,7 @@
     <MediaHero title={show.title} {art} poster={cover(id, show.images, 'poster')} {facts}>
       {#if done(here)}<WatchMark progress={{ item_id: 0, position: 0, duration: 0, watched: true }} />{/if}
       {#if show.overview}<Overview text={show.overview} />{/if}
+      <Makers by="Created by" {makers} />
       {#if airs}<p>{code(airs)}{airs.title && airs.title !== 'TBA' ? ` · ${airs.title}` : ''} airs <strong>{near(airs.air_date_utc!) ?? onDay(airs.air_date_utc!)}</strong>.</p>{/if}
       {#if here.length}<LeavingNote {id} itemId={seriesId} title={show.title} />{/if}
       {#if !here.length}<p>No episode is downloaded, so there is nothing to play.</p>{/if}
@@ -196,6 +203,7 @@
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
+        {#if !up}<ListButton {id} itemId={seriesId} title={show.title} />{/if}
         <FollowButton {id} itemId={seriesId} title={show.title} />
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
@@ -221,6 +229,7 @@
             {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
         </span>
       </div>
+      {#if alike}<Languages of={listed[0]} />{/if}
       <ol>
         {#each listed as e (e.id)}
           {@const p = progress[e.id]}
@@ -236,6 +245,7 @@
             <div class="what">
               <h3><a href={`/watch/sonarr/${id}/${e.id}`} tabindex="-1">{name}</a></h3><!-- MEDIA-52 -->
               <p class="muted small">{#if e === marked}<span class="badge good">Up next</span>{' '}{/if}{[lasts(e.runtime || show.runtime), e.uhd, e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
+              {#if !alike}<Languages of={e} />{/if}
             </div>
             <span class="mark">
               <IconButton plain icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} label={`Download ${code(e)}`} />

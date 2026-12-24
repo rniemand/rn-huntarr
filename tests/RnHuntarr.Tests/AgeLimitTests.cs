@@ -112,6 +112,7 @@ public sealed class AgeLimitTests : IAsyncLifetime
             ("POST", $"/api/instances/{_radarr}/watch/", "1", "2"), ("POST", $"/api/instances/{_sonarr}/watch/", "31", "32"),
             ("GET", $"/api/instances/{_radarr}/videofiles/", "51/download", "52/download"), ("POST", $"/api/instances/{_sonarr}/videofiles/", "71/subtitles", "72/subtitles"),
             ("GET", $"/api/instances/{_sonarr}/series-lookup/", "21/image", "22/image"),
+            ("PUT", $"/api/media/{_radarr}/follow/", "1", "2"), ("PUT", $"/api/media/{_sonarr}/follow/", "1", "2"), ("GET", $"/api/media/{_radarr}/coming/", "1", "2"),
         })
         {
             Assert.False(await Refused(_child, method, path + good), path + good);

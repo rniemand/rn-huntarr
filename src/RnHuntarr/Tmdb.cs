@@ -45,12 +45,12 @@ public static class Tmdb
         await GetJson(factory, apiKey, $"tv/{tmdbId}/external_ids", general, clock, ct) is { } json && Int(json, "tvdb_id") is > 0 and var id
             ? id : null;
 
-    /// <summary>MEDIA-32: a movie's or show's trailer on YouTube, its cast and the ids of what TMDB recommends with it, best first.</summary>
-    public sealed record More(string? Trailer, List<Media.MediaPerson> Cast, List<int> Similar);
+    /// <summary>MEDIA-32: a movie's or show's trailer on YouTube, its cast, who directed or created it (MEDIA-65) and the ids of what TMDB recommends with it, best first.</summary>
+    public sealed record More(string? Trailer, List<Media.MediaPerson> Cast, List<int> Similar, List<Media.MediaPerson> Makers);
 
     public static async Task<More> GetMore(IHttpClientFactory factory, string apiKey, bool movie, int tmdbId, GeneralSettings general, TimeProvider clock, CancellationToken ct)
     {
-        if (await GetJson(factory, apiKey, $"{(movie ? "movie" : "tv")}/{tmdbId}?append_to_response=credits,videos,recommendations", general, clock, ct) is not { } json) return new(null, [], []);
+        if (await GetJson(factory, apiKey, $"{(movie ? "movie" : "tv")}/{tmdbId}?append_to_response=credits,videos,recommendations", general, clock, ct) is not { } json) return new(null, [], [], []);
         static IEnumerable<JsonElement> List(JsonElement of, string part, string list) =>
             of.TryGetProperty(part, out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty(list, out var l) && l.ValueKind == JsonValueKind.Array
                 ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object) : [];
@@ -58,7 +58,10 @@ public static class Tmdb
                 .OrderBy(v => Str(v, "type") == "Trailer" ? 0 : 1).Select(v => Str(v, "key")).FirstOrDefault(),
             [.. List(json, "credits", "cast").Where(c => Str(c, "name").Length > 0).OrderBy(c => Int(c, "order")).Take(Media.MediaPlan.Most)
                 .Select(c => new Media.MediaPerson(Str(c, "name"), Str(c, "character"), Str(c, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null, Int(c, "id")))],
-            [.. List(json, "recommendations", "results").Select(r => Int(r, "id")).Where(id => id > 0)]);
+            [.. List(json, "recommendations", "results").Select(r => Int(r, "id")).Where(id => id > 0)],
+            [.. (movie ? List(json, "credits", "crew").Where(c => Str(c, "job") == "Director")
+                : json.TryGetProperty("created_by", out var by) && by.ValueKind == JsonValueKind.Array ? by.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object) : [])
+                .Where(c => Str(c, "name").Length > 0).Select(c => new Media.MediaPerson(Str(c, "name"), null, null, Int(c, "id")))]);
     }
 
     /// <summary>MEDIA-44: someone, with the TMDB ids of the movies and shows they play in or directed.</summary>

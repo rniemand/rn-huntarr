@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { newsText, state, unseen, type MediaRequest } from './requests.svelte';
+import { filterRequests, together, newsText, state, unseen, type MediaRequest } from './requests.svelte';
 
 const request = (id: number, r: Partial<MediaRequest>): MediaRequest => ({ id, kind: 'movie', instance_id: 'r', key: id, title: `Film ${id}`, year: 2000, poster: null, username: 'anna', created_at: '',
-  approved: null, item_id: null, ready: false, reason: null, waits: false, seasons: null, progress: null, seconds_left: null, rest: false, release: null, mbid: null, artist: null, album_id: null, ...r });
+  approved: null, item_id: null, ready: false, reason: null, waits: false, seasons: null, progress: null, seconds_left: null, rest: false, release: null, mbid: null, artist: null, album_id: null, note: null, ...r });
 
 test('an answer is news until it was seen, and again when it changes (REQ-08)', () => {
   const list = [request(1, {}), request(2, { approved: true, item_id: 5 }), request(3, { approved: true, item_id: 6, ready: true }), request(4, { approved: false }), request(5, { approved: false, item_id: 7 })];
@@ -12,6 +12,18 @@ test('an answer is news until it was seen, and again when it changes (REQ-08)', 
   expect(newsText([list[2]])).toContain('ready to watch');
   expect(newsText([list[3]])).toContain('declined');
   expect(newsText([list[2], list[3]])).toContain('2 of your requests');
+});
+
+test('what several ask for is one entry, and other seasons another (REQ-26)', () => {
+  const list = [request(1, { key: 5, waits: true }), request(2, { key: 5, waits: true, username: 'ben' }), request(3, { key: 5, waits: true, seasons: [2] }), request(4, { key: 5, approved: false }), request(5, { key: 6, waits: true })];
+  expect(together(list).map((g) => g.map((r) => r.id))).toEqual([[1, 2], [3], [4], [5]]);
+});
+
+test('finds requests by title, person and status (REQ-25)', () => {
+  const list = [request(1, { title: 'Amélie', waits: true }), request(2, { title: 'Heat', username: 'ben', approved: true }), request(3, { title: 'OK Computer', artist: 'Radiohead', ready: true, approved: true })];
+  const found = (text: string, status = '') => filterRequests(list, text, status).map((r) => r.id);
+  expect([found('amelie'), found('BEN'), found('radiohead ok'), found('heat anna'), found('')]).toEqual([[1], [2], [3], [], [1, 2, 3]]);
+  expect([found('', 'waiting'), found('', 'coming'), found('', 'ready'), found('', 'declined'), found('heat', 'ready')]).toEqual([[1], [2], [3], [], []]);
 });
 
 test('says how far a request is (REQ-09, REQ-10)', () => {

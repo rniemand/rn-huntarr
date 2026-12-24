@@ -102,6 +102,37 @@ public sealed class ProblemTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, await Post(_anna, $"/api/media/problems/{again}/restore")); // reported again meanwhile
     }
 
+    [Fact] // PROB-08
+    public async Task An_admin_and_whoever_reported_it_write_to_each_other()
+    {
+        await Post(_anna, $"/api/media/{_sonarr}/problems/10", new { kind = "subtitles" });
+        var id = (await List(_anna)).Single()["id"];
+        var url = $"/api/media/problems/{id}/messages";
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (await Post(_ben, url, new { text = "Me too" }), await Post(_admin, url, new { text = "  " }), await Post(_admin, url, new { text = new string('x', 501) })));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, url, new { text = " Which language? " }));
+        Assert.Equal(["tester", "anna"], await Pushed(2));
+        static async Task<(string Said, bool New)> Read(HttpClient who) => (await List(who)).Select(p => (string.Join(" / ", p["messages"]!.AsArray().Select(m => $"{((bool)m!["mine"]! ? "me" : m["username"])}: {m["text"]}")), (bool)p["new"]!)).Single();
+        Assert.Equal((("tester: Which language?", true), ("me: Which language?", false)), (await Read(_anna), await Read(_admin)));
+        await Post(_anna, "/api/media/problems/seen");
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_anna, url, new { text = "Dutch" }));
+        Assert.Equal(["tester", "anna", "tester"], await Pushed(3));
+        Assert.Equal((("tester: Which language? / me: Dutch", false), ("me: Which language? / anna: Dutch", true)), (await Read(_anna), await Read(_admin)));
+        await Post(_admin, "/api/media/problems/seen");
+        Assert.False((await Read(_admin)).New);
+
+        await _anna.DeleteAsync($"/api/media/problems/{id}");
+        using (var scope = _app.Services.CreateScope()) Assert.Empty(scope.ServiceProvider.GetRequiredService<HuntarrDb>().ProblemMessages);
+        await Post(_anna, $"/api/media/problems/{id}/restore");
+        Assert.Equal("tester: Which language? / me: Dutch", (await Read(_anna)).Said);
+        await Post(_admin, $"/api/media/problems/{id}/solve");
+        Assert.Equal(HttpStatusCode.Conflict, await Post(_anna, url, new { text = "Thanks" }));
+
+        int anna; // her account goes, and what was said about her report with it
+        using (var scope = _app.Services.CreateScope()) anna = scope.ServiceProvider.GetRequiredService<HuntarrDb>().Users.Single(u => u.Username == "anna").Id;
+        (await _admin.DeleteAsync($"/api/users/{anna}")).EnsureSuccessStatusCode();
+        using (var scope = _app.Services.CreateScope()) Assert.Empty(scope.ServiceProvider.GetRequiredService<HuntarrDb>().ProblemMessages);
+    }
+
     [Fact] // PROB-05
     public async Task Another_release_replaces_the_file_and_the_report_closes_once_it_is_there()
     {

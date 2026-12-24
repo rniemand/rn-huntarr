@@ -120,7 +120,7 @@
   $effect(() => problemsPoll.start());
   const solved = $derived(unseen(problems.list ?? []));
   const fromMedia = $derived(mediaNews(admin));
-  const asked = $derived(fromMedia.requests + fromMedia.open + fromMedia.solved);
+  const asked = $derived(fromMedia.requests + fromMedia.open + fromMedia.solved + (fromMedia.written ?? 0));
   // REQ-08: said once while the app is open; the count stays until they look
   const told = new Set<number>();
   $effect(() => {

@@ -37,7 +37,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
     /// <summary>PLEX-09: what callers put over a cached answer (rule 2), so it is at hand wherever one is read.</summary>
     public Plex.PlexArt? Plex => plex;
     /// <summary>CACHE-08: bump whenever a cached record type changes shape; older rows then read as misses.</summary>
-    public const int Shape = 29;
+    public const int Shape = 30;
     public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TouchEvery = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

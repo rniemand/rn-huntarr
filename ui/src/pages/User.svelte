@@ -168,7 +168,7 @@
           <button onclick={() => openModal('password')}>Change</button>
         </div>
       </section>
-      <PushToggle /><!-- REQ-17 -->
+      <PushToggle choices /><!-- REQ-17 -->
     {:else if tab === 'passkeys'}
       <p class="muted">Sign in with your fingerprint, face or the PIN of your device. A passkey stands in for your password and the two-factor code, and works only at the address it was made for.</p>
       {#if cant}<p class="note">{cant}</p>{/if}

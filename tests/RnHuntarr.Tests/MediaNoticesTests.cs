@@ -356,6 +356,37 @@ public sealed class MediaNoticesTests : IAsyncLifetime
         Assert.Equal(["https://fcm.googleapis.com/grown"], Pushed());
     }
 
+    [Fact] // NOTIFY-20
+    public async Task Who_waits_for_a_movie_hears_of_it_once()
+    {
+        await Setup("radarr");
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        db.NotificationTargets.RemoveRange(db.NotificationTargets);
+        var radarr = db.Instances.Single(i => i.App == ArrApp.Radarr).Id;
+        db.Users.Add(new() { Username = "waits", Role = UserRole.User, PasswordHash = "x" });
+        await db.SaveChangesAsync();
+        var user = db.Users.Single(u => u.Username == "waits").Id;
+        foreach (var film in new[] { 7, 8 }) db.FollowedShows.Add(new() { UserId = user, InstanceId = radarr, SeriesId = film });
+        db.PushSubscriptions.Add(new() { UserId = user, Endpoint = "https://fcm.googleapis.com/waits", EndpointHash = "waits", Auth = "BTBZMqHH6r4Tts7J_aSIgg",
+            P256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4" });
+        await db.SaveChangesAsync();
+        int Pushed() => _app.Arr.Requests.Count(r => r.Url == "https://fcm.googleapis.com/waits");
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Movie(7, "Heat");
+        await Look();
+        await Pass(10);
+        for (var i = 0; i < 200 && Pushed() == 0; i++) await Task.Delay(25);
+        db.ChangeTracker.Clear();
+        Assert.Equal([8], db.FollowedShows.Select(f => f.SeriesId)); // the other one is still waited for
+        Movie(7, "Heat"); // an upgrade
+        await Look();
+        await Pass(10);
+        await Task.Delay(100);
+        Assert.Equal(1, Pushed());
+    }
+
     [Fact] // NOTIFY-19, REQ-23
     public async Task Followers_of_an_artist_and_who_asked_hear_of_a_new_album_once()
     {

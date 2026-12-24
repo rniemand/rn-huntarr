@@ -11,6 +11,8 @@ public sealed class SavedQueue
     public int TrackCount { get; set; }
     /// <summary>QUEUE-24: Arr.AutoRules, of a playlist that fills itself: it keeps no songs. Null: an ordinary one.</summary>
     public string? RulesJson { get; set; }
+    /// <summary>QUEUE-25: everyone with an account sees it, plays it and changes its songs.</summary>
+    public bool Shared { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

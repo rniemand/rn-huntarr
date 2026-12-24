@@ -2,6 +2,7 @@
 // saved in this browser (with the position in the current track), so a reload brings it back, paused.
 import { get, message } from './api';
 import { cover, type ArrImage } from './library';
+import { pullSome } from './prefs';
 import { toast } from './toast.svelte';
 import { isArtistSkipped, isSkipped, loadSkipped } from './skipped.svelte';
 import { formatCount } from './count';
@@ -30,7 +31,7 @@ const storageKey = 'rn-huntarr.player';
 const positionKey = 'rn-huntarr.player-position';
 /** PLAY-17: off, repeat the queue (a finished song goes to the end instead of leaving), or repeat the current song. */
 export type Repeat = 'off' | 'all' | 'one';
-const saved = (() => {
+const read = () => {
   try {
     const s = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     const at = JSON.parse(localStorage.getItem(positionKey) ?? 'null') ?? s; // before it was split off, it was in the queue's value
@@ -44,7 +45,10 @@ const saved = (() => {
   } catch {
     return null;
   }
-})();
+};
+const saved = read();
+const stored = () => [localStorage.getItem(storageKey), localStorage.getItem(positionKey)].join('\n');
+let mine = stored(); // as this page last read or wrote it
 
 export const player = $state({
   queue: saved?.queue ?? ([] as QueueItem[]),
@@ -67,11 +71,35 @@ export const current = () => player.queue[player.index] ?? null;
 export function savePosition(position: number) {
   player.position = position;
   localStorage.setItem(positionKey, JSON.stringify({ key: current()?.key ?? null, position }));
+  mine = stored();
 }
 
 export function save(position = player.position) {
   savePosition(position);
   localStorage.setItem(storageKey, JSON.stringify({ queue: player.queue, index: player.index, continuous: player.continuous, picked: player.picked, repeat: player.repeat }));
+  mine = stored();
+}
+
+/** QUEUE-26: music was listened to on another device (or in another tab) since: the queue and the place in it are taken over, unless it plays here.
+ *  True: the song may be the same, but at another place. */
+export async function takeOver(): Promise<boolean> {
+  if (!player.paused) return false;
+  await pullSome([storageKey, positionKey]);
+  if (!player.paused || stored() === mine) return false;
+  const [now, was] = [read(), current()];
+  if (!now) return false;
+  const { index, position, continuous, picked, repeat } = player;
+  const queue = [...player.queue];
+  const songs = (list: QueueItem[]) => list.map((q) => q.key).join();
+  const other = songs(now.queue) !== songs(queue);
+  Object.assign(player, { ...now, index: Math.min(now.index, Math.max(0, now.queue.length - 1)), error: '', ended: false });
+  mine = stored();
+  const song = current();
+  if (song?.key !== was?.key || (other && !song)) toast(song ? `Carries on from where you were: ${song.title}.` : 'The queue was cleared on another device.', true, queue.length ? { label: 'Undo', run: () => {
+    Object.assign(player, { queue, index, continuous, picked, repeat, paused: true, error: '', ended: false });
+    save(position);
+  } } : undefined);
+  return true;
 }
 
 function go(index: number, play = true) {

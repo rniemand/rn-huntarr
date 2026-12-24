@@ -10,19 +10,20 @@
 ## My Media
 
 - **Home:** carry on where you left off, what aired in the last two weeks, what's coming in the next two, what's new, your list, and titles like those you watched.
-- **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR, length and video format.
+- **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR, length, video format, and the language of the sound or subtitles.
 - **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
-- **Lists:** make your own beside My List, from a title's page. A shared list is everyone's to see and add to.
+- **Lists:** make your own beside My List, from a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
 - **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
-- **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They see a number beside My Media once it's ready or declined.
-- **On a title's page:** the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
+- **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
+- **On a title's page:** the languages it has, who made it, the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover). Click someone in the cast to see everything here with them.
 - **A show's page** says when the next episode airs, and which ones aren't out yet. **Follow** sends a message to your device when a new episode is ready; that needs an https address.
+- **A movie that isn't here yet** says when it comes out or how far its download is. **Tell me when it's here** sends one message once it is.
 - Mark a movie, episode, season or whole show as watched.
 - Download any movie, episode, album or song.
 

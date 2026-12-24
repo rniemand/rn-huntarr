@@ -62,7 +62,9 @@ In `docs/SPEC.md`, §30.
 | Call | Does |
 |------|------|
 | `GET /api/media/home` | `{continue: [], movies: [], episodes: [], aired: [], soon: [], list: [], leaving: []}`, each at most 20 cards. The hero is chosen in the browser. |
-| `GET /api/media/titles` | All playable movies and shows, for the grids and search. |
+| `GET /api/media/titles` | All playable movies and shows, for the grids and search, and those on a list that aren't here (`here`: false, MEDIA-66). |
+| `GET /api/media/languages` | `[{instance_id, id, audio, subtitles}]`, MEDIA-64. |
+| `GET /api/media/{instance}/coming/{item_id}` | `{release, progress, seconds_left, wanted}`, MEDIA-66. |
 | `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched, position?, duration?, updated_at?}` | MEDIA-13; the last three are MEDIA-24's Undo. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
 | `DELETE /api/media/history`, `/api/media/{instance}/history?series_id=\|movie_id=&at=` | MEDIA-35. |
@@ -78,7 +80,7 @@ In `docs/SPEC.md`, §30.
 | `GET /api/media/people/{person_id}` | MEDIA-44. |
 | `GET /api/media/{instance}/leaving/{item_id}`, `POST …/keep` | CLEAN-10. |
 | `GET, PUT, DELETE /api/media/{instance}/follow/{series_id}` | NOTIFY-17. |
-| `GET /api/media/following` | `{shows, artists, unreachable}`, NOTIFY-18, 19. |
+| `GET /api/media/following` | `{shows, movies, artists, unreachable}`, NOTIFY-18 to 20. |
 | `GET /api/media/people?q=` | `[{id, name, picture, known, titles}]`, MEDIA-60. |
 | `GET /api/media/listening?year=` | PLAY-39. |
 | `GET /api/media/requests/suggestions?kind=` | REQ-21. |

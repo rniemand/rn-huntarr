@@ -44,6 +44,7 @@ public sealed class SongIndexer(IServiceScopeFactory scopes, ArrClientFactory ar
         var instances = await db.Instances.AsNoTracking().Where(i => i.App == ArrApp.Lidarr && i.DeletedAt == null).ToListAsync(ct);
         var live = instances.Select(i => i.Id).ToList();
         await db.Songs.Where(s => !live.Contains(s.InstanceId)).ExecuteDeleteAsync(ct);
+        await db.SongLoudness.Where(l => !live.Contains(l.InstanceId)).ExecuteDeleteAsync(ct);
         foreach (var instance in instances.Where(i => i.ApiUrl != "" && i.ApiKey != ""))
         {
             try

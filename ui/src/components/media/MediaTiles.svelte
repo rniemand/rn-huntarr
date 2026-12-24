@@ -15,7 +15,7 @@
 <div class="gallery" bind:this={items}>
   {#each titles as t (keyOf(t))}
     {@const files = filesOf(t)?.codecs ?? []}
-    <PosterTile corner={files.length > 1 ? `${files[0]} +${formatCount(files.length - 1)}` : files[0]} cornerTitle={files.join(', ')} size={filesOf(t)?.uhd ?? ''} href={href(t)} src={t.poster} title={t.title} subtitle={line(t)} check={t.watched ? 'Watched' : ''} left={t.unwatched}
+    <PosterTile badge={t.here ? null : ['Not here yet', 'muted']} corner={files.length > 1 ? `${files[0]} +${formatCount(files.length - 1)}` : files[0]} cornerTitle={files.join(', ')} size={filesOf(t)?.uhd ?? ''} href={href(t)} src={t.poster} title={t.title} subtitle={line(t)} check={t.watched ? 'Watched' : ''} left={t.unwatched}
       onpick={picker?.on ? (e) => picker.pick(titles.map(keyOf), keyOf(t), e.shiftKey) : undefined} picked={picker?.on && picker.ids.has(keyOf(t))}
       progress={t.position > 0 ? { item_id: t.id, position: t.position, duration: t.duration, watched: false } : undefined} />
   {/each}

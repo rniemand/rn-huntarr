@@ -1,7 +1,7 @@
 <script lang="ts">
   import { post, message } from '../lib/api';
   import * as icons from '../lib/icons';
-  import { ownPlaylists, playlists, loadPlaylists, addToPlaylist, songCount, type Playlist, type SongIn, findPlaylists, manyPlaylists } from '../lib/playlists.svelte';
+  import { ownPlaylists, playlists, loadPlaylists, addToPlaylist, songCount, sharing, type Playlist, type SongIn, findPlaylists, manyPlaylists } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import { toast } from '../lib/toast.svelte';
@@ -57,7 +57,7 @@
     {#if !found.length}<p class="muted small" role="status">No playlist matches.</p>{/if}
     <ul class="picks">
       {#each found as p (p.id)}
-        <li><button type="button" disabled={busy} onclick={() => pick(p)}>{p.name} <span class="muted small">{songCount(p.track_count)}</span></button></li>
+        <li><button type="button" disabled={busy} onclick={() => pick(p)}>{p.name} <span class="muted small">{[sharing(p), songCount(p.track_count)].filter(Boolean).join(' · ')}</span></button></li>
       {/each}
     </ul>
   {:else if playlists.list}

@@ -1,0 +1,9 @@
+namespace RnHuntarr.Notify;
+
+/// <summary>NOTIFY-21: what the messages to an account's devices are about, which each account chooses from. The last two are for admins.</summary>
+public static class PushKinds
+{
+    public const string Requests = "requests", Problems = "problems", Follows = "follows", Leaving = "leaving", NewRequests = "new_requests", NewProblems = "new_problems";
+    public static readonly string[] ForUsers = [Requests, Problems, Follows, Leaving], ForAdmins = [NewRequests, NewProblems];
+    public static List<string> Muted(string kinds) => [.. kinds.Split(',', StringSplitOptions.RemoveEmptyEntries)];
+}

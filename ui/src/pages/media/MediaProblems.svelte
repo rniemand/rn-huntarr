@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { api, message, post } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { onDay } from '../../lib/media';
@@ -19,7 +21,19 @@
   const poll = poller(load, 30000);
   $effect(() => { void poll.run(); return poll.start(); });
   const fresh = $derived(unseen(problems.list ?? []).length); // they are on the screen now
-  $effect(() => { if (fresh) post('/api/media/problems/seen').then(loadProblems).catch(() => {}); });
+  $effect(() => {
+    if (!fresh) return;
+    untrack(() => { for (const p of problems.list ?? []) if (p.new) written.add(p.id); });
+    post('/api/media/problems/seen').then(loadProblems).catch(() => {});
+  });
+  // PROB-08
+  const written = new SvelteSet<number>(); // whose new messages this page shows: marked until it is left
+  let writing = $state<number | null>(null);
+  let text = $state('');
+  async function send(e: SubmitEvent, p: Problem) {
+    e.preventDefault();
+    if (await run(p, () => post(`/api/media/problems/${p.id}/messages`, { text }), 'Sent.')) [writing, text] = [null, ''];
+  }
 
   const list = $derived([...(problems.list ?? [])].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)))); // else the newest first, as they come
   let working = $state<number | null>(null);
@@ -46,6 +60,7 @@
       toast(done, true, undo && { label: 'Undo', run: undo });
       solving = null;
       await load();
+      return true;
     } catch (e) {
       failed(e);
     } finally {
@@ -77,6 +92,8 @@
             {#if isOpen(p)}<span class="badge warn">{p.replacing ? 'Another release is looked for' : 'Open'}</span>{:else}<span class="badge good">Solved {onDay(p.solved_at!)}</span>{/if}
             {#if p.answer}<span class="small">“{p.answer}”</span>{/if}
           </div>
+          <div class="acts">
+          {#if isOpen(p) && writing !== p.id}<button type="button" aria-label={`Write about ${nameOf(p)}`} onclick={() => ([writing, text] = [p.id, ''])}>{p.messages.length ? 'Answer' : admin && !p.mine ? 'Ask' : 'Add something'}</button>{/if}
           {#if admin && isOpen(p)}
             <IconButton labelled sameTab icon={p.type === 'movie' ? icons.film : icons.tv} href={files(p)} label={`Open ${nameOf(p)} in the ${p.type === 'movie' ? 'Radarr' : 'Sonarr'} library`} text="Its files" />
             {#if !p.replacing}<button type="button" disabled={working !== null} aria-label={`Get another release of ${nameOf(p)}`} onclick={() => (replacing = p)}>Get another release</button>{/if}
@@ -84,8 +101,25 @@
           {/if}
           {#if !isOpen(p) || p.mine}
             <IconButton plain icon={icons.clear} disabled={working !== null} label={`${isOpen(p) ? 'Take back' : 'Remove'} the report about ${nameOf(p)}`}
-              onclick={() => run(p, () => api('DELETE', `/api/media/problems/${p.id}`), `${isOpen(p) ? 'Took back' : 'Removed'} the report about ${nameOf(p)}.`,
+              onclick={() => void run(p, () => api('DELETE', `/api/media/problems/${p.id}`), `${isOpen(p) ? 'Took back' : 'Removed'} the report about ${nameOf(p)}.`,
                 () => post(`/api/media/problems/${p.id}/restore`).then(load).catch(failed))} /><!-- PROB-06 -->
+          {/if}
+          </div>
+          {#if p.messages.length || writing === p.id}
+            <div class="talk">
+              {#if p.messages.length}
+                <ol aria-label={`Messages about ${nameOf(p)}`}>
+                  {#each p.messages as m, i (i)}<li class:mine={m.mine}><span class="muted small">{m.mine ? 'You' : m.username} · {onDay(m.at)}{#if !m.mine && written.has(p.id) && i === p.messages.length - 1}{' '}<span class="badge good">New</span>{/if}</span><span>{m.text}</span></li>{/each}
+                </ol>
+              {/if}
+              {#if writing === p.id}
+                <form onsubmit={(e) => send(e, p)}>
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <input bind:value={text} maxlength="500" required autofocus aria-label={`A message about ${nameOf(p)}`} placeholder={admin && !p.mine ? 'Which language do you need?' : 'It is the English subtitles'} />
+                  <button class="primary" disabled={working !== null || !text.trim()}>Send</button> <button type="button" onclick={() => (writing = null)}>Cancel</button>
+                </form>
+              {/if}
+            </div>
           {/if}
         </li>
       {/each}
@@ -115,6 +149,12 @@
   li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
   .what { flex: 1 1 16rem; min-width: 0; display: grid; justify-items: start; gap: 0.15rem; overflow-wrap: anywhere; }
   .title { font-weight: 600; color: inherit; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-left: auto; } /* on a phone they go below together */
+  .talk { flex-basis: 100%; min-width: 0; padding-left: 0.75rem; border-left: 2px solid var(--border); }
+  .talk ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+  .talk li { display: grid; gap: 0.1rem; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .talk form { flex-flow: row wrap; gap: 0.5rem; margin-top: 0.5rem; max-width: 40rem; }
+  .talk input { flex: 1 1 12rem; min-width: 0; }
   form label { display: flex; flex-direction: column; gap: 0.2rem; }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
 </style>

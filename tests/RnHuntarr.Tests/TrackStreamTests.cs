@@ -14,12 +14,25 @@ public sealed class TrackStreamTests : IAsyncLifetime
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
 
-    private readonly TestApp _app = new();
+    private sealed class FakeFfmpeg() : Transcode.Ffmpeg(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build())
+    {
+        public Func<string, double> Says = _ => -9.6;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Measured = new();
+        public override async Task<double> Loudness(string path, CancellationToken ct)
+        {
+            Measured.Enqueue(Path.GetFileName(path));
+            await Task.Yield();
+            return Says(path);
+        }
+    }
+    private readonly FakeFfmpeg _ffmpeg = new();
+    private readonly TestApp _app;
     private readonly HttpClient _http;
     private readonly string _dir = Directory.CreateTempSubdirectory("rnh-music-").FullName;
 
     public TrackStreamTests()
     {
+        _app = new(s => Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Replace(s, ServiceDescriptor.Singleton<Transcode.Ffmpeg>(_ffmpeg)));
         _http = _app.Api();
         File.WriteAllBytes(Path.Combine(_dir, "01 Song.flac"), "fLaC-audio-bytes"u8.ToArray());
         File.WriteAllText(Path.Combine(_dir, "notes.txt"), "secret");
@@ -103,6 +116,27 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Contains("same path Lidarr uses", await missing.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/trackfiles/1/stream")).StatusCode);
     }
+
+    [Fact] // PLAY-40
+    public async Task A_songs_loudness_is_measured_once()
+    {
+        var id = await Create("lidarr");
+        async Task<double?> Loudness(int file) => (double?)JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/trackfiles/{file}/loudness"))!["lufs"];
+        Assert.Equal([-9.6, -9.6], await Task.WhenAll(Loudness(1), Loudness(1)));
+        _ffmpeg.Says = _ => throw new Transcode.EncodeException("no sound");
+        Assert.Equal((-9.6, null), (await Loudness(1), await Loudness(2)));
+        Assert.Null(await Loudness(3)); // the file isn't there: perhaps its disk is only away
+        Assert.Equal(["01 Song.flac", "notes.txt"], _ffmpeg.Measured);
+        using var scope = _app.Services.CreateScope();
+        Assert.Equal([1, 2], scope.ServiceProvider.GetRequiredService<HuntarrDb>().SongLoudness.Select(l => l.FileId).Order());
+    }
+
+    [Theory]
+    [InlineData("    I:         -9.6 LUFS\n    Threshold: -19.9 LUFS", -9.6)]
+    [InlineData("  I: -23.0 LUFS\n...\n  Integrated loudness:\n    I:         -14 LUFS\n  Loudness range:\n    LRA:  3.2 LU", -14.0)]
+    [InlineData("    I:         -inf LUFS", null)]
+    [InlineData("Invalid data found", null)]
+    public void Reads_ffmpegs_loudness(string output, double? lufs) => Assert.Equal(lufs, Transcode.Ffmpeg.ParseLoudness(output));
 
     [Fact] // DL-01
     public async Task Downloads_a_track_under_its_own_name()
@@ -332,6 +366,23 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await guest.PutAsJsonAsync(queue, Queue(3))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await guest.PostAsJsonAsync($"{queue}/tracks", Array.Empty<object>())).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await guest.DeleteAsync(queue)).StatusCode);
+        // QUEUE-25: shared, its songs are everyone's; its name, sharing and end stay its owner's
+        JsonNode Of(string json) => JsonNode.Parse(json)!;
+        object More(string name, bool shared, params int[] songs) => new { name, shared, tracks = songs.Select(n => new { instance_id = id, track_id = n, artist_id = 7, album_id = 20, title = "B", artist = "Seven", album = "Twenty" }) };
+        (await _http.PutAsJsonAsync(queue, More("Mix", true, 1))).EnsureSuccessStatusCode();
+        Assert.Equal([("Mix", null), ("Mix", "tester")], Of(await guest.GetStringAsync("/api/saved-queues")).AsArray().Select(q => ((string)q!["name"]!, (string?)q["owner"]))); // their own first
+        (await guest.PostAsJsonAsync($"{queue}/tracks", new[] { new { instance_id = id, track_id = 2, artist_id = 7, album_id = 10, title = "Missing", artist = "Seven", album = "Ten" } })).EnsureSuccessStatusCode();
+        (await guest.PutAsJsonAsync(queue, More("Mine now", false, 2, 1))).EnsureSuccessStatusCode();
+        var both = Of(await _http.GetStringAsync(queue));
+        Assert.Equal(("Mix", true, null, "2,1"), ((string)both["name"]!, (bool)both["shared"]!, (string?)both["owner"], string.Join(',', both["tracks"]!.AsArray().Select(s => (int)s!["track_id"]!))));
+        Assert.Equal("tester", (string?)Of(await guest.GetStringAsync(queue))["owner"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.DeleteAsync(queue)).StatusCode);
+        (await _http.PutAsJsonAsync(queue, More("Mix", false, 1))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(queue)).StatusCode);
+        (await _http.PutAsJsonAsync("/api/prefs", new Dictionary<string, string> { ["rn-huntarr.y"] = "2" })).EnsureSuccessStatusCode();
+        Assert.Equal("rn-huntarr.y", Assert.Single(Of(await _http.GetStringAsync("/api/prefs?only=rn-huntarr.y,rn-huntarr.z"))["prefs"]!.AsObject()).Key); // QUEUE-26
+        owners = await All(_http);
+
         await guest.DeleteAsync($"/api/instances/{id}/likes/2");
         await guest.DeleteAsync($"/api/instances/{id}/dislikes/1");
         await guest.DeleteAsync($"/api/instances/{id}/ratings/1");

@@ -24,4 +24,7 @@ public sealed class ProblemReport
     public string? Answer { get; set; }
     /// <summary>PROB-04: the reporter saw that it is solved.</summary>
     public bool Seen { get; set; }
+    /// <summary>PROB-08: an admin wrote something the reporter hasn't seen, or the reporter something no admin has.</summary>
+    public bool NewForUser { get; set; }
+    public bool NewForAdmins { get; set; }
 }

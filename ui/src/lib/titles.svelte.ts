@@ -2,6 +2,7 @@
 // between pages and Back doesn't start from nothing.
 import { get } from './api';
 import { Cached } from './cache.svelte';
+import type { Spoken } from './spoken';
 import type { Files, MediaAlbums, MediaArtists, MediaBecause, MediaCollections, MediaHome, MediaTitle, MediaTitles } from './media';
 
 class Kept<T> {
@@ -21,6 +22,13 @@ export async function loadShowCodecs() {
 /** Undefined: a show whose files aren't known (yet). */
 export const filesOf = (t: MediaTitle): Files | undefined =>
   t.kind === 'show' ? showCodecs.of[`${t.instance_id}/${t.id}`] : { codecs: t.codec ? [t.codec] : [], uhd: t.uhd };
+/** MEDIA-64: the languages of each title's files, by instance and title. */
+export const spoken = $state<{ of: Record<string, Spoken> }>({ of: {} });
+export async function loadSpoken() {
+  const all = await get<({ instance_id: string; id: number } & Spoken)[]>('/api/media/languages');
+  spoken.of = Object.fromEntries(all.map((s) => [`${s.instance_id}/${s.id}`, s]));
+}
+export const spokenOf = (t: MediaTitle): Spoken | undefined => spoken.of[`${t.instance_id}/${t.id}`];
 export const home = new Kept<MediaHome>('/api/media/home');
 export const because = new Kept<MediaBecause[]>('/api/media/because'); // MEDIA-37
 export const collections = new Kept<MediaCollections>('/api/media/collections'); // MEDIA-38

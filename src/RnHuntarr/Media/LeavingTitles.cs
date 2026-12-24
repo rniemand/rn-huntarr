@@ -123,7 +123,7 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
                 var day = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(l.LeavesOn, DateTimeKind.Utc), clock.LocalTimeZone).ToString("dddd d MMMM", System.Globalization.CultureInfo.InvariantCulture);
                 foreach (var u in await db.Users.AsNoTracking().Where(u => who.Contains(u.Id)).Select(u => new { u.Id, Limit = u.Role == UserRole.User ? u.MaxAge : null }).ToListAsync(ct))
                     if (AgeLimit.Allows(u.Limit, rating, ages.Of(l.InstanceId, l.ItemId)))
-                        push.Send(u.Id, $"{l.Title} leaves on {day}", "Finish it before then, or press Keep on its page.", $"/media/{(movie ? "movie" : "show")}/{l.InstanceId}/{l.ItemId}");
+                        push.Send(PushKinds.Leaving, u.Id, $"{l.Title} leaves on {day}", "Finish it before then, or press Keep on its page.", $"/media/{(movie ? "movie" : "show")}/{l.InstanceId}/{l.ItemId}");
                 await db.LeavingTitles.Where(x => x.Id == l.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Told, true), ct);
             }
             catch (Exception e) when (!ct.IsCancellationRequested) // again at the next pass

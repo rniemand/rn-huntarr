@@ -91,6 +91,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        await push.SendHeld(ct); // NOTIFY-22
         await SendReady(db, ct);
         await CloseReplaced(db, ct);
         await SendWeekly(db, ct);
@@ -197,7 +198,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                 {
                     r.Told = true;
                     told.Add((r.UserId, group.Key));
-                    push.Send(r.UserId, $"{r.Title} is ready to watch", movies ? "You asked for it." : $"You asked for it. {Count(group.Count(), "episode")} so far.", $"/media/{(movies ? "movie" : "show")}/{instance.Id}/{group.Key}");
+                    push.Send(PushKinds.Requests, r.UserId, $"{r.Title} is ready to watch", movies ? "You asked for it." : $"You asked for it. {Count(group.Count(), "episode")} so far.", $"/media/{(movies ? "movie" : "show")}/{instance.Id}/{group.Key}");
                 }
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -205,6 +206,8 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                 log.LogWarning("Couldn't tell who asked for {Title} that it is ready: {Error}", group.First().Title, ArrErrors.Describe(e, instance.App));
             }
         await db.SaveChangesAsync(ct);
+        if (movies) // NOTIFY-20: they know now
+            foreach (var (user, id) in told) await db.FollowedShows.Where(f => f.UserId == user && f.InstanceId == instance.Id && f.SeriesId == id).ExecuteDeleteAsync(ct);
         return told;
     }
 
@@ -226,19 +229,19 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                     foreach (var r in asked.Where(r => !r.Told && (r.Mbid.Equals(ids.ForeignAlbumId, StringComparison.OrdinalIgnoreCase) || r.Mbid.Equals(ids.Artist?.ForeignArtistId, StringComparison.OrdinalIgnoreCase))))
                     {
                         r.Told = true;
-                        if (told.Add(r.UserId)) push.Send(r.UserId, title, $"You asked for it. {songs}.", page);
+                        if (told.Add(r.UserId)) push.Send(PushKinds.Requests, r.UserId, title, $"You asked for it. {songs}.", page);
                     }
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     log.LogWarning("Couldn't tell who asked for {Title} that it is ready: {Error}", album.Title, ArrErrors.Describe(e, instance.App));
                 }
-            foreach (var user in followers[album.ArtistId].Where(u => there.Contains(u) && told.Add(u))) push.Send(user, title, $"{songs}.", page);
+            foreach (var user in followers[album.ArtistId].Where(u => there.Contains(u) && told.Add(u))) push.Send(PushKinds.Follows, user, title, $"{songs}.", page);
         }
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>NOTIFY-17: tells whoever follows a show what of it is ready now. An account with an age limit may have got it since.</summary>
+    /// <summary>NOTIFY-17, 20: tells whoever follows a show, or waits for a movie, what of it is ready now; a movie is ready once. An account with an age limit may have got it since.</summary>
     private async Task TellFollowers(HuntarrDb db, Instance instance, GeneralSettings settings, ILookup<int, int> followers, List<Arrival> arrived, CancellationToken ct)
     {
         foreach (var show in arrived.Where(a => followers.Contains(a.GroupId)).GroupBy(a => a.GroupId))
@@ -246,10 +249,13 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
             {
                 var ids = followers[show.Key].ToList();
                 var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, Limit = u.Role == UserRole.User ? u.MaxAge : null }).ToListAsync(ct);
-                var rating = users.Exists(u => u.Limit is not null) ? (await arr.Create(instance, settings).Get<SonarrSeries>($"series/{show.Key}", ct)).Certification : null;
+                var client = arr.Create(instance, settings);
+                var rating = !users.Exists(u => u.Limit is not null) ? null : instance.App == ArrApp.Radarr ? (await client.Get<RadarrMovieIn>($"movie/{show.Key}", ct)).Certification
+                    : (await client.Get<SonarrSeries>($"series/{show.Key}", ct)).Certification;
                 var age = users.Exists(u => u.Limit is not null) ? ages.Of(instance.Id, show.Key) : null;
                 if (Ready(instance, [.. show]) is { } m)
-                    foreach (var u in users.Where(u => AgeLimit.Allows(u.Limit, rating, age))) push.Send(u.Id, m.Title, m.Body, m.Page);
+                    foreach (var u in users.Where(u => AgeLimit.Allows(u.Limit, rating, age))) push.Send(PushKinds.Follows, u.Id, m.Title, m.Body, m.Page);
+                if (instance.App == ArrApp.Radarr) await db.FollowedShows.Where(f => f.InstanceId == instance.Id && f.SeriesId == show.Key && ids.Contains(f.UserId)).ExecuteDeleteAsync(ct);
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
