@@ -16,7 +16,7 @@ export interface Unreachable { name: string; error: string; age: number | null }
 export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] }
 
 /** USERS-26..28: Music; only what is downloaded. */
-export interface MediaArtist { instance_id: string; instance_name: string | null; id: number; name: string; poster: string | null; songs: number }
+export interface MediaArtist { instance_id: string; instance_name: string | null; id: number; name: string; poster: string | null; songs: number; genres: string[] }
 export interface MediaArtists { artists: MediaArtist[]; unreachable: Unreachable[] }
 export interface ArtistAlbum { id: number; title: string; type: string | null; release_date: string | null; cover: string | null; songs: number }
 /** MEDIA-36 */
@@ -94,7 +94,7 @@ export const upTo = <T extends { season_number: number; episode_number: number; 
 export interface Files { codecs: string[]; uhd: string | null }
 /** MEDIA-21: "4K" and "HDR" are also in "4K HDR". */
 export const pictures = ['4K', 'HDR', '4K HDR'];
-export interface Filter { genre: string; seen: '' | Seen; picture: string; codec: string; length: string }
+export interface Filter { genre: string; seen: '' | Seen; picture: string; codec: string; length: string; decade: string; rating: string }
 export type Seen = 'unwatched' | 'started' | 'watched';
 /** MEDIA-29: '' is all of them. */
 export const seens: Record<Seen, [string, (t: MediaTitle) => boolean]> = {
@@ -106,12 +106,17 @@ export const lengths: Record<string, [string, (minutes: number) => boolean]> = {
   '120': ['Under 2 h', (m) => m < 120], long: ['2 h or longer', (m) => m >= 120],
 };
 export const isLength = (t: MediaTitle, length: string) => t.runtime > 0 && lengths[length][1](t.runtime);
-const filterKeys = ['genre', 'seen', 'picture', 'codec', 'length'] as const;
+/** MEDIA-56: "1990", and the least a title is rated. */
+export const decadeOf = (t: MediaTitle) => (t.year ? String(Math.floor(t.year / 10) * 10) : '');
+export const ratings = ['9', '8', '7', '6', '5'];
+export const isRated = (t: MediaTitle, rating: string) => (t.rating ?? 0) >= Number(rating);
+const filterKeys = ['genre', 'seen', 'picture', 'codec', 'length', 'decade', 'rating'] as const;
 /** MEDIA-29: the filters in an address; null when it has none. */
 export function readFilter(params: URLSearchParams): Filter | null {
   if (!filterKeys.some((k) => params.get(k))) return null;
-  const [genre, seen, picture, codec, length] = filterKeys.map((k) => params.get(k) ?? '');
-  return { genre, seen: Object.hasOwn(seens, seen) ? (seen as Seen) : '', picture, codec, length: Object.hasOwn(lengths, length) ? length : '' };
+  const [genre, seen, picture, codec, length, decade, rating] = filterKeys.map((k) => params.get(k) ?? '');
+  return { genre, seen: Object.hasOwn(seens, seen) ? (seen as Seen) : '', picture, codec, length: Object.hasOwn(lengths, length) ? length : '',
+    decade: /^\d{3}0$/.test(decade) ? decade : '', rating: ratings.includes(rating) ? rating : '' };
 }
 export function writeFilter(params: URLSearchParams, f: Filter) {
   for (const k of filterKeys) if (f[k]) params.set(k, f[k]); else params.delete(k);
@@ -123,7 +128,7 @@ export const genreLinks = (page: 'movies' | 'shows', genres: string[] | null | u
   (genres ?? []).slice(0, 3).map((text) => ({ text, href: `/media/${page}?${new URLSearchParams({ genre: text })}` }));
 export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.seen || seens[f.seen][1](t))
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec))
-  && (!f.length || isLength(t, f.length));
+  && (!f.length || isLength(t, f.length)) && (!f.decade || decadeOf(t) === f.decade) && (!f.rating || isRated(t, f.rating));
 
 /** MEDIA-37 */
 export interface MediaBecause { title: string; titles: MediaTitle[]; liked: boolean }

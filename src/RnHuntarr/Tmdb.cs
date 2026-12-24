@@ -61,7 +61,7 @@ public static class Tmdb
             [.. List(json, "recommendations", "results").Select(r => Int(r, "id")).Where(id => id > 0)]);
     }
 
-    /// <summary>MEDIA-44: someone, with the TMDB ids of the movies and shows they play in.</summary>
+    /// <summary>MEDIA-44: someone, with the TMDB ids of the movies and shows they play in or directed.</summary>
     /// <param name="Films">MEDIA-46: the best known of the movies, as they may not be here.</param>
     public sealed record Person(string Name, string? Picture, List<int> Movies, List<int> Shows, List<Film> Films);
     public sealed record Film(int Id, string Title, int Year, string? Poster);
@@ -69,8 +69,9 @@ public static class Tmdb
     public static async Task<Person> GetPerson(IHttpClientFactory factory, string apiKey, int id, GeneralSettings general, TimeProvider clock, CancellationToken ct)
     {
         if (await GetJson(factory, apiKey, $"person/{id}?append_to_response=combined_credits", general, clock, ct) is not { } json) return new("", null, [], [], []);
-        var cast = json.TryGetProperty("combined_credits", out var c) && c.ValueKind == JsonValueKind.Object && c.TryGetProperty("cast", out var l) && l.ValueKind == JsonValueKind.Array
+        List<JsonElement> Credits(string part) => json.TryGetProperty("combined_credits", out var c) && c.ValueKind == JsonValueKind.Object && c.TryGetProperty(part, out var l) && l.ValueKind == JsonValueKind.Array
             ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).ToList() : [];
+        List<JsonElement> cast = [.. Credits("cast"), .. Credits("crew").Where(x => Str(x, "job") is "Director" or "Creator")]; // MEDIA-60
         List<int> Of(string kind) => [.. cast.Where(x => Str(x, "media_type") == kind).Select(x => Int(x, "id")).Where(x => x > 0).Distinct()];
         return new(Str(json, "name"), Str(json, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null, Of("movie"), Of("tv"),
             [.. cast.Where(x => Str(x, "media_type") == "movie" && Int(x, "id") > 0 && Str(x, "title").Length > 0 && !(x.TryGetProperty("adult", out var a) && a.ValueKind == JsonValueKind.True)
@@ -79,6 +80,14 @@ public static class Tmdb
                 .OrderByDescending(x => Int(x, "vote_count")).DistinctBy(x => Int(x, "id")).Take(60)
                 .Select(x => new Film(Int(x, "id"), Str(x, "title"), int.Parse(Str(x, "release_date")[..4]), Str(x, "poster_path") is { Length: > 0 } poster ? $"https://image.tmdb.org/t/p/w185{poster}" : null))]);
     }
+
+    /// <summary>MEDIA-60: people by name, the best known first. Known: what for, "Acting" or "Directing".</summary>
+    public sealed record Found(int Id, string Name, string? Picture, string? Known);
+
+    public static async Task<List<Found>> FindPeople(IHttpClientFactory factory, string apiKey, string name, GeneralSettings general, TimeProvider clock, CancellationToken ct) =>
+        await GetJson(factory, apiKey, $"search/person?include_adult=false&query={Uri.EscapeDataString(name)}", general, clock, ct) is { } json && json.TryGetProperty("results", out var l) && l.ValueKind == JsonValueKind.Array
+            ? [.. l.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object && Int(p, "id") > 0 && Str(p, "name").Length > 0)
+                .Select(p => new Found(Int(p, "id"), Str(p, "name"), Str(p, "profile_path") is { Length: > 0 } at ? $"https://image.tmdb.org/t/p/original{at}" : null, Str(p, "known_for_department") is { Length: > 0 } k ? k : null))] : [];
 
     /// <summary>A friendly, key-free message for the UI (SEC-09).</summary>
     public static string Describe(Exception e) => e is TmdbException ? e.Message : ArrErrors.Describe(e, "TMDB");

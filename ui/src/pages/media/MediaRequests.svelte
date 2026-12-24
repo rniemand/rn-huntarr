@@ -6,7 +6,7 @@
   import { spaced } from '../../lib/library';
   import { onDay } from '../../lib/media';
   import { urlParam } from '../../lib/url';
-  import { askFor, loadRequests, news, requests, sawAnswers, seasonText, state as stateOf, waits, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
+  import { askFor, loadRequests, news, releaseText, requests, sawAnswers, seasonText, state as stateOf, waits, type Hit, type HitKind, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { poller } from '../../lib/poll';
   import { loadSources, sources } from '../../lib/titles.svelte';
@@ -17,6 +17,7 @@
   import Overview from '../../components/Overview.svelte';
   import PushToggle from '../../components/media/PushToggle.svelte';
   import Modal from '../../components/Modal.svelte';
+  import Suggestions from '../../components/media/Suggestions.svelte';
 
   // REQ-02..04: a user finds a movie or show and asks for it; an admin sees what everyone asked for, and answers.
   const admin = session.role === 'admin';
@@ -31,14 +32,21 @@
   const loadRules = () => (admin ? Promise.resolve() : get<RequestRules>('/api/media/requests/rules').then((r) => void (rules = r)).catch(() => {})); // asking says it too
   void loadRules();
   // REQ-18: movies and shows together, of whichever there is an app
-  const kinds = $derived(([['movie', 'radarr'], ['show', 'sonarr']] as const).filter(([, app]) => !sources.list || sources.list.some((s) => s.app === app)).map(([k]) => k));
-  const looking = $derived(kinds.length === 1 ? `Find a ${kinds[0]} by name` : 'Find a movie or show by name');
-  type Hit = RequestHit & { kind: 'movie' | 'show'; instance_id: string };
+  const has = (app: string) => !!sources.list?.some((s) => s.app === app);
+  const videos = $derived(([['movie', 'radarr'], ['show', 'sonarr']] as const).filter(([, app]) => !sources.list || has(app)).map(([k]) => k));
+  // REQ-23: music apart, as a name fits too many songs' artists and albums
+  const groups = $derived<[string, HitKind[]][]>([...(videos.length ? [[videos.length === 2 ? 'Movies and shows' : videos[0] === 'movie' ? 'Movies' : 'Shows', videos] as [string, HitKind[]]] : []),
+    ...(has('lidarr') ? [['Artists', ['artist']], ['Albums', ['album']]] as [string, HitKind[]][] : [])]);
+  let chosen = $state(0);
+  const kinds = $derived((groups[chosen] ?? groups[0])?.[1] ?? []);
+  const kindNames = { movie: 'Movie', show: 'Show', artist: 'Artist', album: 'Album' };
+  const looking = $derived(`Find ${kinds.length === 2 ? 'a movie or show' : `${kinds[0] === 'artist' || kinds[0] === 'album' ? 'an' : 'a'} ${kinds[0] ?? 'movie'}`} by name`);
   let term = $state(urlParam('term') ?? ''); // REQ-12: what a search here didn't find
   let found = $state<Hit[] | null>(null);
   let searched = $state('');
   let searching = $state(false);
-  let working = $state<number | null>(null); // a hit's key, or a request's id
+  let working = $state<number | string | null>(null); // a hit's, or a request's id
+  const hitKey = (h: Hit) => `${h.kind}/${h.mbid ?? h.tmdb ?? h.key}`;
 
   async function find(e?: SubmitEvent) {
     e?.preventDefault();
@@ -66,14 +74,26 @@
   let picking = $state<Hit | null>(null);
   let picked = $state<number[]>([]);
   const missing = (hit: RequestHit) => (hit.seasons ?? []).filter((s) => !s.here);
-  function pick(hit: Hit) {
+  async function pick(hit: Hit) {
+    if (hit.tmdb) { // REQ-21: a suggested show: Sonarr knows its seasons
+      working = hitKey(hit);
+      try {
+        const { results } = await get<{ results: RequestHit[] }>(`/api/media/requests/search?kind=show&tmdb=${hit.tmdb}`);
+        if (!results.length) return void toast(`Sonarr doesn't know ${named(hit)}.`, false);
+        Object.assign(hit, { ...results[0], poster: hit.poster, tmdb: null });
+      } catch (e) {
+        return failed(e);
+      } finally {
+        working = null;
+      }
+    }
     if (!hit.here && (hit.seasons?.length ?? 0) < 2) return void ask(hit);
     [picking, picked] = [hit, hit.here ? [] : missing(hit).map((s) => s.number)];
   }
   async function ask(hit: Hit, seasons: number[] | null = null) {
-    working = hit.key;
+    working = hitKey(hit);
     try {
-      const done = await askFor(hit.instance_id, hit.key, named(hit), seasons);
+      const done = await askFor(hit.instance_id, hit.key, named(hit), seasons, hit.mbid ? { mbid: hit.mbid, album: hit.kind === 'album' } : {});
       hit.requested = true;
       picking = null;
       toast(done);
@@ -85,7 +105,7 @@
       working = null;
     }
   }
-  const named = (r: { title: string; year: number | null }) => (r.year ? `${r.title} (${r.year})` : r.title);
+  const named = (r: { title: string; year: number | null; artist: string | null }) => `${r.title}${r.artist ? ` by ${r.artist}` : ''}${r.year ? ` (${r.year})` : ''}`;
 
   async function change(r: MediaRequest, run: () => Promise<unknown>, done: string, undo?: () => unknown) {
     working = r.id;
@@ -122,7 +142,7 @@
   async function approve(r: MediaRequest) {
     [approving, choices] = [r, null];
     try {
-      const got = await get<{ profiles: { id: number; name: string }[]; root_folders: string[] }>(`/api/instances/${r.instance_id}/lookup?term=${r.kind === 'movie' ? 'tmdb' : 'tvdb'}:${r.key}`);
+      const got = await get<{ profiles: { id: number; name: string }[]; root_folders: string[] }>(`/api/instances/${r.instance_id}/lookup?term=${r.mbid ? encodeURIComponent(r.artist || r.title) : `${r.kind === 'movie' ? 'tmdb' : 'tvdb'}:${r.key}`}`);
       if (approving !== r) return;
       const last = (() => { try { return JSON.parse(localStorage.getItem(prefKey(r)) ?? '{}') ?? {}; } catch { return {}; } })();
       profile = (got.profiles.find((p) => p.id === last.profile) ?? got.profiles[0])?.id ?? 0;
@@ -139,28 +159,32 @@
     const r = approving!;
     if (await change(r, () => post(`/api/media/requests/${r.id}/approve`, { quality_profile_id: profile, root_folder: folder || null, ...(r.kind === 'show' && !r.seasons && { monitor: episodes }) }), `Approved ${named(r)}: it is being searched for.`)) approving = null;
   }
-  const page = (r: MediaRequest) => `/media/${r.kind}/${r.instance_id}/${r.item_id}`;
+  const page = (r: { kind: HitKind; instance_id: string; item_id: number | null; mbid: string | null; album_id: number | null }) =>
+    `/media/${r.mbid ? 'music' : r.kind}/${r.instance_id}/${r.item_id}${r.album_id ? `/${r.album_id}` : ''}`;
   const list = $derived([...(requests.list ?? [])].sort((a, b) => Number(waits(b)) - Number(waits(a)))); // else the newest first, as they come
 </script>
 
 <MediaHeader>
   <h1>Requests</h1>
   {#if !admin}
-    <p class="muted">Ask for a movie or show that isn't here yet. {rules?.auto_movies && rules.auto_shows ? 'It is added at once.' : rules?.auto_movies ? 'Movies are added at once, shows once an admin approves.'
-      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
+    <p class="muted">Ask for {has('lidarr') ? (videos.length ? 'a movie, show, artist or album' : 'an artist or album') : 'a movie or show'} that isn't here yet. {rules?.auto_movies && rules.auto_shows ? 'It is added at once.' : rules?.auto_movies ? 'Movies are added at once, shows once an admin approves.'
+      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{has('lidarr') && (rules?.auto_movies || rules?.auto_shows) ? ' Music is added once an admin approves.' : ''}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
     <form onsubmit={find}>
+      {#if groups.length > 1}
+        <select aria-label="What to look for" bind:value={chosen} onchange={() => { found = null; if (term.trim()) void find(); }}>{#each groups as [name], i (name)}<option value={i}>{name}</option>{/each}</select>
+      {/if}
       <input type="search" bind:value={term} maxlength="200" placeholder={looking} aria-label={looking} />
       <button class="primary" disabled={searching || !term.trim()}>{searching ? 'Searching…' : 'Search'}</button>
     </form>
     {#if found}
       <p class="muted small" role="status">{found.length ? `Found for “${searched}”:` : `Nothing found for “${searched}”.`}</p>
       <ul>
-        {#each found as hit (`${hit.kind}/${hit.key}`)}
+        {#each found as hit (hitKey(hit))}
           <li>
-            {#if hit.poster}<img src={hit.poster} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLElement).classList.add('gone')} />{:else}<span class="blank"></span>{/if}
+            {#if hit.poster}<img class:square={hit.mbid} src={hit.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={hit.mbid}></span>{/if}
             <div class="what">
-              {#if hit.here && hit.item_id}<a class="title" href={`/media/${hit.kind}/${hit.instance_id}/${hit.item_id}`}>{named(hit)}</a>{:else}<span class="title">{named(hit)}</span>{/if}<!-- REQ-19 -->
-              <span class="muted small">{hit.kind === 'movie' ? 'Movie' : 'Show'}</span>
+              {#if hit.here && hit.item_id}<a class="title" href={page(hit)}>{named(hit)}</a>{:else}<span class="title">{named(hit)}</span>{/if}<!-- REQ-19 -->
+              <span class="muted small">{[kindNames[hit.kind], !hit.here && hit.release && releaseText(hit.release)].filter(Boolean).join(' · ')}</span>
               {#if hit.overview}<div class="muted small"><Overview plain lines={2} text={hit.overview} /></div>{/if}
             </div>
             {#if hit.here}<span class="badge good">In the library</span>{:else if hit.requested}<span class="badge good">Requested</span>{/if}
@@ -171,6 +195,7 @@
         {/each}
       </ul>
     {/if}
+    {#if !found && sources.list}<Suggestions kinds={[...videos, ...(has('lidarr') ? ['artist' as const] : [])]} working={working !== null} onask={(hit) => void pick(hit)} />{/if}
     <h2>Your requests</h2>
   {/if}
   <PushToggle />
@@ -179,16 +204,16 @@
   {:else if !requests.list}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !list.length}
-    <p class="muted">{admin ? 'Nobody asked for anything. Users ask for movies and shows here, and you approve or decline.' : 'Nothing yet.'}</p>
+    <p class="muted">{admin ? `Nobody asked for anything. Users ask for ${has('lidarr') ? 'movies, shows and music' : 'movies and shows'} here, and you approve or decline.` : 'Nothing yet.'}</p>
   {:else}
     <ul>
       {#each list as r (r.id)}
         {@const [text, tone] = stateOf(r)}
         <li>
-          {#if r.poster}<img src={r.poster} alt="" loading="lazy" />{:else}<span class="blank"></span>{/if}
+          {#if r.poster}<img class:square={r.mbid} src={r.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={r.mbid}></span>{/if}
           <div class="what">
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
-            <span class="muted small">{[r.kind === 'movie' ? 'Movie' : 'Show', seasonText(r.seasons), admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="muted small">{[kindNames[r.kind], seasonText(r.seasons), r.rest && 'the missing episodes', admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
             <span class="badge {tone}">{text}</span>
             {#if r.progress !== null && !r.ready}<progress value={r.progress} aria-label={`Download of ${named(r)}`}></progress>{/if}
             {#if r.reason && (r.item_id === null || r.seasons)}<span class="small">“{r.reason}”</span>{/if}
@@ -210,7 +235,9 @@
     <p role="status"><span class="spinner"></span> Loading…</p>
   {:else}
     <form class="approve" onsubmit={add}>
-      {#if approving?.seasons}<p>{seasonText(approving.seasons)}{approving.item_id !== null ? ' of a show that is in the library: Sonarr adds and searches for them.' : ''}</p>{/if}
+      {#if approving?.mbid}<p>{approving.kind === 'album' ? 'Lidarr adds this album, and searches for it.' : 'Lidarr adds the artist with every album, and searches for them.'}</p>
+      {:else if approving?.rest}<p>The missing episodes of {seasonText(approving.seasons).toLowerCase()}: Sonarr searches for them.</p>
+      {:else if approving?.seasons}<p>{seasonText(approving.seasons)}{approving.item_id !== null ? ' of a show that is in the library: Sonarr adds and searches for them.' : ''}</p>{/if}
       {#if approving?.item_id === null}<label>Quality profile<select bind:value={profile}>{#each choices.profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>{/if}
       {#if approving?.kind === 'show' && !approving.seasons}<label>Download<select bind:value={episodes}>{#each episodeChoices as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>{/if}
       {#if approving?.item_id === null && choices.root_folders.length > 1}<label>Root folder<select bind:value={folder}>{#each choices.root_folders as f (f)}<option value={f}>{f}</option>{/each}</select></label>{/if}
@@ -266,7 +293,8 @@
   ul { list-style: none; margin: 0 0 1.5rem; padding: 0; max-width: 50rem; }
   li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
   img, .blank { flex: none; width: 2.75rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2); }
-  img:global(.gone) { visibility: hidden; }
+  .square { aspect-ratio: 1; }
+  form select { width: auto; }
   .what { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; overflow-wrap: anywhere; }
   .title { font-weight: 600; color: inherit; }
 </style>

@@ -31,6 +31,8 @@
   let { ctl }: { ctl: MiniControls } = $props();
 
   const track = $derived(current());
+  let noCover = $state<string | null>(); // UI-81: it couldn't load
+  const art = $derived(track?.cover && track.cover !== noCover ? track.cover : null);
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const percent = $derived(ctl.duration ? Math.min(100, (ctl.time / ctl.duration) * 100) : 0);
   const liked = $derived(track ? isLiked(track) : false);
@@ -97,8 +99,8 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
   <main class="mini" class:open onkeydown={(e) => e.key === 'Escape' && (pop = null)}
     onclick={(e) => { if (pop && !(e.target as Element).closest('.pop, .toggle')) pop = null; }}>
-    <div class="art" class:blank={!track.cover}>
-      {#if track.cover}<img src={track.cover} alt="" />{:else}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons.music}")`}></span>{/if}
+    <div class="art" class:blank={!art}>
+      {#if art}<img src={art} alt="" onerror={() => (noCover = art)} />{:else}<span class="icon" aria-hidden="true" style:mask-image={`url("${icons.music}")`}></span>{/if}
       {#if track.trackId != null}
         <div class="stars"><RatingStars overlay item={track} onerror={(text) => (player.error = text)} /></div><!-- RATE-01 -->
       {/if}

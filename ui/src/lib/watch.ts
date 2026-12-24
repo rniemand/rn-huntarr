@@ -84,9 +84,29 @@ const AUDIO: Record<string, string> = {
   flac: 'audio/mp4; codecs="flac"', ac3: 'audio/mp4; codecs="ac-3"', eac3: 'audio/mp4; codecs="ec-3"',
 };
 
-// WATCH-21: the language last chosen; as the subtitles' (WATCH-17)
-const audioKey = 'rn-huntarr.audio';
-export const rememberAudio = (track: AudioTrack) => { if (track.language) localStorage.setItem(audioKey, track.language); };
+// WATCH-17/21: the language last chosen, or 'off'; with the user's other preferences, so on every device
+const languageKeys = { audio: 'rn-huntarr.audio', subtitles: 'rn-huntarr.subtitles' };
+export type Spoken = keyof typeof languageKeys;
+// WATCH-53: what was chosen in a show is for that show, by instance and show; the show changed last at the end
+const showsKey = 'rn-huntarr.watch-shows';
+type Shows = Record<string, Partial<Record<Spoken, string>>>;
+const readShows = (): Shows => { try { return JSON.parse(localStorage.getItem(showsKey) ?? '{}') ?? {}; } catch { return {}; } };
+/** show: null for a movie. */
+export const languageOf = (what: Spoken, show: string | null) => (show && readShows()[show]?.[what]) || localStorage.getItem(languageKeys[what]);
+/** The show has its own, which isn't what everything else goes by. */
+export const isOwn = (what: Spoken, show: string | null) => languageOf(what, show) !== languageOf(what, null);
+export function rememberLanguage(what: Spoken, language: string, show: string | null) {
+  if (!show || localStorage.getItem(languageKeys[what]) === null) localStorage.setItem(languageKeys[what], language);
+  if (!show) return;
+  const { [show]: own, ...others } = readShows();
+  localStorage.setItem(showsKey, JSON.stringify(Object.fromEntries([...Object.entries(others), [show, { ...own, [what]: language }]].slice(-200))));
+}
+/** The show's choice, for everything: the other shows' own ones go. */
+export function useEverywhere(what: Spoken, show: string) {
+  localStorage.setItem(languageKeys[what], languageOf(what, show)!);
+  localStorage.setItem(showsKey, JSON.stringify(Object.fromEntries(Object.entries(readShows()).map(([k, v]) => [k, { ...v, [what]: undefined }] as const).filter(([, v]) => Object.values(v).some(Boolean)))));
+}
+export const rememberAudio = (track: AudioTrack, show: string | null) => { if (track.language) rememberLanguage('audio', track.language, show); };
 
 const playable = (types: Record<string, string>) => {
   const video = document.createElement('video');
@@ -103,7 +123,8 @@ const hevcSegments = () => {
 const hdr = () => matchMedia('(dynamic-range: high)').matches || matchMedia('(video-dynamic-range: high)').matches;
 
 export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null, height: number | null) =>
-  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), hdr: hdr(), convert, height, burn, audio_track: audio, audio_language: localStorage.getItem(audioKey) });
+  post<Stream>(`/api/instances/${instance}/watch/${item}`, { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), hdr: hdr(), convert, height, burn, audio_track: audio, audio_language: languageOf('audio', null),
+    show_audio: Object.fromEntries(Object.entries(readShows()).filter(([k, v]) => v.audio && k.startsWith(`${instance}/`)).map(([k, v]) => [k.split('/')[1], v.audio])) }); // which show it is, the server knows
 
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
 export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }
@@ -111,13 +132,11 @@ export interface Subtitle { key: string; language: string | null; label: string;
 /** WATCH-25: the subtitles as they are now, once one was fetched. */
 export const readSubtitles = (session: string) => get<Subtitle[]>(`/api/watch/${session}/subtitles`);
 
-// WATCH-17: the language last chosen, or 'off'; with the user's other preferences, so on every device
-const subtitleKey = 'rn-huntarr.subtitles';
 /** One whose language isn't known says nothing about the next thing played. */
-export const rememberSubtitle = (track: Pick<Subtitle, 'language'> | null) => { if (!track || track.language) localStorage.setItem(subtitleKey, track?.language ?? 'off'); };
+export const rememberSubtitle = (track: Pick<Subtitle, 'language'> | null, show: string | null) => { if (!track || track.language) rememberLanguage('subtitles', track?.language ?? 'off', show); };
 
 /** What to show at the start: of the language's tracks the full one first, and one that doesn't need converting. */
-export function preferred(tracks: Subtitle[], language = localStorage.getItem(subtitleKey)): Subtitle | null {
+export function preferred(tracks: Subtitle[], language: string | null): Subtitle | null {
   const cost = (t: Subtitle) => (t.forced ? 4 : 0) + (t.picture ? 2 : 0) + (t.sdh ? 1 : 0);
   return tracks.filter((t) => t.language && t.language === language).sort((a, b) => cost(a) - cost(b))[0] ?? null;
 }

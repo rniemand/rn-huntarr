@@ -12,9 +12,9 @@ namespace RnHuntarr.Watch;
 public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
-    /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21).</summary>
+    /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21); ShowAudio: that of the shows with their own, by the show's id (WATCH-53).</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
-        bool HevcSegments = false, bool Hdr = false, int? Height = null);
+        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null);
     public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture)
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
@@ -83,7 +83,7 @@ public static class WatchEndpoints
                 try
                 {
                     var original = await ffmpeg.Probe(path, ct);
-                    var asked = WatchAudio.Pick(original, body.AudioTrack, body.AudioLanguage);
+                    var asked = WatchAudio.Pick(original, body.AudioTrack, seriesId > 0 && body.ShowAudio?.GetValueOrDefault(seriesId) is { } own ? own : body.AudioLanguage);
                     original = original with { Track = asked };
                     var track = original.Audio?.Index;
                     var (play, probe, direct) = (path, original, false);

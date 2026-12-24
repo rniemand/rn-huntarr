@@ -4,7 +4,8 @@
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
   import { firstUp, genreLinks, isFact, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
-  import { route } from '../../lib/router.svelte';
+  import { navigate, route } from '../../lib/router.svelte';
+  import { askFor, loadRequests, requests } from '../../lib/requests.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -33,8 +34,8 @@
 
   // MEDIA-12: a show to watch: where to go on, and a season's episodes. Its files are managed in the Sonarr library.
   interface Show { id: number; title: string; year: number; overview: string | null; images: ArrImage[] | null; certification: string | null; runtime: number;
-    genres: string[] | null; ratings: { value: number } | null }
-  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; air_date_utc: string | null; episode_file_id: number; codec: string | null; uhd: string | null }
+    genres: string[] | null; ratings: { value: number } | null; tvdb_id: number; monitored: boolean }
+  interface Episode { id: number; season_number: number; episode_number: number; title: string | null; overview: string | null; runtime: number; has_file: boolean; monitored: boolean; air_date_utc: string | null; episode_file_id: number; codec: string | null; uhd: string | null }
   let { id, seriesId, season }: { id: string; seriesId: string; season?: string } = $props(); // the page is built again for each show
 
   let show = $state<Show | null>(null);
@@ -79,6 +80,27 @@
   // MEDIA-33
   const airs = $derived(notHere(episodes, Date.now()).coming[0]);
   const absent = $derived(notHere(episodes.filter((e) => e.season_number === open), Date.now()));
+  // REQ-22
+  const looked = $derived(!!show?.monitored && absent.missing.every((e) => e.monitored)); // Sonarr looks for them already
+  const wanted = $derived(!!requests.list?.some((r) => r.instance_id === id && r.key === show?.tvdb_id && r.rest && r.approved !== false && r.seasons?.includes(open!)));
+  let wanting = $state(false);
+  async function want() {
+    wanting = true;
+    try {
+      toast(await askFor(id, show!.tvdb_id, show!.title, [open!], { rest: true }));
+      await Promise.all([loadRequests(), episodeRead.load(true)]);
+    } catch (e) {
+      failed(e);
+    } finally {
+      wanting = false;
+    }
+  }
+  // MEDIA-62: not the one it would go on with, as Play has that already
+  const lucky = $derived(here.filter((e) => e.season_number > 0));
+  function random() {
+    const list = lucky.length > 1 ? lucky.filter((e) => e.id !== up?.id) : lucky;
+    navigate(`/watch/sonarr/${id}/${list[Math.floor(Math.random() * list.length)].id}`);
+  }
   const done = (list: Episode[]) => list.length > 0 && list.every(isWatched);
 
   /** In the address, in place of this one, so Back leaves the show; not through navigate(), which would scroll to the top. */
@@ -168,12 +190,13 @@
         {#if up}
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={`/watch/sonarr/${id}/${up.id}`} text={`${at ? 'Resume' : 'Play'} ${code(up)}`}
             label={`${at ? `Resume from ${clock(at)}` : 'Play'}: ${code(up)}${up.title ? ` · ${up.title}` : ''}`} />
+          {#if lucky.length > 1}<IconButton labelled icon={icons.dice} onclick={random} label={`Play an episode of ${show.title} at random`} text="Random episode" />{/if}
           <ListButton {id} itemId={seriesId} title={show.title} />
           <Thumbs {id} itemId={seriesId} title={show.title} />
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
-        <FollowButton {id} {seriesId} title={show.title} />
+        <FollowButton {id} itemId={seriesId} title={show.title} />
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
@@ -235,7 +258,9 @@
       {/if}
       {#if absent.undated.length}<p class="muted small"><Count n={absent.undated.length} /> {absent.undated.length === 1 ? 'episode has' : 'episodes have'} no air date yet.</p>{/if}
       {#if absent.missing.length}
-        <p class="muted small"><Count n={absent.missing.length} /> {absent.missing.length === 1 ? "episode that aired isn't" : "episodes that aired aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
+        <p class="muted small"><Count n={absent.missing.length} /> {absent.missing.length === 1 ? "episode that aired isn't" : "episodes that aired aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.
+          {#if session.role === 'user' && open > 0}{#if looked}{absent.missing.length === 1 ? 'It is' : 'They are'} being looked for.{:else if wanted}<span class="badge good">Requested</span>
+            {:else if show.tvdb_id}<button type="button" class="link" disabled={wanting} onclick={want}>{absent.missing.length === 1 ? 'Ask for it' : 'Ask for them'}</button>{/if}{/if}</p>
       {/if}
     {/if}
     <MoreLike {id} itemId={seriesId} bind:trailer />

@@ -1117,6 +1117,41 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("liked_tracks", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ListenedDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("count");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("track_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "TrackId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("listened_days", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.MediaFile", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -1229,6 +1264,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("approved");
 
+                    b.Property<string>("Artist")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("artist");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
@@ -1241,6 +1280,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("key");
 
+                    b.Property<string>("Mbid")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("mbid");
+
                     b.Property<string>("Reason")
                         .HasColumnType("TEXT")
                         .HasColumnName("reason");
@@ -1248,6 +1292,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("Removed")
                         .HasColumnType("INTEGER")
                         .HasColumnName("removed");
+
+                    b.Property<bool>("Rest")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("rest");
 
                     b.Property<string>("Seasons")
                         .HasColumnType("TEXT")
@@ -1272,7 +1320,7 @@ namespace RnHuntarr.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "InstanceId", "Key")
+                    b.HasIndex("UserId", "InstanceId", "Key", "Mbid")
                         .IsUnique();
 
                     b.ToTable("media_requests", (string)null);

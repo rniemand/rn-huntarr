@@ -181,6 +181,7 @@ RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);
 RnHuntarr.Watch.TogetherEndpoints.MapTogetherEndpoints(app);
 RnHuntarr.Media.MediaEndpoints.MapMediaEndpoints(app);
 RnHuntarr.Media.Viewing.MapViewingEndpoints(app);
+RnHuntarr.Media.Listening.MapListeningEndpoints(app);
 RnHuntarr.Media.RequestEndpoints.MapRequestEndpoints(app);
 RnHuntarr.Media.CleanupEndpoints.MapCleanupEndpoints(app);
 RnHuntarr.Media.LeavingTitles.MapLeavingEndpoints(app);

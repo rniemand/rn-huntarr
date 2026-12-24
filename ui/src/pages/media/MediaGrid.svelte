@@ -10,7 +10,7 @@
   import { api, message, post, put } from '../../lib/api';
   import { lists, loadLists, sharing } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
-  import { isLength, keep, lengths, type MediaTitle, pictures, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
+  import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
   import { Picker } from '../../lib/pick.svelte';
   import { filesOf, loadShowCodecs, titles } from '../../lib/titles.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -53,13 +53,15 @@
   let picture = $state(saved?.picture ?? ''); // MEDIA-21
   let codec = $state(saved?.codec ?? '');
   let length = $state(saved?.length ?? ''); // MEDIA-45
+  let decade = $state(saved?.decade ?? ''); // MEDIA-56
+  let rating = $state(saved?.rating ?? '');
   $effect(() => {
-    filters[grid] = { genre, seen, picture, codec, length };
+    filters[grid] = { genre, seen, picture, codec, length, decade, rating };
     const url = new URL(location.href);
     writeFilter(url.searchParams, filters[grid]);
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
-  const filtering = $derived([genre, seen, picture, codec, length].filter(Boolean).length);
+  const filtering = $derived([genre, seen, picture, codec, length, decade, rating].filter(Boolean).length);
   let unfolded = $state(false);
   const sortKey = `rn-huntarr.media-${grid}.sort`;
   const savedSort = localStorage.getItem(sortKey) ?? '';
@@ -73,8 +75,10 @@
   // MEDIA-21: only what some title has, so nothing until the shows' files are known
   const uhds = $derived(pictures.filter((p) => all.some((t) => filesOf(t)?.uhd?.includes(p))));
   const codecs = $derived([...new Set(all.flatMap((t) => filesOf(t)?.codecs ?? []))].sort());
+  const decades = $derived([...new Set(all.map(decadeOf).filter((d) => d || d === decade))].sort().reverse());
+  const rated = $derived(ratings.filter((r) => r === rating || all.some((t) => isRated(t, r))));
   const long = $derived(Object.keys(lengths).filter((l) => l === length || all.some((t) => isLength(t, l))));
-  const kept = $derived(all.filter((t) => keep(t, { genre, seen, picture, codec, length }, filesOf(t))));
+  const kept = $derived(all.filter((t) => keep(t, { genre, seen, picture, codec, length, decade, rating }, filesOf(t))));
   const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => (list ? place(a) - place(b) : Date.parse(b.listed ?? '') - Date.parse(a.listed ?? ''))) : sorted(kept, sort));
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   // MEDIA-28
@@ -137,6 +141,14 @@
           <option value="">Any length</option>
           {#each long as l (l)}<option value={l}>{lengths[l][0]}</option>{/each}
         </select>
+        <select aria-label="Decade" disabled={!decades.length} bind:value={decade}>
+          <option value="">Any year</option>
+          {#each decade && !decades.includes(decade) ? [...decades, decade] : decades as d (d)}<option value={d}>{d}s</option>{/each}
+        </select>
+        <select aria-label="Rating" disabled={!rated.length} bind:value={rating}>
+          <option value="">Any rating</option>
+          {#each rated as r (r)}<option value={r}>★ {r} or higher</option>{/each}
+        </select>
         <select aria-label="Watched or not" bind:value={seen}>
           <option value="">Watched or not</option>
           {#each Object.entries(seens) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
@@ -171,7 +183,7 @@
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No {noun} to play yet. They show here once {kind === 'movie' ? 'Radarr' : 'Sonarr'} has downloaded one.</p>{/if}
   {:else if !shown.length}
-    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = ''; }}>Clear the filters</button></p>
+    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = decade = rating = ''; }}>Clear the filters</button></p>
   {:else}
     <MediaBulk {picker} {shown} />
     <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>

@@ -5,8 +5,8 @@
   import { toast } from '../../lib/toast.svelte';
 
   // REQ-11, 13: messages to this account on this device, also while RnHuntarr is closed.
-  const about = session.role === 'admin' ? 'when somebody asks for something or reports a problem, or a show you follow has a new episode'
-    : 'when a request is ready or declined, a problem you reported is solved, or a show you follow has a new episode';
+  const about = session.role === 'admin' ? 'when somebody asks for something or reports a problem, or something you follow has a new episode or album'
+    : 'when a request is ready or declined, a problem you reported is solved, or something you follow has a new episode or album';
   let now = $state<PushState | null>(null);
   let busy = $state(false);
   const failed = (e: unknown) => toast(message(e), false);

@@ -17,7 +17,8 @@ public sealed record ArrImage(string? CoverType, string? Url);
 public sealed record ArrRating(double Value);
 public sealed record RadarrRatings(ArrRating? Imdb = null, ArrRating? Tmdb = null);
 
-public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, int TotalEpisodeCount, long SizeOnDisk);
+public sealed record SonarrStatistics(int EpisodeFileCount, int EpisodeCount, int TotalEpisodeCount, long SizeOnDisk,
+    DateTimeOffset? NextAiring = null, DateTimeOffset? PreviousAiring = null); // REQ-20: a season's
 public sealed record SonarrSeason(int SeasonNumber, bool Monitored, SonarrStatistics? Statistics, List<ArrImage>? Images);
 public sealed record SonarrSeries(int Id, string Title, int Year, string? Status, string? Network, bool Monitored,
     string? TitleSlug, string? Overview, List<SonarrSeason>? Seasons, SonarrStatistics? Statistics, List<ArrImage>? Images,
@@ -28,7 +29,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     int TvdbId = 0, // PLEX-09
     bool Favorite = false, // LIB-103
     int TmdbId = 0, // MEDIA-32
-    ArrLanguage? OriginalLanguage = null); // SUBS-18
+    ArrLanguage? OriginalLanguage = null, // SUBS-18
+    DateTimeOffset? FirstAired = null); // REQ-20
 /// <summary>SUBS-18: a language as Sonarr and Radarr name it: "Japanese".</summary>
 public sealed record ArrLanguage(string? Name);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
@@ -93,7 +95,8 @@ public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Statu
     int QualityProfileId = 0, // LIB-66
     int TmdbId = 0, // LIB-69
     string? YouTubeTrailerId = null, RadarrMovieCollection? Collection = null, // MEDIA-32
-    ArrLanguage? OriginalLanguage = null); // SUBS-18
+    ArrLanguage? OriginalLanguage = null, // SUBS-18
+    DateTimeOffset? InCinemas = null, DateTimeOffset? DigitalRelease = null, DateTimeOffset? PhysicalRelease = null); // REQ-20
 public sealed record RadarrMovieCollection(string? Title, int TmdbId);
 /// <summary>MEDIA-32: someone in a movie's cast or crew (<c>credit?movieId=</c>).</summary>
 public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images, int PersonTmdbId = 0);
@@ -176,7 +179,8 @@ public sealed record ArtistDiscover(List<DiscoverArtist> Artists, List<RadarrPro
 
 /// <summary>FIND-01: a hit of Sonarr's, Radarr's or Lidarr's lookup; <paramref name="Id"/> is set when it is in the library already.</summary>
 public sealed record LookupIn(int Id, string? Title, string? ArtistName, int Year, string? Disambiguation, string? Overview, List<string>? Genres,
-    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images, string? Certification = null, List<LookupSeason>? Seasons = null);
+    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images, string? Certification = null, List<LookupSeason>? Seasons = null,
+    string? Status = null, DateTimeOffset? InCinemas = null, DateTimeOffset? DigitalRelease = null, DateTimeOffset? PhysicalRelease = null, DateTimeOffset? FirstAired = null); // REQ-20
 public sealed record LookupSeason(int SeasonNumber);
 /// <summary><paramref name="Key"/> names it when adding: the TVDB, TMDB or MusicBrainz id. <paramref name="Path"/> is its library page, if it has one.</summary>
 public sealed record LookupResult(string Key, string Title, int? Year, string? Comment, string? Overview, List<string> Genres, string Link,
@@ -201,7 +205,8 @@ public sealed record LidarrStatistics(int AlbumCount, int TrackFileCount, int Tr
 public sealed record LidarrArtist(int Id, string ArtistName, string? Status, bool Monitored, string? Overview,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignArtistId = null, string? Link = null,
     int QualityProfileId = 0, // LIB-55
-    bool Favorite = false); // LIB-103
+    bool Favorite = false, // LIB-103
+    List<string>? Genres = null); // MEDIA-59
 public sealed record LidarrAlbum(int Id, string Title, string? AlbumType, DateTimeOffset? ReleaseDate, bool Monitored,
     LidarrStatistics? Statistics, List<ArrImage>? Images, string? ForeignAlbumId = null, string? Link = null, List<string>? Qualities = null,
     bool? InFormat = null, // ENC-14: every track file is in the encoding format; null without files
@@ -890,17 +895,7 @@ public static partial class LibraryEndpoints
                 ArrCache cache, CancellationToken ct) =>
             With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                var cached = await cache.Get(instance, "discover", refresh == true, async t =>
-                {
-                    var movies = client.Get<List<RadarrDiscoverIn>>(
-                        "importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true", t);
-                    var profiles = client.Get<List<RadarrProfile>>("qualityprofile", t);
-                    var folders = client.Get<List<RadarrRootFolder>>("rootfolder", t);
-                    await Task.WhenAll(movies, profiles, folders);
-                    return new Discover(
-                        movies.Result.Where(m => !m.IsExisting && !m.IsExcluded && m.TmdbId > 0).Select(DiscoverMovie.From).ToList(),
-                        profiles.Result, folders.Result.Select(f => f.Path).ToList());
-                }, ct, DiscoverFor);
+                var cached = await MovieDiscover(cache, instance, client, refresh == true, ct);
                 cached.Describe(response);
                 return Results.Ok(cached.Value);
             }));
@@ -966,6 +961,15 @@ public static partial class LibraryEndpoints
                 return await RemotePoster(covers, id, $"discover/{mbid}.jpg", () => LookUpArtist(client, mbid, ct), http, general, clock, ct);
             }, cache: true));
 
+        // REQ-23: an album's cover, likewise.
+        app.MapGet("/api/instances/{id:guid}/album-lookup/{mbid:guid}/image", (Guid id, Guid mbid, HuntarrDb db, ArrClientFactory arr,
+                CoverCache covers, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                return await RemotePoster(covers, id, $"lookup/{mbid}.jpg", () => LookUpAlbum(client, mbid, ct), http, general, clock, ct, "cover");
+            }, cache: true));
+
         // LDISC-02: adds a discovered artist to Lidarr with the chosen quality profile, the root folder's default metadata
         // profile, all albums monitored, and searches for the missing ones. Lidarr's own lookup fills in the artist.
         app.MapPost("/api/instances/{id:guid}/artist-discover/{mbid:guid}/add", (Guid id, Guid mbid, DiscoverAdd body, HuntarrDb db,
@@ -973,28 +977,7 @@ public static partial class LibraryEndpoints
         {
             if (body.QualityProfileId is not > 0)
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["quality_profile_id"] = ["Required."] }));
-            return With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
-            {
-                var folders = await client.Get<List<LidarrRootFolder>>("rootfolder", ct);
-                var folder = body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r) : folders.FirstOrDefault();
-                if (folder is null)
-                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Lidarr's root folders."] });
-                if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
-                var metadata = folder.DefaultMetadataProfileId > 0 ? folder.DefaultMetadataProfileId
-                    : (await client.Get<List<RadarrProfile>>("metadataprofile", ct)).FirstOrDefault()?.Id ?? 1;
-                artist["qualityProfileId"] = body.QualityProfileId;
-                artist["metadataProfileId"] = metadata;
-                artist["rootFolderPath"] = folder.Path;
-                artist["monitored"] = true;
-                artist["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingAlbums"] = true };
-                try { await client.Post("artist", artist, ct); }
-                finally
-                {
-                    await cache.Invalidate(id, "artists", "albums", "discover"); // CACHE-04
-                    await cache.InvalidatePrefix(id, "calendar/");
-                }
-                return Results.NoContent();
-            });
+            return With(ArrApp.Lidarr, id, db, arr, ct, (client, _) => AddArtist(client, id, mbid, body, cache, ct));
         });
 
         // LDISC-03: ignores a discovered artist: a Lidarr import list exclusion, so Discover and the import lists skip it.
@@ -1348,7 +1331,7 @@ public static partial class LibraryEndpoints
     private sealed class DiscoverUnavailable(string message) : Exception(message);
 
     /// <summary>SDISC-01: TMDB's recommendations for the shows most recently added to Sonarr.</summary>
-    private static async Task<SeriesDiscover> SeriesDiscover(ArrClient client, IHttpClientFactory http, GeneralSettings general, TimeProvider clock,
+    internal static async Task<SeriesDiscover> SeriesDiscover(ArrClient client, IHttpClientFactory http, GeneralSettings general, TimeProvider clock,
         CancellationToken ct)
     {
         var series = client.Get<List<SonarrSeed>>("series", ct);
@@ -1392,12 +1375,12 @@ public static partial class LibraryEndpoints
 
     /// <summary>LDISC-04, FIND-02: the poster a lookup names, through the cover cache.</summary>
     private static async Task<IResult> RemotePoster(CoverCache covers, Guid id, string key, Func<Task<JsonObject?>> lookUp, IHttpClientFactory http,
-        GeneralSettings general, TimeProvider clock, CancellationToken ct)
+        GeneralSettings general, TimeProvider clock, CancellationToken ct, string type = "poster")
     {
         var file = await covers.Get(id, key, async () =>
         {
             var url = (await lookUp())?["images"].Deserialize<List<RemoteImage>>(JsonSerializerOptions.Web)
-                ?.FirstOrDefault(i => i.CoverType == "poster")?.RemoteUrl;
+                ?.FirstOrDefault(i => i.CoverType == type)?.RemoteUrl;
             return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
                 ? await GetRemoteImage(http, uri, general, clock, ct) : ([], null);
         }, ct);
@@ -1425,7 +1408,7 @@ public static partial class LibraryEndpoints
     }
 
     /// <summary>LDISC-01: ListenBrainz's artists similar to the ones most recently added to Lidarr.</summary>
-    private static async Task<ArtistDiscover> ArtistDiscover(ArrClient client, IHttpClientFactory http, GeneralSettings general, TimeProvider clock,
+    internal static async Task<ArtistDiscover> ArtistDiscover(ArrClient client, IHttpClientFactory http, GeneralSettings general, TimeProvider clock,
         CancellationToken ct)
     {
         var artists = client.Get<List<LidarrSeed>>("artist", ct);
@@ -1604,7 +1587,8 @@ public static partial class LibraryEndpoints
     }
 
     /// <summary>REQ-10: more seasons of a show that is here: monitored, and searched for.</summary>
-    internal static async Task AddSeasons(ArrClient client, Guid id, int seriesId, List<int> seasons, ArrCache cache, CancellationToken ct)
+    /// <param name="rest">REQ-22: seasons that are partly here. Sonarr only passes a season's switch on to its episodes when it changes, so those missing are switched on one by one.</param>
+    internal static async Task AddSeasons(ArrClient client, Guid id, int seriesId, List<int> seasons, ArrCache cache, CancellationToken ct, bool rest = false)
     {
         using (await Turn(id, $"series/{seriesId}", ct))
             try
@@ -1613,15 +1597,87 @@ public static partial class LibraryEndpoints
                 Pick(show, seasons, only: false);
                 show["monitored"] = true;
                 await client.Put($"series/{seriesId}", show, ct);
+                if (rest && (await client.Get<List<SonarrEpisode>>($"episode?seriesId={seriesId}", ct)).Where(e => seasons.Contains(e.SeasonNumber) && !e.HasFile && !e.Monitored).Select(e => e.Id).ToArray() is { Length: > 0 } episodeIds)
+                    await client.Put("episode/monitor", new { episodeIds, monitored = true }, ct);
             }
             finally { await SeriesChanged(cache, id, seriesId, episodes: true); }
         foreach (var season in seasons) await client.PostCommand(new { name = "SeasonSearch", seriesId, seasonNumber = season }, ct);
     }
 
     /// <summary>LDISC-02/03: Lidarr's metadata for a MusicBrainz artist id, or null when it has none.</summary>
-    private static async Task<JsonObject?> LookUpArtist(ArrClient client, Guid mbid, CancellationToken ct) =>
+    internal static async Task<JsonObject?> LookUpArtist(ArrClient client, Guid mbid, CancellationToken ct) =>
         (await client.Get<List<JsonObject>>($"artist/lookup?term=lidarr:{mbid}", ct))
             .FirstOrDefault(a => string.Equals(a["foreignArtistId"]?.ToString(), mbid.ToString(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>REQ-23: likewise an album, by its release group's id.</summary>
+    private static async Task<JsonObject?> LookUpAlbum(ArrClient client, Guid mbid, CancellationToken ct) =>
+        (await client.Get<List<JsonObject>>($"album/lookup?term=lidarr:{mbid}", ct))
+            .FirstOrDefault(a => string.Equals(a["foreignAlbumId"]?.ToString(), mbid.ToString(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>LDISC-02: with the chosen quality profile and folder, all albums monitored and searched for.</summary>
+    internal static async Task<IResult> AddArtist(ArrClient client, Guid id, Guid mbid, DiscoverAdd body, ArrCache cache, CancellationToken ct)
+    {
+        var (folder, metadata) = await LidarrFolder(client, body, ct);
+        if (folder is null) return NoLidarrFolder();
+        if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
+        Place(artist, body, folder, metadata, "all");
+        return await AddMusic(client, id, "artist", artist, cache, ct);
+    }
+
+    /// <summary>REQ-23: one album, and its artist without the others.</summary>
+    internal static async Task<IResult> AddAlbum(ArrClient client, Guid id, Guid mbid, DiscoverAdd body, ArrCache cache, CancellationToken ct)
+    {
+        var (folder, metadata) = await LidarrFolder(client, body, ct);
+        if (folder is null) return NoLidarrFolder();
+        if (await LookUpAlbum(client, mbid, ct) is not { } album || album["artist"] is not JsonObject artist) return Results.NotFound();
+        Place(artist, body, folder, metadata, "none");
+        album["monitored"] = true;
+        album["addOptions"] = new JsonObject { ["addType"] = "manual", ["searchForNewAlbum"] = true };
+        return await AddMusic(client, id, "album", album, cache, ct);
+    }
+
+    private static async Task<(string? Folder, int Metadata)> LidarrFolder(ArrClient client, DiscoverAdd body, CancellationToken ct)
+    {
+        var folders = await client.Get<List<LidarrRootFolder>>("rootfolder", ct);
+        if ((body.RootFolder is { Length: > 0 } r ? folders.FirstOrDefault(f => f.Path == r) : folders.FirstOrDefault()) is not { } folder) return (null, 0);
+        return (folder.Path, folder.DefaultMetadataProfileId > 0 ? folder.DefaultMetadataProfileId
+            : (await client.Get<List<RadarrProfile>>("metadataprofile", ct)).FirstOrDefault()?.Id ?? 1);
+    }
+
+    private static IResult NoLidarrFolder() => Results.ValidationProblem(new Dictionary<string, string[]> { ["root_folder"] = ["Not one of Lidarr's root folders."] });
+
+    private static void Place(JsonObject artist, DiscoverAdd body, string folder, int metadata, string monitor)
+    {
+        artist["qualityProfileId"] = body.QualityProfileId;
+        artist["metadataProfileId"] = metadata;
+        artist["rootFolderPath"] = folder;
+        artist["monitored"] = true;
+        artist["addOptions"] = new JsonObject { ["monitor"] = monitor, ["searchForMissingAlbums"] = monitor != "none" };
+    }
+
+    private static async Task<IResult> AddMusic(ArrClient client, Guid id, string path, JsonObject what, ArrCache cache, CancellationToken ct)
+    {
+        try { await client.Post(path, what, ct); }
+        finally
+        {
+            await cache.Invalidate(id, "artists", "albums", "discover"); // CACHE-04
+            await cache.InvalidatePrefix(id, "calendar/");
+        }
+        return Results.NoContent();
+    }
+
+    /// <summary>DISC-01: Radarr's list, kept for an hour.</summary>
+    internal static Task<CacheResult<Discover>> MovieDiscover(ArrCache cache, Instance instance, ArrClient client, bool refresh, CancellationToken ct) =>
+        cache.Get(instance, "discover", refresh, async t =>
+        {
+            var movies = client.Get<List<RadarrDiscoverIn>>("importlist/movie?includeRecommendations=true&includeTrending=true&includePopular=true", t);
+            var profiles = client.Get<List<RadarrProfile>>("qualityprofile", t);
+            var folders = client.Get<List<RadarrRootFolder>>("rootfolder", t);
+            await Task.WhenAll(movies, profiles, folders);
+            return new Discover(
+                movies.Result.Where(m => !m.IsExisting && !m.IsExcluded && m.TmdbId > 0).Select(DiscoverMovie.From).ToList(),
+                profiles.Result, folders.Result.Select(f => f.Path).ToList());
+        }, ct, DiscoverFor);
 
     /// <summary>LIB-09: the item's page in the *arr's own UI (the same paths History links to, HIST-07).</summary>
     private static string? Link(Instance instance, string page, string? key) =>

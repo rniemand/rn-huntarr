@@ -7,16 +7,16 @@
   import { clock, Scrub } from '../lib/scrub.svelte';
   import { message } from '../lib/api';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
-  import { chapterAt, chapterName, cueLooks, cueSizes, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Subtitle } from '../lib/watch';
+  import { chapterAt, chapterName, cueLooks, cueSizes, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Spoken, type Subtitle } from '../lib/watch';
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
   import TogetherMenu from './TogetherMenu.svelte';
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, poster, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
+  let { video, length, title, detail, poster, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
-    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
+    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void; single: Spoken[]; oneverywhere: (what: Spoken) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
     filled: boolean; onfilled: (on: boolean) => void; pictures: string | null; party: Party | null; onstart: () => void; onleave: () => void } = $props();
@@ -265,6 +265,10 @@
   });
 </script>
 
+{#snippet everything(what: Spoken)}<!-- WATCH-53 -->
+  {#if single.includes(what)}<button type="button" onclick={() => { oneverywhere(what); menu = ''; }}>Use for everything<span class="muted">This choice is only for this show</span></button>{/if}
+{/snippet}
+
 <svelte:window onkeydown={onkey} onpointermove={(e) => { if (e.pointerType === 'mouse') wake(); }} />
 <Shortcuts bind:open={showKeys} {keys} about="They work while a video is open in the player." />
 <svelte:document onfullscreenchange={() => (full = document.fullscreenElement !== null)} />
@@ -386,6 +390,7 @@
                   {@const on = t.key === audioTrack}
                   <button type="button" aria-pressed={on} onclick={() => { if (!on) onaudio(t); menu = ''; }} {@attach (b) => { if (on) b.focus(); }}>{t.label}</button>
                 {/each}
+                {@render everything('audio')}
               </div>
             {/if}
           </div>
@@ -400,6 +405,7 @@
                   {t?.label ?? 'Off'}{#if on && subtitleState}<span class="muted" role="status">{subtitleState}</span>{:else if t?.picture}<span class="muted">Pictures: the video is converted to show them</span>{/if}
                 </button>
               {/each}
+              {@render everything('subtitles')}
               {#if subtitles.some((t) => t.key === subtitle && !t.picture)}<!-- WATCH-20 -->
                 <div class="timing" role="group" aria-label="Subtitle timing">
                   <button type="button" aria-label="Show subtitles earlier" onclick={() => onlate(late - 0.25)}>−</button>

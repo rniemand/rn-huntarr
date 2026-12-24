@@ -42,9 +42,10 @@ public sealed class WatchTests : IAsyncLifetime
     private sealed class FakeFfmpeg() : Ffmpeg(new ConfigurationBuilder().Build())
     {
         public readonly List<FakeRun> Runs = [];
+        public MediaProbe? Mp4; // what every mp4 has
         public int Instant; // segments each run writes at once
         public override Task<MediaProbe> Probe(string path, CancellationToken ct) => Path.GetExtension(path) == ".mp4"
-            ? Task.FromResult(Film("aac")) : File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no") : Task.FromResult(Film("ac3"));
+            ? Task.FromResult(Mp4 ?? Film("aac")) : File.ReadAllText(path) == "broken" ? throw new EncodeException("ffprobe can't read the file: no") : Task.FromResult(Film("ac3"));
         public string? Gpu; // the encoder that passes the test
         public int Tests;
         public override Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
@@ -758,6 +759,18 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Equal("converted", (string)(await Play(sonarr, 101, convert: true)).Body["mode"]!);
 
         _ffmpeg.Instant = 1;
+        // WATCH-53: the show's own language, before the usual one
+        _ffmpeg.Mp4 = new(1000, [new(0, "video", "h264", "yuv420p"), new(1, "audio", "aac", Language: "eng", Default: true), new(2, "audio", "aac", Language: "jpn")]);
+        async Task<int> Sound(int show)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/instances/{sonarr}/watch/101", new { video = new[] { "h264" }, audio = new[] { "aac" }, audio_language = "en", show_audio = new Dictionary<string, string> { [$"{show}"] = "ja" } });
+            var body = (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+            (await http.DeleteAsync($"/api/watch/{body["session"]}")).EnsureSuccessStatusCode(); // only so many at once
+            return (int)body["audio_track"]!;
+        }
+        Assert.Equal((2, 1), (await Sound(7), await Sound(8)));
+        _ffmpeg.Mp4 = null;
+
         var (_, movie) = await Play(radarr, 5);
         var url = (string)movie["url"]!;
         Assert.Equal((9, "Film II", 2022), ((int)movie["next_film"]!["item_id"]!, (string)movie["next_film"]!["title"]!, (int)movie["next_film"]!["year"]!)); // WATCH-48

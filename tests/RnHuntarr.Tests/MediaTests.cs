@@ -927,4 +927,30 @@ public sealed class MediaTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
         }
     }
+
+    [Fact] // MEDIA-57
+    public async Task History_can_be_searched()
+    {
+        var (radarr, sonarr) = (await Create("radarr", "movies"), await Create("sonarr", "shows"));
+        await Watched(radarr, 0, 1);
+        await Watched(sonarr, 1, 2);
+        async Task<string> Found(string q) => string.Join(",", JsonNode.Parse(await _http.GetStringAsync($"/api/media/history?q={Uri.EscapeDataString(q)}"))!["items"]!.AsArray().Select(c => (string)c!["title"]!));
+        Assert.Equal(("Dune", "Firefly", "", 2), (await Found("dun"), await Found("FIREFLY"), await Found("zebra"), (await Found(" ")).Split(',').Length));
+    }
+
+    [Fact] // MEDIA-60
+    public async Task Finds_the_people_who_are_in_something_here()
+    {
+        _more["search/person"] = """{"results": [{"id": 7, "name": "Nathan", "known_for_department": "Acting"}, {"id": 8, "name": "Nathalie"}]}""";
+        _more["person/7"] = """{"id": 7, "name": "Nathan", "combined_credits": {"cast": [{"media_type": "movie", "id": 11}], "crew": [{"media_type": "movie", "id": 12, "job": "Director"}, {"media_type": "movie", "id": 13, "job": "Gaffer"}]}}""";
+        _more["person/8"] = """{"id": 8, "name": "Nathalie", "combined_credits": {"cast": [{"media_type": "movie", "id": 999}]}}""";
+        _more["movie"] = """[{"id": 1, "title": "A", "tmdbId": 11, "hasFile": true}, {"id": 2, "title": "B", "tmdbId": 12, "hasFile": true}, {"id": 3, "title": "C", "tmdbId": 13, "hasFile": true}]""";
+        await Create("radarr", "movies");
+        async Task<JsonArray> People(string q) => JsonNode.Parse(await _http.GetStringAsync($"/api/media/people?q={q}"))!.AsArray();
+        Assert.Empty(await People("nath")); // no TMDB key
+        (await _http.PutAsJsonAsync("/api/settings/general", new { tmdb_api_key = "v3-key" })).EnsureSuccessStatusCode();
+        Assert.Empty(await People("na"));
+        var one = Assert.Single(await People("nath"))!;
+        Assert.Equal((7, "Acting", 2), ((int)one["id"]!, (string)one["known"]!, (int)one["titles"]!));
+    }
 }

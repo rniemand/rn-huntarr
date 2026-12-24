@@ -634,4 +634,28 @@ public sealed class TrackStreamTests : IAsyncLifetime
         using var anonymous = _app.Api(signIn: false);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/instances/{id}/trackfiles/1/stream")).StatusCode);
     }
+
+    [Fact] // PLAY-39
+    public async Task Listening_adds_up_a_year()
+    {
+        var id = Guid.Parse(await Create("lidarr"));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            Song Song(int track, string title, int album) => new() { InstanceId = id, TrackId = track, ArtistId = 4, AlbumId = album, Title = title, Artist = "Radiohead", Album = $"Album {album}", DurationMs = 100_000, Genres = "|Rock|" };
+            db.Songs.AddRange(Song(1, "Airbag", 1), Song(2, "Lucky", 2));
+            db.TrackPlays.Add(new() { UserId = 1, InstanceId = id, TrackId = 2, Count = 3, LastPlayedAt = new(2020, 5, 10, 12, 0, 0, DateTimeKind.Utc) }); // from before the days were kept
+            db.ListenedDays.Add(new() { UserId = 99, InstanceId = id, TrackId = 1, Day = new(2020, 5, 1), Count = 50 }); // someone else's
+            db.SaveChanges();
+        }
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => _http.PostAsync($"/api/instances/{id}/plays/1", null)));
+        async Task<JsonNode> Year(string q = "") => JsonNode.Parse(await _http.GetStringAsync($"/api/media/listening{q}"))!;
+        var now = await Year();
+        Assert.Equal((4, 1, 400), ((int)now["plays"]!, (int)now["songs"]!, (int)now["seconds"]!));
+        Assert.Equal([DateTime.Now.Year, 2020], now["years"]!.AsArray().Select(y => (int)y!));
+        await _http.PostAsync($"/api/instances/{id}/plays/2", null); // the earlier ones stay where they were
+        var then = await Year("?year=2020");
+        Assert.Equal((3, 300, "Lucky", "Radiohead", "Rock"), ((int)then["plays"]!, (int)then["months"]![4]!, (string)then["top"]![0]!["title"]!, (string)then["artists"]![0]!["title"]!, (string)then["genres"]![0]!["name"]!));
+        Assert.Equal(["Airbag 4", "Lucky 1"], (await Year())["top"]!.AsArray().Select(s => $"{s!["title"]} {s["plays"]}"));
+    }
 }

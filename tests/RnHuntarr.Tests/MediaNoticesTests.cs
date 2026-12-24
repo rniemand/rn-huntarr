@@ -12,7 +12,7 @@ using static RnHuntarr.Tests.FakeArr;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>NOTIFY-12/13: "ready to watch" and "new this week", seen as webhook posts, on a fake clock.</summary>
+/// <summary>NOTIFY-12/13/19: "ready to watch" and "new this week", seen as webhook posts, on a fake clock.</summary>
 public sealed class MediaNoticesTests : IAsyncLifetime
 {
     private const string Hook = "https://hooks.example/in", Key = "0123456789abcdef0123456789abcdef";
@@ -354,5 +354,50 @@ public sealed class MediaNoticesTests : IAsyncLifetime
         for (var i = 0; i < 200 && Pushed().Count == 0; i++) await Task.Delay(25);
         await Task.Delay(100);
         Assert.Equal(["https://fcm.googleapis.com/grown"], Pushed());
+    }
+
+    [Fact] // NOTIFY-19, REQ-23
+    public async Task Followers_of_an_artist_and_who_asked_hear_of_a_new_album_once()
+    {
+        const string Mbid = "b1392450-e666-3926-a536-22c65f834433";
+        await Setup("lidarr");
+        List<JsonObject> imports = [];
+        void Track(int album, string title) => imports.Add(new()
+        {
+            ["eventType"] = "trackFileImported", ["date"] = _clock.GetUtcNow().ToString("o"), ["artistId"] = 4, ["albumId"] = album, ["trackId"] = album * 100 + imports.Count,
+            ["artist"] = new JsonObject { ["artistName"] = "Radiohead" }, ["album"] = new JsonObject { ["title"] = title }, ["track"] = new JsonObject { ["title"] = "T" }, ["data"] = new JsonObject(),
+        });
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path.StartsWith("history/since?", StringComparison.Ordinal) ? Task.FromResult(Json(new JsonArray([.. imports.Select(e => e.DeepClone())]).ToJsonString()))
+            : path.StartsWith("album/", StringComparison.Ordinal) ? Task.FromResult(Json($$"""{"foreignAlbumId": "{{(path == "album/6" ? Mbid : "x")}}", "artist": {"foreignArtistId": "y"} }""")) : respond(path, ct);
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var lidarr = db.Instances.Single(i => i.App == ArrApp.Lidarr).Id;
+        foreach (var name in new[] { "follows", "asked", "neither" }) db.Users.Add(new() { Username = name, Role = UserRole.User, PasswordHash = "x" });
+        await db.SaveChangesAsync();
+        int User(string name) => db.Users.Single(u => u.Username == name).Id;
+        foreach (var u in db.Users.Where(u => u.Role == UserRole.User).ToList())
+            db.PushSubscriptions.Add(new() { UserId = u.Id, Endpoint = $"https://fcm.googleapis.com/{u.Username}", EndpointHash = u.Username, Auth = "BTBZMqHH6r4Tts7J_aSIgg",
+                P256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4" });
+        db.FollowedShows.Add(new() { UserId = User("follows"), InstanceId = lidarr, SeriesId = 4 });
+        db.MediaRequests.Add(new() { UserId = User("asked"), InstanceId = lidarr, App = ArrApp.Lidarr, Mbid = Mbid, Artist = "Radiohead", Title = "OK Computer", Approved = true, CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        List<string> Pushed() => [.. _app.Arr.Requests.Select(r => r.Url).Where(u => u.StartsWith("https://fcm.googleapis.com/", StringComparison.Ordinal)).Select(u => u.Split('/')[^1]).Order()];
+        async Task<List<string>> Told(int count)
+        {
+            for (var i = 0; i < 200 && Pushed().Count < count; i++) await Task.Delay(25);
+            await Task.Delay(100);
+            return Pushed();
+        }
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        for (var n = 0; n < 3; n++) Track(6, "OK Computer");
+        await Look();
+        await Pass(12);
+        Assert.Equal(["asked", "follows"], await Told(2));
+        Track(7, "Kid A"); // which nobody asked for
+        await Pass(12);
+        Assert.Equal(["asked", "follows", "follows"], await Told(3));
+        await Sent(0); // an admin's "ready to watch" is for movies and shows
     }
 }

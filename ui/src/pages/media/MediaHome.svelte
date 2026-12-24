@@ -15,6 +15,8 @@
   import MediaHero from '../../components/media/MediaHero.svelte';
   import MediaRow from '../../components/media/MediaRow.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
+  import HomeRows from '../../components/media/HomeRows.svelte';
+  import { rows } from '../../lib/homeRows.svelte';
   import WideCard from '../../components/media/WideCard.svelte';
   import Story from '../../components/media/Story.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -117,14 +119,17 @@
         <IconButton labelled sameTab tone={hero.kind === 'show' ? 'primary' : ''} icon={icons.details} href={about(hero)} label={`Details of ${hero.title}`} text="Details" />
       </div>
     </MediaHero>
-    <MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
-    <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
-    <MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
-    <MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->
-    <MediaRow title="Leaving soon" list={data.leaving} {key} card={leaving} /><!-- CLEAN-10 -->
-    {#each because.data ?? [] as b (keyOf(b.titles[0]))}<MediaRow title={`Because you ${b.liked ? 'liked' : 'watched'} ${b.title}`} list={b.titles} key={keyOf} card={like} />{/each}
-    <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
-    <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
+    {#each rows.list.filter((r) => r.shown) as { id } (id)}<!-- MEDIA-61 -->
+    {#if id === 'continue'}<MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
+    {:else if id === 'list'}<MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
+    {:else if id === 'aired'}<MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
+    {:else if id === 'soon'}<MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->
+    {:else if id === 'leaving'}<MediaRow title="Leaving soon" list={data.leaving} {key} card={leaving} /><!-- CLEAN-10 -->
+    {:else if id === 'because'}{#each because.data ?? [] as b (keyOf(b.titles[0]))}<MediaRow title={`Because you ${b.liked ? 'liked' : 'watched'} ${b.title}`} list={b.titles} key={keyOf} card={like} />{/each}
+    {:else if id === 'movies'}<MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
+    {:else if id === 'episodes'}<MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />{/if}
+    {/each}
+    <HomeRows />
   {/if}
 </MediaHeader>
 

@@ -645,6 +645,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-78** (at the user's request) A downloaded movie or episode in global search has **Play** too (Shift+Enter), as songs do (UI-52). `watch_id` in the hit is what to play.
 - **UI-79** (at the user's request) The light theme's accent colour is dark enough for text (contrast of at least 4.5) on every background it's used on.
 - **UI-80** (at the user's request) The stories of episodes (three lines) and of what Requests finds (two) have Show more when they are cut, as descriptions do (UI-57).
+- **UI-81** (at the user's request) A picture that can't be loaded gives way to the plain space for it, not the browser's broken picture; the music players show a note.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
@@ -891,6 +892,7 @@ SABnzbd only, for now; more (history, speed limit, priorities) may follow.
 - **PLAY-36** (at the user's request; as PLAY-32) The phone's full player keeps lyrics, the queue, shuffle and repeat as icons; everything else is in a ⋮ menu, by name.
 - **PLAY-37** (at the user's request; changes PLAY-28) Music that stopped because RnHuntarr can't be reached carries on by itself from the same place once it answers. Not after more than 5 minutes, when the sleep timer ran out meanwhile, or when another song or a video was opened.
 - **PLAY-38** (at the user's request) On an album's page a song's title plays it, as the button beside it does.
+- **PLAY-39** (at the user's request) **Your listening** (from Music) adds up a year of music played here: hours, by month, songs, artists, albums and genres (`GET /api/media/listening?year=`). Plays are kept per day in `listened_days`; those from before that count on the day the song was last played.
 - **SKIP-01** (at the user's request) An artist can be skipped in Shuffle and continuous play, per user (`skipped_artists`: user id, instance, Lidarr artist id, name, time skipped; one per user and artist; requests without a session count as the single account, as for RATE-01). `GET /api/skipped-artists` lists the user's, newest first (hiding deleted instances'), `PUT /api/instances/{id}/skipped-artists/{artist_id}` (body `artist`; Lidarr instances only, idempotent) skips, `DELETE` stops skipping. `GET /api/instances/{id}/shuffle` (PLAY-04, PLAY-30) never picks a skipped artist unless `artist_id` asks for them; continuous play from the liked songs, and Shuffle on Liked songs, Top rated and a playlist, leave them out too. If continuous play was narrowed to an artist (PLAY-31) who is then skipped, it goes on with random songs. Songs already in the queue stay, and an artist's own Play all, Shuffle and Queue all still work. The toggle is in the desktop player's ⋮ menu, on the phone's full player, in the pop-out player (a ⋮ button beside the title opens a panel with both the artist's and the album's switch) and on the artist page; My Songs → Skipped artists lists them, each with Remove. Each change says so with an Undo.
 - **SKIP-02** (at the user's request) Albums can be skipped the same way, per user (`skipped_albums`: user id, instance, Lidarr album and artist ids, names, time skipped): `GET /api/skipped-albums`, `PUT` / `DELETE /api/instances/{id}/skipped-albums/{album_id}` (body `album`, `artist`, `artist_id`). A skipped album's songs are left out wherever a skipped artist's are, and also when the artist is asked for (`artist_id`) and by the artist page's Shuffle; the album's own Play and Queue still work. When none of a drawn artist's songs can be picked, the library shuffle draws another artist, so continuous play doesn't stop. The toggle is beside the artist's in the player, and on the album page; My Songs → Skipped albums lists them, each with Remove.
 - **SKIP-03** (at the user's request) The lists of skipped artists and albums have a search, kept while the app is open, and sort on a click of a heading; Skipped starts with the newest.
@@ -1117,6 +1119,7 @@ import is left to the *arrs' own Connect settings; NOTIFY-12/13 group what is ne
 - **NOTIFY-16** (at the user's request) `backup_failed` (warning, on for new targets): a scheduled backup (OPS-09) ended in an error, with the reason; links to Scheduling. It is a warning so that quiet hours hold it, as backups usually run at night. A missed one is made late instead (SCHED-12).
 - **NOTIFY-17** (at the user's request) **Follow** on a show's page sends a message (Web Push, REQ-11) to this account's devices when a new episode has arrived, with the same grouping as `media_ready`. Someone who is told of it as their request isn't told twice, and an age limit (USERS-36) that hides the show holds the message back. Following turns messages on for this device when the browser allows it, else says why not (`GET, PUT, DELETE /api/media/{instance}/follow/{series}`).
 - **NOTIFY-18** (at the user's request) **Following** on My Media's Shows lists the shows this account follows (NOTIFY-17), also those with nothing downloaded yet, each with a button to stop, and Undo (`GET /api/media/following`).
+- **NOTIFY-19** (at the user's request) An artist can be followed too: a message to the device once new songs of an album arrived, one per album and not for replaced files. Who asked for the artist or album (REQ-23) gets one once. Following lists artists beside the shows (`artists`).
 
 ## 27. MariaDB storage — `DB` (at the user's request)
 
@@ -1230,6 +1233,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-50** (at the user's request) The system's media controls (lock screen, Windows' media flyout) show the movie's or show's poster while a video plays (`poster` in the stream).
 - **WATCH-51** (at the user's request) On a phone the buttons at the top of the player (episodes, chapters, watch together, night mode, fill the screen, sleep timer, report) are in one menu, by name, so the title has room.
 - **WATCH-52** (at the user's request) The player says when the video ends at this speed, beside the time.
+- **WATCH-53** (at the user's request) The language of the sound and of the subtitles picked while watching a show is that show's own from then on (the first one ever picked is everyone's); movies and other shows keep the usual one. **Use for everything** in the menu makes it the usual one, for every show. Kept in the account's preferences for the last 200 shows (UI-24); the server gets them as `show_audio`.
 
 ### Safety
 
@@ -1285,6 +1289,13 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 - **MEDIA-53** (at the user's request) Home's Recently aired, Coming soon and Leaving soon, and a show's page, say Yesterday, Today or Tomorrow in place of those dates.
 - **MEDIA-54** (at the user's request) A show's page marks the episode to go on with **Up next**, once something of the show was watched or begun; when it is far down its season, a button goes to it. The page doesn't move by itself.
 - **MEDIA-55** (at the user's request) **Hide spoilers** on a show's page blurs the pictures of episodes not watched yet and puts their stories behind a button, in every show and on Home. It is the account's choice, on every device (UI-24). Titles stay.
+- **MEDIA-56** (at the user's request) Movies, Shows and the lists can also be filtered by decade and by a least rating; both are in the address.
+- **MEDIA-57** (at the user's request) Watch history has a search by title (`?q=`), over all of it and not only the page shown.
+- **MEDIA-58** (at the user's request) Collections has a search and **Not finished** (a film not watched yet, or one that isn't here), and marks the next film to watch in each.
+- **MEDIA-59** (at the user's request) Music can be filtered by the artists' genre, in the address too. The rows of albums hide meanwhile.
+- **MEDIA-60** (at the user's request) My Media's search also finds up to four actors and directors who are in something here, from three letters on (`GET /api/media/people?q=`), linking to their page (MEDIA-44), which has what they directed as well. Needs a TMDB key.
+- **MEDIA-61** (at the user's request) **Choose rows** on Home hides rows and changes their order, for the account on every device (UI-24). A row a later version adds shows in its usual place.
+- **MEDIA-62** (at the user's request) **Random episode** on a show's page plays any downloaded one, specials aside, other than the one Play goes on with.
 - **MEDIA-08** A row scrolls sideways by touch, trackpad, keyboard and, with a mouse, arrow buttons at its ends. Its heading links to the full page.
 
 ### Movies and Shows
@@ -1469,6 +1480,10 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **REQ-17** (at the user's request) The switch for messages to this device (REQ-11) is on the Account page too.
 - **REQ-18** (at the user's request) The search on Requests finds movies and shows together, each named as one; what has exactly the name comes first, then each app's best in turns.
 - **REQ-19** (at the user's request) What it finds that is in the library links to its page in My Media (`item_id`).
+- **REQ-20** (at the user's request) A request, and what the search finds, says when it comes out while it isn't out: "Out 14 March" (on disc or online), "In cinemas 14 March", "Only in cinemas so far" (for 90 days, without another date), "Starts 14 March" or "Not out yet", in place of "On its way" (`release: {kind, at}`).
+- **REQ-21** (at the user's request) Requests suggests movies, shows and artists that aren't here and weren't asked for, from the apps' Discover lists, each with a button (`GET /api/media/requests/suggestions?kind=`). Shows need a TMDB key, and aren't suggested to an account with an age limit, as they come without a rating.
+- **REQ-22** (at the user's request) A show's page has **Ask for them** beside a season's missing episodes that aired; it says so instead when Sonarr looks for them already. Approving switches on the season's episodes without a file and searches for them. The request is ready once all that aired is here (`rest`).
+- **REQ-23** (at the user's request) With a Lidarr, an artist or an album can be asked for. An admin always answers, whatever the account's rules (REQ-14); its monthly limit counts. Approving an artist adds every album; an album whose artist is here needs no quality.
 
 ### Problems — `PROB` (at the user's request)
 

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { chapterAt, cueLookOf, opening, preferred, raisedLine, restorePlaces, resumeAt, skippable, type Skip, type Subtitle } from './watch';
+import { chapterAt, cueLookOf, isOwn, languageOf, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -51,4 +51,18 @@ test('the remembered language picks the full text track first, then pictures, an
 test('resumes a little before the saved place, but not one hardly begun or past the end', () => {
   const at = (position: number, duration = 6000) => resumeAt({ position, duration });
   expect([at(100), at(30), at(7000), resumeAt(undefined)]).toEqual([95, 0, 0, 0]);
+});
+
+test("a show keeps its own languages, until one is used for everything (WATCH-53)", () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  rememberLanguage('audio', 'en', 'i/7'); // the first ever: the usual one too
+  rememberLanguage('audio', 'ja', 'i/8');
+  rememberLanguage('subtitles', 'off', null);
+  expect([null, 'i/7', 'i/8', 'i/9'].map((show) => languageOf('audio', show))).toEqual(['en', 'en', 'ja', 'en']);
+  expect([isOwn('audio', 'i/8'), isOwn('audio', 'i/7'), isOwn('subtitles', 'i/8')]).toEqual([true, false, false]);
+  rememberLanguage('subtitles', 'fr', 'i/8');
+  useEverywhere('audio', 'i/8');
+  expect([languageOf('audio', null), languageOf('audio', 'i/7'), languageOf('subtitles', 'i/8'), languageOf('subtitles', null)]).toEqual(['ja', 'ja', 'fr', 'off']);
+  vi.unstubAllGlobals();
 });

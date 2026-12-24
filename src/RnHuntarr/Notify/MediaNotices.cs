@@ -6,9 +6,11 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Notify;
 
-/// <summary>A Sonarr or Radarr history record with its title (<c>includeSeries</c>, <c>includeEpisode</c>, <c>includeMovie</c>).</summary>
+/// <summary>A Sonarr, Radarr or Lidarr history record with its title (<c>includeSeries</c>, <c>includeEpisode</c>, <c>includeMovie</c>, <c>includeArtist</c>, <c>includeAlbum</c>).</summary>
 public sealed record MediaEvent(string? EventType = null, DateTimeOffset Date = default, int SeriesId = 0, int EpisodeId = 0, int MovieId = 0,
-    MediaEventTitle? Series = null, MediaEventEpisode? Episode = null, MediaEventTitle? Movie = null, Dictionary<string, string?>? Data = null);
+    MediaEventTitle? Series = null, MediaEventEpisode? Episode = null, MediaEventTitle? Movie = null, Dictionary<string, string?>? Data = null,
+    int ArtistId = 0, int AlbumId = 0, int TrackId = 0, MediaEventArtist? Artist = null, MediaEventTitle? Album = null);
+public sealed record MediaEventArtist(string? ArtistName);
 public sealed record MediaEventTitle(string? Title, int Year = 0);
 public sealed record MediaEventEpisode(int SeasonNumber, int EpisodeNumber, string? Title);
 
@@ -17,6 +19,9 @@ public sealed record Arrival(int Id, int GroupId, string Title, int Season = 0, 
 {
     public string Code => WatchEndpoints.Code(Season, Episode);
 }
+
+/// <summary>NOTIFY-19: an album with songs that weren't there before.</summary>
+public sealed record AlbumArrival(int Id, int ArtistId, string Artist, string Title, int Songs);
 
 /// <summary>
 /// NOTIFY-12: "ready to watch", sent once a Sonarr or Radarr instance's imports have paused. NOTIFY-13: "new this week", at the
@@ -64,14 +69,15 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
     /// <summary>Notes what an instance imported. Only remembers, so it can't hold up or fail the history look.</summary>
     public void Handle(Instance instance, List<HistoryEvent> events, DateTimeOffset now)
     {
-        if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr) || !instance.Enabled) return;
+        if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr or ArrApp.Lidarr) || !instance.Enabled) return;
+        var music = instance.App == ArrApp.Lidarr;
         lock (_gate)
         {
             if (_started.TryAdd(instance.Id, now)) return;
             foreach (var old in _seen.Where(s => now - s.Value > HistoryWatcher.CatchUp).Select(s => s.Key).ToList()) _seen.Remove(old);
-            foreach (var e in events.Where(e => e.EventType == "downloadFolderImported" && e.Date >= _started[instance.Id]))
+            foreach (var e in events.Where(e => e.EventType == (music ? "trackFileImported" : "downloadFolderImported") && e.Date >= _started[instance.Id]))
             {
-                var id = instance.App == ArrApp.Sonarr ? e.EpisodeId : e.MovieId;
+                var id = music ? e.AlbumId : instance.App == ArrApp.Sonarr ? e.EpisodeId : e.MovieId;
                 if (id <= 0 || !_seen.TryAdd((instance.Id, id, e.Date), now)) continue;
                 if (!_pending.TryGetValue(instance.Id, out var p)) _pending[instance.Id] = p = new(now);
                 p.Last = now;
@@ -139,9 +145,15 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
             if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
             var asked = await db.MediaRequests.Where(r => r.InstanceId == id && !r.Told && !r.Removed && r.Approved != false).ToListAsync(ct); // REQ-11
             var followed = await db.FollowedShows.AsNoTracking().Where(f => f.InstanceId == id).ToListAsync(ct); // NOTIFY-17
-            if (!wanted && asked.Count == 0 && followed.Count == 0) continue;
-            List<Arrival> arrived;
-            try { arrived = [.. (await Arrived(instance, settings, batch.From, DateTimeOffset.MaxValue, ct)).Where(a => batch.Ids.Contains(a.Id))]; }
+            var music = instance.App == ArrApp.Lidarr; // of which only those who follow or asked are told
+            if ((!wanted || music) && asked.Count == 0 && followed.Count == 0) continue;
+            List<Arrival> arrived = [];
+            List<AlbumArrival> albums = [];
+            try
+            {
+                if (music) albums = [.. (await Albums(instance, settings, batch.From, ct)).Where(a => batch.Ids.Contains(a.Id))];
+                else arrived = [.. (await Arrived(instance, settings, batch.From, DateTimeOffset.MaxValue, ct)).Where(a => batch.Ids.Contains(a.Id))];
+            }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 jobs.Problem(BackgroundJobs.Notices, $"{instance.Name}: {ArrErrors.Describe(e, instance.App)}");
@@ -156,6 +168,11 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                     }
                     _pending[id] = batch;
                 }
+                continue;
+            }
+            if (music)
+            {
+                await TellMusic(db, instance, settings, asked, followed.ToLookup(f => f.SeriesId, f => f.UserId), albums, ct);
                 continue;
             }
             var told = await TellAskers(db, instance, settings, asked, arrived, ct);
@@ -189,6 +206,36 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
             }
         await db.SaveChangesAsync(ct);
         return told;
+    }
+
+    private sealed record AlbumIds(string? ForeignAlbumId, ArtistIds? Artist);
+    private sealed record ArtistIds(string? ForeignArtistId);
+
+    /// <summary>REQ-23, NOTIFY-19: tells whoever asked for the album or artist, once, and whoever follows the artist, of each new album.</summary>
+    private async Task TellMusic(HuntarrDb db, Instance instance, GeneralSettings settings, List<MediaRequest> asked, ILookup<int, int> followers, List<AlbumArrival> albums, CancellationToken ct)
+    {
+        var there = (await db.Users.AsNoTracking().Select(u => u.Id).ToListAsync(ct)).ToHashSet();
+        foreach (var album in albums)
+        {
+            var told = new HashSet<int>();
+            var (title, songs, page) = ($"{album.Artist}: {album.Title} is ready to play", Count(album.Songs, "new song"), $"/media/music/{instance.Id}/{album.ArtistId}/{album.Id}");
+            if (asked.Exists(r => !r.Told))
+                try
+                {
+                    var ids = await arr.Create(instance, settings).Get<AlbumIds>($"album/{album.Id}", ct);
+                    foreach (var r in asked.Where(r => !r.Told && (r.Mbid.Equals(ids.ForeignAlbumId, StringComparison.OrdinalIgnoreCase) || r.Mbid.Equals(ids.Artist?.ForeignArtistId, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        r.Told = true;
+                        if (told.Add(r.UserId)) push.Send(r.UserId, title, $"You asked for it. {songs}.", page);
+                    }
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    log.LogWarning("Couldn't tell who asked for {Title} that it is ready: {Error}", album.Title, ArrErrors.Describe(e, instance.App));
+                }
+            foreach (var user in followers[album.ArtistId].Where(u => there.Contains(u) && told.Add(u))) push.Send(user, title, $"{songs}.", page);
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>NOTIFY-17: tells whoever follows a show what of it is ready now. An account with an age limit may have got it since.</summary>
@@ -322,6 +369,14 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         return New(await arr.Create(instance, settings).Get<List<MediaEvent>>($"history/since?date={since}&{include}", ct), from, to);
     }
 
+    private async Task<List<AlbumArrival>> Albums(Instance instance, GeneralSettings settings, DateTimeOffset from, CancellationToken ct) =>
+        NewAlbums(await arr.Create(instance, settings).Get<List<MediaEvent>>($"history/since?date={Uri.EscapeDataString((from - UpgradeTakes).UtcDateTime.ToString("o"))}&includeArtist=true&includeAlbum=true", ct), from);
+
+    /// <summary>NOTIFY-19: the albums with songs imported since then, by the same rules.</summary>
+    public static List<AlbumArrival> NewAlbums(List<MediaEvent> events, DateTimeOffset from) =>
+        [.. events.Where(e => e.TrackId > 0 && e.AlbumId > 0).GroupBy(e => e.TrackId).Select(g => Fresh([.. g], "trackFileImported", from, DateTimeOffset.MaxValue)).OfType<MediaEvent>()
+            .GroupBy(e => e.AlbumId).Select(g => new AlbumArrival(g.Key, g.First().ArtistId, g.First().Artist?.ArtistName ?? "An artist", g.First().Album?.Title ?? "an album", g.Count()))];
+
     /// <summary>The episodes or movies imported from <paramref name="from"/> until <paramref name="to"/>, each once, without those that
     /// only replaced a file (an upgrade) or whose file was deleted again.</summary>
     public static List<Arrival> New(List<MediaEvent> events, DateTimeOffset from, DateTimeOffset to)
@@ -329,17 +384,22 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         var arrived = new List<Arrival>();
         foreach (var item in events.GroupBy(e => e.EpisodeId > 0 ? e.EpisodeId : e.MovieId).Where(g => g.Key > 0))
         {
-            var deleted = item.Where(e => e.EventType is "episodeFileDeleted" or "movieFileDeleted").ToList();
-            var upgraded = deleted.Where(IsUpgrade).ToList();
-            var imports = item.Where(e => e.EventType == "downloadFolderImported").ToList();
-            var fresh = imports.Where(i => i.Date >= from && i.Date < to && !upgraded.Any(d => d.Date <= i.Date && i.Date - d.Date <= UpgradeTakes)).ToList();
-            if (fresh.Count == 0 || deleted.Except(upgraded).Any(d => d.Date > imports.Max(i => i.Date))) continue;
-            var e = fresh.MaxBy(i => i.Date)!;
+            if (Fresh([.. item], "downloadFolderImported", from, to) is not { } e) continue;
             arrived.Add(e.EpisodeId > 0
                 ? new(item.Key, e.SeriesId, e.Series?.Title ?? "A show", e.Episode?.SeasonNumber ?? 0, e.Episode?.EpisodeNumber ?? 0, e.Episode?.Title)
                 : new(item.Key, e.MovieId, e.Movie is { Title: { } t } m ? m.Year > 0 ? $"{t} ({m.Year})" : t : "A movie"));
         }
         return arrived;
+    }
+
+    /// <summary>One item's last import in that time, unless it replaced a file, or its file was deleted again.</summary>
+    private static MediaEvent? Fresh(List<MediaEvent> item, string import, DateTimeOffset from, DateTimeOffset to)
+    {
+        var deleted = item.Where(e => e.EventType is "episodeFileDeleted" or "movieFileDeleted" or "trackFileDeleted").ToList();
+        var upgraded = deleted.Where(IsUpgrade).ToList();
+        var imports = item.Where(e => e.EventType == import).ToList();
+        var fresh = imports.Where(i => i.Date >= from && i.Date < to && !upgraded.Any(d => d.Date <= i.Date && i.Date - d.Date <= UpgradeTakes)).ToList();
+        return fresh.Count == 0 || deleted.Except(upgraded).Any(d => d.Date > imports.Max(i => i.Date)) ? null : fresh.MaxBy(i => i.Date);
 
         static bool IsUpgrade(MediaEvent e) => e.Data?.Any(d => d.Key.Equals("reason", StringComparison.OrdinalIgnoreCase)
             && "upgrade".Equals(d.Value, StringComparison.OrdinalIgnoreCase)) == true;

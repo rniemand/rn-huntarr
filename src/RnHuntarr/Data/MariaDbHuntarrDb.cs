@@ -29,6 +29,7 @@ public sealed class MariaDbHuntarrDb(DbContextOptions<MariaDbHuntarrDb> options)
         [(typeof(ArrCacheEntry), nameof(ArrCacheEntry.Key))] = 255, // "movie/42", "tracks/artist/7"
         [(typeof(HealthHidden), nameof(Data.HealthHidden.Key))] = 255, // a SHA-256 in hex: 64
         [(typeof(ProwlarrGrab), nameof(ProwlarrGrab.Title))] = 700, // release names
+        [(typeof(MediaRequest), nameof(MediaRequest.Mbid))] = 36, // a guid
         [(typeof(User), nameof(User.Username))] = 64,
         [(typeof(User), nameof(User.Role))] = 16,
     };

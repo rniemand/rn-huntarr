@@ -22,23 +22,34 @@
   let error = $state('');
   let loading = $state(false);
   let page = $state(view.page);
+  let search = $state(view.query); // MEDIA-57
+  let asked = 0;
 
   async function load(to: number) {
+    const [mine, q] = [++asked, search.trim()];
     loading = true;
     try {
       await saved(); // a place just saved first, as on Home
-      data = await get<MediaHistory>(`/api/media/history?page=${to}`);
-      view.page = page = to;
+      const read = await get<MediaHistory>(`/api/media/history?page=${to}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+      if (mine !== asked) return; // typed on since
+      data = read;
+      [view.query, view.page] = [search, (page = to)];
       error = '';
       if (!data.items.length && data.total) await load(1); // it got shorter since
     } catch (e) {
+      if (mine !== asked) return;
       if (data) toast(message(e), false);
       else error = message(e);
     } finally {
-      loading = false;
+      if (mine === asked) loading = false;
     }
   }
   load(view.page);
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  function typed() {
+    clearTimeout(typing);
+    typing = setTimeout(() => load(1), 250);
+  }
 
   // MEDIA-35
   let removing = $state('');
@@ -88,14 +99,16 @@
 </script>
 
 <MediaHeader>
-  <div class="page-head"><h1>Watch history</h1><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" />{#if data?.total}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
+  <div class="page-head"><h1>Watch history</h1><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
+  {#if data && (data.total || search)}<input type="search" class="find" aria-label="Search the history" placeholder="Search by title" maxlength="200" bind:value={search} oninput={typed} />{/if}
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
     <LoadError text={error} retry={() => load(page)} />
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !data.total}
-    {#if !data.unreachable.length}<p class="muted">Nothing watched yet. What you play, or mark as watched, shows here.</p>{/if}
+    {#if search.trim()}<p class="muted">{loading ? 'Searching…' : 'Nothing you watched has that in its title.'}</p>
+    {:else if !data.unreachable.length}<p class="muted">Nothing watched yet. What you play, or mark as watched, shows here.</p>{/if}
   {:else}
     {#each days as [name, cards] (name)}
       <h2>{name}</h2>
@@ -131,6 +144,7 @@
 </Modal>
 
 <style>
+  .find { width: 100%; max-width: 25rem; }
   h2 { margin: 1.25rem 0 0.4rem; font-size: 1rem; }
   ul { list-style: none; margin: 0; padding: 0; max-width: 50rem; }
   li { display: flex; align-items: center; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); }

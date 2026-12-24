@@ -1,10 +1,21 @@
 // REQ: what users ask for. Read by the page, the links to it and, for admins, the side panel's count.
 import { get, post } from './api';
+import { onDay } from './media';
 
-export interface MediaRequest { id: number; kind: 'movie' | 'show'; instance_id: string; key: number; title: string; year: number; poster: string | null; username: string; created_at: string;
+/** REQ-23: music has an mbid instead of a key; whose album it is: artist. */
+export type HitKind = 'movie' | 'show' | 'artist' | 'album';
+/** REQ-20: home: on disc or online from then; cinemas: from then; only_cinemas: there now; starts: a show's or season's first episode. */
+export interface Release { kind: 'home' | 'cinemas' | 'only_cinemas' | 'starts' | 'unknown'; at: string | null }
+export const releaseText = (r: Release) => ({ home: `Out ${r.at && onDay(r.at)}`, cinemas: `In cinemas ${r.at && onDay(r.at)}`, only_cinemas: 'Only in cinemas so far', starts: `Starts ${r.at && onDay(r.at)}`, unknown: 'Not out yet' })[r.kind];
+
+export interface MediaRequest { id: number; kind: HitKind; instance_id: string; key: number; title: string; year: number; poster: string | null; username: string; created_at: string;
   approved: boolean | null; item_id: number | null; ready: boolean; reason: string | null;
-  waits: boolean; seasons: number[] | null; progress: number | null; seconds_left: number | null }
-export interface RequestHit { key: number; title: string; year: number | null; overview: string | null; poster: string | null; here: boolean; requested: boolean; seasons: { number: number; here: boolean }[] | null; item_id: number | null }
+  waits: boolean; seasons: number[] | null; progress: number | null; seconds_left: number | null;
+  rest: boolean; release: Release | null; mbid: string | null; artist: string | null; album_id: number | null } // rest: the missing episodes of those seasons (REQ-22)
+/** A request's hit in the app it came from. */
+export type Hit = RequestHit & { kind: HitKind; instance_id: string };
+export interface RequestHit { key: number; title: string; year: number | null; overview: string | null; poster: string | null; here: boolean; requested: boolean; seasons: { number: number; here: boolean }[] | null; item_id: number | null;
+  mbid: string | null; artist: string | null; album_id: number | null; release: Release | null; tmdb: number | null } // tmdb: a suggested show, whose key isn't known yet (REQ-21)
 
 export const requests = $state<{ list: MediaRequest[] | null }>({ list: null });
 /** REQ-09: how far a download is costs the server a question to each app, so only the page asks. */
@@ -16,9 +27,9 @@ export async function loadRequests(progress = false) {
 /** REQ-14: how many this account can ask for each month and has left (null: no limit), and what is added without an admin. */
 export interface RequestRules { per_month: number | null; left: number | null; auto_movies: boolean; auto_shows: boolean }
 /** Asks, and gives what to tell. */
-export async function askFor(instance: string, key: number, name: string, seasons: number[] | null = null) {
-  const answer = await post<{ approved: boolean } | undefined>('/api/media/requests', { instance_id: instance, key, seasons });
-  const what = `${name}${seasons ? `, ${seasonText(seasons).toLowerCase()}` : ''}`;
+export async function askFor(instance: string, key: number, name: string, seasons: number[] | null = null, more: { rest?: boolean; mbid?: string; album?: boolean } = {}) {
+  const answer = await post<{ approved: boolean } | undefined>('/api/media/requests', { instance_id: instance, key, seasons, ...more });
+  const what = `${more.rest ? 'the missing episodes of ' : ''}${name}${seasons ? `, ${seasonText(seasons).toLowerCase()}` : ''}`;
   return answer?.approved ? `Added ${what}: it is being searched for.` : `Asked for ${what}.`;
 }
 
@@ -28,8 +39,8 @@ export const waits = (r: MediaRequest) => r.waits;
 const declined = (r: MediaRequest) => r.approved === false && (r.item_id === null || !!r.seasons);
 const left = (seconds: number) => (seconds < 60 ? 'under a minute left' : seconds < 5400 ? `${Math.round(seconds / 60)} min left` : `${Math.round(seconds / 3600)} h left`);
 export const state = (r: MediaRequest): [string, 'good' | 'muted' | 'warn'] =>
-  r.ready ? ['Ready to watch', 'good'] : declined(r) ? ['Declined', 'warn'] : r.waits ? ['Waiting for an answer', 'muted']
-    : r.progress === null ? ['On its way', 'good'] : [`Downloading ${Math.floor(r.progress * 100)}%${r.seconds_left ? ` · ${left(r.seconds_left)}` : ''}`, 'good'];
+  r.ready ? [r.mbid ? 'Ready to play' : 'Ready to watch', 'good'] : declined(r) ? ['Declined', 'warn'] : r.waits ? ['Waiting for an answer', 'muted']
+    : r.progress === null && r.release ? [releaseText(r.release), 'muted'] : r.progress === null ? ['On its way', 'good'] : [`Downloading ${Math.floor(r.progress * 100)}%${r.seconds_left ? ` · ${left(r.seconds_left)}` : ''}`, 'good'];
 export const seasonText = (seasons: number[] | null) => (seasons ? `Season${seasons.length === 1 ? '' : 's'} ${seasons.join(', ')}` : '');
 
 // REQ-08: the answers this user hasn't seen yet, on any of their devices (UI-24): what they saw last of each request, by id.
@@ -45,4 +56,4 @@ export function sawAnswers() {
 }
 /** What a message says of them. */
 export const newsText = (list: MediaRequest[]) => list.length > 1 ? `${list.length} of your requests were answered.`
-  : answer(list[0]) === 'ready' ? `You asked for ${list[0].title}: it is ready to watch.` : `Your request for ${list[0].title} was declined.`;
+  : answer(list[0]) === 'ready' ? `You asked for ${list[0].title}: it is ready to ${list[0].mbid ? 'play' : 'watch'}.` : `Your request for ${list[0].title} was declined.`;

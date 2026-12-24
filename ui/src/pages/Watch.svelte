@@ -11,7 +11,7 @@
   import { toast } from '../lib/toast.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -181,10 +181,21 @@
     return () => clearTimeout(t);
   });
 
+  // WATCH-53
+  const show = $derived(shown.series_id ? `${id}/${shown.series_id}` : null);
+  let own = $state<Spoken[]>([]); // what is this show's only
+  const readOwn = () => { own = (['audio', 'subtitles'] as const).filter((what) => isOwn(what, show)); };
+  function everywhere(what: Spoken) {
+    useEverywhere(what, show!);
+    readOwn();
+    toast(what === 'audio' ? 'Everything now starts with this sound, where it has it.' : 'Everything now starts with these subtitles, where it has them.');
+  }
+
   function choose(track: Subtitle | null) {
     const was = burned;
     late = 0; // the next one has its own timing
-    rememberSubtitle(track);
+    rememberSubtitle(track, show);
+    readOwn();
     subtitle = track?.key ?? null;
     if (burned !== was) void open(); // WATCH-16: from the same place
   }
@@ -206,7 +217,7 @@
       shown = { ...shown, subtitles: all };
       if (fresh) choose(fresh);
     } else { // paused so long that the stream ended, or another began meanwhile: a new one lists it
-      rememberSubtitle({ language });
+      rememberSubtitle({ language }, show);
       late = 0;
       subtitle = undefined;
       void open();
@@ -216,7 +227,8 @@
 
   /** WATCH-21: another sound track, from the same place. */
   function listen(track: AudioTrack) {
-    rememberAudio(track);
+    rememberAudio(track, show);
+    readOwn();
     audio = track.key;
     void open();
   }
@@ -278,8 +290,9 @@
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
+      readOwn();
       if (subtitle === undefined) {
-        subtitle = preferred(started.subtitles)?.key ?? null;
+        subtitle = preferred(started.subtitles, languageOf('subtitles', show))?.key ?? null;
         if (burned) return void open(); // the same again, with it in the picture
       }
       if (party) {
@@ -457,7 +470,7 @@
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
       next={shown.next && named(shown.next)} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
-      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
+      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
       {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}

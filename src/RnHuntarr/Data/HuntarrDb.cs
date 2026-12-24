@@ -41,6 +41,7 @@ public class HuntarrDb : DbContext
     public DbSet<MediaListItem> MediaList => Set<MediaListItem>();
     public DbSet<TitleRating> TitleRatings => Set<TitleRating>();
     public DbSet<WatchedTime> WatchedTimes => Set<WatchedTime>();
+    public DbSet<ListenedDay> ListenedDays => Set<ListenedDay>();
     public DbSet<MediaRequest> MediaRequests => Set<MediaRequest>();
     public DbSet<SkippedArtist> SkippedArtists => Set<SkippedArtist>();
     public DbSet<SkippedAlbum> SkippedAlbums => Set<SkippedAlbum>();
@@ -97,11 +98,12 @@ public class HuntarrDb : DbContext
         b.Entity<TrackLyrics>().ToTable("track_lyrics").HasIndex(l => new { l.InstanceId, l.TrackId }).IsUnique();
         b.Entity<TrackRating>().ToTable("track_ratings").HasIndex(r => new { r.UserId, r.InstanceId, r.TrackId }).IsUnique();
         b.Entity<TrackPlay>().ToTable("track_plays").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId }).IsUnique();
+        b.Entity<ListenedDay>().ToTable("listened_days").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId, p.Day }).IsUnique();
         b.Entity<WatchProgress>().ToTable("watch_progress").HasIndex(p => new { p.UserId, p.InstanceId, p.ItemId }).IsUnique();
         b.Entity<MediaListItem>().ToTable("media_list").HasIndex(l => new { l.UserId, l.InstanceId, l.ItemId }).IsUnique();
         b.Entity<TitleRating>().ToTable("title_ratings").HasIndex(r => new { r.UserId, r.InstanceId, r.ItemId }).IsUnique();
         b.Entity<WatchedTime>().ToTable("watched_time").HasIndex(t => new { t.UserId, t.InstanceId, t.ItemId, t.Day }).IsUnique();
-        b.Entity<MediaRequest>().ToTable("media_requests").HasIndex(r => new { r.UserId, r.InstanceId, r.Key }).IsUnique();
+        b.Entity<MediaRequest>().ToTable("media_requests").HasIndex(r => new { r.UserId, r.InstanceId, r.Key, r.Mbid }).IsUnique();
         b.Entity<SkippedArtist>().ToTable("skipped_artists").HasIndex(a => new { a.UserId, a.InstanceId, a.ArtistId }).IsUnique();
         b.Entity<SkippedAlbum>().ToTable("skipped_albums").HasIndex(a => new { a.UserId, a.InstanceId, a.AlbumId }).IsUnique();
         b.Entity<Song>().ToTable("songs").HasIndex(s => new { s.InstanceId, s.TrackId }).IsUnique();

@@ -1,4 +1,5 @@
 <script module lang="ts">
+  const kept = { genre: '' }; // while the app is open
   const sorts: Record<string, [string, (a: { songs: number }) => number]> = { songs: ['Most songs', (a) => a.songs] };
 </script>
 
@@ -31,7 +32,17 @@
 
   let sort = $state(savedGallerySort('media-music', sorts)); // USERS-32
   $effect(() => localStorage.setItem(gallerySortKey('media-music'), sort));
-  const all = $derived(sortGallery([...(data?.artists ?? [])].sort((a, b) => byTitle(a.name, b.name)), sorts[sort]?.[1], (a) => a.name));
+  // MEDIA-59: in the address too, as the grids' filters
+  let genre = $state(new URLSearchParams(location.search).get('genre') ?? kept.genre);
+  $effect(() => {
+    kept.genre = genre;
+    const url = new URL(location.href);
+    if (genre) url.searchParams.set('genre', genre);
+    else url.searchParams.delete('genre');
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  });
+  const genres = $derived([...new Set([...(data?.artists ?? []).flatMap((a) => a.genres), ...(genre ? [genre] : [])])].sort());
+  const all = $derived(sortGallery((data?.artists ?? []).filter((a) => !genre || a.genres.includes(genre)).sort((a, b) => byTitle(a.name, b.name)), sorts[sort]?.[1], (a) => a.name));
   let items = $state<HTMLElement>();
 </script>
 
@@ -43,12 +54,20 @@
   <div class="page-head">
     <div class="title"><h1>Music</h1>{#if data}<span class="muted" role="status"><Count n={all.length} /></span>{/if}</div>
     <div class="tools">
-      {#if all.length}
+      {#if data?.artists.length}
+        {#if genres.length}
+          <select aria-label="Genre" bind:value={genre}>
+            <option value="">All genres</option>
+            {#each genres as g (g)}<option value={g}>{g}</option>{/each}
+          </select>
+        {/if}
         <select aria-label="Sort artists" bind:value={sort}>
           <option value="">A–Z</option>
           {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
       {/if}
+      <IconButton labelled sameTab icon={icons.history} href="/media/listening" label="Your listening: hours, songs and artists by year" text="Your listening" />
+      <IconButton labelled sameTab icon={icons.follow} href="/media/following" label="The artists you follow" text="Following" />
       <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={artists.read.reloading} onclick={() => { artists.read.load(true).catch(failed); albums.read.load(true).catch(() => {}); }} />
     </div>
   </div>
@@ -58,16 +77,17 @@
     <LoadError text={error} />
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
-  {:else if !all.length}
+  {:else if !data.artists.length}
     {#if !data.unreachable.length}<p class="muted">No music to play yet. Artists show here once Lidarr has downloaded something of theirs.</p>{/if}
   {:else}
-    {#if albums.data}
+    {#if albums.data && !genre}
       {@const key = (a: AlbumCard) => `${a.instance_id}/${a.id}`}
       <MediaRow title="Recently played" list={albums.data.recent} {key} card={album} />
       <MediaRow title="Recently added albums" list={albums.data.added} {key} card={album} />
       <MediaRow title="Most played" list={albums.data.most} {key} card={album} />
       <h2>Artists</h2>
     {/if}
+    {#if !all.length}<p class="muted">No artist has this genre. <button type="button" class="link" onclick={() => (genre = '')}>Show all</button></p>{/if}
     <Scrubber names={sort ? [] : all.map((a) => a.name)} {items} label="Jump to artists by letter">
       <div class="gallery small-tiles" bind:this={items}>
         {#each all as a (`${a.instance_id}/${a.id}`)}

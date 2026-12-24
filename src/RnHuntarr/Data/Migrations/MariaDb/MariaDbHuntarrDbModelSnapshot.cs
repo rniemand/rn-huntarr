@@ -1161,6 +1161,43 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ListenedDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("int")
+                        .HasColumnName("count");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("TrackId")
+                        .HasColumnType("int")
+                        .HasColumnName("track_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "TrackId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("listened_days", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.MediaFile", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -1277,6 +1314,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("approved");
 
+                    b.Property<string>("Artist")
+                        .HasColumnType("longtext")
+                        .HasColumnName("artist");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
@@ -1289,6 +1330,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("key");
 
+                    b.Property<string>("Mbid")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("varchar(36)")
+                        .HasColumnName("mbid");
+
                     b.Property<string>("Reason")
                         .HasColumnType("longtext")
                         .HasColumnName("reason");
@@ -1296,6 +1343,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("Removed")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("removed");
+
+                    b.Property<bool>("Rest")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("rest");
 
                     b.Property<string>("Seasons")
                         .HasColumnType("longtext")
@@ -1320,7 +1371,7 @@ namespace RnHuntarr.Data.Migrations.MariaDb
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "InstanceId", "Key")
+                    b.HasIndex("UserId", "InstanceId", "Key", "Mbid")
                         .IsUnique();
 
                     b.ToTable("media_requests", (string)null);

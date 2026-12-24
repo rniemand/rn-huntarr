@@ -78,7 +78,10 @@ In `docs/SPEC.md`, §30.
 | `GET /api/media/people/{person_id}` | MEDIA-44. |
 | `GET /api/media/{instance}/leaving/{item_id}`, `POST …/keep` | CLEAN-10. |
 | `GET, PUT, DELETE /api/media/{instance}/follow/{series_id}` | NOTIFY-17. |
-| `GET /api/media/following` | `{shows, unreachable}`, NOTIFY-18. |
+| `GET /api/media/following` | `{shows, artists, unreachable}`, NOTIFY-18, 19. |
+| `GET /api/media/people?q=` | `[{id, name, picture, known, titles}]`, MEDIA-60. |
+| `GET /api/media/listening?year=` | PLAY-39. |
+| `GET /api/media/requests/suggestions?kind=` | REQ-21. |
 | `/api/media/lists`, `/api/media/{instance}/lists/{list_id}/{item_id}` | MEDIA-47. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |
 | `GET /api/instances/{id}/series/{series_id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |

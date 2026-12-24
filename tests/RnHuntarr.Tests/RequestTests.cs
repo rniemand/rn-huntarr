@@ -220,4 +220,134 @@ public sealed class RequestTests : IAsyncLifetime
         await Fresh();
         Assert.Equal("[2] true ready", await Says(_user));
     }
+
+    [Theory] // REQ-20
+    [InlineData(null, 10, null, null, "home 10"), InlineData(-30, 10, 20, null, "home 10"), InlineData(-200, 20, 10, null, "home 10"), InlineData(-200, -5, 20, null, null)]
+    [InlineData(10, null, null, null, "cinemas 10"), InlineData(-10, null, null, null, "only_cinemas"), InlineData(-91, null, null, null, null)]
+    [InlineData(null, null, null, "announced", "unknown"), InlineData(null, null, null, "released", null)]
+    public void Says_why_a_movie_cannot_be_here_yet(int? cinemas, int? digital, int? physical, string? status, string? expected)
+    {
+        var now = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset? In(int? days) => days is { } d ? now.AddDays(d) : null;
+        Assert.Equal(expected, RnHuntarr.Media.Release.Movie(In(cinemas), In(digital), In(physical), status, now) is { } r ? $"{r.Kind}{(r.At is { } at ? $" {(at - now).Days}" : "")}" : null);
+    }
+
+    [Fact] // REQ-20
+    public async Task A_request_and_a_hit_say_when_it_comes_out()
+    {
+        var respond = _app.Arr.Respond;
+        var digital = $"{DateTime.UtcNow.AddDays(30):yyyy-MM-dd}T00:00:00Z";
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "movie/lookup?term=heat" => Task.FromResult(Json($$"""[{"id": 0, "title": "Heat", "year": 1995, "tmdbId": 949, "digitalRelease": "{{digital}}"}]""")),
+            "movie" when _app.Arr.Requests[^1].Method == HttpMethod.Get => Task.FromResult(Json($$"""[{"id": 5, "title": "Heat", "year": 1995, "tmdbId": 949, "hasFile": false, "digitalRelease": "{{digital}}"}]""")),
+            _ => respond(path, ct),
+        };
+        var hit = (await _user.GetFromJsonAsync<JsonNode>("/api/media/requests/search?kind=movie&term=heat"))!["results"]![0]!;
+        Assert.Equal("home", (string?)hit["release"]!["kind"]);
+        await Ask(_user, 949);
+        var mine = Assert.Single(await List(_user));
+        Assert.Equal(("home", digital[..10]), ((string)mine["release"]!["kind"]!, ((string)mine["release"]!["at"]!)[..10]));
+    }
+
+    [Fact] // REQ-22
+    public async Task Missing_episodes_of_a_show_that_is_here_can_be_asked_for()
+    {
+        var respond = _app.Arr.Respond;
+        var (watched, files) = (false, 1);
+        string Episodes(bool monitored) => $$"""
+            [{"id": 1, "seriesId": 9, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "airDateUtc": "2002-01-01T00:00:00Z"},
+             {"id": 2, "seriesId": 9, "seasonNumber": 1, "episodeNumber": 2, "hasFile": {{(files > 1 ? "true" : "false")}}, "monitored": {{(monitored ? "true" : "false")}}, "airDateUtc": "2002-01-08T00:00:00Z"},
+             {"id": 3, "seriesId": 9, "seasonNumber": 1, "episodeNumber": 3, "hasFile": false, "monitored": false, "airDateUtc": "2999-01-08T00:00:00Z"}]
+            """;
+        string Show() => $$"""{"id": 9, "title": "Firefly", "tvdbId": 500, "monitored": true, "statistics": {"episodeFileCount": {{files}}}, "seasons": [{"seasonNumber": 1, "monitored": true, "statistics": {"episodeFileCount": {{files}}, "episodeCount": 2, "totalEpisodeCount": 3} }]}""";
+        _app.Arr.Respond = (path, ct) => Task.FromResult(path.Split('?')[0] switch
+        {
+            "series/lookup" => Json("""[{"id": 9, "title": "Firefly", "year": 2002, "tvdbId": 500, "seasons": [{"seasonNumber": 1}]}]"""),
+            "series" => Json($"[{Show()}]"),
+            "series/9" => Json(Show()),
+            "episode" => Json(Episodes(watched)),
+            "episode/monitor" => Json("[]", HttpStatusCode.Accepted),
+            "episodefile" => Json("[]"),
+            "command" => Json("""{"id": 1}""", HttpStatusCode.Created),
+            _ => respond(path, ct).Result,
+        });
+        Task<HttpStatusCode> Rest(Guid instance, int key, int season) => Post(_user, "/api/media/requests", new { instance_id = instance, key, seasons = new[] { season }, rest = true });
+        watched = true;
+        Assert.Equal(HttpStatusCode.Conflict, await Rest(_sonarr, 500, 1)); // Sonarr looks for it already
+        watched = false;
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await Rest(_sonarr, 500, 1), await Rest(_sonarr, 500, 1)));
+        var mine = Assert.Single(await List(_user));
+        Assert.Equal((true, true, false, "[1]"), ((bool)mine["rest"]!, (bool)mine["waits"]!, (bool)mine["ready"]!, mine["seasons"]!.ToJsonString()));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{mine["id"]}/approve"));
+        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Put && r.Url.EndsWith("/episode/monitor") && r.Body!.Replace(" ", "").Contains("[2,3]")); // also the one to come
+        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Post && r.Url.EndsWith("/command"));
+
+        files = 2;
+        using (var scope = _app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<RnHuntarr.Arr.ArrCache>().Invalidate(_sonarr, [9], ["series"], ["series/9"]);
+        Assert.True((bool)Assert.Single(await List(_user))["ready"]!);
+        Assert.Equal(HttpStatusCode.Conflict, await Rest(_sonarr, 500, 1)); // every one that aired is here
+    }
+
+    [Fact] // REQ-23
+    public async Task Music_is_asked_for_by_its_id_and_waits_for_an_admin()
+    {
+        const string Artist = "a74b1b7f-71a5-4011-9441-d0b5e4122711", Album = "b1392450-e666-3926-a536-22c65f834433", Gone = "00000000-0000-0000-0000-000000000001";
+        using var created = await _admin.PostAsJsonAsync("/api/apps/lidarr/instances", new { api_url = "http://lidarr:1", api_key = "0123456789abcdef0123456789abcdef" });
+        var lidarr = (await created.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+        var respond = _app.Arr.Respond;
+        var here = false;
+        var artist = $$"""{"id": {{0}}, "artistName": "Radiohead", "foreignArtistId": "{{Artist}}"}""";
+        _app.Arr.Respond = (path, ct) => Task.FromResult(path.Split('?')[0] switch
+        {
+            "artist/lookup" => path.Contains(Gone) ? Json("[]") : Json($"[{artist}]"),
+            "album/lookup" => path.Contains(Gone) ? Json("[]") : Json($$"""[{"title": "OK Computer", "foreignAlbumId": "{{Album}}", "releaseDate": "1997-05-21T00:00:00Z", "artist": {{artist}}}]"""),
+            "artist" when _app.Arr.Requests[^1].Method == HttpMethod.Post => Json("{}", HttpStatusCode.Created),
+            "artist" => Json(here ? $$"""[{"id": 4, "artistName": "Radiohead", "foreignArtistId": "{{Artist}}", "statistics": {"trackFileCount": 3} }]""" : "[]"),
+            "album" => Json(here ? $$"""[{"id": 6, "artistId": 4, "title": "OK Computer", "foreignAlbumId": "{{Album}}", "monitored": false}]""" : "[]"),
+            "album/monitor" => Json("{}", HttpStatusCode.Accepted),
+            "command" => Json("""{"id": 1}""", HttpStatusCode.Created),
+            "metadataprofile" => Json("""[{"id": 1, "name": "Standard"}]"""),
+            "qualityprofile" => Json("""[{"id": 6, "name": "Any"}]"""),
+            _ => respond(path, ct).Result,
+        });
+        var guest = (await _admin.GetFromJsonAsync<JsonArray>("/api/users"))!.Single(u => (string?)u!["username"] == "guest")!["id"];
+        (await _admin.PutAsJsonAsync($"/api/users/{guest}/requests", new { auto_movie_profile = 6, auto_show_profile = 6 })).EnsureSuccessStatusCode();
+        Task<HttpStatusCode> AskFor(string mbid, bool album) => Post(_user, "/api/media/requests", new { instance_id = lidarr, mbid, album });
+        async Task<JsonNode> Hit(string kind) => (await _user.GetFromJsonAsync<JsonNode>($"/api/media/requests/search?kind={kind}&term=x"))!["results"]![0]!;
+        Assert.Equal((Album, "Radiohead", 1997, false), ((string)(await Hit("album"))["mbid"]!, (string)(await Hit("album"))["artist"]!, (int)(await Hit("album"))["year"]!, (bool)(await Hit("album"))["requested"]!));
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await AskFor(Gone, false), await AskFor(Artist, false), await AskFor(Album, true), await AskFor(Album, true)));
+        var list = await List(_user);
+        Assert.Equal(["album OK Computer Radiohead", "artist Radiohead "], list.Select(r => $"{r["kind"]} {r["title"]} {r["artist"]}").Order());
+        Assert.All(list, r => Assert.True((bool)r["waits"]!)); // whatever this user's rules for movies and shows
+        Assert.True((bool)(await Hit("artist"))["requested"]!);
+        long Id(string kind) => (long)list.Single(r => (string?)r["kind"] == kind)["id"]!;
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(_admin, $"/api/media/requests/{Id("artist")}/approve"));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{Id("artist")}/approve", new { quality_profile_id = 6 }));
+        var sent = JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Post && r.Url.EndsWith("/artist")).Body!)!;
+        Assert.Equal((Artist, 6), ((string)sent["foreignArtistId"]!, (int)sent["qualityProfileId"]!));
+
+        here = true;
+        using (var scope = _app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<RnHuntarr.Arr.ArrCache>().Invalidate(lidarr, "artists", "albums");
+        Assert.Equal((true, 4), ((bool)(await List(_user)).Single(r => (string?)r["kind"] == "artist")["ready"]!, (int)(await List(_user)).Single(r => (string?)r["kind"] == "artist")["item_id"]!));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{Id("album")}/approve")); // its artist is here: no profile to choose
+        Assert.Contains("6", _app.Arr.Requests.Last(r => r.Url.EndsWith("/album/monitor")).Body);
+        Assert.Contains("AlbumSearch", _app.Arr.Requests.Last(r => r.Url.EndsWith("/command")).Body);
+        Assert.Equal(HttpStatusCode.Conflict, await Post(_other, "/api/media/requests", new { instance_id = lidarr, mbid = Artist, album = false }));
+    }
+
+    [Fact] // REQ-21
+    public async Task Popular_movies_are_suggested_without_those_asked_for()
+    {
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path.StartsWith("importlist/movie") ? Task.FromResult(Json("""
+            [{"title": "Heat", "year": 1995, "tmdbId": 949, "isExisting": false, "isExcluded": false, "isTrending": true, "certification": "R"}, {"title": "Here", "tmdbId": 5, "isExisting": true, "isTrending": true},
+             {"title": "Family", "year": 2020, "tmdbId": 951, "isPopular": true, "certification": "PG"}]
+            """)) : path == "qualityprofile" ? Task.FromResult(Json("[]")) : respond(path, ct);
+        async Task<string> Titles(string kind) => string.Join(",", (await _user.GetFromJsonAsync<JsonNode>($"/api/media/requests/suggestions?kind={kind}"))!["results"]!.AsArray().Select(r => (string)r!["title"]!));
+        Assert.Equal("Heat,Family", await Titles("movie"));
+        await Ask(_user, 949);
+        Assert.Equal(("Family", "", ""), (await Titles("movie"), await Titles("show"), await Titles("artist"))); // no TMDB key, no Lidarr
+    }
 }

@@ -19,7 +19,7 @@
 - **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
-- **Requests:** people with a [user account](accounts.md) ask for a movie or show; you approve or decline. They see a number beside My Media once it's ready or declined.
+- **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They see a number beside My Media once it's ready or declined.
 - **On a title's page:** the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover). Click someone in the cast to see everything here with them.
 - **A show's page** says when the next episode airs, and which ones aren't out yet. **Follow** sends a message to your device when a new episode is ready; that needs an https address.
@@ -58,7 +58,7 @@ named in the logs.
 - **Find intros by their sound** (Settings → General → Video player, off by default) also finds the intro of episodes without such chapters, by comparing the episodes of a season.
   It reads the first minutes of each episode once, in the background; a big library takes hours or days.
 - **Download season** on a show's page saves its episodes as one zip file. **Your thumbs**, from History, lists what you liked and what wasn't for you.
-- **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered.
+- **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered, and a show's own if you pick another there.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access. **Add a file** saves an SRT file of your own beside the video, for everyone.
 - **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size, colour, background and height there too, for this device.

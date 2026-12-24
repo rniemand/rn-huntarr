@@ -82,14 +82,14 @@ public static class ArrQueueEndpoints
         });
     }
 
-    /// <summary>REQ-09: how far a download is; MediaId: the show or movie. A season pack has a row for each episode.</summary>
-    internal sealed record Coming(int MediaId, int Season, string Download, long Size, long Left, TimeSpan? Time);
+    /// <summary>REQ-09: how far a download is; MediaId: the show, movie or artist. A season pack has a row for each episode.</summary>
+    internal sealed record Coming(int MediaId, int Season, string Download, long Size, long Left, TimeSpan? Time, int AlbumId = 0);
     internal static async Task<List<Coming>> Downloads(ArrClient client, CancellationToken ct)
     {
         var json = await client.Get<JsonElement>($"queue?page=1&pageSize={PageSize}", ct);
         var records = (json.ValueKind == JsonValueKind.Array ? json : json.GetProperty("records")).Deserialize<List<QueueRecord>>(Json) ?? [];
-        return [.. records.Select(r => new Coming(r.SeriesId ?? r.MovieId ?? 0, r.SeasonNumber ?? 0, r.DownloadId ?? $"{r.Id}", r.Size, r.Sizeleft,
-            TimeSpan.TryParse(r.Timeleft, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : null))];
+        return [.. records.Select(r => new Coming(r.SeriesId ?? r.MovieId ?? r.ArtistId ?? 0, r.SeasonNumber ?? 0, r.DownloadId ?? $"{r.Id}", r.Size, r.Sizeleft,
+            TimeSpan.TryParse(r.Timeleft, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : null, r.AlbumId ?? 0))];
     }
 
     private static async Task<string> Searches(ArrClient client, CancellationToken ct)

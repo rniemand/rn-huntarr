@@ -1,6 +1,9 @@
 import { mount } from 'svelte';
 import './app.css';
+import { hideBroken } from './lib/images';
 import { pullPrefs } from './lib/prefs';
+
+hideBroken(document);
 
 // UI-24: the user's saved prefs are in localStorage before any module reads them, so the app is loaded after the pull.
 pullPrefs()

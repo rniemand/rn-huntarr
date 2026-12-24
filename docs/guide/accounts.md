@@ -30,10 +30,10 @@ under **Configuration → Users**, with a name, a role and a first password that
 | **Admin** | Everything, like you. |
 
 - Everyone has their own likes, playlists, ratings, watch progress and My List.
-- **Requests:** someone asks for a movie or show under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. A [notification](dashboard.md#notifications) can tell you.
+- **Requests:** someone asks for a movie, show, artist or album under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. A [notification](dashboard.md#notifications) can tell you.
   A show can be asked for by season, also one that is here already. The page shows how far each download is.
-  Under **Users → Requests** you can let someone's requests be added at once, with a quality you choose, and set how many they may make in a month.
-- **Messages on a phone:** on the Requests page or their Account page, someone can have a message sent to their device when their request is ready or declined, a problem they reported is solved, a show they follow has a new episode, or something they are watching is about to be deleted, also while RnHuntarr is closed. As an admin you can get one for each new request and report.
+  Under **Users → Requests** you can let someone's requests for movies and shows be added at once (music always waits for you), with a quality you choose, and set how many they may make in a month.
+- **Messages on a phone:** on the Requests page or their Account page, someone can have a message sent to their device when their request is ready or declined, a problem they reported is solved, a show or artist they follow has a new episode or album, or something they are watching is about to be deleted, also while RnHuntarr is closed. As an admin you can get one for each new request and report.
   This needs an HTTPS address. On an iPhone or iPad, first add RnHuntarr to the Home Screen and open it from there.
 - **Problems:** anyone can report bad subtitles, bad sound or a broken file on a movie's page or beside an episode. **My Media → Problems** lists them with a link to the files; mark one as solved and they hear of it. **Get another release** deletes the file, keeps Sonarr or Radarr from taking the same release again, and searches for another.
 - **Configuration → Users** shows when everyone was last here, and what they are watching now.

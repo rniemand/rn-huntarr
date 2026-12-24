@@ -26,7 +26,10 @@ public sealed record ThumbBody(bool? Up);
 public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable);
 /// <summary>NOTIFY-18: a show this user follows, also one with nothing downloaded yet.</summary>
 public sealed record FollowedTitle(Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string? Poster);
-public sealed record MediaFollowing(List<FollowedTitle> Shows, List<MediaUnreachable> Unreachable);
+/// <summary>Artists: NOTIFY-19; Year 0.</summary>
+public sealed record MediaFollowing(List<FollowedTitle> Shows, List<FollowedTitle> Artists, List<MediaUnreachable> Unreachable);
+/// <summary>MEDIA-60: someone with that name; Titles: how many they are in, or directed, that are here.</summary>
+public sealed record MediaPersonHit(int Id, string Name, string? Picture, string? Known, int Titles);
 /// <summary>USERS-37: Age: what an admin set; Rated: the rating's own age; Limits: whether any account has an age limit.</summary>
 public sealed record TitleAgeOut(int? Age, string? Rating, int? Rated, bool Limits);
 public sealed record TitleAgeBody(int? Age);
@@ -36,7 +39,7 @@ public sealed record MediaCollections(List<MediaCollection> Collections, List<Me
 public sealed record MediaSource(Guid InstanceId, ArrApp App, string Name, bool Primary);
 
 /// <summary>USERS-26..28: Music; only what is downloaded. Songs: how many. Duration is in milliseconds, as Lidarr gives it.</summary>
-public sealed record MediaArtist(Guid InstanceId, string? InstanceName, int Id, string Name, string? Poster, int Songs);
+public sealed record MediaArtist(Guid InstanceId, string? InstanceName, int Id, string Name, string? Poster, int Songs, List<string> Genres);
 public sealed record MediaArtists(List<MediaArtist> Artists, List<MediaUnreachable> Unreachable);
 /// <summary>MEDIA-36: Added: when Lidarr got to know it.</summary>
 public sealed record MediaAlbumCard(Guid InstanceId, string? InstanceName, int Id, string Title, int ArtistId, string Artist, string? Cover, DateTimeOffset? Added);
@@ -166,18 +169,19 @@ public static class MediaEndpoints
         });
 
         // MEDIA-31
-        app.MapGet("/api/media/history", async (int? page, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/media/history", async (int? page, string? q, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             const int size = 50;
+            var search = string.IsNullOrWhiteSpace(q) ? null : new SearchQuery(q); // MEDIA-57
             var progress = await Progress(db, ctx, ct);
             // each entry with what makes its card, which only this page's need: a show's episodes are a call the first time
-            var read = await Every<List<(DateTime At, Func<Task<MediaCard>> Card)>>(db, arr, ct, async (i, name, client) =>
+            var read = await Every<List<(DateTime At, string Title, Func<Task<MediaCard>> Card)>>(db, arr, ct, async (i, name, client) =>
             {
                 if (i.App == ArrApp.Radarr)
                 {
                     var movies = await Films(ctx, cache, i, client, false, ct);
                     var films = movies.Value.ToDictionary(m => m.Id);
-                    return ([movies], [.. MediaPlan.Watched(progress[i.Id], films.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, (Func<Task<MediaCard>>)(() =>
+                    return ([movies], [.. MediaPlan.Watched(progress[i.Id], films.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, films[g[0].ItemId].Title, (Func<Task<MediaCard>>)(() =>
                     {
                         var (m, p) = (films[g[0].ItemId], g[0]);
                         return Task.FromResult(new MediaCard("movie", i.Id, name, m.Id, 0, m.Title, m.Year, MediaPlan.Utc(p.UpdatedAt), SearchIndex.Cover(i.Id, m.Images, "poster"), null, null,
@@ -186,7 +190,7 @@ public static class MediaEndpoints
                 }
                 var series = await Series(ctx, cache, i, client, false, ct);
                 var shows = series.Value.ToDictionary(s => s.Id);
-                return ([series], [.. MediaPlan.Watched(progress[i.Id], shows.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, (Func<Task<MediaCard>>)(async () =>
+                return ([series], [.. MediaPlan.Watched(progress[i.Id], shows.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, shows[g[0].SeriesId].Title, (Func<Task<MediaCard>>)(async () =>
                 {
                     List<SonarrEpisode> episodes = [];
                     try { episodes = (await LibraryEndpoints.Episodes(cache, i, client, g[0].SeriesId, false, ct)).Value.Episodes; }
@@ -194,9 +198,9 @@ public static class MediaEndpoints
                     return MediaPlan.Seen(i, name, shows[g[0].SeriesId], g, episodes);
                 })))]);
             });
-            var all = read.SelectMany(r => r.Value ?? []).OrderByDescending(e => e.At).ToList();
+            var all = read.SelectMany(r => r.Value ?? []).Where(e => search is null || search.Score(SearchQuery.Plain(e.Title), null) > 0).OrderByDescending(e => e.At).ToList();
             var items = new List<MediaCard>();
-            foreach (var (_, card) in all.Skip((Math.Clamp(page ?? 1, 1, 100_000) - 1) * size).Take(size)) items.Add(await card());
+            foreach (var (_, _, card) in all.Skip((Math.Clamp(page ?? 1, 1, 100_000) - 1) * size).Take(size)) items.Add(await card());
             return new MediaHistory(items, all.Count, Unreachable(ctx.Response, read));
         });
 
@@ -363,6 +367,28 @@ public static class MediaEndpoints
         });
 
         // MEDIA-44: what someone of a cast is in, of what is here. TMDB knows what that is, so nothing links here without its key.
+        // MEDIA-60: who has that name and is in something here. TMDB says what they are in, kept for a week with the person's page.
+        app.MapGet("/api/media/people", async (string? q, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            const int most = 4;
+            q = q is null ? "" : SearchQuery.Plain(q);
+            var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            if (q.Length is < 3 or > 100 || !general.HasTmdbApiKey) return [];
+            List<Tmdb.Found> found;
+            try { found = [.. (await Tmdb.FindPeople(http, general.TmdbApiKey, q, general, clock, ct)).Take(most)]; }
+            catch (Exception) when (!ct.IsCancellationRequested) { return []; } // the rest of the search is worth having without
+            var read = found.Count == 0 ? [] : await Every<List<MediaPersonHit>>(db, arr, ct, async (i, _, client) =>
+            {
+                var here = i.App == ArrApp.Radarr ? (await Films(ctx, cache, i, client, false, ct)).Value.Where(m => m.HasFile).Select(m => m.TmdbId).ToHashSet()
+                    : [.. (await Series(ctx, cache, i, client, false, ct)).Value.Where(s => s.Statistics?.EpisodeFileCount > 0).Select(s => s.TmdbId)];
+                var hits = await Task.WhenAll(found.Select(async p =>
+                    await KeptMore(cache, i, $"person/{p.Id}", t => Tmdb.GetPerson(http, general.TmdbApiKey, p.Id, general, clock, t), ct) is { } who
+                        ? new MediaPersonHit(p.Id, p.Name, MediaPlan.Face(p.Picture), p.Known, (i.App == ArrApp.Radarr ? who.Movies : who.Shows).Count(here.Contains)) : null));
+                return ([], [.. hits.OfType<MediaPersonHit>().Where(h => h.Titles > 0)]);
+            });
+            return read.SelectMany(r => r.Value ?? []).GroupBy(h => h.Id).Select(g => g.First() with { Titles = g.Sum(h => h.Titles) }).OrderByDescending(h => h.Titles).ToList();
+        });
+
         app.MapGet("/api/media/people/{personId:int}", async (int personId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
@@ -399,7 +425,7 @@ public static class MediaEndpoints
             {
                 var artists = await LibraryEndpoints.Artists(cache, i, client, refresh == true, ct);
                 return ([artists], [.. artists.Value.Where(a => a.Statistics?.TrackFileCount > 0)
-                    .Select(a => new MediaArtist(i.Id, name, a.Id, a.ArtistName, SearchIndex.Cover(i.Id, a.Images, "poster"), a.Statistics!.TrackFileCount))]);
+                    .Select(a => new MediaArtist(i.Id, name, a.Id, a.ArtistName, SearchIndex.Cover(i.Id, a.Images, "poster"), a.Statistics!.TrackFileCount, a.Genres ?? []))]);
             }, music: true);
             return new MediaArtists([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
         });
@@ -544,7 +570,14 @@ public static class MediaEndpoints
                 var shows = await Series(ctx, cache, i, client, false, ct);
                 return ([shows], [.. shows.Value.Where(s => mine.Contains((i.Id, s.Id))).Select(s => new FollowedTitle(i.Id, name, s.Id, s.Title, s.Year, SearchIndex.Cover(i.Id, s.Images, "poster")))]);
             });
-            return new MediaFollowing([.. read.SelectMany(r => r.Value ?? []).OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase)], Unreachable(ctx.Response, read));
+            var music = await Every<List<FollowedTitle>>(db, arr, ct, async (i, name, client) => // NOTIFY-19
+            {
+                if (!mine.Any(f => f.InstanceId == i.Id)) return ([], []);
+                var artists = await LibraryEndpoints.Artists(cache, i, client, false, ct);
+                return ([artists], [.. artists.Value.Where(a => mine.Contains((i.Id, a.Id))).Select(a => new FollowedTitle(i.Id, name, a.Id, a.ArtistName, 0, SearchIndex.Cover(i.Id, a.Images, "poster")))]);
+            }, music: true);
+            static List<FollowedTitle> Sorted(Read<List<FollowedTitle>>[] read) => [.. read.SelectMany(r => r.Value ?? []).OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase)];
+            return new MediaFollowing(Sorted(read), Sorted(music), Unreachable(ctx.Response, [.. read, .. music]));
         });
 
         // NOTIFY-17: a message on the user's devices when an episode of the show is ready
@@ -555,7 +588,8 @@ public static class MediaEndpoints
         });
         app.MapPut("/api/media/{id:guid}/follow/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
-            if (await App(db, id, ct) != ArrApp.Sonarr) return Results.NotFound();
+            // NOTIFY-19: or a Lidarr artist
+            if (!await db.Instances.AnyAsync(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Lidarr), ct)) return Results.NotFound();
             var user = LikeEndpoints.UserId(ctx);
             var mine = db.FollowedShows.AsNoTracking().Where(f => f.UserId == user && f.InstanceId == id && f.SeriesId == seriesId);
             if (await mine.AnyAsync(ct)) return Results.NoContent();

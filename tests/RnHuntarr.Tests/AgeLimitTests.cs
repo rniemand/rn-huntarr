@@ -152,7 +152,7 @@ public sealed class AgeLimitTests : IAsyncLifetime
     [Fact]
     public void Every_endpoint_of_an_instance_open_to_users_is_gated_or_known_to_be_harmless()
     {
-        string[] music = ["trackfiles", "albums", "artists", "shuffle", "song-filters", "songs", "lyrics", "likes", "dislikes", "ratings", "plays", "skipped-artists", "skipped-albums"];
+        string[] music = ["trackfiles", "albums", "artists", "shuffle", "song-filters", "songs", "lyrics", "likes", "dislikes", "ratings", "plays", "skipped-artists", "skipped-albums", "artist-discover", "album-lookup"];
         string[] own = ["PUT /api/instances/{id}/watch/{itemId}/progress", "GET /api/instances/{id}/watch", // the account's own places, by number
             "GET /api/instances/{id}/calendar"]; // leaves them out itself: The_calendar_leaves_out
         var open = UserAccess.OpenToUsers.Where(n => n.Contains("/api/instances/{id}/") && !AgeLimit.OneTitle.Contains(n) && !own.Contains(n) && !music.Contains(n.Split('/')[4]));

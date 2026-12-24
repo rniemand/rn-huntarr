@@ -18,7 +18,14 @@ test('search ignores accents and case, and puts titles that start with the text 
   expect(search(list, '  ')).toEqual([]);
 });
 
-const any: Filter = { genre: '', seen: '', picture: '', codec: '', length: '' };
+const any: Filter = { genre: '', seen: '', picture: '', codec: '', length: '', decade: '', rating: '' };
+test('filters by decade and by the least rating', () => {
+  const list = [title('Old', { year: 1994, rating: 8.4 }), title('New', { year: 2003, rating: 6.9 }), title('Unknown', { year: 0, rating: null })];
+  expect(names(list.filter((t) => keep(t, { ...any, decade: '1990' })))).toEqual(['Old']);
+  expect(names(list.filter((t) => keep(t, { ...any, rating: '6' })))).toEqual(['Old', 'New']);
+  expect(names(list.filter((t) => keep(t, { ...any, rating: '7' })))).toEqual(['Old']);
+  expect(readFilter(new URLSearchParams('decade=1990s&rating=7'))).toEqual({ ...any, rating: '7' });
+});
 test('filters by length, without those whose length is not known', () => {
   const list = [title('Short', { runtime: 85 }), title('Long', { runtime: 120 }), title('Unknown')];
   expect(names(list.filter((t) => keep(t, { ...any, length: '100' })))).toEqual(['Short']);
@@ -34,7 +41,7 @@ test('filters by how far it is watched, and keeps the filters in the address (ME
   const list = [title('Seen', { watched: true }), title('Halfway', { started: true }), title('New')];
   expect((['unwatched', 'started', 'watched'] as const).map((seen) => names(list.filter((t) => keep(t, { ...any, seen }))))).toEqual([['Halfway', 'New'], ['Halfway'], ['Seen']]);
   const params = new URLSearchParams('q=dune&codec=AV1');
-  const filter: Filter = { genre: 'Sci-Fi & Fantasy', seen: 'started', picture: '4K HDR', codec: '', length: '90' };
+  const filter: Filter = { genre: 'Sci-Fi & Fantasy', seen: 'started', picture: '4K HDR', codec: '', length: '90', decade: '1990', rating: '7' };
   writeFilter(params, filter);
   expect(params.has('codec')).toBe(false);
   expect(params.get('q')).toBe('dune');

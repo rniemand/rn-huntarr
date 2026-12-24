@@ -101,6 +101,7 @@
   }
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());
+  let noCover = $state<string | null>(); // UI-81: it couldn't load
   const audio = $derived(track ? elements[track.key] ?? undefined : undefined);
   const upcoming = $derived(player.repeat !== 'one' && duration > 0 && duration - time < 30 ? player.queue[player.index + 1] ?? null : null);
   // The current element plays or pauses as player.paused says (an element that preloaded starts when it becomes current).
@@ -557,8 +558,8 @@
   {#if artistUrl}<a href={artistUrl}>{track!.artist}</a>{:else}{track!.artist}{/if} – <a href={track!.albumUrl}>{track!.album}</a>
 {/snippet}
 
-{#snippet cover(cls: string)}
-  {#if track?.cover}<img class={cls} src={track.cover} alt="" />{:else}<span class="{cls} blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
+{#snippet cover(cls: string)}<!-- UI-81 -->
+  {#if track?.cover && track.cover !== noCover}<img class={cls} src={track.cover} alt="" onerror={() => (noCover = track.cover)} />{:else}<span class="{cls} blank" aria-hidden="true"><span class="icon" style:mask-image={`url("${icons.music}")`}></span></span>{/if}
 {/snippet}
 
 {#if track && !phone.current}
