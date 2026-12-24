@@ -6,6 +6,7 @@
   import { Picker } from '../../lib/pick.svelte';
   import { pickPage } from '../../lib/pick';
   import { toast } from '../../lib/toast.svelte';
+  import { Downloads } from '../../lib/downloads.svelte';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { searchNote, type SearchAnswer } from '../../lib/history';
   import { cover, albumState, showStatus, matches, neighbours, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
@@ -44,6 +45,7 @@
   const one = new Cached<Artist>(() => `/api/instances/${id}/artists/${artistId}`, (a) => (artist = a));
   const list = new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (a) => (albums = a));
   const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
+  const downloads = new Downloads('lidarr', () => id, (d) => d.media_id === Number(artistId), () => list.load(true)); // LIB-91
   // LIB-36, LIB-83: Prev and Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
   let artists = $state<{ id: number; artist_name: string; monitored: boolean; statistics?: LidarrStats | null }[] | null>(null);
   const all = new Cached<NonNullable<typeof artists>>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
@@ -101,7 +103,7 @@
   };
 
   // Downloaded is the usual case, so only the others get a badge on the cover.
-  const badge = (a: Album) => (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
+  const badge = (a: Album) => downloads.tile((d) => d.part_id === a.id) ?? (albumState(a)[0] === 'Downloaded' ? null : albumState(a));
   // ENC-11 / ENC-26: Encode is offered for an album with files not in the encoding format and quality.
   let encodingId = $state<number | null>(null);
   async function encodeAlbum(a: Album) {

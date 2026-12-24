@@ -4,6 +4,7 @@
   import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
+  import { Downloads } from '../../lib/downloads.svelte';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { searchNote, type SearchAnswer } from '../../lib/history';
   import { bySeason, cover, gb, neighbours, savedGallerySort, sortGallery, type ArrImage, showStatus } from '../../lib/library';
@@ -42,6 +43,7 @@
   });
   // CACHE-02: painted from RnHuntarr's cache, then from Sonarr when that was stale.
   const data = new Cached<Series>(() => `/api/instances/${id}/series/${seriesId}`, (s) => (series = s));
+  const downloads = new Downloads('sonarr', () => id, (d) => d.media_id === Number(seriesId), () => data.load(true)); // LIB-91
   const seasons = $derived(bySeason(series?.seasons));
 
   let goOn = $state<Next | null>(null); // WATCH-08
@@ -185,7 +187,7 @@
         <PosterTile href={`/sonarr/${id}/${series.id}/${s.season_number}`} src={cover(id, s.images, 'poster') ?? poster}
           title={name}
           subtitle={s.statistics ? `${formatCount(s.statistics.episode_file_count)} / ${formatCount(s.statistics.total_episode_count)} episodes` : ''}
-          badge={s.monitored ? null : ['Unmonitored', 'warn']} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
+          badge={downloads.tile((d) => d.part_id === s.season_number) ?? (s.monitored ? null : ['Unmonitored', 'warn'])} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
         <div class="season-actions">
           <!-- LIB-65 -->
           <MonitorToggle bind:monitored={s.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${s.season_number}/monitored`} item={name} />

@@ -30,8 +30,10 @@
   async function load() {
     try {
       accounts = await get<Account[]>('/api/users');
+      loadError = '';
     } catch (e) {
-      loadError = message(e);
+      if (accounts) toast(message(e), false); // the list already shown stays
+      else loadError = message(e);
     }
   }
   load();

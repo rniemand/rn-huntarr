@@ -9,6 +9,7 @@
   import { openSongMenu, type SongAction } from '../lib/songMenu.svelte';
   import { cover } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
+  import { copyName } from '../lib/copyName';
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
@@ -21,7 +22,7 @@
   import { playsOf } from '../lib/plays.svelte';
   import Modal from './Modal.svelte';
   import SongPager from './SongPager.svelte';
-  import { Paged } from '../lib/paged.svelte';
+  import { Paged, songView } from '../lib/paged.svelte';
   import SongSearch from './SongSearch.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -119,6 +120,21 @@
     save([...rows, ...added]).then((ok) => ok && toast(`Added ${songCount(added.length)} from the current queue.`));
   }
 
+  // QUEUE-19: the songs as they are here, under a name of its own; the copy opens
+  async function duplicate() {
+    busy = true;
+    try {
+      const made = await post<Playlist>('/api/saved-queues', { name: copyName(savedName, playlists.list?.map((p) => p.name) ?? []), tracks: (rows ?? []).map((r) => savedOf(r.song)) });
+      toast(`Copied “${savedName}” to “${made.name}”.`);
+      await loadPlaylists(); // My Songs leaves a playlist that isn't in its list
+      navigate(`/queues/${made.id}`);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      busy = false;
+    }
+  }
+
   let deleting = $state(false);
   async function deletePlaylist() {
     busy = true;
@@ -154,7 +170,9 @@
   }
 
   // Search (every word in the title, artist or album), sort by a heading (a third click goes back to the playlist's order), pages.
-  let query = $state('');
+  const view = untrack(() => songView(`playlist ${id}`)); // QUEUE-19
+  let query = $state(view.query);
+  $effect(() => void (view.query = query));
   type Column = 'title' | 'artist' | 'album' | 'rating' | 'plays';
   // UI-32: the sort is remembered (for every playlist), as `column` or `column:desc`.
   const sortKey = 'rn-huntarr.playlist.sort';
@@ -178,7 +196,7 @@
     return [...list].sort((a, b) => (s === 'rating' || s === 'plays' ? by(a) - by(b) : a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }))
       * (desc ? -1 : 1));
   });
-  const paged = new Paged(() => shown, () => query);
+  const paged = new Paged(() => shown, () => query, view);
   const artKey = 'rn-huntarr.playlist.art';
   let art = $state(localStorage.getItem(artKey) === '1');
   $effect(() => localStorage.setItem(artKey, art ? '1' : '0'));
@@ -245,6 +263,7 @@
       <button type="button" onclick={() => (name = savedName)}>Cancel</button>
     {/if}
     <span class="spacer"></span>
+    <button type="button" disabled={busy} onclick={duplicate}>Duplicate</button>
     <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
   </form>
   {#each errors as e (e)}<LoadError small text={e} retry={load} />{/each}

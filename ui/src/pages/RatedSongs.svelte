@@ -13,7 +13,7 @@
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
   import SongPager from '../components/SongPager.svelte';
-  import { Paged } from '../lib/paged.svelte';
+  import { Paged, songView } from '../lib/paged.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { formatCount } from '../lib/count';
 
@@ -41,10 +41,12 @@
   });
 
   // UI-45: a search box, as playlists have
-  let query = $state('');
+  const view = songView('rated'); // QUEUE-19
+  let query = $state(view.query);
+  $effect(() => void (view.query = query));
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const shown = $derived((songs ?? []).filter((s) => found(s.item)));
-  const paged = new Paged(() => shown, () => [query, min]); // QUEUE-17
+  const paged = new Paged(() => shown, () => [query, min], view); // QUEUE-17
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {

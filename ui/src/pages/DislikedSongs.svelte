@@ -10,7 +10,7 @@
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
   import SongPager from '../components/SongPager.svelte';
-  import { Paged } from '../lib/paged.svelte';
+  import { Paged, songView } from '../lib/paged.svelte';
   import { formatCount } from '../lib/count';
 
   // LIKE-03: the disliked songs, newest first, as saved (no Lidarr call); each can have its dislike removed.
@@ -41,7 +41,9 @@
     }
   }
   // UI-44: a filter and a sort, as the other song lists have; the sort is remembered
-  let search = $state('');
+  const view = songView('disliked'); // QUEUE-19
+  let search = $state(view.query);
+  $effect(() => void (view.query = search));
   const sortKey = 'rn-huntarr.disliked.sort';
   const sorts: Record<string, [string, (a: Song, b: Song) => number]> = {
     title: ['Title', (a, b) => a.title.localeCompare(b.title)],
@@ -54,7 +56,7 @@
     const list = (songs ?? []).filter((s) => matches(`${s.title} ${s.artist} ${s.album}`, search));
     return sort ? list.sort(sorts[sort][1]) : list;
   });
-  const paged = new Paged(() => shown, () => [search, sort]); // QUEUE-17
+  const paged = new Paged(() => shown, () => [search, sort], view); // QUEUE-17
 </script>
 
 {#if error}

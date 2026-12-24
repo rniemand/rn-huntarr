@@ -1,3 +1,16 @@
+<script module lang="ts">
+  interface Release {
+    guid: string; indexer_id: number; indexer: string | null; title: string | null; size: number; age_hours: number;
+    quality: string | null; protocol: string | null; seeders: number | null; leechers: number | null; approved: boolean;
+    rejections: string[]; custom_format_score: number; quality_weight: number;
+  }
+
+  // LIB-90: each search, also one still running, for as long as the *arr keeps its releases to grab (30 minutes, less a margin):
+  // opening it again shows it at once.
+  const KEEP_MS = 25 * 60_000;
+  const searches = new Map<string, { at: number; found: Promise<Release[]> }>();
+</script>
+
 <script lang="ts">
   import { get, post, message } from '../lib/api';
   import { gb } from '../lib/library';
@@ -10,11 +23,6 @@
   import LoadError from './LoadError.svelte';
 
   // LIB-17/19/21: an interactive search in a modal: the *arr's releases for one episode, movie or album, in its order, and a grab per row.
-  interface Release {
-    guid: string; indexer_id: number; indexer: string | null; title: string | null; size: number; age_hours: number;
-    quality: string | null; protocol: string | null; seeders: number | null; leechers: number | null; approved: boolean;
-    rejections: string[]; custom_format_score: number; quality_weight: number;
-  }
   export interface ReleaseSearch { url: string; title: string; what: string }
 
   let { instanceId, app, search = $bindable(null), ongrabbed }: {
@@ -22,6 +30,7 @@
   } = $props();
 
   let releases = $state<Release[] | null>(null);
+  let searchedAt = $state(0);
 
   // LIB-20: click a heading to sort; numbers start biggest first, text A–Z; a third click returns to the *arr's order.
   type Column = 'title' | 'indexer' | 'quality' | 'size' | 'age' | 'peers' | 'score';
@@ -83,11 +92,19 @@
     [words, quality] = ['', ''];
     if (s) find(s);
   });
-  function find(s: NonNullable<typeof search>) {
+  function find(s: NonNullable<typeof search>, again = false) {
     error = '';
-    get<Release[]>(s.url)
-      .then((found) => { if (search === s) releases = found; }) // ignore a search the user has since closed or replaced
-      .catch((err) => { if (search === s) error = message(err); });
+    releases = null;
+    for (const [url, f] of searches) if (Date.now() - f.at > KEEP_MS) searches.delete(url);
+    if (again || !searches.has(s.url)) searches.set(s.url, { at: Date.now(), found: get<Release[]>(s.url) });
+    const mine = searches.get(s.url)!;
+    const current = () => search === s && searches.get(s.url) === mine; // not one the user has since closed, replaced or repeated
+    mine.found
+      .then((found) => { if (current()) [releases, searchedAt] = [found, mine.at]; })
+      .catch((err) => {
+        if (current()) error = message(err);
+        if (searches.get(s.url) === mine) searches.delete(s.url);
+      });
   }
 
   async function grab(r: Release) {
@@ -96,6 +113,7 @@
     error = '';
     try {
       await post(`/api/instances/${instanceId}/releases`, { guid: r.guid, indexer_id: r.indexer_id });
+      searches.delete(search.url); // what it said about each release has changed
       ongrabbed(`Sent ${r.title ?? 'the release'} to the download client for ${search.what}.`);
       search = null;
     } catch (err) {
@@ -112,9 +130,11 @@
   {#if error && search && !releases}<LoadError small text={error} retry={() => search && find(search)} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if releases === null}
     {#if !error}<p class="muted searching" role="status"><span class="spinner" aria-hidden="true"></span>Searching {app}'s indexers… this can take a minute.</p>{/if}
-  {:else if releases.length === 0}
-    <p class="muted">No releases found.</p>
   {:else}
+    <p class="muted small" role="status">{releases.length ? 'Searched' : 'No releases found'} at {new Date(searchedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}.
+      <button type="button" class="link" disabled={grabbing !== null} onclick={() => search && find(search, true)}>Search again</button></p>
+  {/if}
+  {#if releases?.length}
     <div class="filters small">
       <input type="search" bind:value={words} placeholder="Filter by name or indexer" aria-label="Filter releases by name or indexer" />
       <select bind:value={quality} aria-label="Quality"><option value="">Every quality</option>{#each qualities as q (q)}<option value={q}>{q}</option>{/each}</select>

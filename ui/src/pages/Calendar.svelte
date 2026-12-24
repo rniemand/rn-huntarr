@@ -29,6 +29,14 @@
   });
   const shift = (n: number) => (month = new Date(month.getFullYear(), month.getMonth() + n, 1));
 
+  // LIB-91: straight to a month
+  const monthNames = Array.from({ length: 12 }, (_, m) => new Date(2000, m, 1).toLocaleDateString(undefined, { month: 'long' }));
+  const years = $derived.by(() => {
+    const [now, open] = [new Date().getFullYear(), month.getFullYear()];
+    const [from, to] = [Math.min(now - 20, open), Math.max(now + 3, open)];
+    return Array.from({ length: to - from + 1 }, (_, i) => to - i);
+  });
+
   // Whole weeks covering the month: from the Monday on or before the 1st to the Sunday on or after the last day.
   const days = $derived.by(() => {
     const day = new Date(month);
@@ -139,6 +147,12 @@
     <UnmonitoredToggle />
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
+      <select aria-label="Month" value={month.getMonth()} onchange={(e) => (month = new Date(month.getFullYear(), Number(e.currentTarget.value), 1))}>
+        {#each monthNames as name, m (m)}<option value={m}>{name}</option>{/each}
+      </select>
+      <select aria-label="Year" value={month.getFullYear()} onchange={(e) => (month = new Date(Number(e.currentTarget.value), month.getMonth(), 1))}>
+        {#each years as y (y)}<option value={y}>{y}</option>{/each}
+      </select>
       <button type="button" onclick={goToday}>Today</button>
       <IconButton icon={icons.next} label="Next month" onclick={() => shift(1)} />
     </div>
@@ -182,7 +196,7 @@
 <style>
   .crumbs { margin-bottom: 0.75rem; }
   .sep { margin: 0 0.4rem; }
-  .nav { display: flex; align-items: center; gap: 0.4rem; }
+  .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
   .kinds { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
   .kind { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.3rem; vertical-align: -0.08rem; background: var(--muted); mask: no-repeat center / contain; }
   .month { display: flex; align-items: baseline; gap: 0.75rem; margin: 0 0 0.75rem; font-size: 1.15rem; }

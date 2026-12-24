@@ -15,7 +15,7 @@
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
   import SongPager from '../components/SongPager.svelte';
-  import { Paged } from '../lib/paged.svelte';
+  import { Paged, songView } from '../lib/paged.svelte';
   import { ratingOf, loadRatings } from '../lib/ratings.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { formatCount } from '../lib/count';
@@ -49,7 +49,9 @@
     : filter === 'recent' ? Date.parse(s.song.liked_at) >= monthAgo
     : ratingOf(s.item) >= Number(filter);
   // UI-45: a search box, as playlists have
-  let query = $state('');
+  const view = songView('liked'); // QUEUE-19
+  let query = $state(view.query);
+  $effect(() => void (view.query = query));
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const filtered = $derived((songs ?? []).filter((s) => keep(s) && found(s.item)));
 
@@ -60,7 +62,7 @@
   const sortRating = () => (byRating = byRating === null ? 'descending' : byRating === 'descending' ? 'ascending' : null);
   const shown = $derived(byRating === null ? filtered
     : [...filtered].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
-  const paged = new Paged(() => shown, () => [query, filter, byRating]); // QUEUE-17
+  const paged = new Paged(() => shown, () => [query, filter, byRating], view); // QUEUE-17
 
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
