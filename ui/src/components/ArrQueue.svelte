@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, get, message } from '../lib/api';
+  import { api, ApiError, get, message } from '../lib/api';
+  import { formatCount } from '../lib/count';
+  import { pickPage } from '../lib/pick';
+  import { Picker } from '../lib/pick.svelte';
   import { poller } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
@@ -21,6 +24,7 @@
     id: number; title: string; status: string | null; state: string | null; tracked_status: string | null; messages: string[];
     size: number; size_left: number; time_left: string | null; download_client: string | null; protocol: string | null;
     known: boolean; download_id: string | null; // HOME-13
+    media_id: number | null; part_id: number | null; // HOME-20
   }
   let queue = $state<{ total: number; items: Item[] } | null>(null);
   let error = $state('');
@@ -31,34 +35,61 @@
   poll.run();
   $effect(() => poll.start());
 
-  // Delete one download, from the *arr's queue and its download client, after a confirmation modal. HOME-12: the release can be
+  // HOME-20: its season, movie or album in the library
+  const page = (i: Item) => `/${instance.app}/${instance.instance_id}/${i.media_id}${i.part_id === null ? '' : `/${i.part_id}`}`;
+
+  // HOME-19: ticked downloads, to delete together. One that leaves the queue is no longer counted.
+  const picker = new Picker();
+  const ids = $derived(queue?.items.map((i) => i.id) ?? []);
+  const picked = $derived(queue?.items.filter((i) => picker.ids.has(i.id)) ?? []);
+  // A season pack has a row for each episode, but is one download: deleting one row deletes them all.
+  const downloads = (list: Item[]) => list.filter((i, n) => !i.download_id || list.findIndex((x) => x.download_id === i.download_id) === n);
+
+  // Delete downloads, from the *arr's queue and its download client, after a confirmation modal. HOME-12: the release can be
   // blocked too, and another searched for.
   const arr = untrack(() => appTitles[instance.app]);
   type Then = 'nothing' | 'block' | 'search';
   let then = $state<Then>('nothing');
   // Still waiting in the *arr, so never sent to the download client: blocking one doesn't start a search there.
-  const waiting = (i: Item | null) => i?.status === 'delay' || i?.status === 'downloadClientUnavailable';
+  const waiting = (i: Item) => i.status === 'delay' || i.status === 'downloadClientUnavailable';
   const searching: Record<string, string> = {
     yes: `${arr} is searching for another.`,
     unless_picked: `${arr} is searching for another, unless you picked this one by hand (its "Redownload Failed from Interactive Search" setting is off).`,
     no: `${arr} isn't searching for another: its "Redownload Failed" setting is off (Settings → Download Clients).`,
     unknown: `Check in ${arr} that it is searching for another.`,
   };
-  let deleting = $state<Item | null>(null);
+  let deleting = $state.raw<Item[] | null>(null);
+  let gone = $state(0); // of them, while deleting
+  const ask = (list: Item[]) => ([deleteError, then, deleting] = ['', 'nothing', downloads(list)]);
   let deleteError = $state('');
   let busy = $state(false);
   async function confirmDelete(event: SubmitEvent) {
     event.preventDefault();
     if (!deleting) return;
+    const [list, what] = [deleting, then];
     busy = true;
     deleteError = '';
+    gone = 0;
+    let [search, left] = ['', 0];
     try {
-      const query = { nothing: '', block: '?block=true', search: '?block=true&search=true' }[then];
-      const done = await api<{ search: string } | undefined>('DELETE', `${url}/${deleting.id}${query}`);
+      for (const i of list) {
+        const query = what === 'nothing' ? '' : what === 'block' || waiting(i) ? '?block=true' : '?block=true&search=true';
+        try {
+          search = (await api<{ search: string } | undefined>('DELETE', `${url}/${i.id}${query}`))?.search || search;
+        } catch (e) {
+          if (list.length === 1 || !(e instanceof ApiError) || e.status !== 409) throw e;
+          left++; // of several, one that left the queue by itself doesn't stop the rest
+        }
+        gone++;
+      }
       deleting = null;
-      if (then !== 'nothing') toast(`Deleted and blocked. ${done ? searching[done.search] ?? '' : ''}`.trim());
+      picker.clear();
+      const many = list.length > 1 ? ` ${formatCount(list.length - left)} downloads` : '';
+      if (many || what !== 'nothing')
+        toast(`Deleted${many}${what === 'nothing' ? '' : `${many ? ',' : ''} and blocked${many ? ' them' : ''}`}. ${left ? `${formatCount(left)} had already left the queue. ` : ''}${searching[search] ?? ''}`.trim());
     } catch (e) {
-      deleteError = message(e);
+      deleting = list.slice(gone); // trying again goes on where it stopped
+      deleteError = `${gone > left ? `${formatCount(gone - left)} deleted, then: ` : ''}${message(e)}`;
     } finally {
       busy = false;
       void load(); // after a failure too: the *arr may have removed it before it failed to block it
@@ -99,16 +130,25 @@
   <LoadError small text={`Download queue: ${error}`} retry={load} />
 {:else if queue && queue.items.length}
   <h3 class="small qhead">Download queue</h3>
+  {#if picked.length}
+    <div class="bulk" role="toolbar" aria-label="Selected downloads">
+      <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+      <IconButton labelled icon={icons.trash} tone="danger" text="Delete" label="Delete the selected downloads and their files" disabled={busy} onclick={() => ask(picked)} />
+      <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+    </div>
+  {/if}
   <div class="table-wrap aqueue">
     <table class="small stack">
-      <thead><tr><th></th><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
+      <thead><tr><th class="act"><input type="checkbox" checked={ids.every((id) => picker.ids.has(id))}
+        onclick={() => (picker.ids = pickPage(picker.ids, ids))} aria-label="Select all the downloads listed" /></th><th></th><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
       <tbody>
         {#each queue.items as i (i.id)}
           {@const l = look(i)}
           <tr>
+            <td class="act"><input type="checkbox" checked={picker.ids.has(i.id)} onclick={(e) => picker.pick(ids, i.id, e.shiftKey)} aria-label={`Select ${i.title}`} /></td>
             <td class="lead"><span class="icon qicon {l.tone}" role="img" aria-label={l.label} title={l.label} style:mask-image={`url("${l.icon}")`}></span></td>
             <td class="primary qtitle">
-              {i.title}
+              {#if i.known}<a href={page(i)} title="Open it in the library">{i.title}</a>{:else}{i.title}{/if}
               {#each i.messages as m, n (n)}<span class="qmsg" class:error={i.tracked_status === 'error'} class:warn={i.tracked_status === 'warning'}>{m}</span>{/each}
             </td>
             <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span>{#if !i.known}{' '}<span class="badge muted" title={`${arr} can't match it to anything in its library`}>Not matched</span>{/if}</td>
@@ -117,8 +157,7 @@
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
             <td class="row-action">
               {#if stuck(i)}<IconButton icon={icons.importFolder} text="Fix import" label="Fix import: see the files and import them" onclick={() => (fixing = { title: i.title, download_id: i.download_id! })} />{/if}
-              <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy}
-                onclick={() => { deleteError = ''; then = 'nothing'; deleting = i; }} />
+              <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy} onclick={() => ask([i])} />
             </td>
           </tr>
         {/each}
@@ -130,22 +169,28 @@
   <p class="muted small">Nothing is downloading.</p><!-- UI-34 -->
 {/if}
 
-<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title="Delete download">
+<Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? 'Delete downloads' : 'Delete download'}>
   <form onsubmit={confirmDelete}>
-    <p>Delete <strong class="qtitle">{deleting?.title}</strong> from {instance.name}'s queue?</p>
-    <p class="muted small">It is removed from {deleting?.download_client ?? 'the download client'} too, with its downloaded files. This can't be undone.</p>
+    {#if deleting && deleting.length > 1}
+      <p>Delete <strong>{formatCount(deleting.length)} downloads</strong> from {instance.name}'s queue?</p>
+      <ul class="small which">{#each deleting as i (i.id)}<li class="qtitle">{i.title}</li>{/each}</ul>
+      <p class="muted small">They are removed from the download client too, with their downloaded files. This can't be undone.</p>
+    {:else}
+      <p>Delete <strong class="qtitle">{deleting?.[0]?.title}</strong> from {instance.name}'s queue?</p>
+      <p class="muted small">It is removed from {deleting?.[0]?.download_client ?? 'the download client'} too, with its downloaded files. This can't be undone.</p>
+    {/if}
     <fieldset class="then">
       <legend class="small">Then</legend>
       <label class="choice"><input type="radio" bind:group={then} value="nothing" /><span>Nothing<span class="muted small">{arr} may download the same release again.</span></span></label>
-      <label class="choice"><input type="radio" bind:group={then} value="block" /><span>Block this release<span class="muted small">{arr} won't download it again.</span></span></label>
-      {#if !waiting(deleting)}
-        <label class="choice"><input type="radio" bind:group={then} value="search" /><span>Block it and find another<span class="muted small">{arr} searches for a different release.</span></span></label>
+      <label class="choice"><input type="radio" bind:group={then} value="block" /><span>Block {deleting && deleting.length > 1 ? 'these releases' : 'this release'}<span class="muted small">{arr} won't download {deleting && deleting.length > 1 ? 'them' : 'it'} again.</span></span></label>
+      {#if deleting?.some((i) => !waiting(i))}
+        <label class="choice"><input type="radio" bind:group={then} value="search" /><span>{deleting.length > 1 ? 'Block them and find others' : 'Block it and find another'}<span class="muted small">{arr} searches for {deleting.length > 1 ? 'different releases' : 'a different release'}{deleting.some(waiting) ? ', except for those not sent to the download client yet' : ''}.</span></span></label>
       {/if}
     </fieldset>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (deleting = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>{busy ? 'Deleting…' : then === 'nothing' ? 'Delete' : 'Delete and block'}</button>
+      <button class="danger" disabled={busy}>{busy ? (deleting && deleting.length > 1 ? `Deleting ${formatCount(Math.min(gone + 1, deleting.length))} of ${formatCount(deleting.length)}…` : 'Deleting…') : then === 'nothing' ? 'Delete' : 'Delete and block'}</button>
     </div>
   </form>
 </Modal>
@@ -158,6 +203,8 @@
   .then { gap: 0.5rem; margin-block: 0.75rem; }
   .then legend { padding: 0; margin-bottom: 0.4rem; color: var(--muted); }
   .then label > span > span { display: block; }
+  .which { max-height: 10rem; overflow: auto; margin: 0.5rem 0; padding-left: 1.1rem; }
+  .act { width: 1%; }
   .qhead { margin: 0.75rem 0 0.25rem; }
   .aqueue { max-height: 18rem; overflow: auto; }
   .aqueue td { vertical-align: baseline; } /* every column on the title's line, above a stuck item's messages */

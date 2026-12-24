@@ -41,9 +41,10 @@ public sealed record SabnzbdCategoryFolder(string Name, string Path);
 /// <summary>SAB-08: one page of SABnzbd's history, newest first. <paramref name="CurrentPage"/> is 1-based.</summary>
 public sealed record SabnzbdHistoryPage(List<SabnzbdHistoryItem> Entries, int TotalEntries, int TotalPages, int CurrentPage);
 
-/// <summary><paramref name="Completed"/> is null while SABnzbd is still post-processing the download.</summary>
+/// <summary><paramref name="Completed"/> is null while SABnzbd is still post-processing the download.
+/// <paramref name="CanRetry"/> (SAB-23): it failed, and SABnzbd still has what it takes to try it again.</summary>
 public sealed record SabnzbdHistoryItem(
-    string Id, string Name, string Status, string Size, string? Category, string? FailMessage, DateTime? Completed, string HowLongAgo);
+    string Id, string Name, string Status, string Size, string? Category, string? FailMessage, DateTime? Completed, string HowLongAgo, bool CanRetry);
 
 /// <summary>
 /// Talks to SABnzbd's <c>/api?mode=…&amp;output=json&amp;apikey=…</c> API (SAB-02). TLS verification and redirects
@@ -131,7 +132,8 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
                 var completed = Num(s, "completed") is > 0 and var secs ? DateTimeOffset.FromUnixTimeSeconds((long)secs) : (DateTimeOffset?)null;
                 return new SabnzbdHistoryItem(Str(s, "nzo_id"), Str(s, "name"), Str(s, "status"), Str(s, "size"),
                     NullIfEmpty(Str(s, "category")), NullIfEmpty(Str(s, "fail_message")), completed?.UtcDateTime,
-                    completed is { } c ? HistoryEndpoints.HowLongAgo(now - c) : "");
+                    completed is { } c ? HistoryEndpoints.HowLongAgo(now - c) : "",
+                    Str(s, "status") == "Failed" && (!s.TryGetProperty("retry", out var r) || r.ValueKind == JsonValueKind.True || Num(s, "retry") > 0));
             }).ToList()
             : [];
         var total = (int)Math.Max(Num(h, "noofslots"), (page - 1) * pageSize + items.Count);
@@ -268,6 +270,14 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         var result = await Call($"mode=history&name=delete&value={Uri.EscapeDataString(itemId)}", ct);
         if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
             throw new SabnzbdException("SABnzbd did not delete the history entry.");
+    }
+
+    /// <summary>SAB-23: puts a failed download back in the queue; SABnzbd takes it out of its history.</summary>
+    public async Task RetryHistory(string itemId, CancellationToken ct)
+    {
+        var result = await Call($"mode=retry&value={Uri.EscapeDataString(itemId)}", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True))
+            throw new SabnzbdException("SABnzbd did not retry the download.");
     }
 
     private async Task<JsonElement> Call(string query, CancellationToken ct)

@@ -442,6 +442,28 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not pause the queue."), (status, body["error"]!.GetValue<string>()));
     }
 
+    [Fact] // SAB-23
+    public async Task A_failed_download_is_retried_when_sabnzbd_still_can()
+    {
+        var id = await Create();
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""
+            {"history": {"noofslots": 4, "slots": [
+              {"nzo_id": "a", "status": "Failed", "retry": 1}, {"nzo_id": "b", "status": "Failed", "retry": 0},
+              {"nzo_id": "c", "status": "Failed"}, {"nzo_id": "d", "status": "Completed", "retry": 0}]}}
+            """));
+        var (_, page) = await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/history");
+        Assert.Equal([true, false, true, false], page["history"]!["entries"]!.AsArray().Select(e => e!["can_retry"]!.GetValue<bool>()));
+
+        var path = $"/api/sabnzbd/instances/{id}/history/a/retry";
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": true, "nzo_id": "z"}"""));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, path)).Status);
+        Assert.Equal($"http://sab:8080/api?mode=retry&value=a&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+
+        _app.Arr.Respond = (_, _) => Task.FromResult(Json("""{"status": false}"""));
+        var (status, body) = await Send(HttpMethod.Post, path);
+        Assert.Equal((HttpStatusCode.BadGateway, "SABnzbd did not retry the download."), (status, body["error"]!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task Deleting_a_history_entry_asks_sabnzbd_and_reports_a_refusal()
     {

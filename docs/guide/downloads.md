@@ -14,7 +14,7 @@ All three are optional. Connect them under **Apps** in the side panel (**Connect
   Then pause, resume or delete them together.
 - **Pause all / Resume all:** pause every download, then resume a few at a time to spread a long queue over several days.
 - **Speed graph** of the last 5 minutes, and totals for today, this week, this month and what's left in the queue.
-- **History** with filters, and why something failed.
+- **History** with filters, and why something failed. **Retry** downloads a failed one again, while SABnzbd still has its files.
 - **Categories:** add, change and remove SABnzbd's own categories.
 - **Servers:** what each news server delivered, over 7 days to a year.
 - **Daily download limit:** stop [hunting](hunting.md#limits) for the day after a set number of GB.

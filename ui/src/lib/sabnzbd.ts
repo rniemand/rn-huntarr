@@ -76,6 +76,7 @@ export interface SabHistoryItem {
   size: string;
   category: string | null;
   fail_message: string | null;
+  can_retry: boolean; // SAB-23
   completed: string | null;
   how_long_ago: string;
 }

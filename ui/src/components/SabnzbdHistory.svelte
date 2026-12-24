@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, get, message } from '../lib/api';
+  import { api, get, message, post } from '../lib/api';
   import type { SabHistoryItem, SabHistoryResult, SabInstance } from '../lib/sabnzbd';
+  import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import Modal from './Modal.svelte';
@@ -105,6 +106,21 @@
     }
   }
 
+  // SAB-23: SABnzbd takes a failed download out of its history and back into its queue.
+  let retrying = $state('');
+  async function retry(item: SabHistoryItem) {
+    retrying = item.id;
+    try {
+      await post(`/api/sabnzbd/instances/${instance.id}/history/${encodeURIComponent(item.id)}/retry`);
+      toast(`${item.name} is back in SABnzbd's queue.`);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      retrying = '';
+    }
+    await load(data?.current_page ?? 1);
+  }
+
   const tone = (status: string) => (status === 'Completed' ? 'good' : status === 'Failed' ? 'bad' : 'muted');
   const data = $derived(result?.history ?? null);
 </script>
@@ -144,6 +160,7 @@
             <td data-label="Category">{item.category ?? '—'}</td>
             <td class="muted" title={item.completed ? new Date(item.completed).toLocaleString() : undefined}>{item.how_long_ago || '—'}</td>
             <td class="row-action">
+              {#if item.can_retry}<IconButton icon={icons.refresh} text="Retry" label={`Download ${item.name} again`} busy={retrying === item.id} disabled={!!retrying || busy} onclick={() => retry(item)} />{/if}
               <IconButton icon={icons.trash} tone="danger" label="Delete this entry from SABnzbd's history" disabled={busy}
                 onclick={() => askDelete(item)} />
             </td>
@@ -168,7 +185,7 @@
 </Modal>
 
 <style>
-  .row-action { width: 1%; text-align: right; }
+  .row-action { width: 1%; text-align: right; white-space: nowrap; }
   .item-name { word-break: break-word; }
   .fail { display: block; font-weight: normal; color: var(--error); } /* was only in the badge's tooltip (MOB-11) */
   .table-wrap.busy { opacity: 0.6; }

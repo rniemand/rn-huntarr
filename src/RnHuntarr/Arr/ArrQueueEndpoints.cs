@@ -6,9 +6,10 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Arr;
 
 /// <summary>QUEUE-01: one item of an *arr's download queue, with why it is stuck when it is (import blocked, failed, ...).
-/// HOME-13: Known: the *arr has matched it to its library; DownloadId: for its manual import.</summary>
+/// HOME-13: Known: the *arr has matched it to its library; DownloadId: for its manual import.
+/// HOME-20: the show, movie or artist it is for, and the season or album.</summary>
 public sealed record ArrQueueItem(int Id, string Title, string? Status, string? State, string? TrackedStatus, List<string> Messages,
-    long Size, long SizeLeft, string? TimeLeft, string? DownloadClient, string? Protocol, bool Known, string? DownloadId);
+    long Size, long SizeLeft, string? TimeLeft, string? DownloadClient, string? Protocol, bool Known, string? DownloadId, int? MediaId, int? PartId);
 
 /// <summary><paramref name="Total"/> is the whole queue; <paramref name="Items"/> its first <see cref="ArrQueueEndpoints.PageSize"/>.</summary>
 public sealed record ArrQueueResult(int Total, List<ArrQueueItem> Items);
@@ -25,7 +26,7 @@ public static class ArrQueueEndpoints
     private sealed record Message(string? Title, List<string>? Messages);
     private sealed record QueueRecord(int Id, string? Title, long Size, long Sizeleft, string? Timeleft, string? Status,
         string? TrackedDownloadStatus, string? TrackedDownloadState, List<Message>? StatusMessages, string? ErrorMessage,
-        string? Protocol, string? DownloadClient, string? DownloadId, int? SeriesId, int? MovieId, int? ArtistId);
+        string? Protocol, string? DownloadClient, string? DownloadId, int? SeriesId, int? MovieId, int? ArtistId, int? SeasonNumber, int? AlbumId);
 
     // Absent in versions from before the setting for interactive searches.
     private sealed record DownloadClientConfig(bool AutoRedownloadFailed, bool AutoRedownloadFailedFromInteractiveSearch = true);
@@ -71,7 +72,8 @@ public static class ArrQueueEndpoints
                     : (json.GetProperty("totalRecords").GetInt32(), json.GetProperty("records").Deserialize<List<QueueRecord>>(Json) ?? []);
                 return Results.Ok(new ArrQueueResult(total, records.Select(r => new ArrQueueItem(r.Id, r.Title ?? "", r.Status, r.TrackedDownloadState,
                     r.TrackedDownloadStatus, Messages(r), r.Size, r.Sizeleft, r.Timeleft, r.DownloadClient, r.Protocol,
-                    (r.SeriesId ?? r.MovieId ?? r.ArtistId) is > 0, r.DownloadId)).ToList()));
+                    (r.SeriesId ?? r.MovieId ?? r.ArtistId) is > 0, r.DownloadId,
+                    r.SeriesId ?? r.MovieId ?? r.ArtistId, r.SeasonNumber ?? r.AlbumId)).ToList()));
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
