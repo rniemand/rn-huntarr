@@ -639,6 +639,7 @@ public sealed class WatchTests : IAsyncLifetime
             using var r = await http.PostAsJsonAsync($"/api/instances/{sonarr}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" } });
             var body = (await r.Content.ReadFromJsonAsync<JsonNode>())!;
             Assert.Equal((3, "S01E03", "Three"), ((int)body["next"]!["item_id"]!, (string)body["next"]!["code"]!, (string)body["next"]!["title"]!)); // WATCH-09
+            Assert.Equal(7, (int)body["series_id"]!); // WATCH-35
             return (double)body["position"]!;
         }
 

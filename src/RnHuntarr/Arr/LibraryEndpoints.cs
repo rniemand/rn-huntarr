@@ -26,7 +26,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     string? Certification = null, int Runtime = 0, // MEDIA-12
     DateTimeOffset? PreviousAiring = null, // CLEAN-03
     int TvdbId = 0, // PLEX-09
-    bool Favorite = false); // LIB-103
+    bool Favorite = false, // LIB-103
+    int TmdbId = 0); // MEDIA-32
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
@@ -87,7 +88,11 @@ public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Statu
     string? TitleSlug = null, string? Certification = null,
     List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null, // MEDIA-09
     int QualityProfileId = 0, // LIB-66
-    int TmdbId = 0); // LIB-69
+    int TmdbId = 0, // LIB-69
+    string? YouTubeTrailerId = null, RadarrMovieCollection? Collection = null); // MEDIA-32
+public sealed record RadarrMovieCollection(string? Title, int TmdbId);
+/// <summary>MEDIA-32: someone in a movie's cast or crew (<c>credit?movieId=</c>).</summary>
+public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images);
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05

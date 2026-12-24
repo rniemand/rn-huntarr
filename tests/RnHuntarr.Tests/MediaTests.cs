@@ -76,6 +76,7 @@ public sealed class MediaTests : IAsyncLifetime
     private readonly TestApp _app;
     private readonly HttpClient _http;
     private bool _radarrDown;
+    private readonly Dictionary<string, string> _more = []; // answers by the start of the path, before the usual ones
     private string _history = """{"records": []}""", _calendar = "[]";
 
     public MediaTests()
@@ -85,6 +86,7 @@ public sealed class MediaTests : IAsyncLifetime
         _app.Arr.Respond = (path, _) =>
         {
             if (_radarrDown && path.StartsWith("movie", StringComparison.Ordinal)) throw new HttpRequestException(HttpRequestError.ConnectionError);
+            if (_more.FirstOrDefault(m => path.Contains(m.Key)) is { Value: { } more }) return Task.FromResult(Json(more));
             return Task.FromResult(path.Split('?')[0] switch
             {
                 "movie" => Json(MovieJson),
@@ -191,6 +193,94 @@ public sealed class MediaTests : IAsyncLifetime
 
         await Watched(sonarr, 1, 3);
         Assert.True((bool)One(await Titles(), "Firefly")["watched"]!);
+    }
+
+    /// <summary>MEDIA-29</summary>
+    [Fact]
+    public async Task Says_what_is_in_progress()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(radarr, 0, 3);
+        async Task<string> Started() => string.Join(",", (await Titles())["titles"]!.AsArray().Where(t => (bool)t!["started"]!).Select(t => (string)t!["title"]!));
+        Assert.Equal("Dune", await Started());
+        await Watched(sonarr, 1, 2);
+        Assert.Equal("Dune,Firefly", await Started());
+        await Watched(sonarr, 1, 3); // nothing left
+        Assert.Equal("Dune", await Started());
+    }
+
+    /// <summary>MEDIA-31</summary>
+    [Fact]
+    public async Task History_lists_what_was_watched_newest_first_and_a_season_marked_at_once_as_one()
+    {
+        var radarr = await Create("radarr", "movies");
+        var sonarr = await Create("sonarr", "shows");
+        await Watched(sonarr, 1, 2);
+        await Watched(radarr, 0, 1, watched: false, position: 40);
+        await Watched(radarr, 0, 3, watched: false, position: 5); // only opened
+        await Watched(radarr, 0, 99); // no longer in Radarr
+        async Task<JsonNode> History(string query = "") => JsonNode.Parse(await _http.GetStringAsync($"/api/media/history{query}"))!;
+        static string Line(JsonNode? c) => $"{c!["kind"]} {c["title"]} {c["code"]} {c["new"]} {c["watched"]}";
+        var all = await History();
+        Assert.Equal(["movie Dune  0 false", "episode Firefly S01E02 0 true"], all["items"]!.AsArray().Select(Line));
+        Assert.Equal(2, (int)all["total"]!);
+        Assert.Empty((await History("?page=2"))["items"]!.AsArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Mark(sonarr, new { series_id = 1, watched = true })).StatusCode);
+        Assert.Equal(["show Firefly  2 true", "movie Dune  0 false"], (await History())["items"]!.AsArray().Select(Line));
+    }
+
+    /// <summary>MEDIA-32</summary>
+    [Fact]
+    public async Task More_about_a_movie_comes_from_radarr_without_a_key()
+    {
+        _more["credit?"] = """
+            [{"personName": "Second", "character": "", "order": 1, "type": "cast", "images": [{"coverType": "headshot", "remoteUrl": "https://evil.example/x.jpg"}]},
+             {"personName": "First", "character": "Paul", "order": 0, "type": "cast", "images": [{"coverType": "headshot", "remoteUrl": "https://image.tmdb.org/t/p/original/a.jpg"}]},
+             {"personName": "Director", "order": 0, "type": "crew"}]
+            """;
+        _more["movie"] = """
+            [{"id": 1, "title": "Dune", "hasFile": true, "genres": ["Drama", "Sci-Fi"], "youTubeTrailerId": "abcDEF-_123", "collection": {"title": "Dune Collection", "tmdbId": 7}},
+             {"id": 2, "title": "Dune 2", "hasFile": true, "genres": ["Drama", "Sci-Fi"], "collection": {"title": "Dune Collection", "tmdbId": 7}},
+             {"id": 3, "title": "Dune 3", "hasFile": false, "genres": ["Drama", "Sci-Fi"], "collection": {"title": "Dune Collection", "tmdbId": 7}},
+             {"id": 4, "title": "Arrival", "hasFile": true, "genres": ["Drama", "Sci-Fi", "Mystery"]},
+             {"id": 5, "title": "Cars", "hasFile": true, "genres": ["Family"]}]
+            """;
+        var radarr = await Create("radarr", "movies");
+        var more = JsonNode.Parse(await _http.GetStringAsync($"/api/media/{radarr}/more/1"))!;
+        Assert.Equal(("abcDEF-_123", "Dune Collection"), ((string)more["trailer"]!, (string)more["collection"]!));
+        Assert.Equal(["Dune 2"], more["together"]!.AsArray().Select(t => (string)t!["title"]!));
+        Assert.Equal(["Arrival"], more["similar"]!.AsArray().Select(t => (string)t!["title"]!));
+        Assert.Equal([("First", "Paul", "https://image.tmdb.org/t/p/w185/a.jpg"), ("Second", null, null)],
+            more["cast"]!.AsArray().Select(p => ((string)p!["name"]!, (string?)p["role"], (string?)p["picture"])));
+        Assert.DoesNotContain(_app.Arr.Requests, r => r.Url.Contains("themoviedb"));
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/media/{radarr}/more/999")).StatusCode);
+    }
+
+    /// <summary>MEDIA-32</summary>
+    [Fact]
+    public async Task More_about_a_show_comes_from_tmdb_and_its_absence_is_no_error()
+    {
+        _more["append_to_response"] = """
+            {"videos": {"results": [{"site": "YouTube", "type": "Teaser", "key": "teaser00"}, {"site": "YouTube", "type": "Trailer", "key": "trailer0"}]},
+             "credits": {"cast": [{"name": "Nathan", "character": "Mal", "profile_path": "/n.jpg", "order": 0}]}, "recommendations": {"results": [{"id": 30}, {"id": 404}, {"id": 20}]}}
+            """;
+        _more["series"] = """
+            [{"id": 1, "title": "Firefly", "tmdbId": 10, "genres": ["Western"], "statistics": {"episodeFileCount": 1}}, {"id": 2, "title": "Second", "tmdbId": 20, "statistics": {"episodeFileCount": 1}},
+             {"id": 3, "title": "First", "tmdbId": 30, "statistics": {"episodeFileCount": 1}}, {"id": 4, "title": "By genre", "genres": ["Western"], "statistics": {"episodeFileCount": 1}},
+             {"id": 5, "title": "Nothing here", "genres": ["Western"], "statistics": {"episodeFileCount": 0}}]
+            """;
+        var sonarr = await Create("sonarr", "shows");
+        async Task<JsonNode> More() => JsonNode.Parse(await _http.GetStringAsync($"/api/media/{sonarr}/more/1"))!;
+        static string Names(JsonNode more) => string.Join(",", more["similar"]!.AsArray().Select(t => (string)t!["title"]!));
+        var without = await More();
+        Assert.Equal((null, 0, "By genre"), ((string?)without["trailer"], without["cast"]!.AsArray().Count, Names(without)));
+
+        (await _http.PutAsJsonAsync("/api/settings/general", new { tmdb_api_key = "v3-key" })).EnsureSuccessStatusCode();
+        var with = await More();
+        Assert.Equal(("trailer0", "Mal", "First,Second,By genre"), ((string)with["trailer"]!, (string)Assert.Single(with["cast"]!.AsArray())!["role"]!, Names(with)));
     }
 
     [Fact]

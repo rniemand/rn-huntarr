@@ -7,14 +7,14 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, startStream, endStream, saveProgress, whyNot, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ mode: null as Stream['mode'] | null, title: '', detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'] }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -65,6 +65,25 @@
   const goNext = () => go(shown.next);
   let auto = $state(autoNext()); // WATCH-32
   const wait = () => (auto && shown.next ? 10 : 0);
+  // WATCH-33
+  let sleep = $state<Sleep>(null);
+  let sleepAt = $state(0);
+  function setSleep(to: Sleep) {
+    sleep = to;
+    sleepAt = typeof to === 'number' ? Date.now() + to * 60_000 : 0;
+  }
+  $effect(() => {
+    if (!sleepAt) return;
+    const t = setInterval(() => {
+      if (Date.now() < sleepAt) return;
+      if (left) left = 0; // counting down to the next one: it waits
+      else if (!error && !video?.readyState) return; // the next one is still opening: once it's there
+      else video?.pause();
+      setSleep(null);
+    }, 1000);
+    return () => clearInterval(t);
+  });
+  let cues = $state(savedCueSize()); // WATCH-34
   function setAuto(on: boolean) {
     saveAutoNext((auto = on));
     if (left !== null) left = wait();
@@ -260,12 +279,12 @@
   });
 </script>
 
-<main class="watch">
+<main class="watch" data-cues={cues}>
   <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
-    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); left = wait(); }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); left = sleep === 'end' ? 0 : wait(); if (sleep === 'end') setSleep(null); }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
@@ -287,6 +306,8 @@
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
+      {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))}
+      episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
   {/if}
   {#if left !== null && !error}
@@ -314,6 +335,10 @@
   video { position: absolute; inset: 0; width: 100%; height: 100%; }
   video[hidden] { display: none; }
   video::cue { background: rgb(0 0 0 / 0.6); }
+  /* WATCH-34: of the browser's own size, which follows the video's */
+  .watch[data-cues='small'] video::cue { font-size: 75%; }
+  .watch[data-cues='large'] video::cue { font-size: 135%; }
+  .watch[data-cues='larger'] video::cue { font-size: 175%; }
   /* above the controls while they show (Firefox has no such part: there they cover it) */
   .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
   @media (max-width: 480px) { .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-9.25rem); } } /* two rows of buttons */

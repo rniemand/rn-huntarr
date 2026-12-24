@@ -16,7 +16,7 @@
   const has = (...apps: string[]) => !!sources.list?.some((s) => apps.includes(s.app));
   const videos = $derived(!sources.list || has('sonarr', 'radarr') || !has('lidarr'));
   const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
-    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [['/media/list', 'My List']] : [])]);
+    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [['/media/list', 'My List'], ['/media/history', 'History']] : [])]);
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
   const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path);

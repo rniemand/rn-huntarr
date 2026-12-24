@@ -18,6 +18,7 @@
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
   import Modal from '../../components/Modal.svelte';
+  import MoreLike from '../../components/media/MoreLike.svelte';
   import Overview from '../../components/Overview.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
   import Count from '../../components/Count.svelte';
@@ -75,6 +76,7 @@
     show.genres?.slice(0, 3).join(', '), here.length && `${formatCount(here.length)} ${here.length === 1 ? 'episode' : 'episodes'}`].filter(Boolean).map(String) : []);
 
   // MEDIA-13
+  let trailer = $state<string | null>(null); // MEDIA-32
   let marking = $state<string | null>(null); // what is being marked: an episode's id, 'season' or 'show'
   let asking = $state<'' | 'season' | 'show'>(''); // marking forgets the place in each episode
   const all = $derived(asking === 'season' ? listed : here); // of what is asked about
@@ -152,6 +154,7 @@
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
+        {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
       </div>
     </MediaHero>
@@ -199,6 +202,7 @@
         <p class="muted small"><Count n={missing} /> {missing === 1 ? "episode isn't" : "episodes aren't"} downloaded{#if session.role === 'admin'}: <a href={`/sonarr/${id}/${seriesId}/${open}`}>see the season in Sonarr's library</a>{/if}.</p>
       {/if}
     {/if}
+    <MoreLike {id} itemId={seriesId} bind:trailer />
   {/if}
 </MediaHeader>
 

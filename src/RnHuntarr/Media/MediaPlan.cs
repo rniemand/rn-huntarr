@@ -8,12 +8,18 @@ namespace RnHuntarr.Media;
 /// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new; Picture: an episode's own (MEDIA-15).</summary>
 public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
     string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
+/// <summary>MEDIA-31: a page of what was watched, the newest first; Total: how many there are.</summary>
+public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable);
+/// <summary>MEDIA-32: Picture is TMDB's.</summary>
+public sealed record MediaPerson(string Name, string? Role, string? Picture);
+/// <summary>MEDIA-32: Trailer: YouTube's id; Collection: the film series it is in, with Together its other movies that are here.</summary>
+public sealed record MediaMore(string? Trailer, List<MediaPerson> Cast, string? Collection, List<MediaTitle> Together, List<MediaTitle> Similar);
 public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired);
 public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired,
     List<MediaUnreachable> Unreachable);
 
 /// <summary>What stands in Home's rows, one instance at a time; the endpoint merges them, newest first.</summary>
-public static class MediaPlan
+public static partial class MediaPlan
 {
     /// <summary>MEDIA-06/07: cards in a row.</summary>
     public const int Most = 20;
@@ -52,7 +58,7 @@ public static class MediaPlan
 
     internal static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
     /// <summary>WATCH-07: opened for a moment isn't begun: it would start from the beginning.</summary>
-    private static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;
+    internal static bool HasPlace(WatchProgress p) => WatchPlan.StartAt(p.Position, p.Duration) > 0;
 
     public static MediaRows Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress, IEnumerable<MediaListItem> list)
     {
@@ -65,6 +71,46 @@ public static class MediaPlan
             [.. here.Join(list, m => m.Id, l => l.ItemId, (m, l) => Card(m, Utc(l.CreatedAt)))],
             [.. here.Select(m => Card(m, m.MovieFile?.DateAdded ?? m.Added ?? default)).OrderByDescending(c => c.At).Take(Most)], [], []);
     }
+
+    /// <summary>MEDIA-31: what was watched or begun of the titles that are still here (ids of movies, or of shows), newest first. Episodes with the same moment, a file
+    /// of several or a season marked as watched, are one entry.</summary>
+    public static List<List<WatchProgress>> Watched(IEnumerable<WatchProgress> progress, IReadOnlySet<int> here) =>
+        [.. progress.Where(p => (p.Watched || HasPlace(p)) && here.Contains(p.SeriesId > 0 ? p.SeriesId : p.ItemId))
+            .GroupBy(p => (p.SeriesId, p.UpdatedAt, Movie: p.SeriesId > 0 ? 0 : p.ItemId)).Select(g => g.ToList())];
+
+    /// <summary>MEDIA-31: its card; without the episode (gone from Sonarr since, or Sonarr doesn't answer) it is about the show.</summary>
+    public static MediaCard Seen(Instance i, string? name, SonarrSeries show, List<WatchProgress> rows, List<SonarrEpisode> episodes)
+    {
+        var those = episodes.Where(e => rows.Exists(p => p.ItemId == e.Id)).ToList();
+        var card = new MediaCard("show", i.Id, name, show.Id, show.Id, show.Title, show.Year, Utc(rows[0].UpdatedAt), SearchIndex.Cover(i.Id, show.Images, "poster"), null, null,
+            rows.TrueForAll(p => p.Watched), Season: those.Count == 0 ? 0 : those.Max(e => e.SeasonNumber), New: those.Count);
+        return those is not [var e] ? card : card with { Kind = "episode", Id = e.Id, New = 0, Code = WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber), EpisodeTitle = e.Title,
+            Position = rows[0].Position, Duration = rows[0].Duration };
+    }
+
+    /// <summary>MEDIA-32: titles like one: those TMDB recommends with it first, then those that share most of its genres.</summary>
+    public static List<T> Similar<T>(List<string>? genres, IEnumerable<T> others, IReadOnlyList<int> recommended, Func<T, (int TmdbId, List<string>? Genres, double? Rating)> of)
+    {
+        var rank = recommended.Distinct().Select((id, n) => (id, n)).ToDictionary(x => x.id, x => x.n);
+        var mine = genres ?? [];
+        return [.. others.Select(t =>
+            {
+                var (tmdb, theirs, rating) = of(t);
+                var both = mine.Intersect(theirs ?? []).Count();
+                return (t, Rank: rank.GetValueOrDefault(tmdb, int.MaxValue), Alike: both == 0 ? 0 : (double)both / mine.Union(theirs!).Count(), rating);
+            })
+            .Where(x => x.Rank < int.MaxValue || x.Alike >= 0.5).OrderBy(x => x.Rank).ThenByDescending(x => x.Alike).ThenByDescending(x => x.rating).Take(Most).Select(x => x.t)];
+    }
+
+    /// <summary>MEDIA-32: only what is certainly a YouTube id goes into a link.</summary>
+    public static string? Trailer(string? id) => id is not null && YouTubeId().IsMatch(id) ? id : null;
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_-]{6,20}\z")]
+    private static partial System.Text.RegularExpressions.Regex YouTubeId();
+
+    /// <summary>MEDIA-32: a TMDB picture at the size of a small card; from anywhere else, none (the CSP allows no other).</summary>
+    public static string? Face(string? url) => url is not null && TmdbPicture().Match(url) is { Success: true } m ? $"https://image.tmdb.org/t/p/w185/{m.Groups[1].Value}" : null;
+    [System.Text.RegularExpressions.GeneratedRegex(@"^https://image\.tmdb\.org/t/p/\w+/([\w-]+\.(?:jpg|jpeg|png))\z")]
+    private static partial System.Text.RegularExpressions.Regex TmdbPicture();
 
     /// <summary>MEDIA-14: the shows on My List; At is when they were put there.</summary>
     public static List<MediaCard> Listed(Instance i, string? name, List<SonarrSeries> shows, IEnumerable<MediaListItem> list) =>

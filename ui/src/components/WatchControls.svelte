@@ -6,13 +6,15 @@
   import { clock, Scrub } from '../lib/scrub.svelte';
   import { message } from '../lib/api';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
-  import type { AudioTrack, Subtitle } from '../lib/watch';
+  import { cueSizes, sleeps, type AudioTrack, type CueSize, type Sleep, type Subtitle } from '../lib/watch';
+  import EpisodeMenu from './EpisodeMenu.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, episodes }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
-    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void } = $props();
+    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void;
+    episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -116,9 +118,13 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  let menu = $state<'' | 'subtitles' | 'audio' | 'quality' | 'speed'>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
-  const open = (which: 'subtitles' | 'audio' | 'quality' | 'speed', any: boolean) => (menu = menu === which || !any ? '' : which);
+  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes';
+  let menu = $state<'' | Menu>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
+  const open = (which: Menu, any: boolean) => (menu = menu === which || !any ? '' : which);
   let showKeys = $state(false);
+  // WATCH-33
+  const sleepName = $derived(sleep === null ? 'Sleep timer' : sleep === 'end' ? 'Sleep timer: pauses at the end of this one'
+    : `Sleep timer: pauses at ${new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
   let controls = $state<HTMLElement>();
   let away = $state(false); // nobody did anything for a while
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -182,7 +188,7 @@
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['F', 'Full screen'],
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['T', 'Sleep timer'], ['F', 'Full screen'],
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -197,7 +203,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), t: () => open('sleep', true) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -235,6 +241,31 @@
   <header>
     <IconButton icon={icons.clear} label="Close the player" onclick={onclose} />
     <h1>{title || 'Player'}{#if detail}<span class="muted">{' '}{detail}</span>{/if}</h1>
+    {#if !failed}
+      <!-- up here: the row below has no room for them on a phone -->
+      <div class="tools">
+        {#if episodes}
+          <div class="pick">
+            <IconButton icon={icons.episodes} label="Episodes" onclick={() => open('episodes', true)} />
+            {#if menu === 'episodes'}
+              <div class="menu down" role="group" aria-label="Episodes">
+                <EpisodeMenu {...episodes} onpick={(e) => { menu = ''; if (e !== Number(episodes.item)) episodes.onpick(e); }} />
+              </div>
+            {/if}
+          </div>
+        {/if}
+        <div class="pick">
+          <IconButton icon={icons.sleep} on={sleep !== null} label={sleepName} onclick={() => open('sleep', true)} />
+          {#if menu === 'sleep'}
+            <div class="menu down" role="group" aria-label="Sleep timer">
+              {#each sleeps as s (s)}
+                <button type="button" aria-pressed={s === sleep} onclick={() => { onsleep(s); menu = ''; }} {@attach (b) => { if (untrack(() => s === sleep)) b.focus(); }}>{s === null ? 'Off' : s === 'end' ? 'At the end of this one' : `In ${s} minutes`}</button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </header>
   {#if !failed}
     <div class="bottom">
@@ -288,6 +319,9 @@
                   <span role="status">{late ? `${Math.abs(late)} s ${late > 0 ? 'later' : 'earlier'}` : 'Timing: as in the file'}</span>
                   <button type="button" aria-label="Show subtitles later" onclick={() => onlate(late + 0.25)}>+</button>
                 </div>
+                <label class="timing"><span>Size</span><!-- WATCH-34 -->
+                  <select value={cues} onchange={(e) => oncues(e.currentTarget.value as CueSize)}>{#each cueSizes as [size, name] (size)}<option value={size}>{name}</option>{/each}</select>
+                </label>
               {/if}
               {#if onfind}
                 <div class="find" role="group" aria-label="Find subtitles online">
@@ -343,7 +377,7 @@
     text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
   .over.away { opacity: 0; }
   .over:not(.away) :is(header, .bottom) { pointer-events: auto; }
-  header { display: flex; align-items: center; gap: 0.75rem; background: linear-gradient(rgb(0 0 0 / 0.75), transparent);
+  header { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; background: linear-gradient(rgb(0 0 0 / 0.75), transparent);
     padding: calc(0.6rem + env(safe-area-inset-top)) calc(0.9rem + env(safe-area-inset-right)) 2rem calc(0.9rem + env(safe-area-inset-left)); }
   h1 { margin: 0; min-width: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h1 .muted { font-weight: 400; }
@@ -360,11 +394,13 @@
   .pick { position: relative; }
   .menu { position: absolute; bottom: calc(100% + 0.5rem); left: 50%; translate: -50%; display: grid; width: max-content; max-width: min(22rem, 100vw - 2rem); max-height: 55vh; overflow-y: auto;
     padding: 0.35rem; border-radius: var(--radius); background: rgb(20 24 29 / 0.97); text-shadow: none; }
-  .menu button { display: block; min-height: 2.5rem; padding: 0.4rem 0.75rem 0.4rem 2rem; border: none; background: none; color: inherit; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
-  .menu button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
-  .menu button[aria-pressed='true']::before { content: '✓'; margin-left: -1.35rem; margin-right: 0.5rem; }
-  .menu button .muted { display: block; font-size: 0.8rem; font-weight: 400; }
-  .timing { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
+  .tools { display: flex; margin-left: auto; }
+  .menu.down { inset: calc(100% + 0.25rem) 0 auto auto; translate: none; }
+  .menu :global(button) { display: block; min-height: 2.5rem; padding: 0.4rem 0.75rem 0.4rem 2rem; border: none; background: none; color: inherit; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+  .menu :global(button[aria-pressed='true']) { color: var(--accent); font-weight: 600; }
+  .menu :global(button[aria-pressed='true']::before) { content: '✓'; margin-left: -1.35rem; margin-right: 0.5rem; }
+  .menu :global(button .muted) { display: block; font-size: 0.8rem; font-weight: 400; }
+  .timing { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
   .timing span { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
   .timing button { width: 2.75rem; min-height: 2.75rem; padding: 0; text-align: center; font-size: 1.2rem; }
   .find { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; margin-top: 0.35rem; padding: 0.5rem 0.35rem 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
@@ -390,6 +426,6 @@
   input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; box-shadow: none; }
   @media (max-width: 480px) { .buttons { position: relative; flex-wrap: wrap; column-gap: 0; } .buttons :global(.icon-btn) { width: calc((100vw - 1.8rem) / 7); } /* up to fourteen, in two rows */
     .time { order: -1; flex: 1 0 100%; }
-    .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } } /* a line of its own: there is no room beside the buttons */
+    .pick { position: static; } .menu { left: 0; right: 0; bottom: 100%; translate: none; width: auto; max-width: none; } .menu.down { inset: calc(100% - 1.5rem) 0.5rem auto; } } /* a line of its own: there is no room beside the buttons */
   @media (hover: none) and (pointer: coarse) { .volume input { display: none; } } /* phones have buttons for it */
 </style>

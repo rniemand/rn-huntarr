@@ -12,6 +12,8 @@ export { default as details } from 'bootstrap-icons/icons/info-circle.svg?url'; 
 export { default as restart } from 'bootstrap-icons/icons/skip-start-fill.svg?url'; // MEDIA-11
 export { default as watchedUpTo } from 'bootstrap-icons/icons/check2-all.svg?url'; // MEDIA-27
 export { default as dice } from 'bootstrap-icons/icons/dice-5.svg?url'; // MEDIA-28
+export { default as episodes } from 'bootstrap-icons/icons/list-ol.svg?url'; // WATCH-35
+export { default as trailer } from 'bootstrap-icons/icons/youtube.svg?url'; // MEDIA-32
 export { default as markWatched } from 'bootstrap-icons/icons/check-circle.svg?url'; // MEDIA-13
 export { default as media } from 'bootstrap-icons/icons/play-btn.svg?url'; // MEDIA-01
 export { default as audioTrack } from 'bootstrap-icons/icons/soundwave.svg?url';

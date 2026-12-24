@@ -3,6 +3,8 @@
   import { get, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import LoadError from './LoadError.svelte';
+  import { matches } from '../lib/library';
+  import { formatCount } from '../lib/count';
 
   // ALOG-02: the Logs tab of a Home app card: the instance's own log, polled while the tab is open
   // (the tab mounts this only while it is active). Lines are rendered as text.
@@ -55,6 +57,12 @@
     };
   });
 
+  // ALOG-03: only what is shown is narrowed; the last 500 stay
+  let query = $state('');
+  let least = $state(0);
+  const rank = (level: string | null) => (level === 'fatal' || level === 'error' ? 3 : level === 'warn' ? 2 : level === 'debug' || level === 'trace' ? 0 : 1);
+  const shown = $derived(entries.filter((e) => rank(e.level) >= least && matches(`${e.logger ?? ''} ${e.message ?? ''} ${e.exception ?? ''}`, query)));
+
   const tone = (level: string | null) =>
     level === 'warn' ? 'warn' : level === 'error' || level === 'fatal' ? 'bad' : level === 'debug' || level === 'trace' ? 'quiet' : '';
   const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -69,6 +77,14 @@
       </select>
     </label>
   {/if}
+  <input type="search" placeholder="Filter lines" aria-label={`Filter the ${appTitles[app]} log`} bind:value={query} />
+  <select aria-label="Level" bind:value={least}>
+    <option value={0}>All levels</option>
+    <option value={1}>Info and above</option>
+    <option value={2}>Warnings and errors</option>
+    <option value={3}>Errors only</option>
+  </select>
+  {#if query.trim() || least}<span class="muted" role="status">{formatCount(shown.length)} of {formatCount(entries.length)}</span>{/if}
   <span class="muted">Newest {appTitles[app]} log entries, refreshed every {POLL_MS / 1000} s</span>
   {#if error && entries.length}<span class="error">{error}</span>{/if}
 </div>
@@ -78,15 +94,16 @@
 {:else if !loaded}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else}
-  <pre class="arr-log" bind:this={view} aria-label={`${appTitles[app]} log`}>{#each entries as e (e.id)}<span class={tone(e.level)}><span class="muted">{time(e.time)}</span> {(e.level ?? '').toUpperCase().padEnd(5)} <span class="muted">{e.logger}:</span> {e.message}{#if e.exception}
+  <pre class="arr-log" bind:this={view} aria-label={`${appTitles[app]} log`}>{#each shown as e (e.id)}<span class={tone(e.level)}><span class="muted">{time(e.time)}</span> {(e.level ?? '').toUpperCase().padEnd(5)} <span class="muted">{e.logger}:</span> {e.message}{#if e.exception}
 <span class="exception">{e.exception}</span>{/if}
-</span>{:else}<span class="muted">No log entries.</span>{/each}</pre>
+</span>{:else}<span class="muted">{#if entries.length}No lines match. <button type="button" class="link" onclick={() => { query = ''; least = 0; }}>Show all lines</button>{:else}No log entries.{/if}</span>{/each}</pre>
 {/if}
 
 <style>
   .log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.5rem; }
   .pick { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
-  .pick select { width: auto; padding-block: 0.2rem; }
+  .log-head select { width: auto; padding-block: 0.2rem; }
+  .log-head input { flex: 0 1 14rem; min-width: 8rem; padding-block: 0.2rem; }
   .arr-log {
     margin: 0; padding: 0.6rem 0.75rem; height: 20rem; overflow: auto; resize: vertical;
     background: var(--bg); border: 1px solid var(--border); border-radius: 6px;

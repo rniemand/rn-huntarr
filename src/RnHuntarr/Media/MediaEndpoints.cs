@@ -8,9 +8,9 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Media;
 
 /// <summary>MEDIA-04/09: a movie or show with something to play; Unwatched: a show's episodes, Position and Duration: a movie's place;
-/// Listed: when it was put on My List (MEDIA-14); Codec, Uhd: a movie's (MEDIA-19, 20).</summary>
+/// Listed: when it was put on My List (MEDIA-14); Codec, Uhd: a movie's (MEDIA-19, 20); Started: partway through it (MEDIA-29).</summary>
 public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
-    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null);
+    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null, bool Started = false);
 /// <summary>MEDIA-19: what a show's files are, the most common first. Uhd: the best any of them is (MEDIA-20).</summary>
 public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, string? Uhd);
 /// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
@@ -50,7 +50,7 @@ public static class MediaEndpoints
                 if (i.App == ArrApp.Sonarr)
                 {
                     var shows = await Series(cache, i, client, refresh, ct);
-                    return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct)));
+                    return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct), progress[i.Id]));
                 }
                 var movies = await Films(cache, i, client, refresh, ct);
                 return ([movies], Movies(i, name, movies.Value, progress[i.Id]));
@@ -138,6 +138,83 @@ public static class MediaEndpoints
             return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
                 Newest(rows.SelectMany(r => r.Episodes)), Newest(rows.SelectMany(r => r.Aired)), Unreachable(ctx.Response, read));
         });
+
+        // MEDIA-31
+        app.MapGet("/api/media/history", async (int? page, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            const int size = 50;
+            var progress = await Progress(db, ctx, ct);
+            // each entry with what makes its card, which only this page's need: a show's episodes are a call the first time
+            var read = await Every<List<(DateTime At, Func<Task<MediaCard>> Card)>>(db, arr, ct, async (i, name, client) =>
+            {
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = await Films(cache, i, client, false, ct);
+                    var films = movies.Value.ToDictionary(m => m.Id);
+                    return ([movies], [.. MediaPlan.Watched(progress[i.Id], films.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, (Func<Task<MediaCard>>)(() =>
+                    {
+                        var (m, p) = (films[g[0].ItemId], g[0]);
+                        return Task.FromResult(new MediaCard("movie", i.Id, name, m.Id, 0, m.Title, m.Year, MediaPlan.Utc(p.UpdatedAt), SearchIndex.Cover(i.Id, m.Images, "poster"), null, null,
+                            p.Watched, p.Position, p.Duration));
+                    })))]);
+                }
+                var series = await Series(cache, i, client, false, ct);
+                var shows = series.Value.ToDictionary(s => s.Id);
+                return ([series], [.. MediaPlan.Watched(progress[i.Id], shows.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, (Func<Task<MediaCard>>)(async () =>
+                {
+                    List<SonarrEpisode> episodes = [];
+                    try { episodes = (await LibraryEndpoints.Episodes(cache, i, client, g[0].SeriesId, false, ct)).Value.Episodes; }
+                    catch (Exception) when (!ct.IsCancellationRequested) { } // the show, without which episode
+                    return MediaPlan.Seen(i, name, shows[g[0].SeriesId], g, episodes);
+                })))]);
+            });
+            var all = read.SelectMany(r => r.Value ?? []).OrderByDescending(e => e.At).ToList();
+            var items = new List<MediaCard>();
+            foreach (var (_, card) in all.Skip((Math.Clamp(page ?? 1, 1, 100_000) - 1) * size).Take(size)) items.Add(await card());
+            return new MediaHistory(items, all.Count, Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-32: apart from the title's page, which doesn't wait for it. What a source can't say is left out.
+        app.MapGet("/api/media/{id:guid}/more/{itemId:int}", (Guid id, int itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http,
+                TimeProvider clock, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, i) =>
+            {
+                if (i.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                async Task<T?> Kept<T>(string key, Func<CancellationToken, Task<T>> fetch) where T : class
+                {
+                    try
+                    {
+                        var kept = await cache.Get(i, key, false, fetch, ct, MoreFor);
+                        return (kept.State == CacheState.Stale ? await cache.Get(i, key, true, fetch, ct) : kept).Value;
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+                }
+                Task<Tmdb.More?> FromTmdb(int tmdbId) => tmdbId > 0 && general.HasTmdbApiKey
+                    ? Kept($"tmdb/{tmdbId}", t => Tmdb.GetMore(http, general.TmdbApiKey, i.App == ArrApp.Radarr, tmdbId, general, clock, t)) : Task.FromResult<Tmdb.More?>(null);
+                static List<MediaPerson> Faces(IEnumerable<MediaPerson> cast) =>
+                    [.. cast.Select(p => p with { Role = string.IsNullOrWhiteSpace(p.Role) ? null : p.Role, Picture = MediaPlan.Face(p.Picture) })];
+                var progress = (await Progress(db, ctx, ct))[id];
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = (await Films(cache, i, client, false, ct)).Value;
+                    if (movies.Find(m => m.Id == itemId) is not { } movie) return Results.NotFound();
+                    var credits = Kept($"credits/{itemId}", t => client.Get<List<RadarrCredit>>($"credit?movieId={itemId}", t));
+                    var tmdb = await FromTmdb(movie.TmdbId);
+                    var cast = (await credits ?? []).Where(c => c.Type == "cast" && !string.IsNullOrWhiteSpace(c.PersonName)).OrderBy(c => c.Order).Take(MediaPlan.Most)
+                        .Select(c => new MediaPerson(c.PersonName!, c.Character, c.Images?.Find(x => x.CoverType == "headshot")?.RemoteUrl)).ToList();
+                    var others = movies.Where(m => m.HasFile && m.Id != itemId).ToList();
+                    var together = movie.Collection is { TmdbId: > 0 } c ? others.Where(m => m.Collection?.TmdbId == c.TmdbId).OrderBy(m => m.Year).ToList() : [];
+                    return Results.Ok(new MediaMore(MediaPlan.Trailer(movie.YouTubeTrailerId) ?? MediaPlan.Trailer(tmdb?.Trailer), Faces(cast.Count > 0 ? cast : tmdb?.Cast ?? []), movie.Collection?.Title,
+                        Movies(i, null, together, progress),
+                        Movies(i, null, MediaPlan.Similar(movie.Genres, others.Except(together), tmdb?.Similar ?? [], m => (m.TmdbId, m.Genres, Score(m.Ratings))), progress)));
+                }
+                var shows = (await Series(cache, i, client, false, ct)).Value;
+                if (shows.Find(s => s.Id == itemId) is not { } show) return Results.NotFound();
+                var more = await FromTmdb(show.TmdbId);
+                var alike = MediaPlan.Similar(show.Genres, shows.Where(s => s.Statistics?.EpisodeFileCount > 0 && s.Id != itemId), more?.Similar ?? [], s => (s.TmdbId, s.Genres, Score(s.Ratings)));
+                return Results.Ok(new MediaMore(MediaPlan.Trailer(more?.Trailer), Faces(more?.Cast ?? []), null, [], Shows(i, null, alike, await Left(cache, i, client, alike, progress, ct), progress)));
+            }));
 
         // USERS-26
         app.MapGet("/api/media/artists", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
@@ -297,6 +374,9 @@ public static class MediaEndpoints
             }));
     }
 
+    /// <summary>MEDIA-32: a cast and a trailer hardly change.</summary>
+    private static readonly TimeSpan MoreFor = TimeSpan.FromDays(7);
+
     internal sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
 
     /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr, or for music Lidarr, at once. The name is null when it's the app's only one.</summary>
@@ -356,17 +436,18 @@ public static class MediaEndpoints
             var p = places.GetValueOrDefault(m.Id);
             return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings),
                 m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0,
-                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: MediaPlan.Uhd(m.MovieFile?.MediaInfo));
+                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: MediaPlan.Uhd(m.MovieFile?.MediaInfo), Started: p is not null && MediaPlan.HasPlace(p));
         })];
     }
 
-    public static List<MediaTitle> Shows(Instance i, string? name, List<SonarrSeries> shows, IReadOnlyDictionary<int, int> unwatched)
+    public static List<MediaTitle> Shows(Instance i, string? name, List<SonarrSeries> shows, IReadOnlyDictionary<int, int> unwatched, IEnumerable<WatchProgress> progress)
     {
+        var begun = progress.Where(p => p.Watched || MediaPlan.HasPlace(p)).Select(p => p.SeriesId).ToHashSet();
         return [.. shows.Where(s => s.Statistics?.EpisodeFileCount > 0).Select(s =>
         {
             var left = unwatched.TryGetValue(s.Id, out var n) ? n : s.Statistics!.EpisodeFileCount;
             return new MediaTitle("show", i.Id, name, s.Id, s.Title, s.Year, s.Added, Score(s.Ratings), s.Genres ?? [], SearchIndex.Cover(i.Id, s.Images, "poster"),
-                left == 0, left, 0, 0);
+                left == 0, left, 0, 0, Started: left > 0 && begun.Contains(s.Id));
         })];
     }
 

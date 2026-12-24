@@ -21,7 +21,7 @@ Playing itself is the existing player (`WATCH`, `docs/PLAYER.md`).
 |----------|----------------------------|
 | Music | My Songs and the Lidarr library have it. |
 | Searching, monitoring, encoding, deleting | The library pages do it: each title links to its own. |
-| Cast, trailers, "more like this", collections | Radarr has some of it, Sonarr has none. A good second version. |
+| Cast, trailers, "more like this", collections | Radarr has some of it, Sonarr has none. They came later (MEDIA-32), with TMDB for shows. |
 | A child account, or hiding titles per user | RnHuntarr has one account. |
 | Merging the same title from two instances | Both are shown, each with its instance's name (MEDIA-04). |
 | Watched marks shared with Jellyfin or Trakt | Not asked for. Plex is synced (SPEC §33). |

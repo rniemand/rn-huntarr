@@ -45,6 +45,22 @@ public static class Tmdb
         await GetJson(factory, apiKey, $"tv/{tmdbId}/external_ids", general, clock, ct) is { } json && Int(json, "tvdb_id") is > 0 and var id
             ? id : null;
 
+    /// <summary>MEDIA-32: a movie's or show's trailer on YouTube, its cast and the ids of what TMDB recommends with it, best first.</summary>
+    public sealed record More(string? Trailer, List<Media.MediaPerson> Cast, List<int> Similar);
+
+    public static async Task<More> GetMore(IHttpClientFactory factory, string apiKey, bool movie, int tmdbId, GeneralSettings general, TimeProvider clock, CancellationToken ct)
+    {
+        if (await GetJson(factory, apiKey, $"{(movie ? "movie" : "tv")}/{tmdbId}?append_to_response=credits,videos,recommendations", general, clock, ct) is not { } json) return new(null, [], []);
+        static IEnumerable<JsonElement> List(JsonElement of, string part, string list) =>
+            of.TryGetProperty(part, out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty(list, out var l) && l.ValueKind == JsonValueKind.Array
+                ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object) : [];
+        return new(List(json, "videos", "results").Where(v => Str(v, "site") == "YouTube" && Str(v, "type") is "Trailer" or "Teaser")
+                .OrderBy(v => Str(v, "type") == "Trailer" ? 0 : 1).Select(v => Str(v, "key")).FirstOrDefault(),
+            [.. List(json, "credits", "cast").Where(c => Str(c, "name").Length > 0).OrderBy(c => Int(c, "order")).Take(Media.MediaPlan.Most)
+                .Select(c => new Media.MediaPerson(Str(c, "name"), Str(c, "character"), Str(c, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null))],
+            [.. List(json, "recommendations", "results").Select(r => Int(r, "id")).Where(id => id > 0)]);
+    }
+
     /// <summary>A friendly, key-free message for the UI (SEC-09).</summary>
     public static string Describe(Exception e) => e is TmdbException ? e.Message : ArrErrors.Describe(e, "TMDB");
 

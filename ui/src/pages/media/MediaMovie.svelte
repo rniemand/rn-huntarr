@@ -15,6 +15,7 @@
   import ListButton from '../../components/media/ListButton.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
+  import MoreLike from '../../components/media/MoreLike.svelte';
   import Overview from '../../components/Overview.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
@@ -39,6 +40,7 @@
   const facts = $derived(movie ? [movie.year || null, lasts(movie.runtime), movie.certification, movie.rating && `★ ${movie.rating}`, movie.genres?.slice(0, 3).join(', '),
     movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(Boolean).map(String) : []);
 
+  let trailer = $state<string | null>(null); // MEDIA-32
   let marking = $state(false);
   const reread = async () => {
     await readProgress();
@@ -81,9 +83,11 @@
             label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
         {/if}
         {#if movie.has_file}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
+        {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
       </div>
     </MediaHero>
+    <MoreLike {id} itemId={movieId} bind:trailer />
   {/if}
 </MediaHeader>
 

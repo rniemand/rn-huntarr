@@ -83,7 +83,7 @@ All below `/api`; `{i}` is `instances/{id}`.
 |-----|-----------|
 | Preferences | `GET, PUT prefs` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |
-| My Media | `GET media/titles`, `media/codecs`, `media/home`; `GET, PUT, DELETE media/{id}/list/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
+| My Media | `GET media/titles`, `media/codecs`, `media/home`, `media/history`, `media/{id}/more/{item}`; `GET, PUT, DELETE media/{id}/list/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
 | A movie or show | `GET {i}/movies/{movie}`, `{i}/series/{series}`, `{i}/series/{series}/episodes`, `{i}/series/{series}/episodes/{episode}/picture` |
 | Video | `POST {i}/watch/{item}`, `PUT {i}/watch/{item}/progress`, `GET {i}/watch`, `{i}/watch/continue`; all of `watch/{session}/…`; `POST {i}/videofiles/{file}/subtitles`; `GET {i}/videofiles/{file}/download` |
 | Music | `GET media/artists`, `media/{id}/artists/{artist}`, `media/{id}/albums/{album}` (new); `GET {i}/trackfiles/{file}/stream`, `{i}/albums/{album}/download`, `{i}/artists/{artist}/tracks`, `{i}/shuffle`, `{i}/song-filters`, `{i}/songs/{track}/genres`; `POST {i}/lyrics/{track}/lookup` (with `replace`: admins only) |

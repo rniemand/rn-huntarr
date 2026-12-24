@@ -10,9 +10,12 @@
 ## My Media
 
 - **Home:** carry on where you left off, what aired in the last two weeks, what's new, and your list.
-- **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, unwatched, 4K, HDR and video format.
+- **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR and video format.
+- **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
 - **Music:** every artist with something downloaded.
-- **My List** for later.
+- **My List** for later, and **History** for what you watched and when.
+- **On a title's page:** the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
+  [TMDB](https://www.themoviedb.org) API key (Settings → Discover).
 - Mark a movie, episode, season or whole show as watched.
 - Download any movie, episode, album or song.
 
@@ -43,7 +46,9 @@ named in the logs.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access.
-- **Subtitles out of step?** Shift them at the bottom of the same menu.
+- **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size there too.
+- **Episodes** lists the whole show, so you can jump to any episode.
+- **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection.
 
 | Key | Does |
@@ -56,6 +61,7 @@ named in the logs.
 | `M` | Mute |
 | `A` / `C` | Audio track / subtitles |
 | `P` / `N` | Previous / next episode |
+| `E` / `T` | Episodes / sleep timer |
 | `<` `>` | Speed |
 | `I` | Picture in picture (Firefox has its own button) |
 | `S` | Stop |

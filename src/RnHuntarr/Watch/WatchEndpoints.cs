@@ -19,9 +19,9 @@ public static class WatchEndpoints
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
     }
-    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30.</summary>
+    /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -38,7 +38,7 @@ public static class WatchEndpoints
                 string title;
                 string? detail = null, path;
                 NextOut? next = null, previous = null;
-                int fileId;
+                int fileId, seriesId = 0;
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 if (instance.App == ArrApp.Sonarr)
                 {
@@ -49,7 +49,7 @@ public static class WatchEndpoints
                     sessions.Items[(id, itemId)] = Items(show, e);
                     next = WatchPlan.Next(show, e) is { } n ? Named(n) : null;
                     previous = WatchPlan.Previous(show, e) is { } p ? Named(p) : null;
-                    fileId = file.Id;
+                    (fileId, seriesId) = (file.Id, e.SeriesId);
                     title = (await client.Get<SonarrSeriesTitle>($"series/{e.SeriesId}", ct)).Title ?? "";
                     (detail, path) = ($"{Named(e).Code}{(string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}")}", file.Path);
                 }
@@ -106,7 +106,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original)));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original), seriesId));
                 }
                 catch (Win32Exception)
                 {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { get, getSearch, message } from '../lib/api';
   import { navigate, openView } from '../lib/router.svelte';
-  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, jobs, cleanup, calendar, search as searchIcon, queue as queueIcon } from '../lib/icons';
+  import { tv, film, music, open as openIcon, play, home, history, logs, scheduling, settings, playlist, jobs, cleanup, calendar, media, user, users, search as searchIcon, queue as queueIcon } from '../lib/icons';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { findSettings } from '../lib/settingsFields';
   import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
@@ -54,7 +54,11 @@
   }
 
   const pages: [string, string, string, string][] = [ // path, name, icon, other words for it
-    ['/', 'Home', home, 'dashboard queue'], ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
+    ['/', 'Home', home, 'dashboard queue'],
+    ['/media', 'My Media', media, 'watch play continue watching'], ['/media/movies', 'Movies', film, 'my media watch films'], ['/media/shows', 'Shows', tv, 'my media watch series tv'], // UI-73
+    ['/media/music', 'Music', music, 'my media artists listen'], ['/media/list', 'My List', media, 'my media watch later watchlist'], ['/media/history', 'Watch history', history, 'my media watched seen'],
+    ...(session.mode === 'login' ? [['/user', 'Account', user, 'password two-factor sign-in profile'], ['/users', 'Users', users, 'accounts people roles']] as [string, string, string, string][] : []),
+    ['/liked', 'Liked songs', playlist, 'my songs music favourites'], ['/rated', 'Top rated songs', playlist, 'my songs music stars'],
     ['/recent', 'Recently played', playlist, 'my songs music'], ['/disliked', 'Disliked songs', playlist, 'my songs music'],
     ['/skipped-artists', 'Skipped artists', playlist, 'my songs music shuffle'], ['/skipped-albums', 'Skipped albums', playlist, 'my songs music shuffle'], ['/jobs', 'Jobs', jobs, 'encoder encoding compress queue subtitles background tasks'],
     ['/calendar', 'Calendar', calendar, 'releases upcoming airing schedule'], ['/cleanup', 'Clean up', cleanup, 'disk space delete watched suggestions'],
@@ -66,7 +70,7 @@
     ['/apps/plex', 'Plex settings', settings, 'app watch history sync'],
   ];
   const admin = session.role === 'admin'; // USERS-22: users find what they can play, their playlists and their own pages
-  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped)/.test(path);
+  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped|media|user$)/.test(path);
   let connected = $state<AppName[]>([]); // the *arrs to offer a lookup in
   let searched = $state(''); // the query `hits` answer
 

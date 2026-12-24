@@ -15,7 +15,7 @@ public static partial class UserAccess
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
-        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home",
+        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home", "GET /api/media/history", "GET /api/media/{id}/more/{itemId}",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",

@@ -7,6 +7,7 @@ export interface MediaTitle {
   genres: string[]; poster: string | null; watched: boolean; unwatched: number; position: number; duration: number;
   listed: string | null; // MEDIA-14: when it was put on My List
   codec: string | null; // MEDIA-19: a movie's; a show's come from /api/media/codecs
+  started: boolean; // MEDIA-29: partway through it
   uhd: string | null; // MEDIA-20: "4K", "HDR" or "4K HDR"; a show's likewise
 }
 export interface Unreachable { name: string; error: string; age: number | null }
@@ -29,6 +30,7 @@ export interface MediaCard {
 }
 export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; aired: MediaCard[]; unreachable: Unreachable[] }
 
+export const keyOf = (t: Pick<MediaTitle, 'instance_id' | 'id'>) => `${t.instance_id}/${t.id}`;
 export const playing = (c: MediaCard) => `/watch/${c.kind === 'movie' ? 'radarr' : 'sonarr'}/${c.instance_id}/${c.id}`;
 /** A show opens at the season of its card's episodes; one on My List has none, so its page picks. */
 export const about = (c: MediaCard) =>
@@ -68,9 +70,29 @@ export const upTo = <T extends { season_number: number; episode_number: number; 
 export interface Files { codecs: string[]; uhd: string | null }
 /** MEDIA-21: "4K" and "HDR" are also in "4K HDR". */
 export const pictures = ['4K', 'HDR', '4K HDR'];
-export interface Filter { genre: string; unwatched: boolean; picture: string; codec: string }
-export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.unwatched || !t.watched)
+export interface Filter { genre: string; seen: '' | Seen; picture: string; codec: string }
+export type Seen = 'unwatched' | 'started' | 'watched';
+/** MEDIA-29: '' is all of them. */
+export const seens: Record<Seen, [string, (t: MediaTitle) => boolean]> = {
+  unwatched: ['Not watched', (t) => !t.watched], started: ['In progress', (t) => t.started], watched: ['Watched', (t) => t.watched],
+};
+const filterKeys = ['genre', 'seen', 'picture', 'codec'] as const;
+/** MEDIA-29: the filters in an address; null when it has none. */
+export function readFilter(params: URLSearchParams): Filter | null {
+  if (!filterKeys.some((k) => params.get(k))) return null;
+  const [genre, seen, picture, codec] = filterKeys.map((k) => params.get(k) ?? '');
+  return { genre, seen: Object.hasOwn(seens, seen) ? (seen as Seen) : '', picture, codec };
+}
+export function writeFilter(params: URLSearchParams, f: Filter) {
+  for (const k of filterKeys) if (f[k]) params.set(k, f[k]); else params.delete(k);
+}
+export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.seen || seens[f.seen][1](t))
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec));
+
+/** MEDIA-31 */
+export interface MediaHistory { items: MediaCard[]; total: number; unreachable: Unreachable[] }
+/** MEDIA-32: trailer: YouTube's id. */
+export interface MediaMore { trailer: string | null; cast: { name: string; role: string | null; picture: string | null }[]; collection: string | null; together: MediaTitle[]; similar: MediaTitle[] }
 
 export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Titles with the text in them, accents ignored; those that start with it first. */
