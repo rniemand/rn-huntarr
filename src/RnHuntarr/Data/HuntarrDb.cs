@@ -49,6 +49,9 @@ public class HuntarrDb : DbContext
     public DbSet<SavedQueue> SavedQueues => Set<SavedQueue>();
     public DbSet<EncodeJob> EncodeJobs => Set<EncodeJob>();
     public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
+    public DbSet<EpisodeIntro> EpisodeIntros => Set<EpisodeIntro>();
+    public DbSet<TitleAge> TitleAges => Set<TitleAge>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
     public DbSet<CleanupKeep> CleanupKeeps => Set<CleanupKeep>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
@@ -110,6 +113,13 @@ public class HuntarrDb : DbContext
         {
             e.ToTable("media_files").HasKey(f => new { f.InstanceId, f.FileId });
             e.HasIndex(f => new { f.InstanceId, f.MediaId });
+        });
+        b.Entity<EpisodeIntro>().ToTable("episode_intros").HasKey(i => new { i.InstanceId, i.FileId });
+        b.Entity<TitleAge>().ToTable("title_ages").HasKey(t => new { t.InstanceId, t.ItemId });
+        b.Entity<PushSubscription>(e =>
+        {
+            e.ToTable("push_subscriptions").HasIndex(p => p.EndpointHash).IsUnique();
+            e.Property(p => p.EndpointHash).HasMaxLength(64);
         });
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });
         b.Entity<HealthHidden>().ToTable("health_hidden").HasKey(h => new { h.InstanceId, h.Key });

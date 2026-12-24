@@ -15,4 +15,8 @@ public sealed class MediaRequest
     public bool? Approved { get; set; }
     /// <summary>REQ-07: why it was declined, in the admin's words.</summary>
     public string? Reason { get; set; }
+    /// <summary>REQ-10: the seasons asked for, "1,3"; null: a movie, or the whole show.</summary>
+    public string? Seasons { get; set; }
+    /// <summary>REQ-11: whoever asked was told that it is ready.</summary>
+    public bool Told { get; set; }
 }

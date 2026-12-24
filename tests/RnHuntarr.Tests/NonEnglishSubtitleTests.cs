@@ -27,6 +27,8 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
                 .. parts[0].Split(',', StringSplitOptions.RemoveEmptyEntries).Select((l, i) => new MediaStream(i + 2, "subtitle", "subrip", Language: l == "-" ? null : l)),
                 .. (parts.Length > 1 ? parts[1] : "eng").Split(',').Select((l, i) => new MediaStream(i + 20, "audio", "aac", Language: l == "-" ? null : l.TrimEnd('*'), Extra: l.EndsWith('*')))]));
         }
+        public override async Task<MediaDetails> Details(string path, CancellationToken ct) => new(null, 60, 1000, [.. (await Probe(path, ct)).Streams
+            .Select(s => new TrackDetails(s.Type, s.Codec ?? "", null, s.Language, null, false, false, false, s.Extra, 0, 0, 0, 0, "", 2, null, 48000, 0))]);
         public override Task<double?> VideoEnd(string path, double from, CancellationToken ct) => Task.FromResult<double?>(File.ReadAllText(path).StartsWith('!') ? 99 : 999);
         public int Started; // SUBS-13
         public TaskCompletionSource Go = Done();
@@ -202,7 +204,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal("60:running 70:running 80:running", await Statuses());
 
         _ffmpeg.Go.SetResult();
-        for (var i = 0; i < 400 && File.ReadAllText(_movies[6].Path) != "eng|eng"; i++) await Task.Delay(25);
+        for (var i = 0; i < 400 && (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/queue"))!["active"]!.AsArray().Count > 0; i++) await Task.Delay(25); // reading the file meanwhile would be in the way of its replacement
         Assert.Equal("eng|eng", File.ReadAllText(_movies[6].Path));
         for (var i = 0; i < 200 && await Statuses() != "60:done 70:done 80:done"; i++) await Task.Delay(25);
         Assert.Equal("60:done 70:done 80:done", await Statuses());
@@ -358,4 +360,66 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     [Theory]
     [InlineData("eng", false), InlineData("en-GB", false), InlineData("und", false), InlineData("", false), InlineData(null, false), InlineData("fre", true), InlineData("pt-BR", true), InlineData("fil", true)]
     public void Only_a_known_other_language_counts(string? language, bool foreign) => Assert.Equal(foreign, SubtitleFiles.Unwanted(language, ["en"]));
+
+    [Fact] // SUBS-22
+    public async Task Kept_originals_are_listed_and_can_go_sooner()
+    {
+        await Set(new { removal_keep_days = 3 });
+        Write("Many/Many.fr.srt", "beside");
+        Assert.Equal("done", (await Remove(10)).Status);
+        var kept = (await _http.GetFromJsonAsync<JsonArray>("/api/encoding/originals"))!.First(k => (string)k!["name"]! == "Many.mkv")!;
+        Assert.Equal(("subtitles", 13 + 6), ((string)kept["kind"]!, (int)kept["size"]!)); // the video and the file beside it
+        Assert.InRange(DateTimeOffset.Parse((string)kept["until"]!), DateTimeOffset.UtcNow.AddDays(2.9), DateTimeOffset.UtcNow.AddDays(3.1));
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.DeleteAsync($"/api/encoding/jobs/{kept["id"]}/backup")).StatusCode);
+        async Task<HttpStatusCode> Delete() => (await _http.PostAsJsonAsync("/api/encoding/originals/delete", new { job_ids = new[] { (long)kept["id"]! } })).StatusCode;
+        File.Move(_movies[1].Path, _movies[1].Path + ".away");
+        Assert.Equal(HttpStatusCode.Conflict, await Delete()); // perhaps the only copy
+        Assert.Equal(2, Hidden("Many").Count());
+        File.Move(_movies[1].Path + ".away", _movies[1].Path);
+        Assert.Equal(HttpStatusCode.OK, await Delete());
+        Assert.Empty(Hidden("Many"));
+        Assert.DoesNotContain((await _http.GetFromJsonAsync<JsonArray>("/api/encoding/originals"))!, k => (string)k!["name"]! == "Many.mkv");
+        Assert.Equal(HttpStatusCode.Conflict, await Restore((int)kept["id"]!));
+    }
+
+    [Theory] // SUBS-21
+    [InlineData("eng jpn", "English", false, true)]
+    [InlineData("eng jpn", "Japanese", false, false)] // the original would go
+    [InlineData("eng jpn", "Japanese", true, true)]
+    [InlineData("eng fra", "Japanese", false, true)] // it isn't in the file
+    [InlineData("eng jpn", null, false, false)]
+    [InlineData("eng jpn", "Klingon", false, false)]
+    [InlineData("eng* jpn", "English", true, false)] // only a commentary is kept
+    [InlineData("jpn", "Japanese", true, false)]
+    [InlineData("eng -", "English", true, false)] // not labelled: it stays
+    [InlineData("eng", "English", true, false)]
+    public void Audio_goes_by_itself_only_from_what_stays_whole(string audio, string? original, bool dub, bool goes) =>
+        Assert.Equal(goes, TrackRemover.AudioMayGo(audio.Split(' ').Select(l => new TrackDetails("audio", "aac", null, l == "-" ? null : l.TrimEnd('*'), null, false, false, false, l.EndsWith('*'), 0, 0, 0, 0, "", 2, null, 48000, 0)), ["en"], original, dub));
+
+    [Fact] // SUBS-21
+    public async Task New_imports_are_cleaned_once_that_is_on()
+    {
+        (_movies[6], _movies[7]) = ((Write("A6/A6.mkv", "fre,eng|eng,jpn"), ""), (Write("A7/A7.mkv", "eng|eng,jpn"), ""));
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            _ when path.StartsWith("history/since") => Task.FromResult(Json("""[{"eventType": "downloadFolderImported", "movieId": 6}, {"eventType": "downloadFolderImported", "movieId": 7}, {"eventType": "movieFileDeleted", "movieId": 1}]""")),
+            "movie/6" or "movie/7" => Task.FromResult(Json($$"""{"id": {{path[^1]}}, "title": "A", "hasFile": true, "originalLanguage": {"name": "{{(path[^1] == '6' ? "English" : "Japanese")}}"}, "movieFile": {"id": {{path[^1]}}0, "movieId": {{path[^1]}}, "path": {{JsonSerializer.Serialize(_movies[path[^1] - '0'].Path)}} } }""")),
+            _ => respond(path, ct),
+        };
+        await _http.PostAsync("/api/encoding/pause", null);
+        var watcher = _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<RnHuntarr.Arr.HistoryWatcher>().Single();
+        await watcher.Check(default);
+        await watcher.Check(default);
+        async Task<string> Queued() => string.Join(' ', (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/queue"))!["active"]!.AsArray().Select(j => $"{Path.GetFileNameWithoutExtension((string)j!["source_path"]!)}:{j["format"]}").Order());
+        Assert.Equal("", await Queued()); // off
+        await Set(new { removal_auto_audio = true, removal_auto_subtitles = true });
+        await watcher.Check(default);
+        await watcher.Check(default);
+        Assert.Equal("A6:audio A6:subtitles", await Queued()); // of the other only a dub would remain
+        await _http.PostAsync("/api/encoding/resume", null);
+        for (var i = 0; i < 200 && ((await Statuses()).Contains("queued") || (await Statuses()).Contains("running")); i++) await Task.Delay(25);
+        Assert.Equal(("eng|eng", "eng|eng,jpn"), (File.ReadAllText(_movies[6].Path), File.ReadAllText(_movies[7].Path)));
+    }
 }

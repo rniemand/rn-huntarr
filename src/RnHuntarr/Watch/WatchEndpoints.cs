@@ -102,6 +102,8 @@ public static class WatchEndpoints
                     // WATCH-22: the picture as it is, when the file says where its key frames are
                     var cuts = !direct && !convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments, body.Hdr) && MatroskaIndex.KeyFrames(path) is { } keys
                         ? WatchPlan.Cuts(keys, original) : null;
+                    var skips = WatchPlan.Skips(original);
+                    if (s.FindIntros && seriesId > 0 && !skips.Exists(p => p.Kind == "intro") && await IntroFinder.Of(db, id, fileId, path, ct) is { } intro) skips = [.. skips.Append(intro).OrderBy(p => p.From)]; // WATCH-43
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
                     var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality);
@@ -110,7 +112,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original), seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original)));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original)));
                 }
                 catch (Win32Exception)
                 {

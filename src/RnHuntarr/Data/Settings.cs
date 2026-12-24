@@ -116,6 +116,14 @@ public sealed class GeneralSettings : IValidatableObject
     [StringLength(200)] public string KeepLanguages { get; set; } = "English";
     /// <summary>SUBS-20: how many days a file is kept as it was before its audio or subtitles were removed; 0: not at all.</summary>
     [Range(0, 90, ErrorMessage = RangeMsg)] public int RemovalKeepDays { get; set; }
+    /// <summary>SUBS-21: the audio or subtitles in other languages go from newly imported files by themselves; with RemovalAutoDub also where the original sound would.</summary>
+    public bool RemovalAutoAudio { get; set; }
+    public bool RemovalAutoSubtitles { get; set; }
+    public bool RemovalAutoDub { get; set; }
+    /// <summary>WATCH-43: intros are found by comparing the sound of a season's episodes, for files that don't name theirs.</summary>
+    public bool FindIntros { get; set; }
+    /// <summary>REQ-11: the key RnHuntarr signs its messages to browsers with, made when it is first needed.</summary>
+    [JsonIgnore] public string PushKey { get; set; } = "";
     /// <summary>WATCH-38: the player's seek bar shows a picture of the place under the pointer; ffmpeg makes each when it's asked for.</summary>
     public bool VideoSeekPictures { get; set; }
     /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>

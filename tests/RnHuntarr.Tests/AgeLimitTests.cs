@@ -148,4 +148,22 @@ public sealed class AgeLimitTests : IAsyncLifetime
         Assert.Empty(open);
         Assert.Empty(AgeLimit.OneTitle.Except(UserAccess.OpenToUsers)); // a renamed route would open without a word
     }
+
+    [Fact] // USERS-37
+    public async Task An_admin_can_say_from_what_age_one_title_is()
+    {
+        async Task<HttpStatusCode> Set(HttpClient who, string instance, int item, int? age) { using var res = await who.PutAsJsonAsync($"/api/media/{instance}/age/{item}", new { age }); return res.StatusCode; }
+        var unrated = $"/api/instances/{_radarr}/movies/3";
+        Assert.Contains(AgeLimit.Refused, await (await _child.GetAsync(unrated)).Content.ReadAsStringAsync());
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.BadRequest), (await Set(_child, _radarr, 3, 0), await Set(_admin, _radarr, 3, 19)));
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await Set(_admin, _radarr, 3, 12), await Set(_admin, _sonarr, 1, 18)));
+        Assert.Equal("Dune Kids, Dune Unrated", await Named(_child, "/api/media/titles", "titles")); // the cartoon is hidden though its rating allows it
+        Assert.Equal("Dune Kids, Dune Unrated", await Named(_child, "/api/search?q=dune"));
+        Assert.Equal((false, HttpStatusCode.NotFound), ((await (await _child.GetAsync(unrated)).Content.ReadAsStringAsync()).Contains(AgeLimit.Refused), (await _child.GetAsync($"/api/instances/{_sonarr}/series/1")).StatusCode));
+        var said = JsonNode.Parse(await _admin.GetStringAsync($"/api/media/{_sonarr}/age/1"))!;
+        Assert.Equal((18, "TV-Y7", 7, true), ((int)said["age"]!, (string)said["rating"]!, (int)said["rated"]!, (bool)said["limits"]!));
+
+        await Set(_admin, _radarr, 3, null);
+        Assert.Equal("Dune Kids", await Named(_child, "/api/media/titles", "titles"));
+    }
 }

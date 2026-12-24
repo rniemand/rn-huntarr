@@ -50,6 +50,10 @@ named in the logs.
 - **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself, and asks whether you're
   still watching when nobody has touched anything for a few episodes.
 - **Skip intro**, **Skip recap** and **Next episode** at the credits, when the file has chapters with such names.
+  **Always skip** does it by itself from then on, on this device.
+- **Find intros by their sound** (Settings → General → Video player, off by default) also finds the intro of episodes without such chapters, by comparing the episodes of a season.
+  It reads the first minutes of each episode once, in the background; a big library takes hours or days.
+- **Download season** on a show's page saves its episodes as one zip file. **Your thumbs**, from History, lists what you liked and what wasn't for you.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access.

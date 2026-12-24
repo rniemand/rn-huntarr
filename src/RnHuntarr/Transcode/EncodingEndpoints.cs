@@ -5,6 +5,9 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr.Transcode;
 
+/// <summary>SUBS-22: a file as it was before a removal; Until: when it is deleted by itself.</summary>
+public sealed record KeptOriginal(long Id, string Name, string Kind, long Size, DateTimeOffset? Until);
+
 /// <summary>ENC-01..07: encoder status, the queue (pause, resume, cancel), queuing an album and restoring originals.</summary>
 public static class EncodingEndpoints
 {
@@ -176,6 +179,27 @@ public static class EncodingEndpoints
             };
         });
 
+        // SUBS-22: the files kept as they were before a removal, those whose days are over first.
+        app.MapGet("/api/encoding/originals", async (HuntarrDb db, CancellationToken ct) =>
+        {
+            var days = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).RemovalKeepDays;
+            var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.Status == EncodeStatus.Done && EncodeJob.Removals.Contains(j.Format) && j.BackupPath != null).OrderBy(j => j.FinishedAt).ToListAsync(ct);
+            return jobs.AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(j => new KeptOriginal(j.Id, Path.GetFileName(j.SourcePath), j.Format, Subtitles.TrackRemover.KeptSize(j),
+                j.FinishedAt is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)).AddDays(days) : null)).ToList();
+        });
+        app.MapPost("/api/encoding/originals/delete", async (HttpRequest request, HuntarrDb db, CancellationToken ct) =>
+        {
+            var (only, bad) = await Only(request, "job_ids", b => b.JobIds, ct);
+            if (bad is not null || only is null) return bad ?? Results.ValidationProblem(new Dictionary<string, string[]> { ["job_ids"] = ["Required."] });
+            var (deleted, errors) = (0, new List<string>());
+            foreach (var ids in only.Chunk(500))
+                foreach (var job in await db.EncodeJobs.Where(j => ids.Contains(j.Id) && EncodeJob.Removals.Contains(j.Format) && j.BackupPath != null).ToListAsync(ct))
+                    if (await Subtitles.TrackRemover.Forget(db, job, ct) is { } error) errors.Add(error);
+                    else deleted++;
+            return errors.Count == 0 ? Results.Ok(new { Deleted = deleted })
+                : Results.Json(new { error = $"{(deleted > 0 ? $"Deleted {deleted}, but not the rest. " : "")}{string.Join(" ", errors.Take(5))}", deleted }, statusCode: StatusCodes.Status409Conflict);
+        });
+
         app.MapPost("/api/encoding/jobs/{jobId:long}/restore", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
             await db.EncodeJobs.FindAsync([jobId], ct) is not { } job ? Results.NotFound()
                 : await encoder.Restore(db, job, ct) is { } error ? Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict)
@@ -225,6 +249,7 @@ public static class EncodingEndpoints
         {
             if (await db.EncodeJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId, ct) is not { Status: EncodeStatus.Done, BackupPath: { } path } job)
                 return Results.Json(new { error = "This file has no backup." }, statusCode: StatusCodes.Status404NotFound);
+            if (EncodeJob.Removals.Contains(job.Format)) return Results.Json(new { error = "Use Jobs → Reporting to delete this original." }, statusCode: StatusCodes.Status409Conflict); // SUBS-22: it can be more than one file
             if (!File.Exists(path)) // the job keeps its path: the backup folder may just not be mounted
                 return Results.Json(new { error = $"The backup is gone: {path}." }, statusCode: StatusCodes.Status404NotFound);
             // an encode may be reading this backup, or about to move another original into its folder

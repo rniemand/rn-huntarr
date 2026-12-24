@@ -14,6 +14,15 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
     public static string ListKey(string kind, List<string> keep) => $"{kind}/non-{string.Join(',', keep)}";
     private static List<string> KeptBy(EncodeJob job) => SubtitleFiles.Kept(job.Quality); // "": queued before SUBS-17
 
+    /// <summary>SUBS-21: whether a file's audio in other languages may go without anyone looking: some of what stays is the film's own sound, and what goes isn't
+    /// the original, unless <paramref name="dub"/>. An original that isn't known may be among it.</summary>
+    public static bool AudioMayGo(IEnumerable<TrackDetails> tracks, List<string> keep, string? original, bool dub)
+    {
+        var audio = tracks.Where(t => t.Type == "audio").ToList();
+        if (!audio.Exists(t => !t.Extra && SubtitleFiles.Code(t.Language) is { } code && keep.Contains(code)) || !audio.Exists(t => SubtitleFiles.Unwanted(t.Language, keep))) return false;
+        return dub || SubtitleFiles.Code(original?.Split(" (")[0]) is { } made && (keep.Contains(made) || !audio.Exists(t => SubtitleFiles.Code(t.Language) == made));
+    }
+
     private readonly SemaphoreSlim _list = new(1); // SUBS-13: the list is read, changed and written back: one job at a time
 
     /// <summary>Does the job and sets its outcome; throws <see cref="EncodeException"/> for a failure.</summary>
@@ -186,6 +195,26 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         (job.Status, job.Message, job.BackupPath) = (EncodeStatus.Restored, "Original restored.", null);
         await db.SaveChangesAsync(CancellationToken.None);
         await Changed(db, job, await db.GeneralSettings.AsNoTracking().SingleAsync(CancellationToken.None));
+        return null;
+    }
+
+    /// <summary>SUBS-22: what a done job keeps now, in bytes.</summary>
+    public static long KeptSize(EncodeJob job)
+    {
+        try { return KeptOf(job).Sum(f => new FileInfo(f) is { Exists: true } file ? file.Length : 0); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; } // a folder that can't be seen now
+    }
+
+    /// <summary>SUBS-22: deletes what a done job kept, before its days are over. Returns why it can't, or null.</summary>
+    public static async Task<string?> Forget(HuntarrDb db, EncodeJob job, CancellationToken ct)
+    {
+        var name = Path.GetFileName(job.SourcePath);
+        if (job.Status != EncodeStatus.Done || job.BackupPath is null) return $"The original of {name} isn't kept.";
+        if (!File.Exists(job.SourcePath)) return $"{name} isn't there now, so its original was left: it may be the only copy.";
+        try { foreach (var file in KeptOf(job)) File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"Can't delete the original of {name}: {e.Message}"; }
+        job.BackupPath = null;
+        await db.SaveChangesAsync(CancellationToken.None);
         return null;
     }
 

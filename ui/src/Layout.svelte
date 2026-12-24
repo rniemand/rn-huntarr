@@ -106,7 +106,7 @@
   $effect(() => (admin ? healthPoll.start() : undefined));
 
   // REQ-03: how many wait for an answer; without other accounts nobody asks
-  const requestsPoll = poller(loadRequests, 60000);
+  const requestsPoll = poller(() => loadRequests(), 60000);
   const answers = session.mode === 'login';
   if (answers) requestsPoll.run();
   $effect(() => (answers ? requestsPoll.start() : undefined));

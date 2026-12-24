@@ -22,6 +22,11 @@ public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable>
 /// Liked: it has this user's thumb up (MEDIA-40).
 public sealed record MediaBecause(string Title, List<MediaTitle> Titles, bool Liked = false);
 public sealed record ThumbBody(bool? Up);
+/// <summary>MEDIA-43: what this user gave a thumb up and down, the last first.</summary>
+public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable);
+/// <summary>USERS-37: Age: what an admin set; Rated: the rating's own age; Limits: whether any account has an age limit.</summary>
+public sealed record TitleAgeOut(int? Age, string? Rating, int? Rated, bool Limits);
+public sealed record TitleAgeBody(int? Age);
 public sealed record MediaCollection(Guid InstanceId, int Id, string Title, List<MediaTitle> Films);
 public sealed record MediaCollections(List<MediaCollection> Collections, List<MediaUnreachable> Unreachable);
 
@@ -279,6 +284,49 @@ public static class MediaEndpoints
                     shown.UnionWith(r.Titles.Select(t => (t.InstanceId, t.Id)));
                     return r;
                 }).Take(MediaPlan.BecauseRows).ToList();
+        });
+
+        // MEDIA-43
+        app.MapGet("/api/media/ratings", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var progress = await Progress(db, ctx, ct);
+            var user = LikeEndpoints.UserId(ctx);
+            var thumbs = (await db.TitleRatings.AsNoTracking().Where(r => r.UserId == user).ToListAsync(ct)).ToDictionary(r => (r.InstanceId, r.ItemId));
+            var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
+            {
+                if (!thumbs.Keys.Any(k => k.InstanceId == i.Id)) return ([], []);
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = await Films(ctx, cache, i, client, false, ct);
+                    return ([movies], Movies(i, name, [.. movies.Value.Where(m => thumbs.ContainsKey((i.Id, m.Id)))], progress[i.Id]));
+                }
+                var shows = await Series(ctx, cache, i, client, false, ct);
+                var mine = shows.Value.Where(s => thumbs.ContainsKey((i.Id, s.Id))).ToList();
+                return ([shows], Shows(i, name, mine, await Left(cache, i, client, mine, progress[i.Id], ct), progress[i.Id]));
+            });
+            var all = read.SelectMany(r => r.Value ?? []).Select(t => (Title: t, Thumb: thumbs[(t.InstanceId, t.Id)])).OrderByDescending(t => t.Thumb.CreatedAt).ToLookup(t => t.Thumb.Up, t => t.Title);
+            return new MediaThumbs([.. all[true]], [.. all[false]], Unreachable(ctx.Response, read));
+        });
+
+        // USERS-37: for admins.
+        app.MapGet("/api/media/{id:guid}/age/{itemId:int}", (Guid id, int itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, i) =>
+            {
+                var rating = i.App == ArrApp.Radarr ? (await Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == itemId)?.Certification
+                    : i.App == ArrApp.Sonarr ? (await Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == itemId)?.Certification : null;
+                return Results.Ok(new TitleAgeOut(ages.Of(id, itemId), string.IsNullOrWhiteSpace(rating) ? null : rating, AgeLimit.AgeOf(rating), await db.Users.AnyAsync(u => u.MaxAge != null, ct)));
+            }));
+        app.MapPut("/api/media/{id:guid}/age/{itemId:int}", async (Guid id, int itemId, TitleAgeBody body, HuntarrDb db, TitleAges ages, CancellationToken ct) =>
+        {
+            if (body.Age is < 0 or > AgeLimit.Highest + 1) return Results.ValidationProblem(new Dictionary<string, string[]> { ["age"] = [$"An age from 0 to {AgeLimit.Highest + 1}, or none."] });
+            if (await App(db, id, ct) is null) return Results.NotFound();
+            var row = await db.TitleAges.FindAsync([id, itemId], ct);
+            if (body.Age is not { } age) { if (row is not null) db.TitleAges.Remove(row); }
+            else if (row is not null) row.Age = age;
+            else db.TitleAges.Add(new() { InstanceId = id, ItemId = itemId, Age = age });
+            await db.SaveChangesAsync(ct);
+            ages.Changed();
+            return Results.NoContent();
         });
 
         // MEDIA-38
@@ -571,9 +619,9 @@ public static class MediaEndpoints
 
     /// <summary>USERS-36: the shows, or movies, whoever asks may see.</summary>
     internal static async Task<CacheResult<List<SonarrSeries>>> Series(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
-        AgeLimit.Only(ctx, await LibraryEndpoints.AllSeries(cache, i, client, refresh == true, ct), s => s.Certification);
+        AgeLimit.Only(ctx, i.Id, await LibraryEndpoints.AllSeries(cache, i, client, refresh == true, ct), s => s.Id, s => s.Certification);
     internal static async Task<CacheResult<List<RadarrMovieIn>>> Films(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
-        AgeLimit.Only(ctx, await LibraryEndpoints.AllMovies(cache, i, client, refresh == true, ct), m => m.Certification);
+        AgeLimit.Only(ctx, i.Id, await LibraryEndpoints.AllMovies(cache, i, client, refresh == true, ct), m => m.Id, m => m.Certification);
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
     {

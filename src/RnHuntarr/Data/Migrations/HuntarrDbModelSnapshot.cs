@@ -285,6 +285,41 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("encode_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.EpisodeIntro", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("file_id");
+
+                    b.Property<double>("From")
+                        .HasColumnType("REAL")
+                        .HasColumnName("from");
+
+                    b.Property<long>("ModifiedMs")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("modified_ms");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("size");
+
+                    b.Property<double>("To")
+                        .HasColumnType("REAL")
+                        .HasColumnName("to");
+
+                    b.Property<int>("Tried")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("tried");
+
+                    b.HasKey("InstanceId", "FileId");
+
+                    b.ToTable("episode_intros", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.FavoriteMovie", b =>
                 {
                     b.Property<long>("Id")
@@ -394,6 +429,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("encoding_stereo");
 
+                    b.Property<bool>("FindIntros")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("find_intros");
+
                     b.Property<bool>("HealthNotices")
                         .HasColumnType("INTEGER")
                         .HasColumnName("health_notices");
@@ -464,6 +503,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("public_url");
 
+                    b.Property<string>("PushKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("push_key");
+
                     b.Property<int>("RadarrQueueRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("radarr_queue_refresh");
@@ -475,6 +519,18 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<int>("RadarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("radarr_status_refresh");
+
+                    b.Property<bool>("RemovalAutoAudio")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removal_auto_audio");
+
+                    b.Property<bool>("RemovalAutoDub")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removal_auto_dub");
+
+                    b.Property<bool>("RemovalAutoSubtitles")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removal_auto_subtitles");
 
                     b.Property<int>("RemovalKeepDays")
                         .HasColumnType("INTEGER")
@@ -1074,10 +1130,18 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("reason");
 
+                    b.Property<string>("Seasons")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("seasons");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("title");
+
+                    b.Property<bool>("Told")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("told");
 
                     b.Property<int>("UserId")
                         .HasColumnType("INTEGER")
@@ -1312,6 +1376,50 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("prowlarr_settings", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.PushSubscription", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("auth");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("endpoint_hash");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("p256dh");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique();
+
+                    b.ToTable("push_subscriptions", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SabnzbdInstance", b =>
@@ -1655,6 +1763,25 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("songs", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.TitleAge", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("Age")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("age");
+
+                    b.HasKey("InstanceId", "ItemId");
+
+                    b.ToTable("title_ages", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TitleRating", b =>

@@ -55,6 +55,12 @@ export function skippable(skips: Skip[], at: number, duration: number, hasNext: 
   return hasNext ? { to: null, label: 'Next episode' } : null;
 }
 
+/** WATCH-42: the intro or recap playing at `at`, which can be skipped by itself; credits lead on to the next episode instead. */
+export const opening = (skips: Skip[], at: number) => skips.find((s) => s.kind !== 'credits' && at > 0 && at >= s.from && at < s.to - 1) ?? null;
+const skipKey = 'rn-huntarr.watch.auto-skip'; // kept in this browser
+export const autoSkip = () => localStorage.getItem(skipKey) === 'on';
+export const saveAutoSkip = (on: boolean) => localStorage.setItem(skipKey, on ? 'on' : 'off');
+
 /** WATCH-21: a sound track of the file; audio_track is the key of the one playing. */
 export interface AudioTrack { key: number; language: string | null; label: string }
 

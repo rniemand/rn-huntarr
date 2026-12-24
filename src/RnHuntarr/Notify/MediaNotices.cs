@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Media;
 using RnHuntarr.Watch;
 
 namespace RnHuntarr.Notify;
@@ -21,7 +22,7 @@ public sealed record Arrival(int Id, int GroupId, string Title, int Season = 0, 
 /// NOTIFY-12: "ready to watch", sent once a Sonarr or Radarr instance's imports have paused. NOTIFY-13: "new this week", at the
 /// chosen day and hour. The imports are noted by <see cref="HistoryWatcher"/>; what they were is asked when a message is due.
 /// </summary>
-public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, TimeProvider clock, BackgroundJobs jobs, ILogger<MediaNotices> log)
+public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, WebPush push, TimeProvider clock, BackgroundJobs jobs, ILogger<MediaNotices> log)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -99,11 +100,14 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
             due = [.. _pending.Where(p => now - p.Value.Last >= Pause || now - p.Value.First >= Longest).Select(p => (p.Key, p.Value))];
             foreach (var (id, _) in due) _pending.Remove(id); // what arrives from here on is the next message
         }
-        if (due.Count == 0 || !await Wanted(db, NotifyEvents.MediaReady, ct)) return;
+        if (due.Count == 0) return;
+        var wanted = await Wanted(db, NotifyEvents.MediaReady, ct);
         var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         foreach (var (id, batch) in due)
         {
             if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
+            var asked = await db.MediaRequests.Where(r => r.InstanceId == id && !r.Told && r.Approved != false).ToListAsync(ct); // REQ-11
+            if (!wanted && asked.Count == 0) continue;
             List<Arrival> arrived;
             try { arrived = [.. (await Arrived(instance, settings, batch.From, DateTimeOffset.MaxValue, ct)).Where(a => batch.Ids.Contains(a.Id))]; }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -122,9 +126,32 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                 }
                 continue;
             }
-            if (Ready(instance, arrived) is { } m)
+            await TellAskers(db, instance, settings, asked, arrived, ct);
+            if (wanted && Ready(instance, arrived) is { } m)
                 await rules.Raise(NotifyEvents.MediaReady, NotifyLevel.Info, m.Title, m.Body, m.Page, new(instance.Id, instance.App.ToString().ToLowerInvariant(), instance.Name));
         }
+    }
+
+    /// <summary>REQ-11: tells whoever asked for something of this that it is ready: once, with the first of it.</summary>
+    private async Task TellAskers(HuntarrDb db, Instance instance, GeneralSettings settings, List<MediaRequest> asked, List<Arrival> arrived, CancellationToken ct)
+    {
+        if (asked.Count == 0) return;
+        var movies = instance.App == ArrApp.Radarr;
+        foreach (var group in arrived.GroupBy(a => a.GroupId))
+            try
+            {
+                var ids = await arr.Create(instance, settings).Get<Subtitles.MediaIds>($"{(movies ? "movie" : "series")}/{group.Key}", ct);
+                foreach (var r in asked.Where(r => r.Key == (movies ? ids.TmdbId : ids.TvdbId) && (RequestEndpoints.Numbers(r.Seasons) is not { } seasons || group.Any(a => seasons.Contains(a.Season)))))
+                {
+                    r.Told = true;
+                    push.Send(r.UserId, $"{r.Title} is ready to watch", movies ? "You asked for it." : $"You asked for it. {Count(group.Count(), "episode")} so far.", $"/media/{(movies ? "movie" : "show")}/{instance.Id}/{group.Key}");
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                log.LogWarning("Couldn't tell who asked for {Title} that it is ready: {Error}", group.First().Title, ArrErrors.Describe(e, instance.App));
+            }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>The message for what one instance imported; null when it was only upgrades.</summary>

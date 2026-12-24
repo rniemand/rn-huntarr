@@ -2,22 +2,32 @@
 import { get } from './api';
 
 export interface MediaRequest { id: number; kind: 'movie' | 'show'; instance_id: string; key: number; title: string; year: number; poster: string | null; username: string; created_at: string;
-  approved: boolean | null; item_id: number | null; ready: boolean; reason: string | null }
-export interface RequestHit { key: number; title: string; year: number | null; overview: string | null; poster: string | null; here: boolean; requested: boolean }
+  approved: boolean | null; item_id: number | null; ready: boolean; reason: string | null;
+  waits: boolean; seasons: number[] | null; progress: number | null; seconds_left: number | null }
+export interface RequestHit { key: number; title: string; year: number | null; overview: string | null; poster: string | null; here: boolean; requested: boolean; seasons: { number: number; here: boolean }[] | null }
 
 export const requests = $state<{ list: MediaRequest[] | null }>({ list: null });
-export const loadRequests = async () => void (requests.list = await get<MediaRequest[]>('/api/media/requests'));
+/** REQ-09: how far a download is costs the server a question to each app, so only the page asks. */
+export async function loadRequests(progress = false) {
+  const [read, had] = [await get<MediaRequest[]>(`/api/media/requests${progress ? '?progress=true' : ''}`), requests.list];
+  requests.list = progress ? read : read.map((r) => { const old = had?.find((o) => o.id === r.id); return { ...r, progress: old?.progress ?? null, seconds_left: old?.seconds_left ?? null }; });
+}
 
 /** Nobody answered it, and it isn't in the library: an admin added it by hand otherwise. */
-export const waits = (r: MediaRequest) => r.approved === null && r.item_id === null;
+export const waits = (r: MediaRequest) => r.waits;
+/** Not that of a title which came after all; seasons of a show that is here can be. */
+const declined = (r: MediaRequest) => r.approved === false && (r.item_id === null || !!r.seasons);
+const left = (seconds: number) => (seconds < 60 ? 'under a minute left' : seconds < 5400 ? `${Math.round(seconds / 60)} min left` : `${Math.round(seconds / 3600)} h left`);
 export const state = (r: MediaRequest): [string, 'good' | 'muted' | 'warn'] =>
-  r.ready ? ['Ready to watch', 'good'] : r.item_id !== null || r.approved ? ['On its way', 'good'] : r.approved === false ? ['Declined', 'warn'] : ['Waiting for an answer', 'muted'];
+  r.ready ? ['Ready to watch', 'good'] : declined(r) ? ['Declined', 'warn'] : r.waits ? ['Waiting for an answer', 'muted']
+    : r.progress === null ? ['On its way', 'good'] : [`Downloading ${Math.floor(r.progress * 100)}%${r.seconds_left ? ` · ${left(r.seconds_left)}` : ''}`, 'good'];
+export const seasonText = (seasons: number[] | null) => (seasons ? `Season${seasons.length === 1 ? '' : 's'} ${seasons.join(', ')}` : '');
 
 // REQ-08: the answers this user hasn't seen yet, on any of their devices (UI-24): what they saw last of each request, by id.
 const seenKey = 'rn-huntarr.requests-seen';
 const readSeen = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(seenKey) ?? '{}') ?? {}; } catch { return {}; } };
 const answers = $state({ seen: readSeen() });
-export const answer = (r: MediaRequest) => (r.ready ? 'ready' : r.approved === false && r.item_id === null ? 'declined' : '');
+export const answer = (r: MediaRequest) => (r.ready ? 'ready' : declined(r) ? 'declined' : '');
 export const unseen = (list: MediaRequest[], seen: Record<string, string>) => list.filter((r) => answer(r) && seen[r.id] !== answer(r));
 export const news = () => unseen(requests.list ?? [], answers.seen);
 export function sawAnswers() {

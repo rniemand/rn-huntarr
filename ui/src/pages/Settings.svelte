@@ -525,7 +525,7 @@
       <SearchFields fields={videoTracks} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <p class="muted small">For a GPU (NVIDIA NVENC or Intel Quick Sync), pass it to the container: HandBrake's hardware presets show up once it finds one.</p>
       <h3 class="sub">Removing subtitles and audio</h3>
-      <p class="muted small">For the jobs started from the Non-EN Subs and Non-EN Audio tabs. They run whether or not encoding is on.</p>
+      <p class="muted small">For the jobs started from the Non-EN Subs and Non-EN Audio tabs, and for new imports if you turn that on. They run whether or not encoding is on.</p>
       <SearchFields fields={removals} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <h3 class="sub">Leftover copies</h3>
       <p class="muted small">When Sonarr or Radarr upgrades, renames or deletes a file, its encoded copy stays in the video folder. Find the copies

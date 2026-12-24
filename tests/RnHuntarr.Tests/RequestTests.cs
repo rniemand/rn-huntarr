@@ -121,4 +121,56 @@ public sealed class RequestTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{id}")).StatusCode);
         Assert.Equal("Firefly", (string?)Assert.Single(await List(_user))["title"]);
     }
+
+    [Fact] // REQ-10, REQ-09
+    public async Task Seasons_can_be_asked_for_also_of_a_show_that_is_here()
+    {
+        var (here, two) = (false, 0); // Firefly is in Sonarr with season 1; its season 2 has this many files
+        var respond = _app.Arr.Respond;
+        const string Seasons = """[{"seasonNumber": 0, "monitored": true}, {"seasonNumber": 1, "monitored": true}, {"seasonNumber": 2, "monitored": true}, {"seasonNumber": 3, "monitored": true}]""";
+        string Show() => $$"""{"id": 9, "title": "Firefly", "tvdbId": 500, "monitored": true, "statistics": {"episodeFileCount": 5}, "seasons": [{"seasonNumber": 1, "monitored": true, "statistics": {"episodeFileCount": 5} },{"seasonNumber": 2, "monitored": false, "statistics": {"episodeFileCount": {{two}} } }, {"seasonNumber": 3, "monitored": false}]}""";
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "series/lookup?term=tvdb:500" or "series/lookup?term=firefly" => Task.FromResult(Json($$"""[{"id": {{(here ? 9 : 0)}}, "title": "Firefly", "year": 2002, "tvdbId": 500, "seasons": {{Seasons}}}]""")),
+            "series" when _app.Arr.Requests[^1].Method == HttpMethod.Get => Task.FromResult(Json(here ? $"[{Show()}]" : "[]")),
+            "series" => Task.FromResult(Json("{}", HttpStatusCode.Created)),
+            "series/9" => Task.FromResult(Json(Show())),
+            "command" => Task.FromResult(Json("""{"id": 1}""", HttpStatusCode.Created)),
+            _ when path.StartsWith("queue") => Task.FromResult(Json("""
+                {"records": [{"id": 1, "seriesId": 9, "seasonNumber": 2, "downloadId": "a", "size": 1000, "sizeleft": 250, "timeleft": "00:10:00"}, {"id": 2, "seriesId": 9, "seasonNumber": 2, "downloadId": "a", "size": 1000, "sizeleft": 250, "timeleft": "00:10:00"},
+                             {"id": 3, "seriesId": 9, "seasonNumber": 3, "downloadId": "b", "size": 1000, "sizeleft": 1000}]}
+                """)),
+            _ => respond(path, ct),
+        };
+        Task<HttpStatusCode> AskFor(HttpClient who, params int[]? seasons) => Post(who, "/api/media/requests", new { instance_id = _sonarr, key = 500, seasons });
+        async Task<string> Says(HttpClient who) => string.Join(" | ", (await List(who)).OrderBy(r => (long)r["id"]!).Select(r => $"{r["seasons"]?.ToJsonString() ?? "all"} {r["approved"]?.ToJsonString() ?? "-"}{((bool)r["waits"]! ? " waits" : "")}{((bool)r["ready"]! ? " ready" : "")}"));
+        async Task Fresh() { using var scope = _app.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<RnHuntarr.Arr.ArrCache>().Invalidate(_sonarr, [9], ["series"], ["series/9"]); }
+
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (await AskFor(_user), await AskFor(_user, 4), await Post(_user, "/api/media/requests", new { instance_id = _radarr, key = 949, seasons = new[] { 1 } })));
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await AskFor(_user, 1), await Post(_other, "/api/media/requests", new { instance_id = _sonarr, key = 500 })));
+        Assert.Equal("[1] - waits | all - waits", await Says(_admin));
+        var id = (long)(await List(_user))[0]["id"]!;
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve", new { quality_profile_id = 6 }));
+        var sent = JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Post).Body!)!;
+        Assert.Equal([1], sent["seasons"]!.AsArray().Where(s => (bool)s!["monitored"]!).Select(s => (int)s!["seasonNumber"]!));
+        Assert.Equal((true, null), ((bool)sent["addOptions"]!["searchForMissingEpisodes"]!, sent["addOptions"]!["monitor"]));
+
+        here = true;
+        await Fresh();
+        Assert.Equal("[1] true ready | [1,2,3] - waits ready", await Says(_admin)); // who asked for all of it still waits
+        var hit = (await _user.GetFromJsonAsync<JsonNode>("/api/media/requests/search?kind=show&term=firefly"))!["results"]![0]!;
+        Assert.Equal([(1, true), (2, false), (3, false)], hit["seasons"]!.AsArray().Select(s => ((int)s!["number"]!, (bool)s["here"]!)));
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NoContent), (await AskFor(_user, 1), await AskFor(_user, 1, 2)));
+        Assert.Equal("[2] - waits", await Says(_user));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve"));
+        var put = JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Put).Body!)!;
+        Assert.Equal([1, 2], put["seasons"]!.AsArray().Where(s => (bool)s!["monitored"]!).Select(s => (int)s!["seasonNumber"]!));
+        Assert.Contains("\"seasonNumber\":2", _app.Arr.Requests.Last(r => r.Url.EndsWith("/command")).Body!.Replace(" ", ""));
+
+        var mine = (await _user.GetFromJsonAsync<JsonArray>("/api/media/requests?progress=true"))![0]!;
+        Assert.Equal((0.75, 600), ((double)mine["progress"]!, (int)mine["seconds_left"]!)); // of season 2, a pack counted once
+        two = 3;
+        await Fresh();
+        Assert.Equal("[2] true ready", await Says(_user));
+    }
 }

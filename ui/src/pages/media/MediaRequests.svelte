@@ -3,21 +3,24 @@
   import { episodeChoices, episodesFrom, type Episodes } from '../../lib/episodes';
   import * as icons from '../../lib/icons';
   import { onDay } from '../../lib/media';
-  import { loadRequests, news, requests, sawAnswers, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
+  import { loadRequests, news, requests, sawAnswers, seasonText, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
+  import { poller } from '../../lib/poll';
   import { sources } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import PushToggle from '../../components/media/PushToggle.svelte';
   import Modal from '../../components/Modal.svelte';
 
   // REQ-02..04: a user finds a movie or show and asks for it; an admin sees what everyone asked for, and answers.
   const admin = session.role === 'admin';
   let error = $state('');
   const failed = (e: unknown) => toast(message(e), false);
-  const load = () => loadRequests().then(() => (error = '')).catch((e) => (requests.list ? failed(e) : (error = message(e))));
-  $effect(() => void load());
+  const load = () => loadRequests(true).then(() => (error = '')).catch((e) => (requests.list ? failed(e) : (error = message(e))));
+  const poll = poller(load, 30000); // REQ-09
+  $effect(() => { void poll.run(); return poll.start(); });
   $effect(() => { if (!admin && news().length) sawAnswers(); }); // REQ-08
 
   const kinds = $derived([['movie', 'Movies', 'radarr'], ['show', 'Shows', 'sonarr']].filter(([, , app]) => !sources.list || sources.list.some((s) => s.app === app)));
@@ -43,12 +46,21 @@
       searching = false;
     }
   }
-  async function ask(hit: RequestHit) {
+  // REQ-10: a show with several seasons asks which; of one that is here, those that aren't
+  let picking = $state<RequestHit | null>(null);
+  let picked = $state<number[]>([]);
+  const missing = (hit: RequestHit) => (hit.seasons ?? []).filter((s) => !s.here);
+  function pick(hit: RequestHit) {
+    if (!hit.here && (hit.seasons?.length ?? 0) < 2) return void ask(hit);
+    [picking, picked] = [hit, hit.here ? [] : missing(hit).map((s) => s.number)];
+  }
+  async function ask(hit: RequestHit, seasons: number[] | null = null) {
     working = hit.key;
     try {
-      await post('/api/media/requests', { instance_id: found!.instance_id, key: hit.key });
+      await post('/api/media/requests', { instance_id: found!.instance_id, key: hit.key, seasons });
       hit.requested = true;
-      toast(`Asked for ${named(hit)}.`);
+      picking = null;
+      toast(`Asked for ${named(hit)}${seasons ? `, ${seasonText(seasons).toLowerCase()}` : ''}.`);
       await load();
     } catch (e) {
       failed(e);
@@ -107,7 +119,7 @@
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const r = approving!;
-    if (await change(r, () => post(`/api/media/requests/${r.id}/approve`, { quality_profile_id: profile, root_folder: folder || null, ...(r.kind === 'show' && { monitor: episodes }) }), `Approved ${named(r)}: it is being searched for.`)) approving = null;
+    if (await change(r, () => post(`/api/media/requests/${r.id}/approve`, { quality_profile_id: profile, root_folder: folder || null, ...(r.kind === 'show' && !r.seasons && { monitor: episodes }) }), `Approved ${named(r)}: it is being searched for.`)) approving = null;
   }
   const page = (r: MediaRequest) => `/media/${r.kind}/${r.instance_id}/${r.item_id}`;
   const list = $derived([...(requests.list ?? [])].sort((a, b) => Number(waits(b)) - Number(waits(a)))); // else the newest first, as they come
@@ -131,14 +143,16 @@
           <li>
             {#if hit.poster}<img src={hit.poster} alt="" loading="lazy" onerror={(e) => (e.currentTarget as HTMLElement).classList.add('gone')} />{:else}<span class="blank"></span>{/if}
             <div class="what"><span class="title">{named(hit)}</span>{#if hit.overview}<p class="muted small overview">{hit.overview}</p>{/if}</div>
-            {#if hit.here}<span class="badge good">In the library</span>
-            {:else if hit.requested}<span class="badge good">Requested</span>
-            {:else}<button type="button" disabled={working !== null} aria-label={`Request ${named(hit)}`} onclick={() => ask(hit)}>Request</button>{/if}
+            {#if hit.here}<span class="badge good">In the library</span>{:else if hit.requested}<span class="badge good">Requested</span>{/if}
+            {#if hit.here ? missing(hit).length : !hit.requested}
+              <button type="button" disabled={working !== null} aria-label={`Request ${hit.here ? 'more seasons of ' : ''}${named(hit)}`} onclick={() => pick(hit)}>{hit.here ? 'More seasons' : 'Request'}</button>
+            {/if}
           </li>
         {/each}
       </ul>
     {/if}
     <h2>Your requests</h2>
+    <PushToggle />
   {/if}
   {#if error}
     <LoadError text={error} retry={load} />
@@ -154,9 +168,10 @@
           {#if r.poster}<img src={r.poster} alt="" loading="lazy" />{:else}<span class="blank"></span>{/if}
           <div class="what">
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
-            <span class="muted small">{[r.kind === 'movie' ? 'Movie' : 'Show', admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="muted small">{[r.kind === 'movie' ? 'Movie' : 'Show', seasonText(r.seasons), admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
             <span class="badge {tone}">{text}</span>
-            {#if r.reason && r.item_id === null}<span class="small">“{r.reason}”</span>{/if}
+            {#if r.progress !== null && !r.ready}<progress value={r.progress} aria-label={`Download of ${named(r)}`}></progress>{/if}
+            {#if r.reason && (r.item_id === null || r.seasons)}<span class="small">“{r.reason}”</span>{/if}
           </div>
           {#if admin && waits(r)}
             <button type="button" class="primary" disabled={working !== null} aria-label={`Approve ${named(r)}`} onclick={() => approve(r)}>Approve</button>
@@ -175,12 +190,35 @@
     <p role="status"><span class="spinner"></span> Loading…</p>
   {:else}
     <form class="approve" onsubmit={add}>
-      <label>Quality profile<select bind:value={profile}>{#each choices.profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
-      {#if approving?.kind === 'show'}<label>Download<select bind:value={episodes}>{#each episodeChoices as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>{/if}
-      {#if choices.root_folders.length > 1}<label>Root folder<select bind:value={folder}>{#each choices.root_folders as f (f)}<option value={f}>{f}</option>{/each}</select></label>{/if}
+      {#if approving?.seasons}<p>{seasonText(approving.seasons)}{approving.item_id !== null ? ' of a show that is in the library: Sonarr adds and searches for them.' : ''}</p>{/if}
+      {#if approving?.item_id === null}<label>Quality profile<select bind:value={profile}>{#each choices.profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>{/if}
+      {#if approving?.kind === 'show' && !approving.seasons}<label>Download<select bind:value={episodes}>{#each episodeChoices as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>{/if}
+      {#if approving?.item_id === null && choices.root_folders.length > 1}<label>Root folder<select bind:value={folder}>{#each choices.root_folders as f (f)}<option value={f}>{f}</option>{/each}</select></label>{/if}
       <div class="buttons">
         <button type="button" onclick={() => (approving = null)}>Cancel</button>
         <button class="primary" disabled={!profile || working !== null}>{working !== null ? 'Adding…' : 'Approve and add'}</button>
+      </div>
+    </form>
+  {/if}
+</Modal>
+
+<Modal bind:open={() => picking !== null, (v) => { if (!v) picking = null; }} title={picking ? `Request ${named(picking)}` : 'Request'}>
+  {#if picking}
+    {@const hit = picking}
+    {@const whole = !hit.here && picked.length === hit.seasons!.length}
+    <form class="approve" onsubmit={(e) => { e.preventDefault(); void ask(hit, whole ? null : [...picked].sort((a, b) => a - b)); }}>
+      <fieldset>
+        <legend>Which seasons?</legend>
+        {#if missing(hit).length > 1}<label class="check"><input type="checkbox" checked={picked.length === missing(hit).length} indeterminate={picked.length > 0 && picked.length < missing(hit).length}
+          onchange={(e) => (picked = e.currentTarget.checked ? missing(hit).map((s) => s.number) : [])} /> All</label>{/if}
+        <div class="seasons">
+          {#each hit.seasons ?? [] as s (s.number)}<label class="check"><input type="checkbox" value={s.number} disabled={s.here} checked={s.here || picked.includes(s.number)}
+            onchange={(e) => (picked = e.currentTarget.checked ? [...picked, s.number] : picked.filter((n) => n !== s.number))} /> Season {s.number}{#if s.here}{' '}<span class="muted small">here</span>{/if}</label>{/each}
+        </div>
+      </fieldset>
+      <div class="buttons">
+        <button type="button" onclick={() => (picking = null)}>Cancel</button>
+        <button class="primary" disabled={!picked.length || working !== null}>{whole ? 'Request all' : 'Request'}</button>
       </div>
     </form>
   {/if}
@@ -198,9 +236,12 @@
 
 <style>
   form { flex-flow: row wrap; gap: 0.5rem; max-width: 50rem; margin-bottom: 1rem; }
-  form input { flex: 1; min-width: 12rem; }
+  form input:not([type=checkbox]) { flex: 1; min-width: 12rem; }
   .approve { flex-flow: column; margin: 0; }
-  .approve label { display: flex; flex-direction: column; gap: 0.2rem; }
+  .approve label:not(.check) { display: flex; flex-direction: column; gap: 0.2rem; }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  .seasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.4rem; margin-top: 0.5rem; max-height: 50vh; overflow-y: auto; }
+  progress { width: min(15rem, 100%); }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
   ul { list-style: none; margin: 0 0 1.5rem; padding: 0; max-width: 50rem; }
   li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }

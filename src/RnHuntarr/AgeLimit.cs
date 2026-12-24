@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using RnHuntarr.Watch;
@@ -7,7 +8,8 @@ using RnHuntarr.Watch;
 namespace RnHuntarr;
 
 /// <summary>USERS-36: an account can be kept to movies and shows for an age. Lists leave the others out (<see cref="Only{T}"/>), and what names one title
-/// is stopped by <see cref="Gate"/> before its endpoint runs. A title without a rating RnHuntarr knows is left out too.</summary>
+/// is stopped by <see cref="Gate"/> before its endpoint runs. A title without a rating RnHuntarr knows is left out too,
+/// unless an admin said from what age it is (<see cref="TitleAges"/>).</summary>
 public static partial class AgeLimit
 {
     /// <summary>The highest limit there is; above it is no limit.</summary>
@@ -36,11 +38,16 @@ public static partial class AgeLimit
         };
     }
 
-    public static bool Allows(int? limit, string? certification) => limit is not { } most || AgeOf(certification) is { } age && age <= most;
+    /// <param name="set">USERS-37: the age an admin gave it; it goes before the rating.</param>
+    public static bool Allows(int? limit, string? certification, int? set = null) => limit is not { } most || (set ?? AgeOf(certification)) is { } age && age <= most;
 
     /// <summary>A library list as this account may see it.</summary>
-    public static CacheResult<List<T>> Only<T>(HttpContext ctx, CacheResult<List<T>> read, Func<T, string?> certification) =>
-        Of(ctx) is { } limit ? read with { Value = [.. read.Value.Where(t => Allows(limit, certification(t)))] } : read;
+    public static CacheResult<List<T>> Only<T>(HttpContext ctx, Guid instance, CacheResult<List<T>> read, Func<T, int> id, Func<T, string?> certification)
+    {
+        if (Of(ctx) is not { } limit) return read;
+        var ages = ctx.RequestServices.GetRequiredService<TitleAges>();
+        return read with { Value = [.. read.Value.Where(t => Allows(limit, certification(t), ages.Of(instance, id(t))))] };
+    }
 
     private const string I = "/api/instances/{id}";
     /// <summary>What the gate looks at: the endpoints open to users that give something of one title.</summary>
@@ -48,7 +55,7 @@ public static partial class AgeLimit
     {
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes", $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
         $"GET {I}/cover/{{**path}}", $"GET {I}/watch/continue", $"POST {I}/watch/{{itemId}}", $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download",
-        $"GET {I}/series-lookup/{{tvdbId}}/image",
+        $"GET {I}/series-lookup/{{tvdbId}}/image", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
     };
 
     /// <summary>After authorization, so only for endpoints open to users.</summary>
@@ -77,9 +84,9 @@ public static partial class AgeLimit
                     else if (id == 0 && Route("itemId") is > 0 and var item) id = movie ? item : (await client.Get<SonarrEpisode>($"episode/{item}", ct)).SeriesId;
                     else if (id == 0 && ctx.Request.RouteValues["path"] is string path) _ = int.TryParse(path.Split('/')[0], CultureInfo.InvariantCulture, out id);
                     else if (id == 0) _ = int.TryParse(ctx.Request.Query["series_id"], CultureInfo.InvariantCulture, out id);
-                    var cache = services.GetRequiredService<ArrCache>();
-                    fine = movie ? (await LibraryEndpoints.AllMovies(cache, i, client, false, ct)).Value.Find(m => m.Id == id) is { } m && Allows(limit, m.Certification)
-                        : (await LibraryEndpoints.AllSeries(cache, i, client, false, ct)).Value.Find(s => s.Id == id) is { } s && Allows(limit, s.Certification);
+                    var (cache, set) = (services.GetRequiredService<ArrCache>(), services.GetRequiredService<TitleAges>().Of(i.Id, id));
+                    fine = movie ? (await LibraryEndpoints.AllMovies(cache, i, client, false, ct)).Value.Find(m => m.Id == id) is { } m && Allows(limit, m.Certification, set)
+                        : (await LibraryEndpoints.AllSeries(cache, i, client, false, ct)).Value.Find(s => s.Id == id) is { } s && Allows(limit, s.Certification, set);
                 }
                 return Results.Json(new { error = Refused }, statusCode: StatusCodes.Status404NotFound);
             });
@@ -89,4 +96,21 @@ public static partial class AgeLimit
 
     [GeneratedRegex(@"(?<!\d)\d{1,2}(?!\d)")]
     private static partial Regex Number();
+}
+
+/// <summary>USERS-37: the ages admins gave titles. In memory, as every list of an account with a limit asks for each of its titles.</summary>
+public sealed class TitleAges(IServiceScopeFactory scopes)
+{
+    private volatile Dictionary<(Guid, int), int>? _all;
+
+    public int? Of(Guid instance, int item)
+    {
+        if (_all is not { } all)
+        {
+            using var scope = scopes.CreateScope();
+            _all = all = scope.ServiceProvider.GetRequiredService<HuntarrDb>().TitleAges.AsNoTracking().ToDictionary(t => (t.InstanceId, t.ItemId), t => t.Age);
+        }
+        return all.TryGetValue((instance, item), out var age) ? age : null;
+    }
+    public void Changed() => _all = null;
 }

@@ -27,9 +27,13 @@ under **Configuration → Users**, with a name, a role and a first password that
 
 - Everyone has their own likes, playlists, ratings, watch progress and My List.
 - **Requests:** someone asks for a movie or show under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. A [notification](dashboard.md#notifications) can tell you.
+  A show can be asked for by season, also one that is here already. The page shows how far each download is.
+- **Messages on a phone:** on the Requests page, someone can have a message sent to their device when their request is ready or declined, also while RnHuntarr is closed.
+  This needs an HTTPS address. On an iPhone or iPad, first add RnHuntarr to the Home Screen and open it from there.
 - **Configuration → Users** shows when everyone was last here, and what they are watching now.
 - **Age limit:** for a child's account, set the highest age under **Users**. Movies and shows above it can't be found, played, downloaded or asked for,
   and neither can those without an age rating in Sonarr or Radarr. Music isn't limited. Other accounts see the whole library.
+  To allow or hide one title whatever its rating, use the age button on its page in My Media.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.
 - For people outside your home, set up a [reverse proxy](installation.md#reverse-proxy) with HTTPS.

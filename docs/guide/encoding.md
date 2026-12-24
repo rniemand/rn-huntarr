@@ -69,7 +69,10 @@ Sonarr and Radarr don't see the copies.
 | Keep only if smaller | on | Discard a copy that is no smaller than its original. Encoding stops as soon as the copy gets that big. |
 | Parallel video encoders | `1` | Files encoded at the same time, 1 to 8. HandBrake uses every CPU core for one file, so more mostly helps with a graphics card preset. Each takes 1 to 5 GB of memory (4K the most) and about 10 threads per CPU core. Another one only starts while enough is free, with up to 1.5 GB kept for RnHuntarr itself, and the Encoder page says when one waits for that. If your container has a PIDs limit, raising it lets more run at once. If it has a memory limit, allow 2 GB plus what the encodes take. |
 | Languages to keep | English | The audio and subtitles in these languages stay when you [remove the others](library.md#non-english-subtitles): `English, French`. |
-| Keep the originals (days) | `0` | How long a file is kept as it was before a removal, so that you can restore it from the Jobs page's History. It takes its space until then. |
+| Keep the originals (days) | `0` | How long a file is kept as it was before a removal, so that you can restore it from the Jobs page's History. It takes its space until then, or until you delete it under Jobs → Reporting. |
+| Remove audio from new imports | off | Remove the audio you don't keep as Sonarr or Radarr imports a file. Only from a file with audio in a language you keep, and not when only a dub would remain. |
+| Also when only a dub would remain | off | Remove it also when the original language isn't one you keep, or isn't known. |
+| Remove subtitles from new imports | off | The same for subtitles, in the file and beside it. |
 | Parallel removals | `1` | Files that have [non-English subtitles or audio](library.md#non-english-subtitles) removed at the same time, 1 to 4. The disk is the limit: more can be slower on one hard drive. |
 
 ### Using it

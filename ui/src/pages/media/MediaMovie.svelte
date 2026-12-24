@@ -14,6 +14,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
+  import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
   import MoreLike from '../../components/media/MoreLike.svelte';
@@ -86,6 +87,7 @@
         {/if}
         {#if movie.has_file}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
+        {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
       </div>
     </MediaHero>

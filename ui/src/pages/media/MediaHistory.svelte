@@ -88,7 +88,7 @@
 </script>
 
 <MediaHeader>
-  <div class="page-head"><h1>Watch history</h1>{#if data?.total}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
+  <div class="page-head"><h1>Watch history</h1><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" />{#if data?.total}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
     <LoadError text={error} retry={() => load(page)} />

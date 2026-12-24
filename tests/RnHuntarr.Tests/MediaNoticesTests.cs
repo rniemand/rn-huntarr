@@ -289,4 +289,40 @@ public sealed class MediaNoticesTests : IAsyncLifetime
         Assert.StartsWith("=?UTF-8?B?", title);
         Assert.Equal("Amélie is ready to watch", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(title[10..^2])));
     }
+
+    [Fact] // REQ-11
+    public async Task Whoever_asked_is_told_once_also_when_nobody_wants_the_other_message()
+    {
+        await Setup("radarr", "sonarr");
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "movie/7" => Task.FromResult(Json("""{"tmdbId": 949}""")),
+            "series/1" => Task.FromResult(Json("""{"tvdbId": 500}""")),
+            _ => respond(path, ct),
+        };
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        db.NotificationTargets.RemoveRange(db.NotificationTargets);
+        var (films, tv, user) = (db.Instances.Single(i => i.App == ArrApp.Radarr).Id, db.Instances.Single(i => i.App == ArrApp.Sonarr).Id, db.Users.First().Id);
+        MediaRequest Request(Guid instance, ArrApp app, int key, string? seasons = null) => new() { UserId = user, InstanceId = instance, App = app, Key = key, Title = $"T{key}", Seasons = seasons, Approved = true, CreatedAt = DateTime.UtcNow };
+        db.MediaRequests.AddRange(Request(films, ArrApp.Radarr, 949), Request(films, ArrApp.Radarr, 950), Request(tv, ArrApp.Sonarr, 500, "1,3"));
+        db.PushSubscriptions.Add(new() { UserId = user, Endpoint = "https://fcm.googleapis.com/x", EndpointHash = "h", P256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", Auth = "BTBZMqHH6r4Tts7J_aSIgg", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Movie(7, "Heat");
+        Episode(10, 1); // of season 2, which nobody asked for
+        await Look();
+        await Pass(10);
+        int Pushed() => _app.Arr.Requests.Count(r => r.Url == "https://fcm.googleapis.com/x");
+        for (var i = 0; i < 200 && Pushed() == 0; i++) await Task.Delay(25);
+        Movie(7, "Heat"); // an upgrade
+        await Pass(10);
+        await Task.Delay(100);
+        Assert.Equal(1, Pushed());
+        db.ChangeTracker.Clear();
+        Assert.Equal([949], db.MediaRequests.Where(r => r.Told).Select(r => r.Key));
+        await Sent(0);
+    }
 }

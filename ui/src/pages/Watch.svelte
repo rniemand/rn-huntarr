@@ -7,7 +7,7 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -57,6 +57,28 @@
     place = shown.duration; // WATCH-30: only credits were left, so it is watched
     save();
     goNext();
+  }
+
+  // WATCH-42: an intro or recap skips itself, each once in a video: going back to it plays it
+  let skips = $state(autoSkip());
+  let skipped = $state<Skip | null>(null); // just now, so it can be taken back
+  let passed: Skip[] = [];
+  let forget: ReturnType<typeof setTimeout> | undefined;
+  const part = $derived(opening(shown.skips, at));
+  function setSkips(on: boolean) {
+    saveAutoSkip((skips = on));
+  }
+  $effect(() => {
+    if (!skips || !part || !stream || !video || untrack(() => passed.includes(part))) return;
+    passed.push(part);
+    skipped = part;
+    video.currentTime = part.to;
+    clearTimeout(forget);
+    forget = setTimeout(() => (skipped = null), 8000);
+  });
+  function unskip() {
+    if (video && skipped) video.currentTime = skipped.from;
+    skipped = null;
   }
 
   // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
@@ -280,6 +302,8 @@
       audio = null;
       late = at = 0;
       clearTimeout(offer);
+      clearTimeout(forget);
+      [skipped, passed] = [null, []];
       [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
       if (fromStart) history.replaceState(history.state, '', location.pathname); // once: a reload carries on
@@ -319,7 +343,15 @@
     {#if resumed && !error}
       <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
     {/if}
-    {#if skip && left === null && !error}<button type="button" class="skip-part" onclick={skipPart}>{skip.label}</button>{/if}
+    {#if skipped && !error}
+      <div class="resumed" role="status">Skipped the {skipped.kind} <button type="button" onclick={unskip}>Watch it</button> <button type="button" onclick={() => { setSkips(false); unskip(); }}>Stop skipping</button></div>
+    {/if}
+    {#if skip && left === null && !error}
+      <span class="skip-part">
+        {#if part && !skips}<button type="button" title="Intros and recaps, on this device" onclick={() => setSkips(true)}>Always skip</button>{/if}
+        <button type="button" onclick={skipPart}>{skip.label}</button>
+      </span>
+    {/if}
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
@@ -376,7 +408,8 @@
   .offers { position: absolute; z-index: 1; inset: auto calc(1rem + env(safe-area-inset-right)) calc(8rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; pointer-events: none; }
   .offers > * { pointer-events: auto; }
-  .skip-part { margin-left: auto; background: rgb(0 0 0 / 0.8); }
+  .skip-part { margin-left: auto; display: flex; gap: 0.5rem; }
+  .skip-part button { background: rgb(0 0 0 / 0.8); }
   .resumed { display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   @media (max-width: 480px) { .offers { bottom: calc(10.75rem + env(safe-area-inset-bottom)); } }

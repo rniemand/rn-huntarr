@@ -627,6 +627,8 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal("", await Because());
         await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/1", body: new { up = true });
         Assert.Equal(("M1+: M3 M4 M5", true, false, null), (await Because(), await Mine(1), await Mine(2), await Mine(3)));
+        var thumbs = JsonNode.Parse(await _http.GetStringAsync("/api/media/ratings"))!; // MEDIA-43
+        Assert.Equal(("M1", "M2"), ((string)Assert.Single(thumbs["up"]!.AsArray())!["title"]!, (string)Assert.Single(thumbs["down"]!.AsArray())!["title"]!));
         await Send(HttpMethod.Delete, $"/api/media/{radarr}/rating/2");
         Assert.Equal("M1+: M2 M3 M4 M5", await Because());
         await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/1", HttpStatusCode.BadRequest, new { });

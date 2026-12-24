@@ -300,6 +300,43 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.EpisodeIntro", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("int")
+                        .HasColumnName("file_id");
+
+                    b.Property<double>("From")
+                        .HasColumnType("double")
+                        .HasColumnName("from");
+
+                    b.Property<long>("ModifiedMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("modified_ms");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<double>("To")
+                        .HasColumnType("double")
+                        .HasColumnName("to");
+
+                    b.Property<int>("Tried")
+                        .HasColumnType("int")
+                        .HasColumnName("tried");
+
+                    b.HasKey("InstanceId", "FileId");
+
+                    b.ToTable("episode_intros", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.FavoriteMovie", b =>
                 {
                     b.Property<long>("Id")
@@ -411,6 +448,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_stereo");
 
+                    b.Property<bool>("FindIntros")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("find_intros");
+
                     b.Property<bool>("HealthNotices")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("health_notices");
@@ -481,6 +522,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(500)")
                         .HasColumnName("public_url");
 
+                    b.Property<string>("PushKey")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("push_key");
+
                     b.Property<int>("RadarrQueueRefresh")
                         .HasColumnType("int")
                         .HasColumnName("radarr_queue_refresh");
@@ -492,6 +538,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<int>("RadarrStatusRefresh")
                         .HasColumnType("int")
                         .HasColumnName("radarr_status_refresh");
+
+                    b.Property<bool>("RemovalAutoAudio")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("removal_auto_audio");
+
+                    b.Property<bool>("RemovalAutoDub")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("removal_auto_dub");
+
+                    b.Property<bool>("RemovalAutoSubtitles")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("removal_auto_subtitles");
 
                     b.Property<int>("RemovalKeepDays")
                         .HasColumnType("int")
@@ -1114,10 +1172,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("reason");
 
+                    b.Property<string>("Seasons")
+                        .HasColumnType("longtext")
+                        .HasColumnName("seasons");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("title");
+
+                    b.Property<bool>("Told")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("told");
 
                     b.Property<int>("UserId")
                         .HasColumnType("int")
@@ -1367,6 +1433,52 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasKey("Id");
 
                     b.ToTable("prowlarr_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.PushSubscription", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("auth");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("endpoint_hash");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("p256dh");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique();
+
+                    b.ToTable("push_subscriptions", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
@@ -1728,6 +1840,27 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("songs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.TitleAge", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("Age")
+                        .HasColumnType("int")
+                        .HasColumnName("age");
+
+                    b.HasKey("InstanceId", "ItemId");
+
+                    b.ToTable("title_ages", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

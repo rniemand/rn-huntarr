@@ -20,7 +20,7 @@ public sealed record BackgroundRun(bool Running = false, DateTimeOffset? Finishe
 public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
 {
     public const string Schedules = "schedules", History = "history", Notices = "notices", Health = "health", Plex = "plex", Songs = "songs", Lyrics = "lyrics", Library = "library",
-        MediaScan = "media_scan", Prune = "prune";
+        MediaScan = "media_scan", Intros = "intros", Prune = "prune";
 
     public static readonly BackgroundJob[] All =
     [
@@ -33,6 +33,7 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
         new(Lyrics, "Missing lyrics", "Looks up songs without lyrics on LRCLIB, one every 30 seconds.", LyricsFinder.Interval, "LYRICS_BACKGROUND"),
         new(Library, "Library lists", "Loads the Sonarr, Radarr and Lidarr libraries ahead, so their pages open at once.", LibraryWarmer.Interval, "LIBRARY_BACKGROUND"),
         new(MediaScan, "Media scan", "Reads the video, audio and subtitle tracks of every episode and movie file.", MediaScanner.Interval, "MEDIA_SCAN_BACKGROUND"),
+        new(Intros, "Intros", "Compares the sound of a season's episodes to find their intro, when that is on in Settings → General → Video player.", Watch.IntroFinder.Interval, "INTROS_BACKGROUND"),
         new(Prune, "Daily clean-up", "Deletes old history and cached data nobody uses any more.", DailyPruner.Interval),
     ];
 

@@ -53,6 +53,20 @@ public static class VideoEndpoints
                     Path.GetFileName(path), enableRangeProcessing: true);
             }));
 
+        // MEDIA-42: a season's downloaded episodes as one zip.
+        app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/download", (Guid id, int seriesId, int season, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+                var paths = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).Where(f => f.SeasonNumber == season).Select(f => s.LocalPath(ArrApp.Sonarr, f.Path))
+                    .OfType<string>().Where(p => EncodePaths.VideoExtensions.Contains(Path.GetExtension(p))).Select(Path.GetFullPath).Order(StringComparer.OrdinalIgnoreCase).ToList();
+                if (paths.Count == 0) return Results.Json(new { error = "This season has no downloaded episodes." }, statusCode: StatusCodes.Status404NotFound);
+                if (paths.Find(p => !System.IO.File.Exists(p)) is { } gone)
+                    return Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {gone}. {NotFound(ArrApp.Sonarr)}", UserAccess.FileGone) }, statusCode: StatusCodes.Status404NotFound);
+                var title = (await client.Get<SonarrSeriesTitle>($"series/{seriesId}", ct)).Title;
+                return LibraryEndpoints.Zip(ctx, paths, $"{title} - {(season == 0 ? "Specials" : $"Season {season}")}", "season", ct);
+            }));
+
         // LIB-79: what's in the original file or an encoded copy (as VENC-05's download), and the subtitle files beside it.
         app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/info", (Guid id, int fileId, bool? encoded, string? version, HttpContext ctx, HuntarrDb db,
                 ArrClientFactory arr, EncodePaths paths, Ffmpeg ffmpeg, Media.MediaScanner scanner, CancellationToken ct) =>

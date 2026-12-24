@@ -176,7 +176,8 @@ public sealed record ArtistDiscover(List<DiscoverArtist> Artists, List<RadarrPro
 
 /// <summary>FIND-01: a hit of Sonarr's, Radarr's or Lidarr's lookup; <paramref name="Id"/> is set when it is in the library already.</summary>
 public sealed record LookupIn(int Id, string? Title, string? ArtistName, int Year, string? Disambiguation, string? Overview, List<string>? Genres,
-    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images, string? Certification = null);
+    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images, string? Certification = null, List<LookupSeason>? Seasons = null);
+public sealed record LookupSeason(int SeasonNumber);
 /// <summary><paramref name="Key"/> names it when adding: the TVDB, TMDB or MusicBrainz id. <paramref name="Path"/> is its library page, if it has one.</summary>
 public sealed record LookupResult(string Key, string Title, int? Year, string? Comment, string? Overview, List<string> Genres, string Link,
     string? Poster, string? Path)
@@ -595,25 +596,7 @@ public static partial class LibraryEndpoints
                 if (paths.FirstOrDefault(p => !File.Exists(p)) is { } gone)
                     return Results.Json(new { error = UserAccess.Message(http, $"RnHuntarr can't find {gone}. Mount your music folder in RnHuntarr at the same path Lidarr uses.", UserAccess.FileGone) },
                         statusCode: StatusCodes.Status404NotFound);
-                var root = System.IO.Path.GetDirectoryName(paths[0]);
-                while (root is not null && !paths.All(p => p.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)))
-                    root = System.IO.Path.GetDirectoryName(root);
-                var name = string.Concat($"{album.Artist?.ArtistName} - {album.Title}".Trim(' ', '-')
-                    .Select(c => "\\/:*?\"<>|".Contains(c) || char.IsControl(c) ? '_' : c));
-                return Results.Stream(async body =>
-                {
-                    // The zip writer still writes each entry's small data descriptor synchronously, even from its async API.
-                    http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
-                    await using var zip = await ZipArchive.CreateAsync(body, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, ct);
-                    foreach (var path in paths)
-                    {
-                        var entry = zip.CreateEntry(root is null ? System.IO.Path.GetFileName(path)
-                            : System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), CompressionLevel.NoCompression);
-                        await using var to = await entry.OpenAsync(ct);
-                        await using var from = File.OpenRead(path);
-                        await from.CopyToAsync(to, ct);
-                    }
-                }, "application/zip", $"{(name.Length == 0 ? "album" : name)}.zip");
+                return Zip(http, paths, $"{album.Artist?.ArtistName} - {album.Title}".Trim(' ', '-'), "album", ct);
             }));
 
         // PLAY-03: an artist's downloaded tracks, for Play all on the artist page (which orders them by its album list).
@@ -1545,9 +1528,33 @@ public static partial class LibraryEndpoints
         return Results.NoContent();
     }
 
+    /// <summary>DL-02, MEDIA-42: files as one zip, streamed as it is built, with their folders below the one they share.</summary>
+    internal static IResult Zip(HttpContext http, List<string> paths, string name, string unnamed, CancellationToken ct)
+    {
+        var root = System.IO.Path.GetDirectoryName(paths[0]);
+        while (root is not null && !paths.All(p => p.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+            root = System.IO.Path.GetDirectoryName(root);
+        name = string.Concat(name
+            .Select(c => "\\/:*?\"<>|".Contains(c) || char.IsControl(c) ? '_' : c));
+        return Results.Stream(async body =>
+        {
+            // The zip writer still writes each entry's small data descriptor synchronously, even from its async API.
+            http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
+            await using var zip = await ZipArchive.CreateAsync(body, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, ct);
+            foreach (var path in paths)
+            {
+                var entry = zip.CreateEntry(root is null ? System.IO.Path.GetFileName(path)
+                    : System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), CompressionLevel.NoCompression);
+                await using var to = await entry.OpenAsync(ct);
+                await using var from = File.OpenRead(path);
+                await from.CopyToAsync(to, ct);
+            }
+        }, "application/zip", $"{(name.Length == 0 ? unnamed : name)}.zip");
+    }
+
     /// <summary>SDISC-02, FIND-02: adds the looked-up show with the chosen profile and folder, and searches for the chosen episodes (SDISC-04).</summary>
     internal static async Task<IResult> AddShow(ArrClient client, Guid id, DiscoverAdd body, ArrCache cache,
-        Func<Task<(JsonObject? Show, int TvdbId, IResult? Error)>> lookUp, CancellationToken ct)
+        Func<Task<(JsonObject? Show, int TvdbId, IResult? Error)>> lookUp, CancellationToken ct, List<int>? seasons = null)
     {
         var monitor = body.Monitor ?? "all";
         if (monitor is not ("all" or "firstSeason" or "pilot" or "lastSeason" or "future" or "none"))
@@ -1565,6 +1572,12 @@ public static partial class LibraryEndpoints
         // Sonarr would otherwise monitor, and so download, a season announced later.
         show["monitorNewItems"] = monitor is "firstSeason" or "pilot" or "none" ? "none" : "all";
         show["addOptions"] = new JsonObject { ["monitor"] = monitor, ["searchForMissingEpisodes"] = monitor is not ("future" or "none") };
+        if (seasons is not null) // REQ-10: without a word on what to monitor, Sonarr goes by the seasons' own switches
+        {
+            Pick(show, seasons, only: true);
+            show["monitorNewItems"] = "none";
+            show["addOptions"] = new JsonObject { ["searchForMissingEpisodes"] = true };
+        }
         try { await client.Post("series", show, ct); }
         finally
         {
@@ -1572,6 +1585,28 @@ public static partial class LibraryEndpoints
             await cache.InvalidatePrefix(id, "calendar/");
         }
         return Results.NoContent();
+    }
+
+    private static void Pick(JsonObject show, List<int> seasons, bool only)
+    {
+        foreach (var season in show["seasons"]?.AsArray().OfType<JsonObject>() ?? [])
+            if (seasons.Contains((int?)season["seasonNumber"] ?? -1)) season["monitored"] = true;
+            else if (only) season["monitored"] = false;
+    }
+
+    /// <summary>REQ-10: more seasons of a show that is here: monitored, and searched for.</summary>
+    internal static async Task AddSeasons(ArrClient client, Guid id, int seriesId, List<int> seasons, ArrCache cache, CancellationToken ct)
+    {
+        using (await Turn(id, $"series/{seriesId}", ct))
+            try
+            {
+                var show = await client.Get<JsonObject>($"series/{seriesId}", ct);
+                Pick(show, seasons, only: false);
+                show["monitored"] = true;
+                await client.Put($"series/{seriesId}", show, ct);
+            }
+            finally { await SeriesChanged(cache, id, seriesId, episodes: true); }
+        foreach (var season in seasons) await client.PostCommand(new { name = "SeasonSearch", seriesId, seasonNumber = season }, ct);
     }
 
     /// <summary>LDISC-02/03: Lidarr's metadata for a MusicBrainz artist id, or null when it has none.</summary>

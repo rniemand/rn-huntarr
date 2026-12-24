@@ -44,6 +44,10 @@ export interface General {
   removal_parallel: number;
   keep_languages: string;
   removal_keep_days: number;
+  removal_auto_audio: boolean;
+  removal_auto_subtitles: boolean;
+  removal_auto_dub: boolean;
+  find_intros: boolean;
   video_seek_pictures: boolean;
   video_auto_sonarr: boolean;
   video_auto_radarr: boolean;
@@ -110,6 +114,9 @@ export const downloads: Field<Key>[] = [
 export const playing: Field<Key>[] = [
   { key: 'video_seek_pictures', label: 'Pictures on the seek bar', type: 'bool',
     help: 'Hold the pointer over the video player\'s seek bar, or drag along it, to see a picture of that place. ffmpeg makes each picture when it is asked for, which takes the server a moment of work.' },
+  // WATCH-43
+  { key: 'find_intros', label: 'Find intros by their sound', type: 'bool',
+    help: 'For episodes whose file doesn\'t name its intro: compares the sound of a season\'s episodes, so the player can offer to skip it. Reads the first minutes of each episode once, in the background. A big library takes hours or days.' },
 ];
 // ENC-01: re-encoding Lidarr files; every option starts off.
 export const encodingOn: Field<Key>[] = [
@@ -161,6 +168,13 @@ export const removals: Field<Key>[] = [
     help: 'How long a file is kept as it was, hidden beside the new one, so that it can be restored on the Jobs page. Until then no space is freed, and more is used. 0: not kept.' },
   { key: 'removal_parallel', label: 'Parallel removals', type: 'int', min: 1, max: 4,
     help: 'How many files have subtitles or audio removed at the same time (1–4), both kinds together. Each is copied without them, so the disk is the limit: more helps on an SSD or an array, and can be slower on one hard drive.' },
+  // SUBS-21
+  { key: 'removal_auto_audio', label: 'Remove audio from new imports', type: 'bool',
+    help: 'When Sonarr or Radarr imports a file, remove its audio in languages you don\'t keep. Only from a file that has audio in one you keep. Your existing library is left as it is.' },
+  { key: 'removal_auto_dub', label: 'Also when only a dub would remain', type: 'bool',
+    help: 'Off: a new file whose original language you don\'t keep, or isn\'t known, keeps all its audio. On: its original audio goes too, as long as there is audio in a language you keep.' },
+  { key: 'removal_auto_subtitles', label: 'Remove subtitles from new imports', type: 'bool',
+    help: 'When Sonarr or Radarr imports a file, remove its subtitles in languages you don\'t keep, in the file and beside it.' },
 ];
 
 export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads]; // checked before a save
@@ -175,7 +189,7 @@ export const tabOf: Record<string, Tab> = Object.fromEntries([
   ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
   ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
     'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
-    'video_keep_smaller', 'video_parallel', 'removal_parallel', 'keep_languages', 'removal_keep_days', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
+    'video_keep_smaller', 'video_parallel', 'removal_parallel', 'keep_languages', 'removal_keep_days', 'removal_auto_audio', 'removal_auto_dub', 'removal_auto_subtitles', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
     'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
   ...stateful.map((f) => [f.key, 'state']),
   ...notify.map((f) => [f.key, 'notifications']),

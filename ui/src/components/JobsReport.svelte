@@ -3,6 +3,7 @@
   import { fileName, jobLabel, pageOf, type EncodeJob } from '../lib/encoding.svelte';
   import { bytes } from '../lib/sabnzbd';
   import Count from './Count.svelte';
+  import KeptOriginals from './KeptOriginals.svelte';
   import LoadError from './LoadError.svelte';
 
   // ENC-16: what the jobs did, of all time or lately, from the sizes logged as each ran. Loaded each time the tab opens.
@@ -53,6 +54,7 @@
     <div class={failed ? 'bad' : 'quiet'} title="Failed jobs still in History">
       <dt>{#if failed}<button type="button" onclick={onfailed}>Failed</button>{:else}Failed{/if}</dt><dd><Count n={failed} /></dd></div>
   </dl>
+  <KeptOriginals />
 
   <section class="card">
     <h2>By kind of job</h2>
@@ -71,7 +73,7 @@
         {/each}
       </tbody>
     </table></div>
-    <p class="muted small">Sizes are those logged as each job ran. Restored files don't count. Originals kept for some days after a removal still use their space until then.
+    <p class="muted small">Sizes are those logged as each job ran. Restored files don't count. Originals kept after a removal still use their space.
       {#if copies.length}Encoded episodes and movies are copies beside the originals, so they use space rather than save it.{/if}
       {#if report.backups}Backups of music still use their space until you delete them.{/if}</p>
   </section>

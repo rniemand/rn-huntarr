@@ -1,0 +1,75 @@
+<script lang="ts">
+  import { api, get, message, put } from '../../lib/api';
+  import * as icons from '../../lib/icons';
+  import { keyOf, type MediaTitle, type Unreachable } from '../../lib/media';
+  import { toast } from '../../lib/toast.svelte';
+  import Count from '../../components/Count.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
+
+  // MEDIA-43: what this account gave a thumb up or down, to look over and take back.
+  let data = $state.raw<{ up: MediaTitle[]; down: MediaTitle[]; unreachable: Unreachable[] } | null>(null);
+  let error = $state('');
+  let working = $state('');
+  const load = () => get<NonNullable<typeof data>>('/api/media/ratings').then((r) => ([data, error] = [r, ''])).catch((e) => (data ? toast(message(e), false) : (error = message(e))));
+  load();
+  async function takeBack(t: MediaTitle, up: boolean) {
+    const path = `/api/media/${t.instance_id}/rating/${t.id}`;
+    working = keyOf(t);
+    try {
+      await api('DELETE', path);
+      await load();
+      toast(`Took back the thumb ${up ? 'up' : 'down'} for ${t.title}.`, true, { label: 'Undo', run: () => put(path, { up }).then(load).catch((e) => toast(message(e), false)) });
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      working = '';
+    }
+  }
+</script>
+
+{#snippet list(title: string, note: string, titles: MediaTitle[], up: boolean)}
+  <section>
+    <h2>{title} <span class="muted"><Count n={titles.length} /></span></h2>
+    <p class="muted small">{note}</p>
+    <ul>
+      {#each titles as t (keyOf(t))}
+        <li>
+          {#if t.poster}<img src={t.poster} alt="" loading="lazy" />{:else}<span class="blank"></span>{/if}
+          <div class="what"><a href={`/media/${t.kind}/${t.instance_id}/${t.id}`}>{t.title}</a><span class="muted small">{[t.kind === 'movie' ? 'Movie' : 'Show', t.year || null].filter(Boolean).join(' · ')}</span></div>
+          <IconButton plain icon={up ? icons.thumbUpOn : icons.dislikeOn} busy={working === keyOf(t)} disabled={working !== ''} label={`Take back the thumb ${up ? 'up' : 'down'} for ${t.title}`} onclick={() => takeBack(t, up)} />
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/snippet}
+
+<MediaHeader>
+  <h1>Your thumbs</h1>
+  <MediaUnreachable list={data?.unreachable} />
+  {#if error}
+    <LoadError text={error} retry={load} />
+  {:else if !data}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else if !data.up.length && !data.down.length}
+    {#if !data.unreachable.length}<p class="muted">None yet. Give a movie or show a thumb up or down on its page, and Home suggests more, or less, like it.</p>{/if}
+  {:else}
+    <div class="lists">
+      {#if data.up.length}{@render list('Liked', 'Home suggests more like these.', data.up, true)}{/if}
+      {#if data.down.length}{@render list('Not for you', "Home doesn't suggest these, or others because of them.", data.down, false)}{/if}
+    </div>
+  {/if}
+</MediaHeader>
+
+<style>
+  .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 0 2rem; align-items: start; }
+  section { min-width: 0; margin-bottom: 1.5rem; }
+  h2, p { margin: 0 0 0.25rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+  img, .blank { flex: none; width: 2.75rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2); }
+  .what { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+  .what a { font-weight: 600; color: inherit; }
+</style>

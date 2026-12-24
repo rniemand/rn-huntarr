@@ -95,6 +95,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Arr.Lyri
 builder.Services.AddHostedService<RnHuntarr.Arr.LibraryWarmer>(); // CACHE-15
 builder.Services.AddSingleton<RnHuntarr.Media.MediaScanner>(); // SCAN-02
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.MediaScanner>());
+builder.Services.AddSingleton<RnHuntarr.Watch.IntroFinder>(); // WATCH-43
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.IntroFinder>());
+builder.Services.AddSingleton<TitleAges>(); // USERS-37
+builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexArt>(); // PLEX-09
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexSync>(); // PLEX-03
@@ -140,6 +144,7 @@ app.MapSettingsEndpoints();
 app.MapEngineEndpoints();
 RnHuntarr.Health.HealthEndpoints.MapHealthEndpoints(app);
 RnHuntarr.Notify.NotifyEndpoints.MapNotifyEndpoints(app);
+RnHuntarr.Notify.WebPush.MapPushEndpoints(app);
 app.MapStatsEndpoints();
 app.MapLogEndpoints();
 app.MapArrLogEndpoints();

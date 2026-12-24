@@ -105,6 +105,29 @@ public partial class Ffmpeg(IConfiguration config)
         return output.Split('\n').Select(l => double.TryParse(l.Trim().TrimEnd(','), CultureInfo.InvariantCulture, out var t) ? t : (double?)null).Max();
     }
 
+    /// <summary>WATCH-43: a sound track's fingerprint (Chromaprint), a number for each <see cref="Watch.IntroFinder.Step"/>, of its first seconds.</summary>
+    public virtual async Task<uint[]> Fingerprint(string path, int stream, double seconds, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo(FfmpegExe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in (string[])["-v", "error", "-nostdin", "-threads", "1", "-t", seconds.ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
+            "-map", $"0:{stream}", "-ac", "1", "-ar", "11025", "-f", "chromaprint", "-fp_format", "raw", "-"]) start.ArgumentList.Add(a);
+        using var p = Process.Start(start) ?? throw new Win32Exception($"Can't start {FfmpegExe}.");
+        using var bytes = new MemoryStream();
+        var error = p.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            await p.StandardOutput.BaseStream.CopyToAsync(bytes, ct);
+            await p.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* already gone */ }
+            throw;
+        }
+        if (p.ExitCode != 0) throw new EncodeException($"ffmpeg can't read its sound: {LastLine(await error)}");
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(bytes.ToArray()).ToArray();
+    }
+
     /// <summary>LIB-79: everything the media info dialog shows of a video file.</summary>
     public virtual async Task<MediaDetails> Details(string path, CancellationToken ct)
     {

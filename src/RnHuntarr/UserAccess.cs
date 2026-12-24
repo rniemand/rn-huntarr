@@ -16,18 +16,20 @@ public static partial class UserAccess
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
         "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
-        "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing",
+        "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/ratings",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         // requests; answering them is for admins
         "GET /api/media/requests", "GET /api/media/requests/search", "POST /api/media/requests", "DELETE /api/media/requests/{requestId}", $"GET {I}/series-lookup/{{tvdbId}}/image",
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes",
         $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
+        // messages to their own browsers
+        "GET /api/push", "POST /api/push", "POST /api/push/remove", "POST /api/push/test",
         // video
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
-        $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download",
+        $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music
         "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
         $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",

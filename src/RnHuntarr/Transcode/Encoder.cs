@@ -698,7 +698,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             job = apps.Count > 0 && !Paused
                 ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App) && EncodeJob.Removals.Contains(j.Format) == lane.Removals
                         // SUBS-13: a file can wait for both its subtitles and its audio to go: never at once, as each rewrites it
-                        && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath)))
+                        && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath))
+                        // SUBS-21: encoded once they are gone, so that the copy is without them too
+                        && !(!lane.Removals && video && db.EncodeJobs.Any(r => (r.Status == EncodeStatus.Running || r.Status == EncodeStatus.Queued) && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath)))
                     .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
                 : null;
             if (job is not null)

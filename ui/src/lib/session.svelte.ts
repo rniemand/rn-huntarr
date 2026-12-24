@@ -1,5 +1,6 @@
 import { get, post } from './api';
 import { clearAll } from './dirty.svelte';
+import { pushOff } from './push';
 import { forgetPrefs, savePrefs } from './prefs';
 
 export type AuthMode = 'login' | 'local_bypass' | 'no_login';
@@ -45,6 +46,7 @@ export const returnKey = 'rn-huntarr.return-to'; // UI-49: the page to go back t
 
 export async function logout() {
   await savePrefs();
+  await pushOff().catch(() => {}); // REQ-11: the next one here gets no messages of this account
   await post('/api/auth/logout');
   startAfresh('/'); // signed out on purpose: the next sign-in starts at Home
 }

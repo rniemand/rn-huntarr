@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -105,6 +106,7 @@ public sealed class VideoEncodingTests : IAsyncLifetime
             // a folder with a dot, and a show with no copies (its episodes are never asked for: 404 here)
             "series" => Json(JsonSerializer.Serialize(new[] { new { id = 7, title = "Mr. Show", path = Path.Combine(_media, "tv/Mr. Show") },
                 new { id = 8, title = "Other", path = Path.Combine(_media, "tv/Mr. Show 2") } })),
+            "series/7" => Json("""{"id": 7, "title": "Mr. Show"}"""),
             "episodefile?seriesId=7" => Json(JsonSerializer.Serialize(files)),
             "episode?seriesId=7" => Json("""
                 [{"id": 101, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "monitored": true, "episodeFileId": 11},
@@ -750,5 +752,41 @@ public sealed class VideoEncodingTests : IAsyncLifetime
         Assert.Equal(Path.GetFullPath("/video/tv/anime/Show/x"), paths.VideoBase(ArrApp.Sonarr, Path.GetFullPath("/anime/Show/x.mkv"))); // another root: another copy
         Assert.Equal(Path.GetFullPath("/video/movies/movies/Film/Film"), paths.VideoBase(ArrApp.Radarr, Path.GetFullPath("/movies/Film/Film.mkv")));
         Assert.Equal(Path.GetFullPath("/video/tv/etc/passwd"), paths.VideoBase(ArrApp.Sonarr, "/tv/x/../../../etc/passwd")); // normalised, still inside
+    }
+
+    [Fact] // MEDIA-42
+    public async Task A_season_downloads_as_one_zip()
+    {
+        var id = await Instance("sonarr", new { });
+        using var res = await _http.GetAsync($"/api/instances/{id}/series/7/seasons/1/download");
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        Assert.Equal("application/zip", res.Content.Headers.ContentType!.MediaType);
+        Assert.EndsWith("Season 1.zip", res.Content.Headers.ContentDisposition!.FileNameStar);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await res.Content.ReadAsByteArrayAsync()));
+        Assert.Equal(2, zip.Entries.Count);
+        Assert.All(zip.Entries, e => Assert.DoesNotContain('/', e.FullName));
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{id}/series/7/seasons/9/download")).StatusCode);
+    }
+
+    [Fact] // SUBS-21
+    public async Task A_file_waits_with_encoding_until_its_removal_is_done()
+    {
+        await Instance("radarr", new { video_encoding_radarr = true, video_preset_radarr = "Fast 1080p30" });
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var held = new EncodeJob { InstanceId = Guid.NewGuid(), App = ArrApp.Radarr, SourcePath = "/x/a.mkv", Format = EncodeJob.Audio, Status = EncodeStatus.Running, CreatedAt = DateTime.UtcNow };
+        var waits = new EncodeJob { InstanceId = held.InstanceId, App = ArrApp.Radarr, SourcePath = "/x/a.mkv", Format = "Fast 1080p30", Status = EncodeStatus.Queued, CreatedAt = DateTime.UtcNow };
+        db.EncodeJobs.AddRange(held, waits);
+        await db.SaveChangesAsync();
+        await _http.PostAsync("/api/encoding/pause", null);
+        await _http.PostAsync("/api/encoding/resume", null);
+        await Task.Delay(300);
+        EncodeStatus Now() { db.ChangeTracker.Clear(); return db.EncodeJobs.Single(j => j.Id == waits.Id).Status; }
+        Assert.Equal(EncodeStatus.Queued, Now());
+        await db.EncodeJobs.Where(j => j.Id == held.Id).ExecuteDeleteAsync();
+        await _http.PostAsync("/api/encoding/pause", null);
+        await _http.PostAsync("/api/encoding/resume", null);
+        for (var i = 0; i < 200 && Now() == EncodeStatus.Queued; i++) await Task.Delay(25);
+        Assert.NotEqual(EncodeStatus.Queued, Now()); // it fails, as there is no such file
     }
 }

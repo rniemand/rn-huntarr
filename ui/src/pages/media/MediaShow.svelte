@@ -16,6 +16,7 @@
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
+  import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaHero from '../../components/media/MediaHero.svelte';
   import Modal from '../../components/Modal.svelte';
@@ -160,6 +161,7 @@
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
+        {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
       </div>
     </MediaHero>
@@ -173,8 +175,11 @@
         {:else}
           <h2>{named(open)}</h2>
         {/if}
-        <button type="button" disabled={marking !== null} onclick={() => (asking = 'season')}>
-          {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
+        <span class="whole">
+          <IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/series/${seriesId}/seasons/${open}/download`} label={`Download ${named(open)} as one zip file`} text={open === 0 ? 'Download specials' : 'Download season'} /><!-- MEDIA-42 -->
+          <button type="button" disabled={marking !== null} onclick={() => (asking = 'season')}>
+            {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
+        </span>
       </div>
       <ol>
         {#each listed as e (e.id)}
@@ -231,6 +236,7 @@
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
   .season { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
   .season h2 { margin: 0; }
+  .whole { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   ol { list-style: none; margin: 0 0 1rem; padding: 0; }
   .coming { list-style: none; margin: 0.4rem 0 1rem; padding: 0; max-width: 40rem; }
   .coming li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }

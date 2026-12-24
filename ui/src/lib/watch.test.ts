@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { chapterAt, cueLookOf, preferred, raisedLine, restorePlaces, resumeAt, skippable, type Skip, type Subtitle } from './watch';
+import { chapterAt, cueLookOf, opening, preferred, raisedLine, restorePlaces, resumeAt, skippable, type Skip, type Subtitle } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -19,6 +19,11 @@ test('offers to skip what is playing, and the next episode at the last credits',
   const says = (at: number, next = true) => { const s = skippable(skips, at, 1300, next); return s && `${s.label} ${s.to}`; };
   expect([0, 30, 89.5, 100, 610, 1250].map((at) => says(at))).toEqual(['Skip recap 30', 'Skip intro 90', null, null, 'Skip credits 660', 'Next episode null']);
   expect(says(1250, false)).toBeNull();
+});
+
+test('only an intro or recap skips by itself (WATCH-42)', () => {
+  const skips: Skip[] = [{ kind: 'intro', from: 0, to: 60 }, { kind: 'credits', from: 1200, to: 1298 }];
+  expect([0, 1, 59.5, 100, 1250].map((at) => opening(skips, at)?.to)).toEqual([undefined, 60, undefined, undefined, undefined]);
 });
 
 test('taking back a marked season clears it in one go, or puts back each place, those with one last', async () => {

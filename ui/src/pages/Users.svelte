@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ages } from '../lib/ages';
   import LoadError from '../components/LoadError.svelte';
   import Modal from '../components/Modal.svelte';
   import { toast, copyText } from '../lib/toast.svelte';
@@ -11,7 +12,6 @@
 
   // USERS-12..15: the accounts, and adding and changing the others.
   // USERS-36: up to what age's movies and shows an account sees
-  const ages: [number, string][] = [[0, 'All ages (G, TV-G)'], [7, '7 (TV-Y7)'], [10, '10 (PG, TV-PG)'], [12, '12'], [13, '13 (PG-13)'], [14, '14 (TV-14)'], [15, '15'], [16, '16'], [17, '17 (R, TV-MA)']];
   interface Account { max_age: number | null; id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
   type Act = 'add' | 'role' | 'age' | 'password' | 'twofa' | 'remove';
 
