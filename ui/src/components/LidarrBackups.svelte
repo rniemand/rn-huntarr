@@ -24,7 +24,7 @@
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
-  // ENC-30: the originals in the backup folder as a file tree (artist, album, file), to tick and delete.
+  // ENC-30: the originals in the backup folder as a file tree (artist, album, file), to tick and delete, or restore (ENC-37).
   let { id, refresh = 0 }: { id: string; refresh?: number } = $props();
   interface Backup { job_id: number; name: string; size: number }
   interface Artist { id: number; name: string; albums: { id: number; title: string; files: Backup[] }[] }
@@ -82,15 +82,22 @@
     return () => document.documentElement.style.removeProperty('--bulk-height');
   });
 
-  // `files` are the ones still to delete, so a retry carries on.
-  let removing = $state.raw<{ files: Backup[]; total: number; facts: string } | null>(null);
+  // `steps` are the ones still to do, so a retry carries on: a file each to delete, an album each to restore, so Lidarr rescans it once.
+  interface Step { files: Backup[]; run: () => Promise<unknown> }
+  interface Batch { restore: boolean; steps: Step[]; total: number; facts: string }
+  let removing = $state.raw<Batch | null>(null);
   let left = $state(0);
   let removeError = $state('');
   let busy = $state(false);
-  function ask() {
+  function ask(restore: boolean) {
     removeError = '';
     left = picked.length;
-    removing = { files: [...picked], total: picked.length, facts: facts(picked) };
+    const steps = !restore ? picked.map((f): Step => ({ files: [f], run: () => api('DELETE', `/api/encoding/jobs/${f.job_id}/backup`) }))
+      : shown.flatMap((a) => a.albums).map((x): Step => {
+        const files = x.files.filter((f) => picker.ids.has(f.job_id));
+        return { files, run: () => api('POST', `/api/instances/${id}/albums/${x.id}/restore`, { job_ids: files.map((f) => f.job_id) }) };
+      }).filter((s) => s.files.length);
+    removing = { restore, steps, total: picked.length, facts: facts(picked) };
   }
   async function remove(event: SubmitEvent) {
     event.preventDefault();
@@ -99,31 +106,40 @@
     busy = true;
     removeError = '';
     let problem = '';
+    const before = job.total - left; // done by an earlier try
     const gone = new Set<number>();
     try {
-      // one at a time; closing the dialog stops it after the current file
-      while (job.files.length && removing === job) {
+      // one at a time; closing the dialog stops it after the current one
+      while (job.steps.length && removing === job) {
         try {
-          await api('DELETE', `/api/encoding/jobs/${job.files[0].job_id}/backup`);
+          await job.steps[0].run();
         } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) throw err; // one that's already gone is fine
+          if (job.restore || !(err instanceof ApiError && err.status === 404)) throw err; // a file that's already gone is fine
         }
-        gone.add(job.files.shift()!.job_id);
-        left = job.files.length;
+        for (const f of job.steps.shift()!.files) gone.add(f.job_id);
+        left = job.total - gone.size - before;
       }
     } catch (err) {
       problem = message(err);
+      if (job.restore) { // some of the album's files may be back: the list says which
+        await data.load().catch(() => {});
+        const listed = new Set((artists ?? []).flatMap(all).map((f) => f.job_id));
+        const step = job.steps[0];
+        for (const f of step.files) if (!listed.has(f.job_id)) gone.add(f.job_id);
+        step.files = step.files.filter((f) => listed.has(f.job_id));
+        if (!step.files.length) job.steps.shift();
+        left = job.total - gone.size - before;
+      }
     }
     // out of the tree at once: the reload below can take a while with a big library, or fail
     artists = (artists ?? []).map((a) => ({ ...a, albums: a.albums.map((x) => ({ ...x, files: x.files.filter((f) => !gone.has(f.job_id)) })).filter((x) => x.files.length) }))
       .filter((a) => a.albums.length);
-    const done = job.total - job.files.length;
-    const some = `Deleted ${formatCount(done)} of ${count(job.total)}.`;
-    if (!job.files.length) toast(`Deleted ${count(job.total)} from the backup folder.`);
+    const some = `${job.restore ? 'Restored' : 'Deleted'} ${formatCount(job.total - left)} of ${count(job.total)}.`;
+    if (!job.steps.length) toast(job.restore ? `Restored ${count(job.total)}. Lidarr is rescanning the folders.` : `Deleted ${count(job.total)} from the backup folder.`);
     else if (removing !== job) toast(`${some} ${problem}`.trim(), !problem);
     else removeError = `${some} ${problem}`;
-    if (!job.files.length && removing === job) removing = null;
-    if (gone.size) await data.load().catch(failed);
+    if (!job.steps.length && removing === job) removing = null;
+    if (gone.size && !(job.restore && problem)) await data.load().catch(failed); // else just read, above
     busy = false;
   }
 </script>
@@ -156,7 +172,8 @@
     <strong class="small" role="status"><Count n={picked.length} /> selected{picked.length ? ` · ${size(picked)}` : ''}</strong>
     {#if unseen > 0}<span class="muted small">{formatCount(unseen)} more outside the search, left alone</span>{/if}
     <button type="button" class="link small" disabled={busy || !total.length} onclick={() => toggle(total)}>{total.length && picked.length === total.length ? 'Select none' : 'Select all'}</button>
-    <IconButton labelled icon={icons.trash} text="Delete" label="Delete the selected backups" tone="danger" disabled={busy || !picked.length} onclick={ask} />
+    <IconButton labelled icon={icons.restore} text="Restore" label="Restore the selected originals to the library" disabled={busy || !picked.length} onclick={() => ask(true)} />
+    <IconButton labelled icon={icons.trash} text="Delete" label="Delete the selected backups" tone="danger" disabled={busy || !picked.length} onclick={() => ask(false)} />
   </div>
   <Scrubber names={sort ? [] : shown.map((a) => a.name)} {items} label="Jump to artists by letter">
     <div bind:this={items}>
@@ -194,15 +211,20 @@
   <p class="muted">No backed up music. Originals are kept here when “Back up originals” is on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
 {/if}
 
-<Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title="Delete backed up files">
+<Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title={removing?.restore ? 'Restore original files' : 'Delete backed up files'}>
   <form onsubmit={remove}>
-    <p>Delete <strong>{removing?.facts}</strong> from the backup folder?</p>
-    <p class="muted small">These are the original source files. The encoded files in your library stay, but can't be restored to the originals any more. This can't be undone.</p>
-    {#if busy && removing}<p class="muted small" role="status"><Count n={removing.total - left} /> of <Count n={removing.total} /> deleted. Cancel stops after the current file.</p>{/if}
+    {#if removing?.restore}
+      <p>Put <strong>{removing.facts}</strong> back in the library from the backup folder?</p>
+      <p class="muted small">The encoded files made from them are deleted, and Lidarr rescans their folders.</p>
+    {:else}
+      <p>Delete <strong>{removing?.facts}</strong> from the backup folder?</p>
+      <p class="muted small">These are the original source files. The encoded files in your library stay, but can't be restored to the originals any more. This can't be undone.</p>
+    {/if}
+    {#if busy && removing}<p class="muted small" role="status"><Count n={removing.total - left} /> of <Count n={removing.total} /> {removing.restore ? 'restored. Cancel stops after the current album' : 'deleted. Cancel stops after the current file'}.</p>{/if}
     {#if removeError}<p class="error small" role="alert">{removeError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (removing = null)}>Cancel</button>
-      <button class="danger" disabled={busy}>Delete {count(left)}</button>
+      <button class="danger" disabled={busy}>{removing?.restore ? 'Restore' : 'Delete'} {count(left)}</button>
     </div>
   </form>
 </Modal>

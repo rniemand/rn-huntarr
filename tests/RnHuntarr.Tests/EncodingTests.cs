@@ -603,6 +603,46 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(5, JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
     }
 
+    [Fact] // ENC-37
+    public async Task Chosen_originals_of_an_album_are_restored_with_one_rescan()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+        _trackFiles = TrackFiles(["01 One.flac", "02 Two.flac", "-", "-", "05 Five.m4a"]);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+        var files = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/backups"))![0]!["albums"]![0]!["files"]!.AsArray()
+            .ToDictionary(f => f!["name"]!.GetValue<string>(), f => f!["job_id"]!.GetValue<long>());
+        async Task<(HttpStatusCode, int?)> Restore(object body)
+        {
+            using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/albums/20/restore", body);
+            return (res.StatusCode, JsonNode.Parse(await res.Content.ReadAsStringAsync())!["restored"]?.GetValue<int>());
+        }
+        int Rescans() => _app.Arr.Requests.Count(r => r.Method == HttpMethod.Post && r.Body!.Contains("RescanFolders"));
+        for (var i = 0; i < 100 && Rescans() == 0; i++) await Task.Delay(50); // the encodes' own
+        var before = Rescans();
+
+        Assert.Equal((HttpStatusCode.BadRequest, null), await Restore(new { ids = new[] { 1 } })); // not taken for all
+        Assert.Equal((HttpStatusCode.OK, 0), await Restore(new { job_ids = Array.Empty<long>() }));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            var running = new EncodeJob { InstanceId = Guid.Parse(id), ArtistId = 2, AlbumId = 20, SourcePath = "x", Status = EncodeStatus.Running };
+            db.EncodeJobs.Add(running);
+            await db.SaveChangesAsync();
+            Assert.Equal((HttpStatusCode.Conflict, 0), await Restore(new { job_ids = new[] { files["01 One.flac"] } }));
+            db.EncodeJobs.Remove(running);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(before, Rescans());
+
+        Assert.Equal((HttpStatusCode.OK, 2), await Restore(new { job_ids = new[] { files["01 One.flac"], files["02 Two.flac"] } }));
+        Assert.Equal(before + 1, Rescans());
+        Assert.Equal(["flac", "flac"], new[] { "01 One.flac", "02 Two.flac" }.Select(f => File.ReadAllText(Music(f))));
+        Assert.False(File.Exists(Music("01 One.mp3")));
+        Assert.True(File.Exists(Music("05 Five.mp3"))); // not asked for
+        Assert.True(File.Exists(Backup("05 Five.m4a")));
+    }
+
     [Fact] // ENC-36
     public async Task The_queue_is_filtered_by_name_kind_and_status_and_cancel_goes_by_the_same_filter()
     {

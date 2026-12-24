@@ -584,6 +584,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     {
         if (job.Status != EncodeStatus.Done || job.BackupPath is null) return "This file has no backup to restore.";
         if (!File.Exists(job.BackupPath)) return $"The backup is gone: {job.BackupPath}.";
+        if (await db.EncodeJobs.AnyAsync(j => j.InstanceId == job.InstanceId && j.AlbumId == job.AlbumId && j.Status == EncodeStatus.Running, ct)) // it may be reading the backup
+            return "This album is being encoded. Try again when that's done.";
         // ENC-26: a re-encode's source is the earlier encode, so the original's name is the backup's; every encode made from it goes.
         var original = Path.Combine(Path.GetDirectoryName(job.SourcePath)!, Path.GetFileName(job.BackupPath));
         var encodes = await db.EncodeJobs.Where(j => j.InstanceId == job.InstanceId && j.Status == EncodeStatus.Done && j.BackupPath == job.BackupPath).ToListAsync(ct);

@@ -8,7 +8,7 @@ namespace RnHuntarr.Transcode;
 /// <summary>ENC-01..07: encoder status, the queue (pause, resume, cancel), queuing an album and restoring originals.</summary>
 public static class EncodingEndpoints
 {
-    public sealed record CandidatesBody(List<int>? FileIds);
+    public sealed record OnlyBody(List<long>? FileIds, List<long>? JobIds);
 
     private static readonly EncodeStatus[] Finished = [EncodeStatus.Done, EncodeStatus.Skipped, EncodeStatus.Failed, EncodeStatus.Cancelled, EncodeStatus.Restored];
     private static readonly string[] ReportKinds = ["music", "episodes", "movies", EncodeJob.Subtitles, EncodeJob.Audio];
@@ -299,13 +299,8 @@ public static class EncodingEndpoints
             LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
-                HashSet<int>? only = null; // read here, as a body parameter would refuse a request without one
-                if (request.HasJsonContentType())
-                {
-                    try { only = (await request.ReadFromJsonAsync<CandidatesBody>(ct))?.FileIds?.ToHashSet(); }
-                    catch (System.Text.Json.JsonException) { }
-                    if (only is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file_ids"] = ["Required."] }); // never taken for "all"
-                }
+                var (only, bad) = await Only(request, "file_ids", b => b.FileIds, ct);
+                if (bad is not null) return bad;
                 var (files, _) = await Candidates(db, encoder, cache, instance, client, settings, false, false, response, ct);
                 return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files.Select(c => c.File).Where(f => only?.Contains(f.Id) != false), settings, ct) });
             }));
@@ -322,20 +317,36 @@ public static class EncodingEndpoints
         });
 
         // ENC-05: put back every original of an album that has a backup.
-        app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/restore", async (Guid id, int albumId, HuntarrDb db, Encoder encoder,
+        app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/restore", async (Guid id, int albumId, HttpRequest request, HuntarrDb db, Encoder encoder,
             CancellationToken ct) =>
         {
+            var (only, bad) = await Only(request, "job_ids", b => b.JobIds, ct); // ENC-37: just these of the album's
+            if (bad is not null) return bad;
             var jobs = await db.EncodeJobs.Where(j => j.InstanceId == id && j.AlbumId == albumId && j.Status == EncodeStatus.Done && j.BackupPath != null)
                 .ToListAsync(ct);
-            jobs = [.. jobs.DistinctBy(j => j.BackupPath)]; // ENC-26: a re-encoded file has several jobs, one original
+            ct = CancellationToken.None; // from here on files move: closing the page doesn't leave the album half recorded, or not rescanned
+            jobs = [.. jobs.Where(j => only?.Contains(j.Id) != false).DistinctBy(j => j.BackupPath)]; // ENC-26: a re-encoded file has several jobs, one original
             var errors = new List<string>();
             foreach (var job in jobs)
                 if (await encoder.Restore(db, job, ct, rescan: false) is { } error) errors.Add(error);
             if (jobs.Count > errors.Count)
                 await encoder.Rescan(db, id, albumId, jobs.Select(j => Path.GetDirectoryName(j.SourcePath)!).Distinct(), ct);
             return errors.Count == 0 ? Results.Ok(new { Restored = jobs.Count })
-                : Results.Json(new { error = string.Join(" ", errors), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
+                : Results.Json(new { error = string.Join(" ", errors.Distinct()), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
         });
+    }
+
+    /// <summary>The ids an optional JSON body limits an action to; null without a body, an error when a body has none (never taken for "all").
+    /// Read by hand, as a body parameter would refuse a request without one.</summary>
+    private static async Task<(HashSet<long>? Ids, IResult? Error)> Only(HttpRequest request, string name, Func<OnlyBody, List<long>?> ids, CancellationToken ct)
+    {
+        if (!request.HasJsonContentType()) return (null, null);
+        try
+        {
+            if (await request.ReadFromJsonAsync<OnlyBody>(ct) is { } body && ids(body) is { } list) return ([.. list], null);
+        }
+        catch (System.Text.Json.JsonException) { }
+        return (null, Results.ValidationProblem(new Dictionary<string, string[]> { [name] = ["Required."] }));
     }
 
     /// <summary>ENC-36: the waiting and running jobs, by file or folder name, kind (as in the report) and status; null when one of those is unknown.</summary>
