@@ -74,6 +74,7 @@
     busy = true;
     removeError = '';
     let problem = '';
+    const gone = new Set<number>();
     try {
       // one at a time; closing the dialog stops it after the current file
       while (job.files.length && removing === job) {
@@ -82,19 +83,22 @@
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 404)) throw err; // one that's already gone is fine
         }
-        job.files.shift();
+        gone.add(job.files.shift()!.job_id);
         left = job.files.length;
       }
     } catch (err) {
       problem = message(err);
     }
+    // out of the tree at once: the reload below can take a while with a big library, or fail
+    artists = (artists ?? []).map((a) => ({ ...a, albums: a.albums.map((x) => ({ ...x, files: x.files.filter((f) => !gone.has(f.job_id)) })).filter((x) => x.files.length) }))
+      .filter((a) => a.albums.length);
     const done = job.total - job.files.length;
     const some = `Deleted ${formatCount(done)} of ${count(job.total)}.`;
     if (!job.files.length) toast(`Deleted ${count(job.total)} from the backup folder.`);
     else if (removing !== job) toast(`${some} ${problem}`.trim(), !problem);
     else removeError = `${some} ${problem}`;
     if (!job.files.length && removing === job) removing = null;
-    if (done) await data.load().catch(failed);
+    if (gone.size) await data.load().catch(failed);
     busy = false;
   }
 </script>
