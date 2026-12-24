@@ -3,7 +3,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { firstUp, lasts, notHere, onDay, small, upTo } from '../../lib/media';
+  import { firstUp, genreLinks, isFact, lasts, notHere, onDay, small, upTo } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
@@ -80,7 +80,7 @@
   }
 
   const facts = $derived(show ? [show.year || null, lasts(show.runtime), show.certification, show.ratings?.value && `★ ${Math.round(show.ratings.value * 10) / 10}`,
-    show.genres?.slice(0, 3).join(', '), here.length && `${formatCount(here.length)} ${here.length === 1 ? 'episode' : 'episodes'}`].filter(Boolean).map(String) : []);
+    genreLinks('shows', show.genres), here.length && `${formatCount(here.length)} ${here.length === 1 ? 'episode' : 'episodes'}`].filter(isFact) : []);
 
   // MEDIA-13
   let trailer = $state<string | null>(null); // MEDIA-32
@@ -198,7 +198,7 @@
               {#if p && p.position > 0}<span class="line"><WatchMark progress={{ ...p, watched: false }} /></span>{/if}
             </a>
             <div class="what">
-              <h3>{name}</h3>
+              <h3><a href={`/watch/sonarr/${id}/${e.id}`} tabindex="-1">{name}</a></h3><!-- MEDIA-52 -->
               <p class="muted small">{[lasts(e.runtime || show.runtime), e.uhd, e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
             </div>
             <span class="mark">
@@ -258,6 +258,8 @@
   .line :global(progress) { max-width: none; height: 5px; margin: 0; border-radius: 0; }
   .mark { display: flex; align-self: start; }
   h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+  h3 a { color: inherit; text-decoration: none; }
+  @media not ((hover: none) and (pointer: coarse)) { h3 a:hover { color: var(--accent); } }
   .what p { margin: 0; }
   .story { grid-column: 2 / 4; margin: 0; max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }

@@ -13,7 +13,7 @@
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, poster, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
@@ -181,7 +181,7 @@
   $effect(() => {
     if (!('mediaSession' in navigator)) return;
     const session = navigator.mediaSession;
-    session.metadata = title ? new MediaMetadata(detail ? { title: detail, artist: title } : { title }) : null;
+    session.metadata = title ? new MediaMetadata({ ...(detail ? { title: detail, artist: title } : { title }), artwork: poster ? [{ src: poster }] : [] }) : null;
     session.setPositionState?.(); // the browser reads it from the video, not from the last song
     const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ['nexttrack', next ? onnext : null],

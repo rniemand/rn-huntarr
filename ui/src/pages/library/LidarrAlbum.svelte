@@ -283,7 +283,7 @@
                 {/if}
             </td>
             <td class="num muted">{discs > 1 ? `${t.medium_number}-` : ''}{t.track_number ?? ''}</td>
-            <td class="primary">{t.title ?? ''}</td>
+            <td class="primary">{#if t.has_file && t.track_file_id > 0}<button type="button" class="song-title" tabindex="-1" onclick={() => play(t)}>{t.title ?? ''}</button>{:else}{t.title ?? ''}{/if}</td><!-- PLAY-38 -->
             <td class="rate">{#if t.has_file && t.track_file_id > 0}<RatingStars item={toItem(t)} onerror={(text) => toast(text, false)} />{/if}</td><!-- RATE-02 -->
             <td class="muted" data-label={t.has_file ? 'Plays' : undefined}>{#if t.has_file && t.track_file_id > 0}<PlayCount item={toItem(t)} />{/if}</td><!-- PLAY-29 -->
             <td class="muted">{length(t.duration)}</td>

@@ -144,15 +144,15 @@
 <div class="page-head">
   <h1>{app ? `${appTitles[app]} calendar` : 'Calendar'}{#if name}{' '}<span class="muted">· {name}</span>{/if}</h1>
   <div class="tools">
-    {#if offered.length > 1}
-      <div class="kinds" role="group" aria-label="What to show">
+    <div class="kinds" role="group" aria-label="What to show">
+      {#if offered.length > 1}
         {#each offered as [a, label] (a)}
           <label class="check small"><input type="checkbox" checked={!isHidden(a)} onchange={(e) => show(a, e.currentTarget.checked)} /> {label}</label>
         {/each}
-      </div>
-    {/if}
+      {/if}
+      <UnmonitoredToggle />
+    </div>
     <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
-    <UnmonitoredToggle />
     {#if !id}<CalendarLink />{/if}
     <button type="button" onclick={goToday}>Today</button>
     <div class="nav">
@@ -208,6 +208,12 @@
   .find { width: 12rem; }
   .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
   .kinds { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
+  @media (max-width: 600px) { /* LIB-106: what to show, the search with its buttons, the month: each a line of its own */
+    .kinds, .nav { flex-basis: 100%; }
+    .kinds { row-gap: 0; }
+    .nav { flex-wrap: nowrap; }
+    .nav select { flex: 1; min-width: 0; }
+  }
   .kind { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.3rem; vertical-align: -0.08rem; background: var(--muted); mask: no-repeat center / contain; }
   .month { display: flex; align-items: baseline; gap: 0.75rem; margin: 0 0 0.75rem; font-size: 1.15rem; }
   .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0 0 0.6rem; padding: 0; list-style: none; }

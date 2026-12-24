@@ -90,7 +90,7 @@
               <td class="tick"><input type="checkbox" checked={picker.ids.has(s.id)} onclick={(e) => picker.pick(order, s.id, e.shiftKey)} aria-label={`Select ${name}`} /></td>
               <td class="play"><IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${name}`} onclick={() => play(s)} /></td>
               <td class="num muted">{discs > 1 ? `${s.disc}-` : ''}{s.number ?? ''}</td>
-              <td class="primary">{s.title ?? ''}</td>
+              <td class="primary"><button type="button" class="song-title" tabindex="-1" onclick={() => play(s)}>{s.title ?? ''}</button></td><!-- PLAY-38: Tab stops at the button beside it only -->
               <td class="rate"><RatingStars item={toItem(s)} onerror={failed} /></td>
               <td class="muted" data-label="Plays"><PlayCount item={toItem(s)} /></td>
               <td class="muted">{s.duration > 0 ? clock(s.duration / 1000) : '—'}</td>

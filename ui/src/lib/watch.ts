@@ -2,7 +2,7 @@
 import { api, get, post, put, statusMessage } from './api';
 import { unanswered } from './connection.svelte';
 
-export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
+export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; poster: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
   previous: Next | null; series_id: number; file_id: number; heights: number[]; skips: Skip[]; pictures: boolean; chapters: Chapter[];
   next_film: { item_id: number; title: string; year: number } | null } // position: where to carry on (WATCH-07)

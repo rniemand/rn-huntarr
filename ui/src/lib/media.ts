@@ -108,6 +108,11 @@ export function readFilter(params: URLSearchParams): Filter | null {
 export function writeFilter(params: URLSearchParams, f: Filter) {
   for (const k of filterKeys) if (f[k]) params.set(k, f[k]); else params.delete(k);
 }
+/** MEDIA-51: what a title's page says of it; a list is of links to more like it. */
+export type Fact = string | number | { text: string; href: string }[];
+export const isFact = (f: Fact | false | null | undefined): f is Fact => (Array.isArray(f) ? f.length > 0 : !!f);
+export const genreLinks = (page: 'movies' | 'shows', genres: string[] | null | undefined) =>
+  (genres ?? []).slice(0, 3).map((text) => ({ text, href: `/media/${page}?${new URLSearchParams({ genre: text })}` }));
 export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.seen || seens[f.seen][1](t))
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec))
   && (!f.length || isLength(t, f.length));

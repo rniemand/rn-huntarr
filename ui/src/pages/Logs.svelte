@@ -146,7 +146,9 @@
     clearTimeout(retry);
   });
 
+  let unfolded = $state(false);
   const needle = $derived(search.trim().toLowerCase());
+  const filtering = $derived([source !== 'all', instance, minLevel, needle].filter(Boolean).length);
   const shown = $derived(lines.filter((l) => l.level >= minLevel && (!needle || l.text.toLowerCase().includes(needle))));
 
   // LOG-08: scrolling up stops the view from following new lines; reaching the end again, or Jump to latest, follows them
@@ -200,7 +202,9 @@
   <span class="badge {status[connection][1]}" role="status">{status[connection][0]}</span>
 </div>
 
-<div class="log-controls">
+<!-- LOG-13: only on a phone; elsewhere they always show -->
+<button type="button" class="fold" class:on={filtering > 0 || paused} aria-expanded={unfolded} aria-controls="log-controls" onclick={() => (unfolded = !unfolded)}>Filters and actions{filtering ? ` (${filtering})` : ''}{paused ? ' · paused' : ''}</button>
+<div class="log-controls" id="log-controls" class:unfolded>
   <label>
     <span class="small muted">Source</span>
     <select bind:value={source} onchange={choose}>
@@ -266,8 +270,12 @@
   }
   /* MOB-16: on a phone the controls take two columns, and the log box is no taller than the screen, so the page
      scrolls to it and then its own scroll takes over instead of the two fighting */
+  .fold { display: none; }
   @media (max-width: 600px) {
-    .log-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem 0.75rem; align-items: end; }
+    .fold { display: block; width: 100%; margin-bottom: 0.75rem; }
+    .fold.on { border-color: var(--accent); }
+    .log-controls:not(.unfolded) { display: none; }
+    .log-controls.unfolded { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem 0.75rem; align-items: end; }
     .log-controls label:not(.check) { min-width: 0; }
     .log-controls select { width: 100%; }
     .log-controls .grow { grid-column: 1 / -1; min-width: 0; }

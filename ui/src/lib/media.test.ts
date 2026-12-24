@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { notHere, about, first, firstUp, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, ...more });
@@ -47,6 +47,12 @@ test('filters by picture and codec, on what the files are', () => {
   const kept = (f: Partial<typeof any>) => [...Object.entries(files), ['E', undefined] as const].filter(([n, of]) => keep(title(n), { ...any, ...f }, of)).map(([n]) => n).join('');
   expect([kept({}), kept({ picture: '4K' }), kept({ picture: 'HDR' }), kept({ picture: '4K HDR' })]).toEqual(['ABCDE', 'AC', 'AB', 'A']);
   expect([kept({ codec: 'HEVC MKV' }), kept({ codec: 'H.264 MKV', picture: '4K' })]).toEqual(['AB', 'C']);
+});
+
+test('a genre links to its titles', () => {
+  const [link] = genreLinks('shows', ['Sci-Fi & Fantasy']);
+  expect(readFilter(new URL(link.href, 'http://x').searchParams)?.genre).toBe('Sci-Fi & Fantasy');
+  expect([genreLinks('movies', null), 0, '', null, 2020, [link]].filter(isFact)).toEqual([2020, [link]]);
 });
 
 test('says how long something lasts', () => {

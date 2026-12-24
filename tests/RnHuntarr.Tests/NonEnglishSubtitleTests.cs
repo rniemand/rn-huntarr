@@ -354,6 +354,13 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal("its video", Lost(video with { DolbyVision = null }, one, two, english, cover, font));
         Assert.Equal("its video", Lost(video, one, two, english, cover with { Picture = false }, font));
         Assert.Equal("its attachment", Lost(video, one, two, english, cover));
+        // audio removed: mkvmerge's own word for a subtitle's language is no loss, a subtitle less is, and so is the wrong audio gone
+        MediaStream chinese = sub with { Language = "cmn" };
+        MediaProbe both = new(1000, [video, one, two, chinese, english]);
+        string? Without(params MediaStream[] left) => TrackRemover.Lost(both, [two], new(1000, [.. left]), mkv: true);
+        Assert.Null(Without(video, one, chinese with { Language = "chi" }, english with { Language = "spa" }));
+        Assert.Equal("its subtitle", Without(video, one, english));
+        Assert.Equal("its audio", Without(video, one with { Language = "fre" }, chinese, english));
         Assert.Equal("its length: 0:15:00 instead of 0:16:40", TrackRemover.Lost(before, [sub], new(900, [video, one, two, english, cover, font]), mkv: true));
     }
 

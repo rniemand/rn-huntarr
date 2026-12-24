@@ -17,7 +17,7 @@
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, next_film: null as Stream['next_film'], subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false, chapters: [] as Stream['chapters'] }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, poster: null as string | null, duration: 0, next: null as Next | null, next_film: null as Stream['next_film'], subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false, chapters: [] as Stream['chapters'] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -439,7 +439,7 @@
     {/if}
   </div>
   {#if video}
-    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
+    <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
       next={shown.next && named(shown.next)} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}

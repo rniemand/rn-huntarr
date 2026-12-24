@@ -713,7 +713,7 @@ public sealed class WatchTests : IAsyncLifetime
             "episode?seriesId=7" => Json("""[{"id": 101, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "monitored": true, "episodeFileId": 11}]"""),
             "episodefile?seriesId=7" => Json("[]"),
             "episodefile/11" => Json($$"""{"id": 11, "seriesId": 7, "size": 1, "path": {{Path1("tv/a.mp4")}}}"""),
-            "series/7" => Json("""{"id": 7, "title": "Show"}"""),
+            "series/7" => Json("""{"id": 7, "title": "Show", "images": [{"coverType": "poster", "url": "/MediaCover/7/poster.jpg?lastWrite=1"}]}"""),
             "movie/5" => Json($$$"""{"id": 5, "title": "Film", "year": 2020, "hasFile": true, "collection": {"title": "Films", "tmdbId": 9}, "movieFile": {"id": 31, "movieId": 5, "path": {{{JsonSerializer.Serialize(film)}}}}}"""),
             "movie" => Json("""[{"id": 9, "title": "Film II", "year": 2022, "hasFile": true, "collection": {"tmdbId": 9}}, {"id": 5, "title": "Film", "year": 2020, "hasFile": true, "collection": {"tmdbId": 9}}]"""), // WATCH-48
             "movie/6" => Json($$$"""{"id": 6, "title": "Notes", "year": 2020, "hasFile": true, "movieFile": {"id": 32, "movieId": 6, "path": {{{Path1("movies/notes.txt")}}}}}"""),
@@ -735,6 +735,7 @@ public sealed class WatchTests : IAsyncLifetime
         var (sonarr, radarr) = (await Instance("sonarr"), await Instance("radarr"));
 
         var (_, episode) = await Play(sonarr, 101);
+        Assert.EndsWith("/cover/7/poster.jpg", (string)episode["poster"]!); // WATCH-50
         Assert.Equal(("direct", "Show", "S01E02 · Two"), ((string)episode["mode"]!, (string)episode["title"]!, (string)episode["detail"]!));
         using (var part = await http.SendAsync(new(HttpMethod.Get, (string)episode["url"]!) { Headers = { Range = new(1, 2) } }))
         {

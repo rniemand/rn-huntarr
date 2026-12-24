@@ -7,7 +7,7 @@ uses; read-only is enough.
 
 ![An album playing](../images/music.png)
 
-The player stays with you on every page, and keeps its queue and place across reloads. It works with media keys, a phone's
+The player stays with you on every page, and keeps its queue and place across reloads. If RnHuntarr is away for a moment, the music carries on once it's back. It works with media keys, a phone's
 lock screen and, in Chrome and Edge, as a small window that floats above other programs.
 
 ## Finding something to play

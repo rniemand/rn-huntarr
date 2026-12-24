@@ -3,7 +3,7 @@
   import { Cached } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { cover, type ArrImage } from '../../lib/library';
-  import { lasts } from '../../lib/media';
+  import { genreLinks, isFact, lasts } from '../../lib/media';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -41,8 +41,8 @@
 
   const at = $derived(resumeAt(progress));
   const play = $derived(`/watch/radarr/${id}/${movieId}`);
-  const facts = $derived(movie ? [movie.year || null, lasts(movie.runtime), movie.certification, movie.rating && `★ ${movie.rating}`, movie.genres?.slice(0, 3).join(', '),
-    movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(Boolean).map(String) : []);
+  const facts = $derived(movie ? [movie.year || null, lasts(movie.runtime), movie.certification, movie.rating && `★ ${movie.rating}`, genreLinks('movies', movie.genres),
+    movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(isFact) : []);
 
   let trailer = $state<string | null>(null); // MEDIA-32
   let marking = $state(false);

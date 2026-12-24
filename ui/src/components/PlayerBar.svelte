@@ -9,6 +9,7 @@
   import RatingStars from './RatingStars.svelte';
   import { message } from '../lib/api';
   import { whyNot } from '../lib/watch';
+  import { connection } from '../lib/connection.svelte';
   import Modal from './Modal.svelte';
   import Shortcuts from './Shortcuts.svelte';
   import Toasts from './Toasts.svelte';
@@ -144,6 +145,15 @@
   // PLAY-28: a song that won't play is skipped, with a message; after three in a row (or with no song after it) the music pauses.
   const MAX_FAILURES = 3;
   let failures = 0; // in a row; a song that plays resets it
+  // PLAY-37: the song an outage stopped, and when; it goes on once RnHuntarr answers, unless that takes long enough for nobody to be there
+  let cutOff = $state<{ key: string; at: number } | null>(null);
+  $effect(() => {
+    if (!cutOff || connection.lost) return;
+    const { key, at } = cutOff;
+    cutOff = null;
+    if (untrack(() => track?.key !== key || !player.paused) || Date.now() - at > 5 * 60_000 || route.path.startsWith('/watch/')) return;
+    [player.error, player.paused] = ['', false];
+  });
   async function failed() {
     const song = track;
     if (!song) return;
@@ -158,6 +168,11 @@
     }
     player.error = failures >= MAX_FAILURES ? `Stopped: ${MAX_FAILURES} songs in a row wouldn't play. ${reason}` : reason;
     failures = 0;
+    if (!reached && !player.paused) {
+      cutOff = { key: song.key, at: Date.now() };
+      connection.lost = true; // its banner asks until there's an answer
+      player.error = `${reason} The music carries on once it is back.`;
+    }
     player.paused = true;
   }
 
@@ -241,7 +256,7 @@
     toast(typeof sleep === 'number' ? `The music stops in ${sleep} minutes, at ${sleepTime()}.` : `${sleepName()}.`);
   }
   function slept() {
-    sleep = null;
+    sleep = cutOff = null;
     player.paused = true;
     toast('Sleep timer: the music is paused.');
   }
@@ -481,18 +496,6 @@
   </span>
 {/snippet}
 
-<!-- the phone card has them all in a row -->
-{#snippet queueTools()}
-  {@render queueButton()}
-  {@render shuffleButton()}
-  <IconButton plain icon={icons.pickSongs} label="Play songs by genre, artist or length" onclick={() => picker?.show()} />
-  <IconButton plain icon={icons.radio} label="Start an artist or genre radio" onclick={() => (showRadio = true)} />
-  {@render repeatButton()}
-  {@render continuousButton()}
-  {@render sleepButton()}
-  {@render rateButton()}
-{/snippet}
-
 {#snippet lyricsButton()}
   {#if lyrics.length}
     <span class:on={showLyrics}>
@@ -502,22 +505,6 @@
       {#if session.role === 'admin'}<IconButton plain icon={icons.refresh} label="Wrong lyrics? Search for others" busy={searchingLyrics()} onclick={() => replaceLyrics(track!, duration)} />{/if}
     {/if}
   {/if}
-{/snippet}
-
-{#snippet links()}
-  {#if track!.artistId}
-    <span class:on={artistSkipped}>
-      <IconButton plain icon={icons.skipArtist} label={artistSkipped ? `Shuffle and continuous play skip ${track!.artist}. Stop skipping` : `Skip ${track!.artist} in Shuffle and continuous play`} onclick={skipArtist} />
-    </span>
-  {/if}
-  {#if track!.albumId}
-    <span class:on={albumSkipped}>
-      <IconButton plain icon={icons.skipAlbum} label={albumSkipped ? `Shuffle and continuous play skip the album ${track!.album}. Stop skipping` : `Skip the album ${track!.album} in Shuffle and continuous play`} onclick={skipAlbum} />
-    </span>
-  {/if}
-  <IconButton plain icon={icons.saveFile} label={`Download ${track!.title}`} href={`/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`} />
-  <IconButton plain icon={icons.library} label={admin ? 'Browse the Lidarr library' : 'Browse the music'} href={`/lidarr/${track!.instanceId}`} sameTab />
-  <IconButton plain icon={icons.playlist} label="My songs" href="/liked" sameTab />
 {/snippet}
 
 {#snippet moreItem(icon: string, text: string, onclick: () => void, value = '', on = false)}
@@ -530,6 +517,33 @@
   <a {href} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined} onclick={closeMore}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{text}
   </a>
+{/snippet}
+
+<!-- PLAY-32, 36: everything but the everyday controls, by name -->
+{#snippet moreMenuButton()}
+  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
+    <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
+  </button>
+{/snippet}
+{#snippet moreMenu(style = '')}
+  <div class="more" id="player-more" popover="auto" role="group" aria-label="More player controls" bind:this={more} onbeforetoggle={placeMore} {style}>
+    {#if !phone.current && track!.trackId != null}
+      <div class="rate">Rating <RatingStars item={track} onerror={(text) => toast(text, false)} /></div><!-- RATE-01 -->
+      <hr />
+    {/if}
+    {@render moreItem(icons.radio, 'Start a radio…', () => { closeMore(); showRadio = true; })}
+    {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
+    {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track!.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
+    {#if track!.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
+    {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
+    {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
+    {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
+    <hr />
+    {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`, true)}
+    {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track!.instanceId}`)}
+    {@render moreLink(icons.playlist, 'My songs', '/liked')}
+    {#if !phone.current}{@render moreItem(icons.keyboard, 'Keyboard shortcuts', () => { closeMore(); showKeys = true; }, '?')}{/if}
+  </div>
 {/snippet}
 
 {#snippet byline()}
@@ -572,31 +586,11 @@
       {#if pipApi()}<!-- PLAY-15 -->
         <span class:on={!!popped}><IconButton plain icon={icons.popOut} label={popped ? 'Close the pop-out player' : 'Pop out the player'} onclick={popOut} /></span>
       {/if}
-      <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
-        <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
-      </button>
+      {@render moreMenuButton()}
       <!-- PLAY-13: stops the music and empties the queue, which hides the player until a song is played again -->
       <IconButton plain icon={icons.clear} label="Close the player" onclick={clearQueue} />
     </div>
-    <div class="more" id="player-more" popover="auto" role="group" aria-label="More player controls" bind:this={more} onbeforetoggle={placeMore}
-      style:top={`${moreAt.top}px`} style:right={`${moreAt.right}px`}>
-      {#if track.trackId != null}
-        <div class="rate">Rating <RatingStars item={track} onerror={(text) => toast(text, false)} /></div><!-- RATE-01 -->
-        <hr />
-      {/if}
-      {@render moreItem(icons.radio, 'Start a radio…', () => { closeMore(); showRadio = true; })}
-      {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
-      {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
-      {#if track.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
-      {#if track.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
-      {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
-      {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
-      <hr />
-      {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track.instanceId}/trackfiles/${track.trackFileId}/stream?download=true`, true)}
-      {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track.instanceId}`)}
-      {@render moreLink(icons.playlist, 'My songs', '/liked')}
-      {@render moreItem(icons.keyboard, 'Keyboard shortcuts', () => { closeMore(); showKeys = true; }, '?')}
-    </div>
+    {@render moreMenu(`top: ${moreAt.top}px; right: ${moreAt.right}px`)}
     {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
     {@render endPrompt()}
     {#if showLyrics && lyrics.length}<div class="lyrics-pane"><Lyrics lines={lyrics} {time} seek={controls.seek} /></div>{/if}
@@ -637,9 +631,12 @@
       {@render transport(true)}
       <div class="tools">
         {@render lyricsButton()}
-        {@render queueTools()}
-        {@render links()}
+        {@render queueButton()}
+        {@render shuffleButton()}
+        {@render repeatButton()}
+        {@render moreMenuButton()}
       </div>
+      {@render moreMenu()}
       {#if player.error}<p class="error small" role="alert">{player.error}</p>{/if}
       {@render endPrompt()}
       <Toasts />
@@ -815,6 +812,8 @@
   .more hr { width: 100%; margin: 0.25rem 0; border: none; border-top: 1px solid var(--border); }
   .volume { display: flex; align-items: center; margin-right: 0.35rem; }
   .volume input { width: 5.5rem; flex: none; }
+  .sheet .more { inset: auto 0.75rem calc(0.75rem + env(safe-area-inset-bottom)); width: auto; }
+  .sheet .more > :is(button, a) { min-height: 44px; }
   /* Narrow desktops (and tablets): the "on" icons, then the volume slider, give way to the song and the seek bar; the ⋮ is tinted instead. */
   @media (max-width: 1300px) {
     .active { display: none; }

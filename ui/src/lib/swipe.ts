@@ -1,10 +1,10 @@
-// PLAY-26: a Svelte action for touch swipes on the player (phones). Swipes that start on a slider or in the lyrics don't count.
+// PLAY-26: a Svelte action for touch swipes on the player (phones). Swipes that start on a slider in the lyrics or in a menu don't count.
 export type Swipe = 'left' | 'right' | 'up' | 'down';
 
 export function swipe(node: HTMLElement, onswipe: (direction: Swipe) => void) {
   let start: { x: number; y: number } | null = null;
   const down = (e: TouchEvent) => {
-    const t = e.target instanceof Element && e.target.closest('input, .lyrics-pane');
+    const t = e.target instanceof Element && e.target.closest('input, .lyrics-pane, [popover]');
     start = t || e.touches.length > 1 ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
   };
   const up = (e: TouchEvent) => {

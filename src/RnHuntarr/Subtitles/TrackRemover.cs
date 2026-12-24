@@ -124,7 +124,10 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
                     after = after with { Duration = probe.Duration };
             }
             if (Lost(probe, drop, after, mkv) is { } lost)
+            {
+                log.LogWarning("{Path} before: {Before}; after: {After}", path, string.Join(", ", probe.Streams.Except(drop)), string.Join(", ", after.Streams)); // what differs
                 throw new EncodeException($"The new file wasn't the same as the original apart from the {(audio ? "audio removed" : "subtitles")} ({lost}), so the original was kept.");
+            }
             before.Refresh();
             if (!before.Exists || before.Length != size || before.LastWriteTimeUtc != modified) throw new EncodeException("The file changed meanwhile, so it was left alone. Try again.");
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(path)); // not the entrypoint's umask 077
@@ -245,9 +248,11 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         if (!SameLength(before.Duration, after.Duration))
             return $"its length: {TimeSpan.FromSeconds(after.Duration):h\\:mm\\:ss} instead of {TimeSpan.FromSeconds(before.Duration):h\\:mm\\:ss}";
         if (before.Chapters.Count != after.Chapters.Count) return "its chapters";
+        // mkvmerge writes a language its own way ("cmn" becomes "chi", a missing one is filled in): it only tells whether the right tracks went, so it counts for their kind alone
+        var kinds = drop.Select(s => s.Type).ToHashSet();
         // MP4: always has a subtitle marked as default, and keeps chapters as a data stream; cover and fonts may change places
         ILookup<(string, bool), MediaStream> Kinds(IEnumerable<MediaStream> streams) => streams.Where(s => s.Type != "data").ToLookup(s => (s.Type, s.Picture),
-            s => s with { Index = 0, Title = null, FieldOrder = null, PixelShape = null, Extra = false, Language = SubtitleFiles.Code(s.Language) ?? "", Default = mkv && s.Default });
+            s => s with { Index = 0, Title = null, FieldOrder = null, PixelShape = null, Extra = false, Language = kinds.Contains(s.Type) ? SubtitleFiles.Code(s.Language) ?? "" : "", Default = mkv && s.Default });
         var (old, now) = (Kinds(before.Streams.Except(drop)), Kinds(after.Streams));
         return old.Concat(now).Select(g => g.Key).FirstOrDefault(k => !old[k].SequenceEqual(now[k])) is { Item1: { } kind } ? $"its {kind}" : null;
     }

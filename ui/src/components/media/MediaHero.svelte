@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { Fact } from '../../lib/media';
 
   // MEDIA-03/11: artwork across the page with a title on it. Always dark, whatever the theme: the text lies on a picture.
-  let { art, poster, title, heading = 'h1', facts, children }: { art: string | null; poster: string | null; title: string; heading?: 'h1' | 'h2'; facts: string[]; children: Snippet } = $props();
+  let { art, poster, title, heading = 'h1', facts, children }: { art: string | null; poster: string | null; title: string; heading?: 'h1' | 'h2'; facts: Fact[]; children: Snippet } = $props();
   let noArt = $state(false);
   let noPoster = $state(false);
 </script>
@@ -13,7 +14,7 @@
     {#if poster && !noPoster}<img class="poster" src={poster} alt="" onerror={() => (noPoster = true)} />{/if}
     <div class="about">
       <svelte:element this={heading} class="name">{title}</svelte:element>
-      {#if facts.length}<p class="facts">{#each facts as f, i (i)}<span>{f}</span>{/each}</p>{/if}
+      {#if facts.length}<p class="facts">{#each facts as f, i (i)}<span>{#if Array.isArray(f)}{#each f as l, n (l.text)}{n ? ', ' : ''}<a href={l.href}>{l.text}</a>{/each}{:else}{f}{/if}</span>{/each}</p>{/if}
       {@render children()}
     </div>
   </div>
@@ -31,6 +32,7 @@
   .about { min-width: 0; max-width: 60rem; }
   .name { margin: 0 0 0.4rem; font-size: clamp(1.7rem, 4vw, 2.8rem); line-height: 1.1; overflow-wrap: anywhere; }
   .facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0; margin: 0; color: var(--muted); }
+  .facts a { color: inherit; }
   .facts span:not(:last-child)::after { content: '·'; margin: 0 0.5rem; }
   @media (max-width: 768px) {
     .hero { min-height: 70vh; margin-inline: -1rem; padding: 6rem 1rem 1.5rem; }

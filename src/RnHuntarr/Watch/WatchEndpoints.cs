@@ -21,13 +21,14 @@ public static class WatchEndpoints
     }
     /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35); Pictures: the seek bar has them (WATCH-38).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters, FilmOut? NextFilm);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters, FilmOut? NextFilm, string? Poster);
     /// <summary>WATCH-40: From: seconds into the video.</summary>
     public sealed record ChapterOut(double From, string? Title);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     /// <summary>WATCH-48: the film after this one in its series.</summary>
     public sealed record FilmOut(int ItemId, string Title, int Year);
+    private sealed record SeriesIn(string? Title, List<ArrImage>? Images);
     public sealed record ProgressBody(double Position, double Duration);
     public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt);
 
@@ -41,6 +42,7 @@ public static class WatchEndpoints
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 string title;
                 string? detail = null, path;
+                List<ArrImage>? images;
                 NextOut? next = null, previous = null;
                 FilmOut? nextFilm = null;
                 int fileId, seriesId = 0;
@@ -55,14 +57,15 @@ public static class WatchEndpoints
                     next = WatchPlan.Next(show, e) is { } n ? Named(n) : null;
                     previous = WatchPlan.Previous(show, e) is { } p ? Named(p) : null;
                     (fileId, seriesId) = (file.Id, e.SeriesId);
-                    title = (await client.Get<SonarrSeriesTitle>($"series/{e.SeriesId}", ct)).Title ?? "";
+                    var series = await client.Get<SeriesIn>($"series/{e.SeriesId}", ct);
+                    (title, images) = (series.Title ?? "", series.Images);
                     (detail, path) = ($"{Named(e).Code}{(string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}")}", file.Path);
                 }
                 else
                 {
                     var m = await client.Get<RadarrMovieIn>($"movie/{itemId}", ct);
                     if (m.MovieFile is null) return Error(StatusCodes.Status404NotFound, "This movie isn't downloaded.");
-                    (title, path, fileId) = (m.Title, m.MovieFile.Path, m.MovieFile.Id);
+                    (title, path, fileId, images) = (m.Title, m.MovieFile.Path, m.MovieFile.Id, m.Images);
                     if (m.Collection is { TmdbId: > 0 })
                         try
                         {
@@ -121,7 +124,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm, SearchIndex.Cover(id, images, "poster")));
                 }
                 catch (Win32Exception)
                 {
