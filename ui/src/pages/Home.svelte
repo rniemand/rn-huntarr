@@ -121,7 +121,7 @@
 
   // Separate from load(): every instance is asked four questions, so it has its own (longer) interval.
   function loadLibrary() {
-    get<LibStats[]>('/api/library-stats')
+    return get<LibStats[]>('/api/library-stats')
       .then((list) => {
         library = Object.fromEntries(list.map((x) => [x.instance_id, x.counts]));
         libraryErrors = Object.fromEntries(list.map((x) => [x.instance_id, x.error]));
@@ -153,11 +153,12 @@
       const id = primary(a).instance_id;
       if (asked.has(id)) continue;
       asked.add(id);
-      get<{ id: number; name: string }[]>(`/api/instances/${id}/quality-profiles`)
-        .then((list) => (profiles[id] = [...list].sort((x, y) => x.name.localeCompare(y.name))))
-        .catch((e) => (profiles[id] = message(e)));
+      readProfiles(id);
     }
   });
+  const readProfiles = (id: string) => get<{ id: number; name: string }[]>(`/api/instances/${id}/quality-profiles`)
+    .then((list) => (profiles[id] = [...list].sort((x, y) => x.name.localeCompare(y.name))))
+    .catch((e) => (profiles[id] = message(e)));
   // HOME-10: jobs that failed in the last day (an older failure is history, not news)
   let failedJobs = $state(0);
   async function loadFailedJobs() {
@@ -371,7 +372,7 @@
 </div>
 
 {#if error && statuses && stats && !server.lost}
-  <p class="error small" role="alert">Couldn't refresh: {error} Showing the last known state.</p><!-- UI-48 -->
+  <LoadError small text={`Couldn't refresh: ${error} Showing the last known state.`} retry={load} /><!-- UI-48 -->
 {/if}
 {#if error && (statuses === null || stats === null)}
   <LoadError text={error} />
@@ -462,7 +463,7 @@
           {@const i = primary(a)}
           {@const list = profiles[i.instance_id]}
           <h3 class="group">{i.name} quality profiles</h3>
-          {#if typeof list === 'string'}<p class="error small">{list}</p>
+          {#if typeof list === 'string'}<LoadError small text={list} retry={() => readProfiles(i.instance_id)} />
           {:else if !list}<div class="skeleton small" role="status" aria-label="Loading"></div>
           {:else if !list.length}<p class="muted small">None.</p>
           {:else}<ul class="profiles">{#each list as p (p.id)}<li class="badge">{p.name}</li>{/each}</ul>{/if}
@@ -538,7 +539,7 @@
         </dl>
       </div>
       {#if i.enabled && libraryErrors[i.instance_id]}
-        <p class="error small">Couldn't read {lib ? 'some of ' : ''}{i.name}'s library counts: {libraryErrors[i.instance_id]}</p>
+        <LoadError small text={`Couldn't read ${lib ? 'some of ' : ''}${i.name}'s library counts: ${libraryErrors[i.instance_id]}`} retry={loadLibrary} />
       {/if}
       <div class="card app-card tab-card">
         <Tabs tabs={tabsFor(app)} bind:active={cardTab[app]} label={`${appTitles[app]} views`} prefix={`${app}-`}

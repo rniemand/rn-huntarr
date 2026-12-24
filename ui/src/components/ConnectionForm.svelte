@@ -4,6 +4,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { same } from '../lib/settings';
   import Help from './Help.svelte';
+  import LoadError from './LoadError.svelte';
 
   // A single-connection service's settings (Profilarr, Prowlarr, Plex): /api/{slug}/settings and /api/{slug}/test-connection.
   interface Connection { api_url: string; has_api_key: boolean; enabled: boolean }
@@ -20,9 +21,10 @@
   let test = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
 
-  get<Connection>(untrack(() => `/api/${slug}/settings`)) // the page keeps one form per service, so slug never changes
-    .then((s) => ([base, draft] = [structuredClone(s), structuredClone(s)]))
+  const load = () => get<Connection>(untrack(() => `/api/${slug}/settings`)) // the page keeps one form per service, so slug never changes
+    .then((s) => { [base, draft, error] = [structuredClone(s), structuredClone(s), '']; })
     .catch((e) => (error = message(e)));
+  load();
 
   const connection = (s: Connection) => ({ api_url: s.api_url, enabled: s.enabled });
   const dirty = $derived(!!base && !!draft && (apiKey !== '' || !same(connection(draft), connection(base))));
@@ -70,7 +72,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} retry={load} />
 {:else if !base || !draft}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

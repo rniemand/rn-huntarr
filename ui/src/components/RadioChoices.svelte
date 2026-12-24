@@ -2,13 +2,15 @@
   import { get, message } from '../lib/api';
   import * as icons from '../lib/icons';
   import { startRadio, type Picked, type QueueItem } from '../lib/player.svelte';
+  import LoadError from './LoadError.svelte';
 
   // PLAY-33: the radios to start from a song: its artist's, and one per genre Lidarr gives it. Says what went wrong itself: the
   // pop-out player shows it too, and toasts are in the main window.
   let { track, onstart }: { track: QueueItem; onstart: () => void } = $props();
 
   const url = $derived(track.trackId != null ? `/api/instances/${track.instanceId}/songs/${track.trackId}/genres` : null);
-  const genres = $derived(url ? get<string[]>(url) : Promise.resolve([]));
+  let tries = $state(0);
+  const genres = $derived.by(() => { void tries; return url ? get<string[]>(url) : Promise.resolve([]); });
   let busy = $state(false);
   let error = $state('');
 
@@ -40,7 +42,7 @@
       <li class="muted small">No genres are known for this song.</li>
     {/each}
   {:catch e}
-    <li class="error small" role="alert">{message(e)}</li>
+    <li><LoadError small text={message(e)} retry={() => { tries++; }} /></li>
   {/await}
 </ul>
 {#if error}<p class="error small" role="alert">{error}</p>{/if}

@@ -3,6 +3,7 @@
   import { get, message, post } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
+  import LoadError from './LoadError.svelte';
 
   // VENC-18: encode a movie as an extra version, with a HandBrake preset picked here.
   let { open = $bindable(false), title, url, taken, onqueued }: {
@@ -65,7 +66,7 @@
       {#if description}<p class="small">{description}</p>{/if}
       <p class="muted small">Adds a version beside the movie's other encoded files, named after the preset. The original and the other versions stay, and this one is kept even if it's bigger than the original.</p>
     {:else if !error}<p class="muted small" role="status">Loading…</p>{/if}
-    {#if error}<p class="error small" role="alert">{error}</p>{/if}
+    {#if error && !presets}<LoadError small text={error} retry={load} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (open = false)}>Cancel</button>
       <button class="primary" disabled={busy || !picked}>Queue encode</button>

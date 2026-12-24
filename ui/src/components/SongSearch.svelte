@@ -2,6 +2,7 @@
   import { get, message } from '../lib/api';
   import { addToPlaylist, songCount, type SongIn } from '../lib/playlists.svelte';
   import Modal from './Modal.svelte';
+  import LoadError from './LoadError.svelte';
 
   // QUEUE-05: the Add song modal of a playlist: search Lidarr's songs on title, artist and album, tick any number (ticks are kept
   // across searches), then Add (stays open) or Add and close. Songs already in the playlist can't be ticked; the server skips them too.
@@ -28,6 +29,7 @@
   let complete = $state(true);
   let searching = $state(false);
   let error = $state('');
+  let searchError = $state('');
   let picked = $state<Record<string, Song>>({});
   let busy = $state(false);
 
@@ -41,13 +43,13 @@
   async function search() {
     const mine = ++latest;
     const q = query.trim();
-    if (!q) { [results, error] = [null, '']; return; }
+    if (!q) { [results, searchError] = [null, '']; return; }
     searching = true;
     try {
       const r = await get<{ songs: Song[]; complete: boolean }>(`/api/songs?q=${encodeURIComponent(q)}${field ? `&field=${field}` : ''}`);
-      if (mine === latest) [results, complete, error] = [r.songs, r.complete, ''];
+      if (mine === latest) [results, complete, searchError] = [r.songs, r.complete, ''];
     } catch (e) {
-      if (mine === latest) error = message(e);
+      if (mine === latest) searchError = message(e);
     } finally {
       if (mine === latest) searching = false;
     }
@@ -92,6 +94,7 @@
   </div>
   <input type="search" autofocus bind:this={input} bind:value={query} oninput={changed} placeholder={fields.find((f) => f.id === field)!.hint}
     aria-label="Search for songs" />
+  {#if searchError}<LoadError small text={searchError} retry={search} />{/if}
   {#if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if searching && !results}<p class="muted small">Searching…</p>{/if}
   {#if results}

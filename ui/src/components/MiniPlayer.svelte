@@ -23,6 +23,7 @@
   import RadioChoices from './RadioChoices.svelte';
   import RatingStars from './RatingStars.svelte';
   import Count from './Count.svelte';
+  import LoadError from './LoadError.svelte';
 
   // PLAY-15: the pop-out mini player, mounted in a Document Picture-in-Picture window that floats above other windows. It
   // shares the app's player state; the music keeps playing in the RnHuntarr tab. Plain buttons with titles: the app's
@@ -162,7 +163,7 @@
           <strong>Add to playlist</strong>
           {@render button(icons.clear, 'Close', () => (pop = null))}
         </div>
-        {#if playlists.error}<p class="error">{playlists.error}</p>{/if}
+        {#if playlists.error}<LoadError text={playlists.error} retry={loadPlaylists} />{/if}
         {#if playlists.list?.length === 0}<p class="muted small">No playlists yet: make one in My Songs.</p>{/if}
         <ul>
           {#each playlists.list ?? [] as p (p.id)}

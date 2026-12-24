@@ -103,7 +103,7 @@
 {:else if songs === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
-  {#each errors as e (e)}<p class="error small">{e}</p>{/each}
+  {#each errors as e (e)}<LoadError small text={e} />{/each}
   {#if songs.length}
     <p class="muted small count">
       <span>{filter === 'all' && !query.trim() ? formatCount(songs.length) : `${formatCount(shown.length)} of ${formatCount(songs.length)}`} {songs.length === 1 ? 'song' : 'songs'}</span>

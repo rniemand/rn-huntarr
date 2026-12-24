@@ -5,6 +5,7 @@
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
+  import LoadError from './LoadError.svelte';
 
   // SAB-11: the Categories tab of the Home SABnzbd card: SABnzbd's own categories, added, edited and removed there.
   // Mounted only while the tab is open, like the History tab.
@@ -76,7 +77,7 @@
   }
 </script>
 
-{#if error}<p class="error small">{error}</p>{/if}
+{#if error}<LoadError small text={error} retry={load} />{/if}
 {#if categories === null}
   {#if !error}<div class="skeleton small" role="status" aria-label="Loading"></div>{/if}
 {:else}

@@ -219,7 +219,8 @@
   interface SavedBackup { name: string; size: number; saved_at: string }
   let savedBackups = $state<SavedBackup[]>([]);
   let savedError = $state('');
-  get<SavedBackup[]>('/api/system/backups').then((b) => (savedBackups = b)).catch((e) => (savedError = message(e)));
+  const loadSaved = () => get<SavedBackup[]>('/api/system/backups').then((b) => { savedBackups = b; savedError = ''; }).catch((e) => (savedError = message(e)));
+  loadSaved();
 
   // OPS-12
   let deletingBackup = $state<SavedBackup | null>(null);
@@ -359,7 +360,7 @@
             <button type="button" onclick={() => backupInput?.click()}>Restore backup</button>
             <input type="file" accept=".zip,application/zip" hidden aria-label="Backup to restore" bind:this={backupInput} onchange={pickBackup} /></div>
           <p class="muted small">For automatic backups, add a schedule in <a href="/scheduling">Scheduling</a>.</p>
-          {#if savedError}<p class="error small">Can't list the saved backups: {savedError}</p>{/if}
+          {#if savedError}<LoadError small text={`Can't list the saved backups: ${savedError}`} retry={loadSaved} />{/if}
           {#if savedBackups.length}
             <h3 class="sub">Saved backups</h3>
             <p class="muted small">The zips in RnHuntarr's <code>backups</code> folder: scheduled ones, and your data from before each restore.</p>

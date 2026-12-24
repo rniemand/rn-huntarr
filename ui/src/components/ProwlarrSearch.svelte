@@ -8,6 +8,7 @@
   import * as icons from '../lib/icons';
   import { toast } from '../lib/toast.svelte';
   import Count from './Count.svelte';
+  import LoadError from './LoadError.svelte';
 
   // PSRCH-01..05: search Prowlarr's usenet indexers from its Home card and send a result to the primary SABnzbd
   // (SAB-06) in a chosen category. The category is kept in this browser, so several searches queue quickly.
@@ -66,27 +67,32 @@
   const noCategory = localStorage.getItem(categoryKey) === null;
   $effect(() => localStorage.setItem(categoryKey, category));
 
-  get<{ online: boolean; error: string | null; categories: string[] | null }>(untrack(() => `/api/sabnzbd/instances/${sab.id}/categories`))
-    .then((r) => {
-      categories = r.categories ?? [];
-      // a first track search: the category Lidarr most likely watches
-      if (forTrack && noCategory) category = categories.find((c) => /music|lidarr|audio/i.test(c)) ?? category;
-      if (!r.online) error = `SABnzbd categories: ${r.error}`;
-      else if (categories.length && !categories.includes(category)) category = categories[0]; // the saved one was removed in SABnzbd
-    })
-    .catch((e) => (error = message(e)));
-  get<{ id: number; name: string }[]>('/api/prowlarr/indexers')
-    .then((r) => {
-      indexers = r;
-      if (!r.some((x) => String(x.id) === indexer)) indexer = ''; // the saved one was removed or disabled in Prowlarr
-    })
-    .catch((e) => (error = `Prowlarr indexers: ${message(e)}`));
-  get<{ id: number; name: string }[]>('/api/prowlarr/categories')
-    .then((r) => {
-      searchCats = r;
-      if (forTrack) run();
-    })
-    .catch((e) => (error = `Prowlarr categories: ${message(e)}`));
+  // The lists to choose from; the search's own errors are apart, as it clears them.
+  let listError = $state('');
+  const loadLists = () => Promise.all([
+    get<{ online: boolean; error: string | null; categories: string[] | null }>(untrack(() => `/api/sabnzbd/instances/${sab.id}/categories`))
+      .then((r) => {
+        categories = r.categories ?? [];
+        // a first track search: the category Lidarr most likely watches
+        if (forTrack && noCategory) category = categories.find((c) => /music|lidarr|audio/i.test(c)) ?? category;
+        if (!r.online) listError = `SABnzbd categories: ${r.error}`;
+        else if (categories.length && !categories.includes(category)) category = categories[0]; // the saved one was removed in SABnzbd
+      })
+      .catch((e) => (listError = `SABnzbd categories: ${message(e)}`)),
+    get<{ id: number; name: string }[]>('/api/prowlarr/indexers')
+      .then((r) => {
+        indexers = r;
+        if (!r.some((x) => String(x.id) === indexer)) indexer = ''; // the saved one was removed or disabled in Prowlarr
+      })
+      .catch((e) => (listError = `Prowlarr indexers: ${message(e)}`)),
+    get<{ id: number; name: string }[]>('/api/prowlarr/categories')
+      .then((r) => {
+        searchCats = r;
+        if (forTrack && !results) run();
+      })
+      .catch((e) => (listError = `Prowlarr categories: ${message(e)}`)),
+  ]);
+  loadLists();
 
   // Click a heading to sort (as LIB-20): size and grabs biggest first, age newest first, text A–Z; a third click returns to newest first.
   type Column = 'title' | 'category' | 'indexer' | 'size' | 'grabs' | 'age';
@@ -248,6 +254,7 @@
   {#if dirty}<button type="button" class="small" onclick={reset} title="Clear the search term, category, indexer and results">Reset</button>{/if}
 </form>
 
+{#if listError}<LoadError small text={listError} retry={() => { listError = ''; return loadLists(); }} />{/if}
 {#if error}<p class="error small" role="alert">{error}</p>{/if}
 
 {#if results}

@@ -25,7 +25,7 @@
   const status = (j: Job) => (!j.enabled ? ['muted', 'Off'] : j.running ? ['warn', 'Running'] : j.failed ? ['bad', 'Problem'] : j.finished_at ? ['good', 'OK'] : ['muted', 'Not run yet']);
 </script>
 
-{#if error}<LoadError text={error} />{/if}
+{#if error}<LoadError text={error} retry={poll.run} />{/if}
 {#if !jobs}
   {#if !error}<div class="skeleton" role="status" aria-label="Loading"></div>{/if}
 {:else}

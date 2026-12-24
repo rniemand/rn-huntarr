@@ -3,6 +3,7 @@
   import { fileName, jobLabel, pageOf, type EncodeJob } from '../lib/encoding.svelte';
   import { bytes } from '../lib/sabnzbd';
   import Count from './Count.svelte';
+  import LoadError from './LoadError.svelte';
 
   // ENC-16: what the jobs did, of all time or lately, from the sizes logged as each ran. Loaded each time the tab opens.
   interface Kind { kind: 'music' | 'episodes' | 'movies' | 'subtitles' | 'audio'; files: number; failed: number; tracks: number; size_before: number; size_after: number }
@@ -15,8 +16,10 @@
   let days = $state(0);
   let report = $state.raw<Report | null>(null);
   let error = $state('');
+  let tries = $state(0);
   let request = 0;
   $effect(() => {
+    void tries;
     const mine = ++request; // a slow answer for another period doesn't overwrite a newer one
     get<Report>(`/api/encoding/report?days=${days}`).then((r) => mine === request && ([report, error] = [r, ''])).catch((e) => mine === request && (error = message(e)));
   });
@@ -34,7 +37,7 @@
 <div class="section-head">
   <select aria-label="Period" bind:value={days}>{#each periods as [n, label] (n)}<option value={n}>{label}</option>{/each}</select>
 </div>
-{#if error}<p class="error small" role="alert">{error}</p>{/if}
+{#if error}<LoadError small text={error} retry={() => { tries++; }} />{/if}
 {#if !report}
   {#if !error}<div class="skeleton" role="status" aria-label="Loading"></div>{/if}
 {:else if !kinds.length}

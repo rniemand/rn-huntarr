@@ -4,6 +4,7 @@
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
+  import LoadError from './LoadError.svelte';
 
   // With `save` it's for several (LIB-68): `noun` and `name` say how many, and `current` is 0 when they differ.
   // LIB-55 (an artist), LIB-61 (a show), LIB-66 (a movie): the modal that changes an item's quality profile. `label` gives the page the current one's name.
@@ -76,7 +77,7 @@
           Change that on the <a href={`/apps/${app.toLowerCase()}`}>{app} settings page</a>.</p>
       {/if}
     {:else if !error}<p class="muted small" role="status">Loading…</p>{/if}
-    {#if error}<p class="error small" role="alert">{error}</p>{/if}
+    {#if error && !profiles}<LoadError small text={error} retry={load} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (open = false)}>Cancel</button>
       <button class="primary" disabled={!profiles || saving || !profile || profile === current}>Save</button>

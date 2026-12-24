@@ -7,6 +7,7 @@
   import Modal from './Modal.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   // LIB-17/19/21: an interactive search in a modal: the *arr's releases for one episode, movie or album, in its order, and a grab per row.
   interface Release {
@@ -80,11 +81,14 @@
     error = '';
     sort = null;
     [words, quality] = ['', ''];
-    if (!s) return;
+    if (s) find(s);
+  });
+  function find(s: NonNullable<typeof search>) {
+    error = '';
     get<Release[]>(s.url)
       .then((found) => { if (search === s) releases = found; }) // ignore a search the user has since closed or replaced
       .catch((err) => { if (search === s) error = message(err); });
-  });
+  }
 
   async function grab(r: Release) {
     if (!search) return;
@@ -105,7 +109,7 @@
 </script>
 
 <Modal wide bind:open={() => search !== null, (v) => { if (!v) search = null; }} title={`Releases for ${search?.title ?? ''}`}>
-  {#if error}<p class="error small" role="alert">{error}</p>{/if}
+  {#if error && search && !releases}<LoadError small text={error} retry={() => search && find(search)} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if releases === null}
     {#if !error}<p class="muted searching" role="status"><span class="spinner" aria-hidden="true"></span>Searching {app}'s indexers… this can take a minute.</p>{/if}
   {:else if releases.length === 0}

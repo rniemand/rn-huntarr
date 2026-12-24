@@ -11,6 +11,7 @@
   import Modal from './Modal.svelte';
   import * as icons from '../lib/icons';
   import Count from './Count.svelte';
+  import LoadError from './LoadError.svelte';
 
   // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every {app}_queue_refresh seconds (REFRESH-01) while shown, so an
   // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
@@ -95,7 +96,7 @@
 </script>
 
 {#if error}
-  <p class="error small">Download queue: {error}</p>
+  <LoadError small text={`Download queue: ${error}`} retry={load} />
 {:else if queue && queue.items.length}
   <h3 class="small qhead">Download queue</h3>
   <div class="table-wrap aqueue">

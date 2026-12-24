@@ -8,6 +8,7 @@
   import * as icons from '../lib/icons';
   import { afterAdding, episodeChoices, episodesFrom, type Episodes } from '../lib/episodes';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   // DISC-01/02/03: the Discover tab of the Radarr card: Radarr's suggestions (import lists, recommendations, trending,
   // popular) not yet in Radarr; add one with the chosen quality profile, or ignore it (a Radarr import list exclusion).
@@ -35,8 +36,9 @@
   let episodes = $state<Episodes>(episodesFrom(saved.episodes)); // SDISC-04
   $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder, episodes })));
 
-  getLatest<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
+  const load = () => getLatest<{ configured?: boolean; movies?: Movie[]; shows?: Movie[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/${route}`)
     .then((d) => {
+      error = '';
       [configured, movies, profiles, folders] = [d.configured ?? true, d.movies ?? d.shows ?? [], d.profiles, d.root_folders];
       // LPROF-01: the profile chosen for searches comes first
       if (profiles.some((p) => p.id === instance.quality_profile_id)) profile = instance.quality_profile_id!;
@@ -44,6 +46,7 @@
       if (!folders.includes(folder)) folder = folders[0] ?? '';
     })
     .catch((e) => (error = message(e)));
+  load();
 
   let search = $state('');
   let page = $state(1);
@@ -79,7 +82,7 @@
 </script>
 
 {#if error}
-  <p class="error small">{error}</p>
+  <LoadError small text={error} retry={load} />
 {:else if !movies}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if !configured}

@@ -15,6 +15,7 @@
   import RecentSongs from './RecentSongs.svelte';
   import PlaylistView from '../components/PlaylistView.svelte';
   import Count from '../components/Count.svelte';
+  import LoadError from '../components/LoadError.svelte';
 
   // LIKE-04 / QUEUE-02: My Songs: a side panel of the fixed lists (Liked songs to Skipped albums, always first) and the playlists, and the
   // one picked in the main panel. The pick is the path (/liked, /skipped-artists, /queues/{id}…); /queues alone saves the current queue.
@@ -142,7 +143,7 @@
         </li>
       {/each}
     </ul>
-    {#if playlists.error}<p class="error small">{playlists.error}</p>{/if}
+    {#if playlists.error}<LoadError small text={playlists.error} retry={loadPlaylists} />{/if}
     {#if playlists.list?.length === 0}
       <p class="muted small">No playlists yet. <button type="button" class="link" onclick={() => { [createError, newName, creating] = ['', '', true]; }}>Make one</button></p>
     {/if}

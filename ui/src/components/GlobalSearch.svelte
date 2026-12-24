@@ -8,6 +8,7 @@
   import { entry, playNow } from '../lib/player.svelte';
   import { session } from '../lib/session.svelte';
   import IconButton from './IconButton.svelte';
+  import LoadError from './LoadError.svelte';
 
   // LIB-26: Ctrl+Space (or a search button in the layout, MOB-04) opens a search over every Sonarr, Radarr and Lidarr library. Enter or a click opens the hit in
   // RnHuntarr; each hit's icon opens it in the *arr in a new tab. Escape, Cancel or a click on the backdrop closes it.
@@ -207,7 +208,7 @@
       {/if}
     </div>
     {#if error}
-      <p class="error status">{error}</p>
+      <div class="status"><LoadError text={error} retry={search} /></div>
     {:else if query.trim() && !loading && hits.length === 0 && (lookups.length || !rows.length)}
       <p class="muted status" role="status">Nothing in your libraries matches.</p>
     {:else if loading && hits.length === 0}
@@ -258,6 +259,7 @@
   .scopes .icon { width: 0.9rem; height: 0.9rem; }
   .deep { margin-left: auto; font-size: 0.85rem; color: var(--muted); }
   .status { margin: 0; padding: 0.75rem 1rem; }
+  .status :global(p) { margin: 0; }
   ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60dvh; overflow-y: auto; }
   ul:empty { display: none; }
   li { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.5rem; }

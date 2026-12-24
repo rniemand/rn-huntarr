@@ -8,6 +8,7 @@
   import * as icons from '../lib/icons';
   import { poller } from '../lib/poll';
   import { every } from '../lib/refresh.svelte';
+  import LoadError from './LoadError.svelte';
 
   // SAB-08: the History tab of the Home SABnzbd card. Mounted only while the tab is open, like AppHistory.
   // ontotal: the entry count after each load, for the tab's count (SAB-10). polling: reload the page shown every
@@ -46,7 +47,9 @@
   }
 
   let latest = 0; // a slow answer to an older filter must not replace a newer one
+  let asked = 1;
   async function load(page: number) {
+    asked = page;
     const mine = ++latest;
     loading = true;
     try {
@@ -123,7 +126,7 @@
 {#if !result}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if !data}
-  <p class="error small">{result.error ?? 'SABnzbd could not be read.'}</p>
+  <LoadError small text={result.error ?? 'SABnzbd could not be read.'} retry={() => load(asked)} />
 {:else if data.total_entries === 0}
   <p class="muted small">{filtered ? 'No history entries match the filters.' : 'SABnzbd has no history yet.'}</p>
 {:else}

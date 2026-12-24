@@ -6,6 +6,7 @@
   import ConnectionForm from '../components/ConnectionForm.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import LoadError from '../components/LoadError.svelte';
 
   // PLEX-01/02: the connection, and whose Plex plays go to which RnHuntarr account.
   interface Account { account_id: number; name: string; user_id: number | null; send: boolean }
@@ -76,11 +77,11 @@
 
 <div role="tabpanel" id="panel-accounts" aria-labelledby="tab-accounts" hidden={tab !== 'accounts'}>
   <section class="card instance">
-    {#if error}<p class="error">{error}</p>{/if}
+    {#if error}<LoadError text={error} retry={load} />{/if}
     {#if configured === false}
       <p class="muted small">Save the connection first.</p>
     {:else if data}
-      {#if data.error}<p class="error small">{data.error}</p>{/if}
+      {#if data.error && !dirty}<LoadError small text={data.error} retry={load} />{:else if data.error}<p class="error small">{data.error}</p>{/if}<!-- loading again would undo unsaved choices -->
       <form onsubmit={save}>
         <p class="muted small">Choose the RnHuntarr account that gets each Plex account's plays. The first sync brings in everything Plex remembers. To read it all
           again, save an account as Not synced and then choose it again.</p>

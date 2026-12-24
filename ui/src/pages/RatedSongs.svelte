@@ -79,7 +79,7 @@
 {:else if songs === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
-  {#each errors as e (e)}<p class="error small">{e}</p>{/each}
+  {#each errors as e (e)}<LoadError small text={e} />{/each}
   {#if songs.length === 0}
     <p class="muted">No songs rated {min === 5 ? '5 stars' : `${min} stars or more`} yet. Rate songs with the stars in the player, an album page or your lists.</p>
     <p><a href="/liked">Go to Liked songs</a></p>

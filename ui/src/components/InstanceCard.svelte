@@ -15,6 +15,7 @@
   import HealthBadge from './HealthBadge.svelte';
   import { onlineOf } from '../lib/health.svelte';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   let {
     app,
@@ -65,7 +66,7 @@
   let profilesError = $state('');
   function loadProfiles() {
     if (!base.id || !base.api_url || !base.has_api_key) return;
-    get<{ id: number; name: string }[]>(`/api/instances/${base.id}/quality-profiles`)
+    return get<{ id: number; name: string }[]>(`/api/instances/${base.id}/quality-profiles`)
       .then((list) => { profiles = list; profilesError = ''; })
       .catch((e) => (profilesError = message(e)));
   }
@@ -76,7 +77,7 @@
   let tagsError = $state('');
   function loadTags() {
     if (!base.id || !base.api_url || !base.has_api_key) return;
-    get<{ id: number; label: string }[]>(`/api/instances/${base.id}/tags`)
+    return get<{ id: number; label: string }[]>(`/api/instances/${base.id}/tags`)
       .then((list) => { tags = list; tagsError = ''; })
       .catch((e) => (tagsError = message(e)));
   }
@@ -296,7 +297,7 @@
           </select>
         </label>
         {#if errors.quality_profile_id}<p class="error small">{errors.quality_profile_id[0]}</p>
-        {:else if profilesError}<p class="error small">Could not read {appTitles[app]}'s profiles: {profilesError}</p>
+        {:else if profilesError}<LoadError small text={`Could not read ${appTitles[app]}'s profiles: ${profilesError}`} retry={loadProfiles} />
         {:else if !profiles}<p class="muted small">{isNew || !base.has_api_key ? 'Save the connection first to load the profiles.' : 'Loading…'}</p>{/if}
       </div>
       {#each tagFields as [key, label, none, help] (key)}
@@ -312,7 +313,7 @@
             </select>
           </label>
           {#if errors[key]}<p class="error small">{errors[key][0]}</p>
-          {:else if tagsError}<p class="error small">Could not read {appTitles[app]}'s tags: {tagsError}</p>
+          {:else if tagsError}<LoadError small text={`Could not read ${appTitles[app]}'s tags: ${tagsError}`} retry={loadTags} />
           {:else if !tags}<p class="muted small">{isNew || !base.has_api_key ? 'Save the connection first to load the tags.' : 'Loading…'}</p>
           {:else if !tags.length}<p class="muted small">{appTitles[app]} has no tags yet.</p>{/if}
         </div>

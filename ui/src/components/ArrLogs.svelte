@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { get, message } from '../lib/api';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
+  import LoadError from './LoadError.svelte';
 
   // ALOG-02: the Logs tab of a Home app card: the instance's own log, polled while the tab is open
   // (the tab mounts this only while it is active). Lines are rendered as text.
@@ -73,7 +74,7 @@
 </div>
 
 {#if error && !entries.length}
-  <p class="error small">{error}</p>
+  <LoadError small text={error} retry={() => { clearTimeout(timer); return poll(++generation); }} />
 {:else if !loaded}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { post, message, ApiError } from '../lib/api';
+  import LoadError from './LoadError.svelte';
 
   // AUTH-04: QR code + secret with copy, then a code to switch it on. Used by the User page (in a modal, started at
   // once, with Cancel) and the setup wizard.
@@ -73,7 +74,7 @@
     </div>
   </form>
 {/if}
-{#if error}<p class="error small" role="alert">{error}</p>{/if}
+{#if error && !setup && autostart}<LoadError small text={error} retry={start} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
 
 <style>
   .twofa img { background: #fff; padding: 0.5rem; border-radius: 6px; image-rendering: pixelated; }

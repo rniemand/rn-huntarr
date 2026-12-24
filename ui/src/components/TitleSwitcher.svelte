@@ -8,6 +8,7 @@
   import { findTitles } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
   import * as icons from '../lib/icons';
+  import LoadError from './LoadError.svelte';
 
   // LIB-64: the last breadcrumb as a button that opens a list of the library's titles, to go straight to another one: type to
   // narrow it, arrows and Enter or a click to pick. The list is asked for when it's first opened.
@@ -79,7 +80,7 @@
       <input type="search" bind:this={input} bind:value={query} oninput={() => { at = 0; reveal('nearest'); }} onkeydown={onkey} placeholder={`Find a ${noun}…`} autocomplete="off"
         role="combobox" aria-label={`Find a ${noun}`} aria-expanded="true" aria-autocomplete="list" aria-controls={`${uid}-list`}
         aria-activedescendant={found.length ? `${uid}-${at}` : undefined} />
-      {#if error}<p class="error small" role="alert">{error}</p>
+      {#if error}<LoadError small text={error} retry={show} />
       {:else if !choices}<p class="muted small" role="status">Loading…</p>
       {:else if !found.length}<p class="muted small" role="status">No {noun} matches.</p>{/if}
       <ul id={`${uid}-list`} bind:this={list} role="listbox" aria-label={`${noun}s`}>

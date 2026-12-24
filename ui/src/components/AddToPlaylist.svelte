@@ -5,6 +5,7 @@
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import { toast } from '../lib/toast.svelte';
+  import LoadError from './LoadError.svelte';
 
   // QUEUE-06: an Add to playlist button: a modal lists the playlists (or makes a new one) and adds `songs` to the end of the
   // one picked; songs already in it are skipped. What happened shows as a toast (UI-22), or goes to `onresult`.
@@ -48,7 +49,7 @@
 {#if button}<IconButton plain={!labelled} {labelled} icon={icons.playlistAdd} {text} {label} onclick={show} />{/if}
 
 <Modal bind:open title="Add to playlist">
-  {#if playlists.error}<p class="error small">{playlists.error}</p>{/if}
+  {#if playlists.error}<LoadError small text={playlists.error} retry={loadPlaylists} />{/if}
   {#if playlists.list?.length}
     <ul class="picks">
       {#each playlists.list as p (p.id)}

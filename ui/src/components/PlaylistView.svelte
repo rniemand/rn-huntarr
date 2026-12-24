@@ -236,7 +236,7 @@
     <span class="spacer"></span>
     <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
   </form>
-  {#each errors as e (e)}<p class="error small">{e}</p>{/each}
+  {#each errors as e (e)}<LoadError small text={e} retry={load} />{/each}
 
   <div class="icon-row tight">
     <IconButton plain icon={icons.play} text="Play" label={`Play “${savedName}”`} disabled={!playable.length} onclick={() => playNow(playable.map(toItem))} />

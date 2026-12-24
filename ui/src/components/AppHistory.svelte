@@ -3,6 +3,7 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import HistoryTable, { type HistoryPage } from './HistoryTable.svelte';
   import Pager from './Pager.svelte';
+  import LoadError from './LoadError.svelte';
 
   // STAT-06: the History tab of a Home app card. Mounted only while the tab is open, so it loads on first view
   // and again each time the tab is reopened.
@@ -13,9 +14,11 @@
   let data = $state<HistoryPage | null>(null);
   let error = $state('');
   let loading = $state(false);
+  let asked = 1;
 
   async function load(page: number) {
     loading = true;
+    asked = page;
     try {
       data = await get<HistoryPage>(`/api/history?app=${app}${instance ? `&instance_id=${instance.instance_id}` : ''}&page=${page}&page_size=10`);
       error = '';
@@ -29,7 +32,7 @@
 </script>
 
 {#if error}
-  <p class="error small">{error}</p>
+  <LoadError small text={error} retry={() => load(asked)} />
 {:else if !data}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if data.total_entries === 0}

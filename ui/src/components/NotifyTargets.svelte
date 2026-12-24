@@ -3,6 +3,7 @@
   import { MAX_TARGETS, type NotifyTarget, type SentNotification } from '../lib/notify';
   import { poller } from '../lib/poll';
   import NotifyTargetCard from './NotifyTargetCard.svelte';
+  import LoadError from './LoadError.svelte';
 
   // NOTIFY-01: up to 5 targets, each its own card and form (outside the settings form, so its own Save).
   let targets = $state<NotifyTarget[] | null>(null);
@@ -10,7 +11,7 @@
   let recent = $state<SentNotification[]>([]);
   let error = $state('');
 
-  const load = () => get<NotifyTarget[]>('/api/notifications/targets').then((t) => (targets = t)).catch((e) => (error = message(e)));
+  const load = () => get<NotifyTarget[]>('/api/notifications/targets').then((t) => { targets = t; error = ''; }).catch((e) => (error = message(e)));
   load();
   // NOTIFY-11: the last 50 sends, kept in memory on the server
   const recentPoll = poller(() => get<SentNotification[]>('/api/notifications/recent').then((r) => (recent = r)), 15000);
@@ -29,7 +30,7 @@
 </script>
 
 {#if error}
-  <p class="error">{error}</p>
+  <LoadError text={error} retry={load} />
 {:else if targets === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}

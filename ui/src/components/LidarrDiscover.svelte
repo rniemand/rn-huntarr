@@ -7,6 +7,7 @@
   import Pager from './Pager.svelte';
   import * as icons from '../lib/icons';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   // LDISC-01/02/03: the Discover tab of the Lidarr card: ListenBrainz's artists similar to the ones last added to Lidarr; add
   // one with the chosen quality profile, or ignore it (a Lidarr import list exclusion).
@@ -28,8 +29,9 @@
   let folder = $state<string>(typeof saved.folder === 'string' ? saved.folder : '');
   $effect(() => localStorage.setItem(prefKey, JSON.stringify({ profile, folder })));
 
-  getLatest<{ artists: Artist[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/artist-discover`)
+  const load = () => getLatest<{ artists: Artist[]; profiles: Profile[]; root_folders: string[] }>(`/api/instances/${id}/artist-discover`)
     .then((d) => {
+      error = '';
       [artists, profiles, folders] = [d.artists, d.profiles, d.root_folders];
       // LPROF-01: the profile chosen for searches comes first
       if (profiles.some((p) => p.id === instance.quality_profile_id)) profile = instance.quality_profile_id!;
@@ -37,6 +39,7 @@
       if (!folders.includes(folder)) folder = folders[0] ?? '';
     })
     .catch((e) => (error = message(e)));
+  load();
 
   let search = $state('');
   let page = $state(1);
@@ -73,7 +76,7 @@
 </script>
 
 {#if error}
-  <p class="error small">{error}</p>
+  <LoadError small text={error} retry={load} />
 {:else if !artists}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if artists.length === 0}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { message } from '../lib/api';
   import { findLyrics, saveLyrics, deleteLyrics, type Lyrics, type LyricsTrack } from '../lib/lyrics.svelte';
+  import LoadError from './LoadError.svelte';
 
   // LYR-03: one track's lyrics, in a modal: view, add, edit, delete, or look them up again once deleted or not found.
   let { track, duration }: { track: LyricsTrack; duration: number } = $props();
@@ -22,7 +23,8 @@
       busy = false;
     }
   }
-  run(() => findLyrics(track, duration));
+  const find = () => run(() => findLyrics(track, duration));
+  find();
 
   function edit() {
     draft = lyrics?.text ?? '';
@@ -30,7 +32,7 @@
   }
 </script>
 
-{#if error}<p class="error small" role="alert">{error}</p>{/if}
+{#if error && !lyrics && mode === 'view'}<LoadError small text={error} retry={find} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
 {#if mode === 'edit'}
   <form onsubmit={(e) => { e.preventDefault(); run(() => saveLyrics(track, draft)); }}>
     <textarea rows="16" maxlength="50000" required aria-label={`Lyrics of ${track.title}`} bind:value={draft}></textarea>

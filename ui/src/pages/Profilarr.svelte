@@ -8,6 +8,7 @@
   import Tabs from '../components/Tabs.svelte';
   import * as icons from '../lib/icons';
   import { formatCount } from '../lib/count';
+  import LoadError from '../components/LoadError.svelte';
 
   // The *arrs Profilarr syncs to, from its status (Profilarr's /api/v1/status).
   interface Sync { configured: boolean; status: string; last_synced_at: string | null }
@@ -53,7 +54,7 @@
   <section class="card instance">
     <header><h2>Synced apps</h2></header>
     {#if !status.online}
-      <p class="error small">{status.error}</p>
+      <LoadError small text={status.error ?? 'Profilarr could not be read.'} retry={loadStatus} />
     {:else if !status.arrs?.length}
       <p class="muted small">Profilarr isn't syncing to any app yet.</p>
     {:else}

@@ -4,6 +4,7 @@
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   // PLAY-30: random songs of a genre, an artist and / or under a length, to play now or add to the queue. `playing`: the artist of the
   // song in the player, a click away. The choices stay for the next time it's opened.
@@ -102,7 +103,7 @@
         <button class="primary" disabled={busy}>{busy ? 'Picking…' : 'Play'}</button>
       </div>
     </form>
-  {:else if error}<p class="error small" role="alert">{error}</p>
+  {:else if error}<LoadError small text={error} retry={show} />
   {:else}<p class="muted small" role="status">Loading…</p>{/if}
 </Modal>
 

@@ -240,7 +240,7 @@
         </select>
         {#if applied}<span class="muted small" role="status"><Count n={queue.matching} /> of <Count n={total} /></span>{/if}
       </div>
-      {#if error}<p class="error small" role="alert">{error}</p>{/if}
+      {#if error}<LoadError small text={error} retry={load} />{/if}
       <div class="table-wrap">
         <table class="small stack">
           <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>Type</th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
@@ -333,7 +333,7 @@
         </select>
         {#if history && (hFilter.trim() || hStatus)}<span class="muted small" role="status"><Count n={history.total} /> of <Count n={queue.finished} /></span>{/if}
       </div>
-      {#if historyError}<p class="error small">{historyError}</p>{/if}
+      {#if historyError}<LoadError small text={historyError} retry={() => { hTick++; }} />{/if}
       {#if !history}
         <div class="skeleton small" role="status" aria-label="Loading"></div>
       {:else}

@@ -3,6 +3,7 @@
   import { get, put, message, ApiError } from '../lib/api';
   import { setDirty } from '../lib/dirty.svelte';
   import { refreshDefaults, setRefresh, type RefreshKey } from '../lib/refresh.svelte';
+  import LoadError from './LoadError.svelte';
   import Help from './Help.svelte';
   import * as icons from '../lib/icons';
 
@@ -17,9 +18,10 @@
   let busy = $state(false);
 
   const pick = (s: Record<string, unknown>): Values => Object.fromEntries(untrack(() => fields).map(([k]) => [k, s[k] as number]));
-  get<Record<string, unknown>>('/api/settings/general')
-    .then((s) => { base = pick(s); draft = { ...base }; })
+  const load = () => get<Record<string, unknown>>('/api/settings/general')
+    .then((s) => { base = pick(s); draft = { ...base }; note = null; })
     .catch((e) => (note = { ok: false, text: message(e) }));
+  load();
 
   const formId = untrack(() => `refresh-${id}`);
   const dirty = $derived(!!base && fields.some(([k]) => draft[k] !== base![k]));
@@ -72,7 +74,7 @@
       </div>
     </form>
   {:else if note}
-    <p class="error small">{note.text}</p>
+    <LoadError small text={note.text} retry={load} />
   {/if}
 </section>
 

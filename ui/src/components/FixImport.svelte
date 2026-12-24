@@ -8,6 +8,7 @@
   import { toast } from '../lib/toast.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   // HOME-13: the content of the Fix import modal: a stuck download's files, what the *arr takes each for, and importing them anyway.
   let { instance, download, close }: { instance: InstanceStatus; download: { title: string; download_id: string }; close: () => void } = $props();
@@ -131,7 +132,7 @@
 
 <form onsubmit={run}>
   <p class="muted small title">{download.title}</p>
-  {#if error}<p class="error small" role="alert">{error}</p>{/if}
+  {#if error && !files}<LoadError small text={error} retry={load} />{:else if error}<p class="error small" role="alert">{error}</p>{/if}
   {#if !files}
     {#if !error}<p class="muted small" role="status"><span class="spinner" aria-hidden="true"></span> {arr} is reading the files. A large download can take a minute.</p>{/if}
   {:else if !files.length}

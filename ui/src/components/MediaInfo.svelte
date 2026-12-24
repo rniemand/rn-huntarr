@@ -3,6 +3,7 @@
   import { bytes } from '../lib/sabnzbd';
   import { languageName } from '../lib/subtitles.svelte';
   import Modal from './Modal.svelte';
+  import LoadError from './LoadError.svelte';
 
   // LIB-79: what's in a video file: picture, sound tracks and subtitles, as ffprobe reads them.
   interface Track {
@@ -15,6 +16,8 @@
   }
   /** The file's /info path; null: closed. */
   let { url = $bindable(null) }: { url: string | null } = $props();
+
+  let tries = $state(0);
 
   const codecs: Record<string, string> = {
     h264: 'H.264 (AVC)', hevc: 'H.265 (HEVC)', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vc1: 'VC-1',
@@ -35,7 +38,7 @@
 
 <Modal bind:open={() => url !== null, (v) => { if (!v) url = null; }} title="Media info" wide>
   {#if url}
-    {#await get<Info>(url)}
+    {#key tries}{#await get<Info>(url)}
       <p class="muted" role="status">Reading the file…</p>
     {:then { name, size, details, subtitle_files }}
       {@const of = (type: Track['type']) => details.tracks.filter((t) => t.type === type)}
@@ -74,8 +77,8 @@
         </tbody>
       </table></div>
     {:catch e}
-      <p class="error" role="alert">{message(e)}</p>
-    {/await}
+      <LoadError text={message(e)} retry={() => { tries++; }} />
+    {/await}{/key}
   {/if}
 </Modal>
 

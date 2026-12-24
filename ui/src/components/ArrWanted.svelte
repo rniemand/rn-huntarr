@@ -12,6 +12,7 @@
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
+  import LoadError from './LoadError.svelte';
 
   // UPG-01/02 and MISS-01/02: the Upgrades and Missing tabs of a Home app card (the card's primary instance, HOME-01):
   // every item that hunt will search at some point, searched, sorted and paged here (the API returns the whole list).
@@ -51,9 +52,10 @@
   $effect(() => localStorage.setItem(pageKey, String(page)));
 
   const path = untrack(() => `/api/instances/${id}/${list}`);
-  get<Item[]>(path)
-    .then((list) => (items = list))
+  const load = () => get<Item[]>(path)
+    .then((list) => { items = list; error = ''; })
     .catch((e) => (error = message(e)));
+  load();
 
   // STATE-10: failing is how many of the item's downloads failed in a row, null until that is a few
   const never = (i: Item) => i.skipped || i.off_tag; // STATE-11, HUNT-29
@@ -182,7 +184,7 @@
 </script>
 
 {#if error}
-  <p class="error small">{error}</p>
+  <LoadError small text={error} retry={load} />
 {:else if !items}
   <div class="skeleton small" role="status" aria-label="Loading"></div>
 {:else if items.length === 0}
