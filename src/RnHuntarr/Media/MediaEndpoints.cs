@@ -229,15 +229,17 @@ public static class MediaEndpoints
             return Results.NoContent();
         });
 
-        // MEDIA-06: out of Continue watching, without forgetting the place; playing it brings it back.
-        app.MapDelete("/api/media/{id:guid}/continue/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        // MEDIA-06: out of Continue watching, without forgetting the place; playing it, or MEDIA-23's Undo, brings it back.
+        app.MapDelete("/api/media/{id:guid}/continue/{itemId:int}", (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) => Hide(id, itemId, true, ctx, db, ct));
+        app.MapPut("/api/media/{id:guid}/continue/{itemId:int}", (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) => Hide(id, itemId, false, ctx, db, ct));
+        static async Task<IResult> Hide(Guid id, int itemId, bool hidden, HttpContext ctx, HuntarrDb db, CancellationToken ct)
         {
             var user = LikeEndpoints.UserId(ctx);
             if (await App(db, id, ct) is not { } kind) return Results.NotFound();
             await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && (kind == ArrApp.Radarr ? p.ItemId == itemId : p.SeriesId == itemId))
-                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Hidden, true), ct);
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Hidden, hidden), ct);
             return Results.NoContent();
-        });
+        }
 
         // MEDIA-13: marked by hand, for this user. Not watched also forgets the place: without a row there's nothing to go on with.
         app.MapPut("/api/media/{id:guid}/watched", (Guid id, WatchedBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache,

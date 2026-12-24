@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { getLatest, post, message } from '../lib/api';
+  import { api, getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
@@ -53,15 +53,26 @@
 
   let working = $state<Record<string, string>>({});
 
+  // DISC-06: back where it was in the list
+  async function unignore(a: Artist, at: number) {
+    try {
+      await api('DELETE', `/api/instances/${id}/artist-discover/${a.mbid}/ignore`);
+      if (!artists?.some((x) => x.mbid === a.mbid)) artists?.splice(at, 0, a);
+    } catch (e) {
+      toast(message(e), false);
+    }
+  }
+
   async function act(a: Artist, what: 'add' | 'ignore') {
     working[a.mbid] = what === 'add' ? 'Adding…' : 'Ignoring…';
     try {
       await post(`/api/instances/${id}/artist-discover/${a.mbid}/${what}`,
         what === 'add' ? { quality_profile_id: profile, root_folder: folder || null } : undefined);
+      const at = artists?.findIndex((x) => x.mbid === a.mbid) ?? 0;
       artists = artists?.filter((x) => x.mbid !== a.mbid) ?? null;
       toast(what === 'add'
         ? `Added ${a.name} as ${profiles.find((p) => p.id === profile)?.name}; Lidarr is searching for the albums.`
-        : `Ignored ${a.name}: Lidarr won't suggest it again.`);
+        : `Ignored ${a.name}: Lidarr won't suggest it again.`, true, what === 'ignore' ? { label: 'Undo', run: () => unignore(a, at) } : undefined);
     } catch (e) {
       toast(message(e), false);
     } finally {

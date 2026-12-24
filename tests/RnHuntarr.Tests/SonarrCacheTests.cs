@@ -31,6 +31,7 @@ public sealed class SonarrCacheTests : IAsyncLifetime
             "rootfolder" => Json("""[{"path": "/tv"}]"""),
             "series/lookup?term=tvdb:500" => Json("""[{"title": "Liked", "tvdbId": 500, "seasons": []}]"""),
             _ when path.StartsWith("/3/tv/1/external_ids") => Json("""{"tvdb_id": 500}"""),
+            "importlistexclusion" => Json("[]"),
             _ => Json("{}"), // the writes
         });
     }
@@ -136,6 +137,7 @@ public sealed class SonarrCacheTests : IAsyncLifetime
         { "POST", "series-discover/1/add", ["series", "discover", "calendar/x"] },
         { "POST", "series-lookup/500/add", ["series", "discover", "calendar/x"] },
         { "POST", "series-discover/1/ignore", ["discover"] },
+        { "DELETE", "series-discover/1/ignore", ["discover"] }, // DISC-06
         { "POST", "upgrades/1/ignore", ["series", "series/1", "episodes/1", "calendar/x"] },
         { "POST", "missing/1/ignore", ["series", "series/1", "episodes/1", "calendar/x"] },
     };

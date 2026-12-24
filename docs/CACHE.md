@@ -164,7 +164,7 @@ rows; never guess.
 | Grab release `POST releases` | nothing (queue only; import → §7) |
 | Manual import `POST manual-import` (HOME-13) | what an import of that show (with its episodes), movie or artist (with its files) changes |
 | Discover or Search add (movie / show / artist) | `movies` / `series` / `artists`, `discover`, `calendar/*`, S; for a movie `collections` too |
-| Discover ignore (movie / show / artist) | `discover`; for a movie `collections` too |
+| Discover ignore and its Undo (movie / show / artist) | `discover`; for a movie `collections` too |
 
 ### Through RnHuntarr — elsewhere
 

@@ -5,7 +5,9 @@
   import { bytes, isBadLabel, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
+  import LoadError from './LoadError.svelte';
   import Pager from './Pager.svelte';
+  import { toast } from '../lib/toast.svelte';
   import Tabs from './Tabs.svelte';
   import SabnzbdHistory from './SabnzbdHistory.svelte';
   import SabnzbdCategories from './SabnzbdCategories.svelte';
@@ -62,6 +64,7 @@
         page = Math.max(1, Math.min(page - 1, Math.ceil(r.queue.matching_items / pageSize)));
         return refresh();
       }
+      if (!r.queue) return keep(r);
       result = r;
       start = from;
       shownSearch = term;
@@ -69,9 +72,12 @@
       const here = r.queue?.items.map((i) => i.id);
       if (here && here.length === r.queue!.matching_items && [...picked].some((id) => !here.includes(id))) picked = new Set(here.filter((id) => picked.has(id)));
     } catch (e) {
-      if (mine === latest) result = { online: false, error: message(e), queue: null, speeds: [] };
+      if (mine === latest) keep({ online: false, error: message(e), queue: null, speeds: [] });
     }
   }
+
+  /** UI-48: a read that failed leaves the queue on screen, unless SABnzbd was turned off. */
+  const keep = (r: SabQueueResult) => { result = instance.enabled && result?.queue ? { ...result, online: false, error: r.error } : r; };
 
   // SAB-07: download totals, history count and daily limit, every 15 s while on screen. A failed read keeps the last
   // values (the status line says SABnzbd is offline), so the totals don't vanish on one slow answer.
@@ -217,8 +223,10 @@
     if (!deleting) return;
     busy = true;
     try {
-      const gone = deleting.map((i) => i.id);
+      const list = deleting; // the dialog may be closed meanwhile
+      const gone = list.map((i) => i.id);
       await post(`/api/sabnzbd/instances/${instance.id}/queue-items/delete`, { ids: gone });
+      toast(`Deleted ${list.length === 1 ? list[0].name : `${formatCount(list.length)} downloads`}.`);
       deleting = null;
       picked = new Set([...picked].filter((id) => !gone.includes(id)));
       void refreshRemaining();
@@ -290,7 +298,7 @@
   };
 
   const queue = $derived(result?.queue ?? null);
-  const latestSpeed = $derived(queue ? result?.speeds.at(-1)?.kb ?? null : null); // SAB-19: in the folded card's heading
+  const latestSpeed = $derived(queue && result?.online ? result?.speeds.at(-1)?.kb ?? null : null); // SAB-19: in the folded card's heading
   // HOME-07: the Status tile, SABnzbd's own word for the queue (Idle, Downloading…)
   const queueState = $derived(!result ? { text: '—', tone: 'quiet' }
     : !result.online || !queue ? { text: 'Offline', tone: 'bad' }
@@ -373,6 +381,7 @@
 
   <div role="tabpanel" id="sab-panel-queue" aria-labelledby="sab-tab-queue" hidden={tab !== 'queue'}>
   {#if queue}
+    {#if !result?.online}<LoadError small text="Couldn't refresh. Showing the last known queue." retry={refresh} />{/if}
     {#if queue.total_items > 1 || searchText}
       <div class="sort-bar">
         <input type="search" class="small" placeholder="Search names" aria-label="Search the queue" maxlength="200" bind:value={searchText} oninput={searchChanged} />

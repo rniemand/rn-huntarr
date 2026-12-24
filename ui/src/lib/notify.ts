@@ -22,6 +22,10 @@ export const events: [string, string, string][] = [
   ['hunt_command_failed', 'Search failed', 'A search command failed or timed out. Noisy with slow indexers, so off for new targets.'],
 ];
 
+/** NOTIFY-11: a sent event as the settings call it; three more are sent without being picked. */
+export const eventName = (id: string) => ({ app_online: 'App back online', quiet_summary: 'Quiet hours summary', test: 'Test' } as Record<string, string>)[id]
+  ?? events.find(([e]) => e === id)?.[1] ?? id.replaceAll('_', ' ');
+
 /** The URL and token fields each kind asks for. */
 export const kinds: Record<NotifyKind, { title: string; url: string; urlHelp: string; placeholder: string; token: string | null; tokenHelp: string }> = {
   discord: { title: 'Discord', url: 'Webhook URL', placeholder: 'https://discord.com/api/webhooks/…',

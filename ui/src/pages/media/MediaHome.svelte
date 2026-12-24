@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, message } from '../../lib/api';
+  import { api, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { about, first, playing, upNext, type MediaCard } from '../../lib/media';
   import { home } from '../../lib/titles.svelte';
@@ -33,6 +33,9 @@
     const at = data!.continue.indexOf(c);
     try {
       await api('DELETE', `/api/media/${c.instance_id}/continue/${c.series_id || c.id}`);
+      // MEDIA-23
+      toast(`Removed ${c.title} from Continue watching.`, true, { label: 'Undo', run: () =>
+        put(`/api/media/${c.instance_id}/continue/${c.series_id || c.id}`).then(() => home.read.load()).catch((e) => toast(message(e), false)) });
       if (home.data) home.data = { ...home.data, continue: home.data.continue.filter((x) => key(x) !== key(c)) };
       await tick();
       // the button is gone: the keyboard goes on with the card that took its place

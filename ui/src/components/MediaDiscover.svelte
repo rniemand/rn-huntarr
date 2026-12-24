@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { getLatest, post, message } from '../lib/api';
+  import { api, getLatest, post, message } from '../lib/api';
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
   import IconButton from './IconButton.svelte';
@@ -61,16 +61,27 @@
   let working = $state<Record<number, string>>({});
   const name = (m: Movie) => `${m.title} (${m.year})`;
 
+  // DISC-06: back where it was in the list
+  async function unignore(m: Movie, at: number) {
+    try {
+      await api('DELETE', `/api/instances/${id}/${route}/${m.tmdb_id}/ignore`);
+      if (!movies?.some((x) => x.tmdb_id === m.tmdb_id)) movies?.splice(at, 0, m);
+    } catch (e) {
+      toast(message(e), false);
+    }
+  }
+
   async function act(m: Movie, what: 'add' | 'ignore') {
     const chosen = episodes;
     working[m.tmdb_id] = what === 'add' ? 'Adding…' : 'Ignoring…';
     try {
       await post(`/api/instances/${id}/${route}/${m.tmdb_id}/${what}`,
         what === 'add' ? { quality_profile_id: profile, root_folder: folder || null, ...(kind === 'show' && { monitor: chosen }) } : undefined);
+      const at = movies?.findIndex((x) => x.tmdb_id === m.tmdb_id) ?? 0;
       movies = movies?.filter((x) => x.tmdb_id !== m.tmdb_id) ?? null;
       toast(what === 'add'
         ? `Added ${name(m)} as ${profiles.find((p) => p.id === profile)?.name}; ${kind === 'show' ? afterAdding(chosen) : `${arr} is searching for it`}.`
-        : `Ignored ${name(m)}: ${arr} won't suggest it again.`);
+        : `Ignored ${name(m)}: ${arr} won't suggest it again.`, true, what === 'ignore' ? { label: 'Undo', run: () => unignore(m, at) } : undefined);
     } catch (e) {
       toast(message(e), false);
     } finally {

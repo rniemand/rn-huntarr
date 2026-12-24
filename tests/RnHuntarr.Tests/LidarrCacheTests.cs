@@ -38,6 +38,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
             "artist/lookup?term=lidarr:" + Mbid => Json($$"""[{"foreignArtistId": "{{Mbid}}", "artistName": "Tricky"}]"""),
             "command" => Json("""{"id": 7, "name": "RescanFolders", "status": "queued"}"""),
             "command/7" => Json($$"""{"id": 7, "name": "RescanFolders", "status": "{{_command}}"}"""),
+            "importlistexclusion" => Json("[]"),
             _ => Json("{}"), // the writes
         });
     }
@@ -213,6 +214,7 @@ public sealed class LidarrCacheTests : IAsyncLifetime
         { "DELETE", "albums/20/files", ["artists", "albums", "artist/2", "albums/2", "trackfiles/artist/2", "tracks/artist/2", "tracks/20", "calendar/x"] },
         { "POST", $"artist-discover/{Mbid}/add", ["artists", "albums", "discover", "calendar/x"] },
         { "POST", $"artist-discover/{Mbid}/ignore", ["discover"] },
+        { "DELETE", $"artist-discover/{Mbid}/ignore", ["discover"] }, // DISC-06
         { "POST", "upgrades/20/ignore", ["artists", "albums", "artist/2", "albums/2", "tracks/20", "calendar/x"] },
         { "POST", "missing/20/ignore", ["artists", "albums", "artist/2", "albums/2", "tracks/20", "calendar/x"] },
         { "POST", "missing/99/ignore", ["artists", "albums", "artist/2", "artist/3", "albums/2", "albums/3", "tracks/20", "tracks/artist/2", "trackfiles/artist/2", "calendar/x"] },

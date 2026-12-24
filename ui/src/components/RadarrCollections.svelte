@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { get, message, post, put } from '../lib/api';
+  import { api, get, message, post, put } from '../lib/api';
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import { Cached } from '../lib/cache.svelte';
   import { isMissing, listed, tally, type CollectionMovie, type MovieCollection } from '../lib/collections';
@@ -69,7 +69,8 @@
     working[m.tmdb_id] = true;
     try {
       await (what === 'add' ? add(m) : post(`/api/instances/${id}/discover/${m.tmdb_id}/ignore`));
-      toast(what === 'add' ? `Added ${name(m)} as ${profileName(profile)}; Radarr is searching for it.` : `Ignored ${name(m)}: Radarr won't suggest or add it.`);
+      toast(what === 'add' ? `Added ${name(m)} as ${profileName(profile)}; Radarr is searching for it.` : `Ignored ${name(m)}: Radarr won't suggest or add it.`,
+        true, what === 'ignore' ? { label: 'Undo', run: () => api('DELETE', `/api/instances/${id}/discover/${m.tmdb_id}/ignore`).then(() => load()).catch((e) => toast(message(e), false)) } : undefined); // DISC-06
       await load();
     } catch (e) {
       toast(message(e), false);

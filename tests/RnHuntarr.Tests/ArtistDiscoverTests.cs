@@ -159,4 +159,16 @@ public sealed class ArtistDiscoverTests : IAsyncLifetime
         Assert.EndsWith("/api/v1/importlistexclusion", post.Url);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse($$"""{"foreignId": "{{Sim}}", "artistName": "Similar"}"""), JsonNode.Parse(post.Body!)), post.Body);
     }
+
+    [Fact] // DISC-06
+    public async Task Undoing_an_ignore_removes_only_its_exclusion()
+    {
+        var id = await Lidarr();
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "importlistexclusion" ? Task.FromResult(Json($$"""[{"id": 7, "foreignId": "{{Excluded}}"}, {"id": 8, "foreignId": "{{Sim}}"}]"""))
+            : path == "importlistexclusion/8" ? Task.FromResult(Json("{}")) : old(path, ct);
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/artist-discover/{Sim}/ignore");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/importlistexclusion/8", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url);
+    }
 }

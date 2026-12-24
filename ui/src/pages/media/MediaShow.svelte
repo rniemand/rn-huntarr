@@ -76,7 +76,9 @@
 
   // MEDIA-13
   let marking = $state<string | null>(null); // what is being marked: an episode's id, 'season' or 'show'
-  let asking = $state(false);
+  let asking = $state<'' | 'season' | 'show'>(''); // marking forgets the place in each episode
+  const all = $derived(asking === 'season' ? listed : here); // of what is asked about
+  const unmark = $derived(done(all));
   async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number } = {}) {
     marking = what;
     try {
@@ -87,7 +89,7 @@
       failed(e);
     } finally {
       marking = null;
-      asking = false;
+      asking = '';
     }
   }
 </script>
@@ -109,7 +111,7 @@
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={`/watch/sonarr/${id}/${up.id}`} text={`${at ? 'Resume' : 'Play'} ${code(up)}`}
             label={`${at ? `Resume from ${clock(at)}` : 'Play'}: ${code(up)}${up.title ? ` · ${up.title}` : ''}`} />
           <ListButton {id} itemId={seriesId} title={show.title} />
-          <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = true)}
+          <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
@@ -125,7 +127,7 @@
         {:else}
           <h2>{named(open)}</h2>
         {/if}
-        <button type="button" disabled={marking !== null} onclick={() => mark('season', !done(listed), { season: open })}>
+        <button type="button" disabled={marking !== null} onclick={() => (asking = 'season')}>
           {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
       </div>
       <ol>
@@ -159,12 +161,12 @@
   {/if}
 </MediaHeader>
 
-<Modal bind:open={asking} title={done(here) ? 'Mark show as not watched' : 'Mark show as watched'}>
-  <p>{#if done(here)}Mark all <Count n={here.length} /> episodes of <strong>{show?.title}</strong> as not watched? Where you were in each is forgotten.
-    {:else}Mark all <Count n={here.length} /> downloaded episodes of <strong>{show?.title}</strong> as watched? Where you were in each is forgotten.{/if}</p>
+<Modal bind:open={() => asking !== '', (v) => { if (!v) asking = ''; }} title={`Mark ${asking || 'show'} as ${unmark ? 'not watched' : 'watched'}`}>
+  <p>Mark {all.length === 1 ? 'the' : 'all'} <Count n={all.length} /> {unmark ? '' : 'downloaded '}{all.length === 1 ? 'episode' : 'episodes'} of
+    <strong>{show?.title}{asking === 'season' && open !== undefined ? ` · ${named(open)}` : ''}</strong> as {unmark ? 'not watched' : 'watched'}? Where you were in each is forgotten.</p>
   <div class="buttons">
-    <button type="button" onclick={() => (asking = false)}>Cancel</button>
-    <button type="button" class="primary" disabled={marking !== null} onclick={() => mark('show', !done(here))}>{done(here) ? 'Mark as not watched' : 'Mark as watched'}</button>
+    <button type="button" onclick={() => (asking = '')}>Cancel</button>
+    <button type="button" class="primary" disabled={marking !== null} onclick={() => mark(asking, !unmark, asking === 'season' ? { season: open } : {})}>{unmark ? 'Mark as not watched' : 'Mark as watched'}</button>
   </div>
 </Modal>
 

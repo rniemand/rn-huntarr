@@ -65,7 +65,7 @@ In `docs/SPEC.md`, §30.
 | `GET /api/media/titles` | All playable movies and shows, for the grids and search. |
 | `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched}` | MEDIA-13. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
-| `DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove: a movie's or a show's id. |
+| `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |
 | `GET /api/instances/{id}/series/{series_id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |
 
 A **card**: `{kind: movie|show|episode, instance_id, instance_name, id, series_id, title, year, code, episode_title, added, rating, genres,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get, message } from '../lib/api';
-  import { MAX_TARGETS, type NotifyTarget, type SentNotification } from '../lib/notify';
+  import { eventName, MAX_TARGETS, type NotifyTarget, type SentNotification } from '../lib/notify';
   import { poller } from '../lib/poll';
   import NotifyTargetCard from './NotifyTargetCard.svelte';
   import LoadError from './LoadError.svelte';
@@ -54,19 +54,19 @@
       {#if recent.length === 0}
         <p class="muted small">Nothing sent since RnHuntarr started.</p>
       {:else}
-        <table class="small">
+        <div class="table-wrap"><table class="small">
           <thead><tr><th>Time</th><th>Event</th><th>Target</th><th>Result</th></tr></thead>
           <tbody>
             {#each recent as r, n (n)}
               <tr>
                 <td>{time(r.at)}</td>
-                <td title={r.title}>{r.event.replaceAll('_', ' ')}</td>
+                <td title={r.title}>{eventName(r.event)}</td>
                 <td>{r.target}</td>
                 <td class:error={!r.ok}>{r.ok ? 'Sent' : r.error}</td>
               </tr>
             {/each}
           </tbody>
-        </table>
+        </table></div>
       {/if}
     </section>
   </div>

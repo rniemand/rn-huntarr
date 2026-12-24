@@ -138,4 +138,16 @@ public sealed class DiscoverTests : IAsyncLifetime
         Assert.EndsWith("/api/v3/exclusions", post.Url);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"tmdbId": 949, "movieTitle": "Heat", "movieYear": 1995}"""), JsonNode.Parse(post.Body!)), post.Body);
     }
+
+    [Fact] // DISC-06
+    public async Task Undoing_an_ignore_removes_only_its_exclusion()
+    {
+        var id = await Create("radarr");
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "exclusions" ? Task.FromResult(Json("""[{"id": 7, "tmdbId": 13}, {"id": 8, "tmdbId": 949}]"""))
+            : path == "exclusions/8" ? Task.FromResult(Json("{}")) : old(path, ct);
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/discover/949/ignore");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/exclusions/8", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url);
+    }
 }

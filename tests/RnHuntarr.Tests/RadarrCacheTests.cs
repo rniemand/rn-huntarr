@@ -31,6 +31,7 @@ public sealed class RadarrCacheTests : IAsyncLifetime
                 "movie/2" => Json(JsonNode.Parse(Fixture("radarr/movie.json"))![1]!.ToJsonString()),
                 "rootfolder" => Json("""[{"path": "/movies"}]"""),
                 "movie/lookup/tmdb?tmdbId=603" => Json("""{"title": "The Matrix", "year": 1999, "tmdbId": 603}"""),
+                "exclusions" => Json("[]"),
                 _ => Json("{}"), // the writes: PUT movie/1, DELETE moviefile/1, POST movie, POST exclusions, PUT movie/editor…
             });
     }
@@ -147,6 +148,7 @@ public sealed class RadarrCacheTests : IAsyncLifetime
         { "DELETE", "movies/2", ["movies", "movie/2", "discover", "collections", "calendar/x"] },
         { "POST", "discover/603/add", ["movies", "discover", "collections", "calendar/x"] },
         { "POST", "discover/603/ignore", ["discover", "collections"] },
+        { "DELETE", "discover/603/ignore", ["discover", "collections"] }, // DISC-06
         { "PUT", "collections/5/monitored", ["collections"] }, // LIB-69
         { "POST", "upgrades/1/ignore", ["movies", "movie/1", "calendar/x"] },
         { "POST", "missing/2/ignore", ["movies", "movie/2", "calendar/x"] },

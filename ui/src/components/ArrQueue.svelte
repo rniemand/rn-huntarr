@@ -36,20 +36,32 @@
   poll.run();
   $effect(() => poll.start());
 
+  // HOME-22: every word in the name, as SABnzbd's queue is searched (SAB-21); kept in this browser
+  const searchKey = untrack(() => `rn-huntarr.home.queue-search.${instance.instance_id}`);
+  let search = $state(localStorage.getItem(searchKey) ?? '');
+  $effect(() => localStorage.setItem(searchKey, search));
+  const plain = (s: string) => s.toLowerCase().replace(/[\s._-]+/g, ' ').trim();
+  const wanted = $derived(plain(search).split(' '));
+  const found = $derived(queue?.items.filter((i) => { const name = plain(i.title); return wanted.every((w) => name.includes(w)); }) ?? []);
+  function searchChanged() {
+    picker.clear();
+    asked = 1;
+  }
+
   // HOME-21: 50 to a page; the page number stays when the queue shrinks, as far as there are pages
   const pageSize = 50;
   let asked = $state(1);
   let box = $state<HTMLElement>();
-  const pages = $derived(Math.max(1, Math.ceil((queue?.items.length ?? 0) / pageSize)));
+  const pages = $derived(Math.max(1, Math.ceil(found.length / pageSize)));
   const at = $derived(Math.min(asked, pages));
-  const shown = $derived(queue?.items.slice((at - 1) * pageSize, at * pageSize) ?? []);
+  const shown = $derived(found.slice((at - 1) * pageSize, at * pageSize));
 
   // HOME-20: its season, movie or album in the library
   const page = (i: Item) => `/${instance.app}/${instance.instance_id}/${i.media_id}${i.part_id === null ? '' : `/${i.part_id}`}`;
 
   // HOME-19: ticked downloads, to delete together. One that leaves the queue is no longer counted.
   const picker = new Picker();
-  const ids = $derived(queue?.items.map((i) => i.id) ?? []);
+  const ids = $derived(found.map((i) => i.id));
   const pageIds = $derived(shown.map((i) => i.id));
   const picked = $derived(queue?.items.filter((i) => picker.ids.has(i.id)) ?? []);
   // A season pack has a row for each episode, but is one download: deleting one row deletes them all.
@@ -95,8 +107,8 @@
       deleting = null;
       picker.clear();
       const many = list.length > 1 ? ` ${formatCount(list.length - left)} downloads` : '';
-      if (many || what !== 'nothing')
-        toast(`Deleted${many}${what === 'nothing' ? '' : `${many ? ',' : ''} and blocked${many ? ' them' : ''}`}. ${left ? `${formatCount(left)} had already left the queue. ` : ''}${searching[search] ?? ''}`.trim());
+      toast(!many && what === 'nothing' ? `Deleted ${list[0].title}.`
+        : `Deleted${many}${what === 'nothing' ? '' : `${many ? ',' : ''} and blocked${many ? ' them' : ''}`}. ${left ? `${formatCount(left)} had already left the queue. ` : ''}${searching[search] ?? ''}`.trim());
     } catch (e) {
       deleting = list.slice(gone); // trying again goes on where it stopped
       deleteError = `${gone > left ? `${formatCount(gone - left)} deleted, then: ` : ''}${message(e)}`;
@@ -137,9 +149,16 @@
 </script>
 
 {#if error}
-  <LoadError small text={`Download queue: ${error}`} retry={load} />
-{:else if queue && queue.items.length}
+  <LoadError small text={queue ? `Couldn't refresh: ${error} Showing the last known queue.` : `Download queue: ${error}`} retry={load} /><!-- UI-48 -->
+{/if}
+{#if queue && queue.items.length}
   <h3 class="small qhead">Download queue</h3>
+  {#if queue.items.length > 1 || search}
+    <div class="find">
+      <input type="search" class="small" placeholder="Search names" aria-label="Search the download queue" maxlength="200" bind:value={search} oninput={searchChanged} />
+      {#if search.trim()}<span class="muted small" role="status"><Count n={found.length} /> of <Count n={queue.items.length} /></span>{/if}
+    </div>
+  {/if}
   {#if picked.length}
     <div class="bulk" role="toolbar" aria-label="Selected downloads">
       <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
@@ -147,6 +166,9 @@
       <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
     </div>
   {/if}
+  {#if !found.length}
+    <p class="muted small">No downloads match the search. <button type="button" class="link" onclick={() => { search = ''; searchChanged(); }}>Clear the search</button></p>
+  {:else}
   <div class="table-wrap aqueue" bind:this={box}>
     <table class="small stack">
       <thead><tr><th class="act"><input type="checkbox" checked={pageIds.every((id) => picker.ids.has(id))}
@@ -174,6 +196,7 @@
       </tbody>
     </table>
   </div>
+  {/if}
   {#if pages > 1}<Pager page={at} {pages} onpage={(p) => { asked = p; box?.scrollTo({ top: 0 }); }} />{/if}
   {#if queue.total > queue.items.length}<p class="muted small">Showing the first <Count n={queue.items.length} /> of <Count n={queue.total} /> items.</p>{/if}
 {:else if queue}
@@ -217,6 +240,7 @@
   .which { max-height: 10rem; overflow: auto; margin: 0.5rem 0; padding-left: 1.1rem; }
   .act { width: 1%; }
   .qhead { margin: 0.75rem 0 0.25rem; }
+  .find { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
   .aqueue { max-height: 18rem; overflow: auto; }
   .aqueue td { vertical-align: baseline; } /* every column on the title's line, above a stuck item's messages */
   .qtitle { word-break: break-word; }

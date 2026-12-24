@@ -174,4 +174,17 @@ public sealed class SeriesDiscoverTests : IAsyncLifetime
         Assert.EndsWith("/api/v3/importlistexclusion", post.Url);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"tvdbId": 500, "title": "Liked"}"""), JsonNode.Parse(post.Body!)), post.Body);
     }
+
+    [Fact] // DISC-06
+    public async Task Undoing_an_ignore_removes_only_its_exclusion()
+    {
+        var id = await Create("sonarr");
+        await SetTmdbKey("v3-key");
+        var old = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "importlistexclusion" ? Task.FromResult(Json("""[{"id": 7, "tvdbId": 999}, {"id": 8, "tvdbId": 500}]"""))
+            : path == "importlistexclusion/8" ? Task.FromResult(Json("{}")) : old(path, ct);
+        using var res = await _http.DeleteAsync($"/api/instances/{id}/series-discover/1/ignore");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.EndsWith("/importlistexclusion/8", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url);
+    }
 }

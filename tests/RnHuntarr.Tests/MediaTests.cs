@@ -335,6 +335,11 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal("Dune", Row(await Home(), "continue"));
         await Send(HttpMethod.Delete, $"/api/media/{radarr}/continue/1");
         Assert.Equal("", Row(await Home(), "continue"));
+        await Send(HttpMethod.Put, $"/api/media/{sonarr}/continue/1"); // MEDIA-23: Undo, each in its old place
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/continue/1");
+        Assert.Equal("Firefly S01E03, Dune", Row(await Home(), "continue"));
+        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/continue/1");
+        await Send(HttpMethod.Delete, $"/api/media/{radarr}/continue/1");
         await Change(async db => Assert.False((await db.WatchProgress.SingleAsync(p => p.UserId == 99)).Hidden));
         Assert.Equal(40, (double)One(await Titles(), "Dune")["position"]!); // the place isn't forgotten
 

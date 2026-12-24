@@ -157,6 +157,8 @@ public sealed record DiscoverArtist(string Mbid, string Name, string? Comment, d
 /// <summary>SDISC-01: a Sonarr show as a TMDB seed, an import list exclusion, and a show TMDB recommends.</summary>
 public sealed record SonarrSeed(string Title, int TmdbId, DateTimeOffset? Added);
 public sealed record SonarrExclusionIn(string? Title);
+/// <summary>DISC-06: an import list exclusion, by the id its *arr goes by.</summary>
+public sealed record ArrExclusionIn(int Id, int TmdbId, int TvdbId, string? ForeignId);
 public sealed record DiscoverShow(int TmdbId, string Title, int Year, string? Overview, List<string> Genres, List<string> SimilarTo,
     string Link, string? Poster);
 public sealed record SeriesDiscover(bool Configured, List<DiscoverShow> Shows, List<RadarrProfile> Profiles, List<string> RootFolders);
@@ -943,6 +945,16 @@ public static partial class LibraryEndpoints
                 return Results.NoContent();
             }));
 
+        // DISC-06: takes that back.
+        app.MapDelete("/api/instances/{id:guid}/discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            {
+                try { await StopIgnoring(client, "exclusions", e => e.TmdbId == tmdbId, ct); }
+                finally { await cache.Invalidate(id, "discover", "collections"); } // CACHE-04
+                return Results.NoContent();
+            }));
+
         // LDISC-01: Lidarr's Discover list: ListenBrainz's artists similar to the most recently added ones, without those
         // already in Lidarr or excluded. ListenBrainz works by MusicBrainz id, as Lidarr does, and needs no key.
         app.MapGet("/api/instances/{id:guid}/artist-discover", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
@@ -1011,6 +1023,16 @@ public static partial class LibraryEndpoints
             {
                 if (await LookUpArtist(client, mbid, ct) is not { } artist) return Results.NotFound();
                 try { await client.Post("importlistexclusion", new { foreignId = mbid.ToString(), artistName = artist["artistName"]?.ToString() }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
+                return Results.NoContent();
+            }));
+
+        // DISC-06: takes that back.
+        app.MapDelete("/api/instances/{id:guid}/artist-discover/{mbid:guid}/ignore", (Guid id, Guid mbid, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                try { await StopIgnoring(client, "importlistexclusion", e => Guid.TryParse(e.ForeignId, out var artist) && artist == mbid, ct); }
                 finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
@@ -1092,6 +1114,18 @@ public static partial class LibraryEndpoints
                 var (show, tvdbId, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
                 if (error is not null) return error;
                 try { await client.Post("importlistexclusion", new { tvdbId, title = show!["title"]?.ToString() }, ct); }
+                finally { await cache.Invalidate(id, "discover"); } // CACHE-04
+                return Results.NoContent();
+            }));
+
+        // DISC-06: takes that back.
+        app.MapDelete("/api/instances/{id:guid}/series-discover/{tmdbId:int}/ignore", (Guid id, int tmdbId, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            {
+                var (_, tvdbId, error) = await LookUpShow(client, db, http, clock, tmdbId, ct);
+                if (error is not null) return error;
+                try { await StopIgnoring(client, "importlistexclusion", e => e.TvdbId == tvdbId, ct); }
                 finally { await cache.Invalidate(id, "discover"); } // CACHE-04
                 return Results.NoContent();
             }));
@@ -1455,6 +1489,11 @@ public static partial class LibraryEndpoints
     private static partial Regex TmdbPosterPath();
 
     /// <summary>SDISC-02/03: Sonarr's metadata for a TMDB show, by the TVDB id TMDB gives; or the error to answer with.</summary>
+    private static async Task StopIgnoring(ArrClient client, string path, Func<ArrExclusionIn, bool> match, CancellationToken ct)
+    {
+        foreach (var exclusion in (await client.Get<List<ArrExclusionIn>>(path, ct)).Where(match)) await client.Delete($"{path}/{exclusion.Id}", ct);
+    }
+
     private static async Task<(JsonObject? Show, int TvdbId, IResult? Error)> LookUpShow(ArrClient client, HuntarrDb db, IHttpClientFactory http,
         TimeProvider clock, int tmdbId, CancellationToken ct)
     {
