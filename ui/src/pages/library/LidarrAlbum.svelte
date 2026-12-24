@@ -98,6 +98,7 @@
 
   // ENC-17: put back one track's original, from its row under the encoded track.
   let restoringJob = $state(0);
+  let askingTrack = $state<Track | null>(null); // ENC-39
   async function restoreOne(t: Track) {
     if (!t.backup) return;
     restoringJob = t.backup.job_id;
@@ -281,7 +282,7 @@
               <td class="acts">
                 <span class="track-actions">
                   <IconButton plain icon={icons.restore} label={`Restore the original of ${t.title ?? 'this track'}`} busy={restoringJob === t.backup.job_id}
-                    disabled={restoringJob !== 0 || encodingBusy} onclick={() => restoreOne(t)} />
+                    disabled={restoringJob !== 0 || encodingBusy} onclick={() => (askingTrack = t)} />
                   <IconButton plain icon={icons.saveFile} label={`Download the original of ${t.title ?? 'this track'}`} href={`/api/encoding/jobs/${t.backup.job_id}/backup`} />
                 </span>
               </td>
@@ -312,6 +313,17 @@
     <p class="muted small">The encoded files are deleted, and Lidarr rescans the album's folder.</p>
     <div class="actions">
       <button type="button" onclick={() => (restoring = false)}>Cancel</button>
+      <button class="danger">Restore</button>
+    </div>
+  </form>
+</Modal>
+
+<Modal bind:open={() => askingTrack !== null, (v) => { if (!v) askingTrack = null; }} title="Restore original file">
+  <form onsubmit={(e) => { e.preventDefault(); const t = askingTrack; askingTrack = null; if (t) restoreOne(t); }}>
+    <p>Put back the original of <strong>{askingTrack?.title ?? 'this track'}</strong> from the backup folder?</p>
+    <p class="muted small">The encoded file is deleted, and Lidarr rescans the album's folder.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (askingTrack = null)}>Cancel</button>
       <button class="danger">Restore</button>
     </div>
   </form>
