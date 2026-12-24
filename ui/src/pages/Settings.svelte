@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, allFields,
+  import { system, stateful, security, advanced, notify, retention, downloads, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, removals, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
@@ -518,6 +518,9 @@
       {/if}
       <SearchFields fields={videoTracks} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <p class="muted small">For a GPU (NVIDIA NVENC or Intel Quick Sync), pass it to the container: HandBrake's hardware presets show up once it finds one.</p>
+      <h3 class="sub">Removing subtitles and audio</h3>
+      <p class="muted small">For the jobs started from the Non-EN Subs and Non-EN Audio tabs. They run whether or not encoding is on.</p>
+      <SearchFields fields={removals} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <h3 class="sub">Leftover copies</h3>
       <p class="muted small">When Sonarr or Radarr upgrades, renames or deletes a file, its encoded copy stays in the video folder. Find the copies
         whose original is gone, and delete them (with any folders that leaves empty).</p>

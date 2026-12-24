@@ -482,6 +482,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("radarr_status_refresh");
 
+                    b.Property<int>("RemovalParallel")
+                        .HasColumnType("int")
+                        .HasColumnName("removal_parallel");
+
                     b.Property<int>("ResearchAfterHours")
                         .HasColumnType("int")
                         .HasColumnName("research_after_hours");

@@ -13,6 +13,8 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
     /// <summary>Where the list of files with non-English <paramref name="kind"/> is kept.</summary>
     public static string ListKey(string kind) => $"{kind}/non-en";
 
+    private readonly SemaphoreSlim _list = new(1); // SUBS-13: the list is read, changed and written back: one job at a time
+
     /// <summary>Does the job and sets its outcome; throws <see cref="EncodeException"/> for a failure.</summary>
     public async Task Remove(HuntarrDb db, EncodeJob job, GeneralSettings settings, Action<double?> progress, CancellationToken ct)
     {
@@ -35,8 +37,13 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         VideoFile video = new(job.TrackFileId, job.ArtistId, job.AlbumId, job.SourcePath);
         await scanner.Rescan(job.InstanceId, video); // before the list is made again
         var list = ListKey(job.Format);
-        if ((await cache.Values<MissingSubtitles>(job.InstanceId, [list], CancellationToken.None)).GetValueOrDefault(list) is { } last)
-            await cache.Put(job.InstanceId, list, last with { Files = [.. last.Files.Where(f => f.FileId != job.TrackFileId)] });
+        await _list.WaitAsync(CancellationToken.None);
+        try
+        {
+            if ((await cache.Values<MissingSubtitles>(job.InstanceId, [list], CancellationToken.None)).GetValueOrDefault(list) is { } last)
+                await cache.Put(job.InstanceId, list, last with { Files = [.. last.Files.Where(f => f.FileId != job.TrackFileId)] });
+        }
+        finally { _list.Release(); }
         if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == job.InstanceId && i.DeletedAt == null, CancellationToken.None) is { HasApiKey: true, ApiUrl.Length: > 0 } instance)
             _ = Task.Run(() => Tell(arr.Create(instance, settings), instance, video), CancellationToken.None); // the next file needn't wait for the *arr
     }

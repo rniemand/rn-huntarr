@@ -27,18 +27,23 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
                 .. (parts.Length > 1 ? parts[1] : "eng").Split(',').Select((l, i) => new MediaStream(i + 20, "audio", "aac", Language: l == "-" ? null : l.TrimEnd('*'), Extra: l.EndsWith('*')))]));
         }
         public override Task<double?> VideoEnd(string path, double from, CancellationToken ct) => Task.FromResult<double?>(File.ReadAllText(path).StartsWith('!') ? 99 : 999);
-        public override Task RemoveTracks(string path, string output, bool mkv, bool audio, MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
+        public int Started; // SUBS-13
+        public TaskCompletionSource Go = Done();
+        private static TaskCompletionSource Done() { var t = new TaskCompletionSource(); t.SetResult(); return t; }
+        public override async Task RemoveTracks(string path, string output, bool mkv, bool audio, MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
         {
             var parts = File.ReadAllText(path).Split('|');
             var part = audio ? 1 : 0;
             parts[part] = string.Join(',', parts[part].Split(',').Where((_, i) => !tracks.Contains(i + (audio ? 20 : 2))));
+            Interlocked.Increment(ref Started);
+            await Go.Task.WaitAsync(ct);
             File.WriteAllText(output, (path.Contains("short") ? "!" : "") + string.Join('|', parts));
-            return Task.CompletedTask;
         }
     }
 
     private readonly string _media = Directory.CreateTempSubdirectory("rnh-nonen-").FullName;
-    private readonly TestApp _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(new FakeFfmpeg())));
+    private readonly FakeFfmpeg _ffmpeg = new();
+    private readonly TestApp _app;
     private readonly HttpClient _http;
     private readonly Dictionary<int, (string Path, string Subtitles)> _movies;
     private readonly Dictionary<int, string> _audio = new() { [1] = "eng" };
@@ -46,6 +51,7 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
 
     public NonEnglishSubtitleTests()
     {
+        _app = new(s => s.Replace(ServiceDescriptor.Singleton<Ffmpeg>(_ffmpeg)));
         _http = _app.Api();
         _movies = new()
         {
@@ -170,6 +176,36 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal(0, (int)(await _http.GetFromJsonAsync<JsonNode>("/api/encoding/history"))!["total"]!);
         kind = (await Report())["kinds"]!.AsArray().Single()!;
         Assert.Equal((1, 0, 2), ((int)kind["files"]!, (int)kind["failed"]!, (int)kind["tracks"]!));
+    }
+
+    [Fact] // SUBS-13
+    public async Task Several_run_at_once_but_never_two_on_one_file()
+    {
+        using (var many = await _http.PutAsJsonAsync("/api/settings/general", new { removal_parallel = 5 }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, many.StatusCode);
+            Assert.Contains("removal_parallel", await many.Content.ReadAsStringAsync());
+        }
+        using (var four = await _http.PutAsJsonAsync("/api/settings/general", new { removal_parallel = 4 })) Assert.Equal(HttpStatusCode.OK, four.StatusCode);
+        foreach (var id in new[] { 6, 7, 8 }) (_movies[id], _audio[id]) = ((Write($"P{id}/P{id}.mkv", "eng,fre|jpn,eng"), "eng/fre"), "jpn/eng");
+        await Listed();
+        _ffmpeg.Go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await _http.PostAsync("/api/encoding/pause", null);
+        Assert.Equal(3, await Queue(60, 70, 80));
+        Assert.Equal(1, await Queue("audio", [60]));
+        await _http.PostAsync("/api/encoding/resume", null);
+
+        for (var i = 0; i < 200 && Volatile.Read(ref _ffmpeg.Started) < 3; i++) await Task.Delay(25);
+        await Task.Delay(300); // long enough for the free fourth to have taken the audio
+        Assert.Equal(3, _ffmpeg.Started);
+        Assert.Equal("60:running 70:running 80:running", await Statuses());
+
+        _ffmpeg.Go.SetResult();
+        for (var i = 0; i < 400 && File.ReadAllText(_movies[6].Path) != "eng|eng"; i++) await Task.Delay(25);
+        Assert.Equal("eng|eng", File.ReadAllText(_movies[6].Path));
+        for (var i = 0; i < 200 && await Statuses() != "60:done 70:done 80:done"; i++) await Task.Delay(25);
+        Assert.Equal("60:done 70:done 80:done", await Statuses());
+        Assert.Equal("M1:fr+de M3:de+fr M4:fr M5:fr", await Listed()); // none came back to the list
     }
 
     [Fact]

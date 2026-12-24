@@ -203,7 +203,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         public readonly ArrApp[] Apps = apps;
         /// <summary>Shared by the lanes of one kind (ENC-15: several audio lanes).</summary>
         public readonly Tally Tally = tally;
-        /// <summary>ENC-15 / VENC-17: this lane runs only while its kind's setting allows at least <c>Index + 1</c> at once.</summary>
+        /// <summary>ENC-15 / VENC-17: SUBS-13: this lane runs only while its kind's setting allows at least <c>Index + 1</c> at once.</summary>
         public readonly int Index = index;
         public readonly SemaphoreSlim Wake = new(0);
         public readonly Lock Gate = new();
@@ -236,12 +236,12 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// <summary>NOTIFY-04: since the lanes of one kind last ran dry, for encode_finished; under its own lock.</summary>
     private sealed class Tally { public int Encoded, Failed; public long Saved; }
 
-    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 8).</summary>
+    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 8, SUBS-13: removals at 4).</summary>
     private readonly Lane[] _audio = Kind([ArrApp.Lidarr], 14);
     private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 8);
-    private static Lane[] Kind(ArrApp[] apps, int n) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i))]; }
-    private readonly Lane _removals = new([ArrApp.Sonarr, ArrApp.Radarr], new(), removals: true); // one: it's the disk that takes the time, and a file can be in both queues
-    private Lane[] Lanes => [.. _audio, .. _video, _removals];
+    private static Lane[] Kind(ArrApp[] apps, int n, bool removals = false) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i, removals))]; }
+    private readonly Lane[] _removals = Kind([ArrApp.Sonarr, ArrApp.Radarr], 4, removals: true);
+    private Lane[] Lanes => [.. _audio, .. _video, .. _removals];
     private readonly SemaphoreSlim _pick = new(1);
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
 
@@ -579,7 +579,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         await _pick.WaitAsync(ct); // all lanes look at once, at the start and every 30 s: in turn they share a database connection
         try { settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct); }
         finally { _pick.Release(); }
-        if (!lane.Removals && lane.Index >= (lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) // ENC-15 / VENC-17: a spare lane
+        if (lane.Index >= (lane.Removals ? settings.RemovalParallel : lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) // ENC-15 / VENC-17: a spare lane
         {
             lane.Waiting = false;
             return false;
@@ -594,7 +594,9 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         try
         {
             job = apps.Count > 0 && !Paused
-                ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App) && EncodeJob.Removals.Contains(j.Format) == lane.Removals)
+                ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App) && EncodeJob.Removals.Contains(j.Format) == lane.Removals
+                        // SUBS-13: a file can wait for both its subtitles and its audio to go: never at once, as each rewrites it
+                        && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath)))
                     .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
                 : null;
             if (job is not null)

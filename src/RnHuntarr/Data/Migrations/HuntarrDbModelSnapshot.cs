@@ -465,6 +465,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("radarr_status_refresh");
 
+                    b.Property<int>("RemovalParallel")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removal_parallel");
+
                     b.Property<int>("ResearchAfterHours")
                         .HasColumnType("INTEGER")
                         .HasColumnName("research_after_hours");
