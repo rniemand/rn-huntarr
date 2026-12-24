@@ -28,7 +28,8 @@ under **Configuration → Users**, with a name, a role and a first password that
 - Everyone has their own likes, playlists, ratings, watch progress and My List.
 - **Requests:** someone asks for a movie or show under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. A [notification](dashboard.md#notifications) can tell you.
   A show can be asked for by season, also one that is here already. The page shows how far each download is.
-- **Messages on a phone:** on the Requests page, someone can have a message sent to their device when their request is ready or declined, also while RnHuntarr is closed.
+- **Messages on a phone:** on the Requests page, someone can have a message sent to their device when their request is ready or declined, a problem they reported is solved, or a show they follow has a new episode, also while RnHuntarr is closed. As an admin you can get one for each new request and report.
+- **Problems:** anyone can report bad subtitles, bad sound or a broken file on a movie's page or beside an episode. **My Media → Problems** lists them with a link to the files; mark one as solved and they hear of it.
   This needs an HTTPS address. On an iPhone or iPad, first add RnHuntarr to the Home Screen and open it from there.
 - **Configuration → Users** shows when everyone was last here, and what they are watching now.
 - **Age limit:** for a child's account, set the highest age under **Users**. Movies and shows above it can't be found, played, downloaded or asked for,

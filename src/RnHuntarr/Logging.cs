@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Serilog;
 using Serilog.Core;
@@ -54,6 +55,25 @@ public static partial class Logging
     /// </summary>
     public static string Redact(string text) =>
         Password().Replace(DiscordToken().Replace(HexKey().Replace(KeyValue().Replace(text, "$1[REDACTED]"), "[REDACTED]"), "$1[REDACTED]"), "$1[REDACTED]");
+
+    private const int BodyShown = 500;
+    /// <summary>PLEX-13, LOG-11: on one line, so an answer can't pass for log lines of its own.</summary>
+    internal static string Short(string text) => Blank().Replace(text.Length > BodyShown ? text[..BodyShown] + "…" : text, " ").Trim();
+
+    /// <summary>The first part of an error's answer; empty when it can't be read, the status says enough then.</summary>
+    internal static async Task<string> Start(HttpContent content, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = await content.ReadAsStreamAsync(ct);
+            var buffer = new byte[BodyShown * 4];
+            return Encoding.UTF8.GetString(buffer, 0, await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct));
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException) { return ""; }
+    }
+
+    [GeneratedRegex(@"[\s\p{C}]+")]
+    private static partial Regex Blank();
 
     [GeneratedRegex(@"(?i)\b((?:password|pwd)\s*=\s*)[^;\s""']+")]
     private static partial Regex Password();

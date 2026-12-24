@@ -17,6 +17,8 @@
   import { keyOf, oldEnough, tabOf, type CleanupTitle, type CleanupTitles } from '../lib/cleanup';
   import * as icons from '../lib/icons';
   import { date, matches } from '../lib/library';
+  import { onDay } from '../lib/media';
+  import { session } from '../lib/session.svelte';
   import { byTitle } from '../lib/titleSort';
   import { pickPage, pickRows } from '../lib/pick';
   import { bytes } from '../lib/sabnzbd';
@@ -31,12 +33,13 @@
   import { formatCount } from '../lib/count';
 
   // CLEAN-01..06: movies and shows to delete when space is short.
-  const tabs = [['watched', 'Watched'], ['started', 'Stopped partway'], ['unplayed', 'Never played'], ['kept', 'Kept']] as const;
+  const tabs = [['watched', 'Watched'], ['started', 'Stopped partway'], ['unplayed', 'Never played'], ['leaving', 'Leaving soon'], ['kept', 'Kept']] as const;
   const about: Record<CleanupTab, string> = {
     watched: 'Everyone who started these finished them.',
     started: 'Someone began these and hasn\'t finished them.',
     unplayed: 'Nobody has played these in RnHuntarr, or in Plex with an account that is synced. It can\'t see other players.',
-    kept: 'You chose to keep these, so they aren\'t suggested.',
+    leaving: 'Each is deleted with its files on its day, unless somebody presses Keep, puts it on My List or plays it first. Everyone sees them on My Media\'s Home.',
+    kept: 'You or someone else chose to keep these, so they aren\'t suggested.',
   };
   const ages = [[0, 'Any age'], [1, '1 month'], [3, '3 months'], [6, '6 months'], [12, '1 year']] as const;
   const pageSize = 50;
@@ -61,7 +64,7 @@
     localStorage.setItem(ageKey, String(months));
   }
 
-  const all = $derived((data?.titles ?? []).filter((t) => (!kind || t.kind === kind) && oldEnough(t.since, months) && matches(`${t.title} ${t.year}`, filter)));
+  const all = $derived((data?.titles ?? []).filter((t) => (!kind || t.kind === kind) && (!!t.leaves_on || oldEnough(t.since, months)) && matches(`${t.title} ${t.year}`, filter)));
   const counts = $derived(Object.fromEntries(tabs.map(([id]) => [id, all.filter((t) => tabOf(t) === id).length])));
   const orders = {
     title: (a: CleanupTitle, b: CleanupTitle) => byTitle(a.title, b.title),
@@ -104,7 +107,7 @@
         const key = keeping = keyOf(t);
         const url = `/api/cleanup/${key}/keep`;
         await (on ? put(url) : api('DELETE', url));
-        data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === key ? { ...x, kept: on } : x)) };
+        data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === key ? { ...x, kept: on, leaves_on: null, kept_by: on ? session.username : null } : x)) };
         picked = new Set([...picked].filter((k) => k !== key));
         done.push(t);
       }
@@ -115,6 +118,31 @@
     }
     const what = done.length === 1 ? done[0].title : titles(done.length);
     if (done.length) toast(on ? `${what} won't be suggested again.` : `${what} can be suggested again.`, true, on ? { label: 'Undo', run: () => keep(done, false) } : undefined);
+  }
+
+  // CLEAN-08: a day on which they go, instead of now
+  let dating = $state.raw<CleanupTitle[] | null>(null);
+  let days = $state(14);
+  async function leave(rows: CleanupTitle[], on: boolean) {
+    dating = null;
+    const [leaves, done, whole] = [new Date(Date.now() + days * 86_400_000).toISOString(), [] as CleanupTitle[], days];
+    try {
+      for (const t of rows) {
+        const key = keeping = keyOf(t);
+        const url = `/api/cleanup/${key}/leaving`;
+        await (on ? put(url, { days: whole }) : api('DELETE', url));
+        data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === key ? { ...x, leaves_on: on ? leaves : null } : x)) };
+        picked = new Set([...picked].filter((k) => k !== key));
+        done.push(t);
+      }
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      keeping = '';
+    }
+    const what = done.length === 1 ? done[0].title : titles(done.length);
+    if (done.length) toast(on ? `${what} will be deleted on ${date(leaves)} unless somebody keeps ${done.length === 1 ? 'it' : 'them'}.` : `${what} won't be deleted on a day any more.`, true,
+      on ? { label: 'Undo', run: () => leave(done, false) } : undefined);
   }
 
   let deleting = $state.raw<CleanupTitle[] | null>(null);
@@ -138,7 +166,7 @@
   <h1>Clean up</h1>
   <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={read.reloading} onclick={() => load(true)} />
 </div>
-<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so. Favourites and anything on someone's My List aren't suggested.</p>
+<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so, now or on a day you set. Favourites and anything on someone's My List aren't suggested.</p>
 
 {#if error}
   <LoadError text={error} />
@@ -160,7 +188,7 @@
         <option value="show">Shows</option>
       </select>
       <label class="inline small">Older than
-        <select bind:value={months} onchange={() => localStorage.setItem(ageKey, String(months))}>
+        <select bind:value={months} disabled={tab === 'leaving'} onchange={() => localStorage.setItem(ageKey, String(months))}>
           {#each ages as [m, text] (m)}<option value={m}>{text}</option>{/each}
         </select>
       </label>
@@ -176,6 +204,8 @@
           <strong class="small"><Count n={pickedRows.length} /> selected · {sum(pickedRows)}</strong>
           <IconButton labelled icon={tab === 'kept' ? icons.restore : icons.keep} text={tab === 'kept' ? 'Suggest again' : 'Keep'} busy={!!keeping}
             label={tab === 'kept' ? 'Suggest the selected titles again' : "Keep the selected titles: don't suggest them again"} onclick={() => keep(pickedRows, tab !== 'kept')} />
+          {#if tab === 'leaving'}<IconButton labelled icon={icons.clear} text="Don't delete" busy={!!keeping} label="Take the day off the selected titles: they aren't deleted" onclick={() => leave(pickedRows, false)} />
+          {:else if tab !== 'kept'}<IconButton labelled icon={icons.leaving} text="Leaving soon…" busy={!!keeping} label="Set a day on which the selected titles are deleted" onclick={() => (dating = pickedRows)} />{/if}
           <IconButton labelled icon={icons.trash} tone="danger" text="Delete" label="Delete the selected titles and their files" disabled={!!keeping} onclick={() => (deleting = pickedRows)} />
           <button type="button" class="link small" onclick={() => (picked = new Set())}>Clear selection</button>
         {/if}
@@ -189,7 +219,7 @@
               aria-label="Select the titles on this page" /></th>
             <th aria-sort={ariaSort('title')}><button type="button" class="link" onclick={() => sortBy('title')}>Title</button></th>
             <th class="num" aria-sort={ariaSort('size')}><button type="button" class="link" onclick={() => sortBy('size')}>Size</button></th>
-            <th aria-sort={ariaSort('since')}><button type="button" class="link" onclick={() => sortBy('since')}>{tab === 'unplayed' ? 'Added' : tab === 'kept' ? 'Last played or added' : 'Last played'}</button></th>
+            <th aria-sort={ariaSort('since')}><button type="button" class="link" onclick={() => sortBy('since')}>{tab === 'unplayed' ? 'Added' : tab === 'kept' || tab === 'leaving' ? 'Last played or added' : 'Last played'}</button></th>
             <th aria-label="Actions"></th>
           </tr>
         </thead>
@@ -199,12 +229,15 @@
               <td class="tick"><input type="checkbox" checked={picked.has(keyOf(t))} onclick={(e) => pick(keyOf(t), e)} aria-label={`Select ${t.title}`} /></td>
               <td class="title"><a href={open(t)}>{t.title}</a>{t.year ? ` (${t.year})` : ''}
                 <span class="muted">{[t.kind === 'movie' ? 'Movie' : `Show, ${formatCount(t.files)} episode${t.files === 1 ? '' : 's'}`, t.instance_name].filter(Boolean).join(' · ')}</span>
-                {#if t.continuing}<span class="badge warn">New episodes coming</span>{/if}</td>
+                {#if t.continuing}<span class="badge warn">New episodes coming</span>{/if}
+                {#if t.leaves_on}<span class="badge warn">Deleted on {onDay(t.leaves_on)}</span>{:else if t.kept_by}<span class="badge">Kept by {t.kept_by}</span>{/if}</td>
               <td class="num">{bytes(t.size)}</td>
               <td class="muted">{date(t.since)}</td>
               <td class="row-action">
                 <IconButton icon={t.kept ? icons.restore : icons.keep} text={t.kept ? 'Suggest again' : 'Keep'} label={t.kept ? `Suggest ${t.title} again` : `Keep ${t.title}: don't suggest it again`}
                   busy={keeping === keyOf(t)} disabled={!!keeping || !!batch.progress} onclick={() => keep([t], !t.kept)} />
+                {#if t.leaves_on}<IconButton icon={icons.clear} text="Don't delete" label={`Take the day off ${t.title}: it isn't deleted`} disabled={!!keeping || !!batch.progress} onclick={() => leave([t], false)} />
+                {:else if !t.kept}<IconButton icon={icons.leaving} text="Leaving soon…" label={`Set a day on which ${t.title} is deleted`} disabled={!!keeping || !!batch.progress} onclick={() => (dating = [t])} />{/if}
                 <IconButton icon={icons.trash} tone="danger" text="Delete" label={`Delete ${t.title} and its files`} disabled={!!batch.progress} onclick={() => (deleting = [t])} />
               </td>
             </tr>
@@ -217,6 +250,19 @@
     {#if pages > 1}<Pager bind:page {pages} />{/if}
   </div>
 {/if}
+
+<Modal bind:open={() => dating !== null, (v) => { if (!v) dating = null; }} title="Leaving soon">
+  {@const rows = dating ?? []}
+  {@const coming = rows.filter((t) => t.continuing).length}
+  <form onsubmit={(e) => { e.preventDefault(); void leave(rows, true); }}>
+    <label class="days">Delete {rows.length === 1 ? rows[0].title : titles(rows.length)} and {rows.length === 1 ? 'its' : 'their'} files ({sum(rows)}) in
+      <select bind:value={days}>{#each [[7, '1 week'], [14, '2 weeks'], [30, '30 days'], [60, '60 days']] as [n, text] (n)}<option value={n}>{text}</option>{/each}</select></label>
+    <p>Until then {rows.length === 1 ? 'it is' : 'they are'} under Leaving soon on My Media's Home, where anyone can press Keep. One that somebody keeps, plays or puts on My List stays.</p>
+    {#if coming}<p class="warning small">{coming === 1 ? 'One show still gets' : `${formatCount(coming)} shows still get`} new episodes. Sonarr won't download them once the show is deleted.</p>{/if}
+    <p class="muted small">On the day nobody is asked again, and it can't be undone here. You can take the day off until then, under the Leaving soon tab.</p>
+    <div class="actions"><button type="button" onclick={() => (dating = null)}>Cancel</button> <button class="danger">Delete on {onDay(new Date(Date.now() + days * 86_400_000).toISOString())}</button></div>
+  </form>
+</Modal>
 
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting?.length === 1 ? 'Delete title' : `Delete ${formatCount(deleting?.length ?? 0)} titles`}>
   {@const rows = deleting ?? []}
@@ -242,6 +288,7 @@
   th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
   th[aria-sort='ascending'] button::after { content: ' ▲'; }
   th[aria-sort='descending'] button::after { content: ' ▼'; }
+  .days { display: flex; flex-direction: column; gap: 0.3rem; }
   .tick { width: 1%; }
   .title { min-width: 11rem; overflow-wrap: anywhere; }
   .title .muted { display: block; }

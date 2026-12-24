@@ -96,7 +96,7 @@ public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Statu
     ArrLanguage? OriginalLanguage = null); // SUBS-18
 public sealed record RadarrMovieCollection(string? Title, int TmdbId);
 /// <summary>MEDIA-32: someone in a movie's cast or crew (<c>credit?movieId=</c>).</summary>
-public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images);
+public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images, int PersonTmdbId = 0);
 public sealed record RadarrMovie(int Id, string Title, int Year, string? Status, string? Studio, bool Monitored, bool HasFile,
     bool IsAvailable, long SizeOnDisk, string? Overview, int Runtime, string? Quality, List<ArrImage>? Images, string? Link = null,
     int MovieFileId = 0, bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05
@@ -738,12 +738,9 @@ public static partial class LibraryEndpoints
         // can add it again. The UI asks first.
         app.MapDelete("/api/instances/{id:guid}/series/{seriesId:int}", (Guid id, int seriesId, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, CancellationToken ct) =>
-            With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
+            With(ArrApp.Sonarr, id, db, arr, ct, async (client, instance) =>
             {
-                try { await client.Delete($"series/{seriesId}?deleteFiles=true&addImportListExclusion=false", ct); }
-                finally { await SeriesChanged(cache, id, seriesId, gone: true); }
-                await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == seriesId).ExecuteDeleteAsync(ct); // LIB-103
-                await db.CleanupKeeps.Where(k => k.InstanceId == id && k.ItemId == seriesId).ExecuteDeleteAsync(ct); // CLEAN-05
+                await DeleteTitle(client, cache, db, instance, seriesId, ct);
                 return Results.NoContent();
             }));
 
@@ -839,12 +836,9 @@ public static partial class LibraryEndpoints
         // LIB-28: removes the movie from Radarr and deletes its folder and files from disk, like LIB-27 for a Sonarr show.
         app.MapDelete("/api/instances/{id:guid}/movies/{movieId:int}", (Guid id, int movieId, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, CancellationToken ct) =>
-            With(ArrApp.Radarr, id, db, arr, ct, async (client, _) =>
+            With(ArrApp.Radarr, id, db, arr, ct, async (client, instance) =>
             {
-                try { await client.Delete($"movie/{movieId}?deleteFiles=true&addImportExclusion=false", ct); }
-                finally { await MovieChanged(cache, id, movieId, gone: true); }
-                await db.FavoriteMovies.Where(f => f.InstanceId == id && f.MovieId == movieId).ExecuteDeleteAsync(ct); // LIB-34
-                await db.CleanupKeeps.Where(k => k.InstanceId == id && k.ItemId == movieId).ExecuteDeleteAsync(ct); // CLEAN-05
+                await DeleteTitle(client, cache, db, instance, movieId, ct);
                 return Results.NoContent();
             }));
 
@@ -1528,8 +1522,19 @@ public static partial class LibraryEndpoints
         return Results.NoContent();
     }
 
+    /// <summary>LIB-27/28, CLEAN-09: deletes a show or movie with its files, and what was noted about it here.</summary>
+    internal static async Task DeleteTitle(ArrClient client, ArrCache cache, HuntarrDb db, Instance i, int item, CancellationToken ct)
+    {
+        var movie = i.App == ArrApp.Radarr;
+        try { await client.Delete(movie ? $"movie/{item}?deleteFiles=true&addImportExclusion=false" : $"series/{item}?deleteFiles=true&addImportListExclusion=false", ct); }
+        finally { await (movie ? MovieChanged(cache, i.Id, item, gone: true) : SeriesChanged(cache, i.Id, item, gone: true)); }
+        await db.FavoriteMovies.Where(f => f.InstanceId == i.Id && f.MovieId == item).ExecuteDeleteAsync(ct); // LIB-34, LIB-103
+        await db.CleanupKeeps.Where(k => k.InstanceId == i.Id && k.ItemId == item).ExecuteDeleteAsync(ct); // CLEAN-05
+        await db.LeavingTitles.Where(l => l.InstanceId == i.Id && l.ItemId == item).ExecuteDeleteAsync(ct);
+    }
+
     /// <summary>DL-02, MEDIA-42: files as one zip, streamed as it is built, with their folders below the one they share.</summary>
-    internal static IResult Zip(HttpContext http, List<string> paths, string name, string unnamed, CancellationToken ct)
+    internal static IResult Zip(HttpContext http, List<string> paths, string name, string unnamed, CancellationToken ct, CompressionLevel level = CompressionLevel.NoCompression)
     {
         var root = System.IO.Path.GetDirectoryName(paths[0]);
         while (root is not null && !paths.All(p => p.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)))
@@ -1544,9 +1549,9 @@ public static partial class LibraryEndpoints
             foreach (var path in paths)
             {
                 var entry = zip.CreateEntry(root is null ? System.IO.Path.GetFileName(path)
-                    : System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), CompressionLevel.NoCompression);
+                    : System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), level);
                 await using var to = await entry.OpenAsync(ct);
-                await using var from = File.OpenRead(path);
+                await using var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); // a log is being written
                 await from.CopyToAsync(to, ct);
             }
         }, "application/zip", $"{(name.Length == 0 ? unnamed : name)}.zip");

@@ -10,14 +10,16 @@ public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceNam
     string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
 /// <summary>MEDIA-31: a page of what was watched, the newest first; Total: how many there are.</summary>
 public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable);
-/// <summary>MEDIA-32: Picture is TMDB's.</summary>
-public sealed record MediaPerson(string Name, string? Role, string? Picture);
+/// <summary>MEDIA-32: Picture is TMDB's, as is Id (MEDIA-44; 0: not known, or there is no TMDB key to look it up with).</summary>
+public sealed record MediaPerson(string Name, string? Role, string? Picture, int Id = 0);
+/// <summary>MEDIA-44: a person of a cast, with what they are in that is here, the newest first.</summary>
+public sealed record MediaPersonPage(string? Name, string? Picture, List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
 /// <summary>MEDIA-32: Trailer: YouTube's id; Collection: the film series it is in, with Together its other movies that are here.</summary>
 public sealed record MediaMore(string? Trailer, List<MediaPerson> Cast, string? Collection, List<MediaTitle> Together, List<MediaTitle> Similar);
-public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired, List<MediaCard> Soon);
-/// <summary>Soon: MEDIA-34, the next first; the other rows have the newest first.</summary>
+public sealed record MediaRows(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired, List<MediaCard> Soon, List<MediaCard>? Leaving = null);
+/// <summary>Soon: MEDIA-34, the next first; the other rows have the newest first. Leaving: CLEAN-10, the first to go first; At is that day.</summary>
 public sealed record MediaHome(List<MediaCard> Continue, List<MediaCard> List, List<MediaCard> Movies, List<MediaCard> Episodes, List<MediaCard> Aired,
-    List<MediaCard> Soon, List<MediaUnreachable> Unreachable);
+    List<MediaCard> Soon, List<MediaUnreachable> Unreachable, List<MediaCard> Leaving);
 
 /// <summary>What stands in Home's rows, one instance at a time; the endpoint merges them, newest first.</summary>
 public static partial class MediaPlan
@@ -143,6 +145,13 @@ public static partial class MediaPlan
     public static List<MediaCard> Listed(Instance i, string? name, List<SonarrSeries> shows, IEnumerable<MediaListItem> list) =>
         [.. shows.Where(s => s.Statistics?.EpisodeFileCount > 0).Join(list, s => s.Id, l => l.ItemId, (s, l) => new MediaCard("show", i.Id, name, s.Id, s.Id, s.Title, s.Year,
             Utc(l.CreatedAt), SearchIndex.Cover(i.Id, s.Images, "poster"), SearchIndex.Cover(i.Id, s.Images, "fanart"), s.Overview))];
+
+    /// <summary>CLEAN-10: the titles with a day on which they are deleted.</summary>
+    public static List<MediaCard> Leaving(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<LeavingTitle> leaving) =>
+        [.. movies.Where(m => m.HasFile).Join(leaving, m => m.Id, l => l.ItemId, (m, l) => new MediaCard("movie", i.Id, name, m.Id, 0, m.Title, m.Year, Utc(l.LeavesOn),
+            SearchIndex.Cover(i.Id, m.Images, "poster"), SearchIndex.Cover(i.Id, m.Images, "fanart"), m.Overview))];
+    public static List<MediaCard> Leaving(Instance i, string? name, List<SonarrSeries> shows, IEnumerable<LeavingTitle> leaving) =>
+        Listed(i, name, shows, leaving.Select(l => new MediaListItem { ItemId = l.ItemId, CreatedAt = l.LeavesOn }));
 
     /// <summary>MEDIA-06: the shows watched latest, whose episodes are worth reading.</summary>
     public static List<SonarrSeries> Begun(List<SonarrSeries> shows, IEnumerable<WatchProgress> progress)

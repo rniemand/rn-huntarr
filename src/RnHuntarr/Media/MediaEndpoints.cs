@@ -9,9 +9,9 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Media;
 
 /// <summary>MEDIA-04/09: a movie or show with something to play; Unwatched: a show's episodes, Position and Duration: a movie's place;
-/// Listed: when it was put on My List (MEDIA-14); Codec, Uhd: a movie's (MEDIA-19, 20); Started: partway through it (MEDIA-29).</summary>
+/// Listed: when it was put on My List (MEDIA-14); Codec, Uhd: a movie's (MEDIA-19, 20); Started: partway through it (MEDIA-29); Runtime: its minutes, or an episode's (MEDIA-45), 0 when not known.</summary>
 public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
-    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null, bool Started = false);
+    List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null, bool Started = false, int Runtime = 0);
 /// <summary>MEDIA-19: what a show's files are, the most common first. Uhd: the best any of them is (MEDIA-20).</summary>
 public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, string? Uhd);
 /// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
@@ -105,6 +105,7 @@ public static class MediaEndpoints
             var now = clock.GetUtcNow();
             var progress = await Progress(db, ctx, ct);
             var listed = await Listed(db, ctx, ct);
+            var leaving = (await LeavingTitles.Going(db).ToListAsync(ct)).ToLookup(l => l.InstanceId); // CLEAN-10
             var read = await Every<MediaRows>(db, arr, ct, async (i, name, client) =>
             {
                 // MEDIA-22, 34: whole days, so that the entry is good for the day; "calendar/" has it refreshed with the rest (CACHE-04)
@@ -126,7 +127,7 @@ public static class MediaEndpoints
                 {
                     var movies = await Films(ctx, cache, i, client, refresh, ct);
                     parts.Add(movies);
-                    return (parts, MediaPlan.Movies(i, name, movies.Value, progress[i.Id], listed[i.Id], await Calendar<RadarrCalendarMovie>(0, ""), now));
+                    return (parts, MediaPlan.Movies(i, name, movies.Value, progress[i.Id], listed[i.Id], await Calendar<RadarrCalendarMovie>(0, ""), now) with { Leaving = MediaPlan.Leaving(i, name, movies.Value, leaving[i.Id]) });
                 }
                 var shows = await Series(ctx, cache, i, client, refresh, ct);
                 parts.Add(shows);
@@ -152,12 +153,13 @@ public static class MediaEndpoints
                     catch (Exception) when (!token.IsCancellationRequested) { } // this show isn't there until Sonarr answers
                 });
                 return (parts, new MediaRows([.. going], MediaPlan.Listed(i, name, shows.Value, listed[i.Id]), [], MediaPlan.Episodes(i, name, shows.Value, imports),
-                    MediaPlan.Aired(i, name, shows.Value, calendar, now), MediaPlan.Soon(i, name, shows.Value, calendar, now)));
+                    MediaPlan.Aired(i, name, shows.Value, calendar, now), MediaPlan.Soon(i, name, shows.Value, calendar, now), MediaPlan.Leaving(i, name, shows.Value, leaving[i.Id])));
             });
             static List<MediaCard> Newest(IEnumerable<MediaCard> cards) => [.. cards.OrderByDescending(c => c.At).Take(MediaPlan.Most)];
             var rows = read.Select(r => r.Value).OfType<MediaRows>().ToList();
             return new MediaHome(Newest(rows.SelectMany(r => r.Continue)), Newest(rows.SelectMany(r => r.List)), Newest(rows.SelectMany(r => r.Movies)),
-                Newest(rows.SelectMany(r => r.Episodes)), Newest(rows.SelectMany(r => r.Aired)), [.. rows.SelectMany(r => r.Soon).OrderBy(c => c.At).Take(MediaPlan.Most)], Unreachable(ctx.Response, read));
+                Newest(rows.SelectMany(r => r.Episodes)), Newest(rows.SelectMany(r => r.Aired)), [.. rows.SelectMany(r => r.Soon).OrderBy(c => c.At).Take(MediaPlan.Most)], Unreachable(ctx.Response, read),
+                [.. rows.SelectMany(r => r.Leaving ?? []).OrderBy(c => c.At)]);
         });
 
         // MEDIA-31
@@ -234,7 +236,7 @@ public static class MediaEndpoints
                     var credits = Kept($"credits/{itemId}", t => client.Get<List<RadarrCredit>>($"credit?movieId={itemId}", t));
                     var tmdb = await FromTmdb(movie.TmdbId);
                     var cast = (await credits ?? []).Where(c => c.Type == "cast" && !string.IsNullOrWhiteSpace(c.PersonName)).OrderBy(c => c.Order).Take(MediaPlan.Most)
-                        .Select(c => new MediaPerson(c.PersonName!, c.Character, c.Images?.Find(x => x.CoverType == "headshot")?.RemoteUrl)).ToList();
+                        .Select(c => new MediaPerson(c.PersonName!, c.Character, c.Images?.Find(x => x.CoverType == "headshot")?.RemoteUrl, general.HasTmdbApiKey ? c.PersonTmdbId : 0)).ToList();
                     var others = movies.Where(m => m.HasFile && m.Id != itemId).ToList();
                     var together = movie.Collection is { TmdbId: > 0 } c ? others.Where(m => m.Collection?.TmdbId == c.TmdbId).OrderBy(m => m.Year).ToList() : [];
                     return Results.Ok(new MediaMore(MediaPlan.Trailer(movie.YouTubeTrailerId) ?? MediaPlan.Trailer(tmdb?.Trailer), Faces(cast.Count > 0 ? cast : tmdb?.Cast ?? []), movie.Collection?.Title,
@@ -341,6 +343,30 @@ public static class MediaEndpoints
                     .Select(g => new MediaCollection(i.Id, g.Key, g.First().Collection!.Title ?? g.First().Title, Movies(i, name, [.. g.OrderBy(m => m.Year)], progress[i.Id])))]);
             });
             return new MediaCollections([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-44: what someone of a cast is in, of what is here. TMDB knows what that is, so nothing links here without its key.
+        app.MapGet("/api/media/people/{personId:int}", async (int personId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            if (personId <= 0 || !general.HasTmdbApiKey) return Results.NotFound();
+            var progress = await Progress(db, ctx, ct);
+            Tmdb.Person? person = null;
+            var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
+            {
+                if (await KeptMore(cache, i, $"person/{personId}", t => Tmdb.GetPerson(http, general.TmdbApiKey, personId, general, clock, t), ct) is not { } who) return ([], []);
+                person = who;
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = await Films(ctx, cache, i, client, false, ct);
+                    return ([movies], Movies(i, name, [.. movies.Value.Where(m => who.Movies.Contains(m.TmdbId))], progress[i.Id]));
+                }
+                var shows = await Series(ctx, cache, i, client, false, ct);
+                var theirs = shows.Value.Where(s => who.Shows.Contains(s.TmdbId)).ToList();
+                return ([shows], Shows(i, name, theirs, await Left(cache, i, client, theirs, progress[i.Id], ct), progress[i.Id]));
+            });
+            return person is { Name.Length: 0 } ? Results.NotFound() : Results.Ok(new MediaPersonPage(person?.Name, MediaPlan.Face(person?.Picture),
+                [.. read.SelectMany(r => r.Value ?? []).OrderByDescending(t => t.Year)], Unreachable(ctx.Response, read)));
         });
 
         // USERS-26
@@ -481,6 +507,30 @@ public static class MediaEndpoints
         {
             var user = LikeEndpoints.UserId(ctx);
             await db.TitleRatings.Where(r => r.UserId == user && r.InstanceId == id && r.ItemId == itemId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+
+        // NOTIFY-17: a message on the user's devices when an episode of the show is ready
+        app.MapGet("/api/media/{id:guid}/follow/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            return new { Following = await db.FollowedShows.AnyAsync(f => f.UserId == user && f.InstanceId == id && f.SeriesId == seriesId, ct) };
+        });
+        app.MapPut("/api/media/{id:guid}/follow/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (await App(db, id, ct) != ArrApp.Sonarr) return Results.NotFound();
+            var user = LikeEndpoints.UserId(ctx);
+            var mine = db.FollowedShows.AsNoTracking().Where(f => f.UserId == user && f.InstanceId == id && f.SeriesId == seriesId);
+            if (await mine.AnyAsync(ct)) return Results.NoContent();
+            db.FollowedShows.Add(new() { UserId = user, InstanceId = id, SeriesId = seriesId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) when (mine.Any()) { } // pressed twice
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/media/{id:guid}/follow/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            await db.FollowedShows.Where(f => f.UserId == user && f.InstanceId == id && f.SeriesId == seriesId).ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
 
@@ -631,7 +681,7 @@ public static class MediaEndpoints
             var p = places.GetValueOrDefault(m.Id);
             return new MediaTitle("movie", i.Id, name, m.Id, m.Title, m.Year, m.MovieFile?.DateAdded ?? m.Added, Score(m.Ratings),
                 m.Genres ?? [], SearchIndex.Cover(i.Id, m.Images, "poster"), p?.Watched ?? false, 0, p?.Position ?? 0, p?.Duration ?? 0,
-                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: MediaPlan.Uhd(m.MovieFile?.MediaInfo), Started: p is not null && MediaPlan.HasPlace(p));
+                Codec: MediaPlan.Codec(m.MovieFile?.Path, m.MovieFile?.MediaInfo), Uhd: MediaPlan.Uhd(m.MovieFile?.MediaInfo), Started: p is not null && MediaPlan.HasPlace(p), Runtime: m.Runtime);
         })];
     }
 
@@ -642,7 +692,7 @@ public static class MediaEndpoints
         {
             var left = unwatched.TryGetValue(s.Id, out var n) ? n : s.Statistics!.EpisodeFileCount;
             return new MediaTitle("show", i.Id, name, s.Id, s.Title, s.Year, s.Added, Score(s.Ratings), s.Genres ?? [], SearchIndex.Cover(i.Id, s.Images, "poster"),
-                left == 0, left, 0, 0, Started: left > 0 && begun.Contains(s.Id));
+                left == 0, left, 0, 0, Started: left > 0 && begun.Contains(s.Id), Runtime: s.Runtime);
         })];
     }
 

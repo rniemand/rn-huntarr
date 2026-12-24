@@ -54,6 +54,9 @@ public class HuntarrDb : DbContext
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
     public DbSet<CleanupKeep> CleanupKeeps => Set<CleanupKeep>();
+    public DbSet<LeavingTitle> LeavingTitles => Set<LeavingTitle>();
+    public DbSet<ProblemReport> ProblemReports => Set<ProblemReport>();
+    public DbSet<FollowedShow> FollowedShows => Set<FollowedShow>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
     public DbSet<HealthHidden> HealthHidden => Set<HealthHidden>();
     public DbSet<NotificationTarget> NotificationTargets => Set<NotificationTarget>();
@@ -107,6 +110,9 @@ public class HuntarrDb : DbContext
         b.Entity<SavedQueue>().ToTable("saved_queues");
         b.Entity<FavoriteMovie>().ToTable("favorite_movies").HasIndex(f => new { f.InstanceId, f.MovieId }).IsUnique();
         b.Entity<CleanupKeep>().ToTable("cleanup_keeps").HasIndex(k => new { k.InstanceId, k.ItemId }).IsUnique();
+        b.Entity<LeavingTitle>().ToTable("leaving_titles").HasIndex(l => new { l.InstanceId, l.ItemId }).IsUnique();
+        b.Entity<ProblemReport>().ToTable("problem_reports").HasIndex(p => p.UserId);
+        b.Entity<FollowedShow>().ToTable("followed_shows").HasIndex(f => new { f.UserId, f.InstanceId, f.SeriesId }).IsUnique();
         b.Entity<EncodeJob>().ToTable("encode_jobs").HasIndex(j => j.Status);
         b.Entity<EncodeJob>().HasIndex(j => new { j.InstanceId, j.AlbumId });
         b.Entity<MediaFile>(e =>

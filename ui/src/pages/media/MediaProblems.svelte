@@ -1,0 +1,95 @@
+<script lang="ts">
+  import { api, message, post } from '../../lib/api';
+  import * as icons from '../../lib/icons';
+  import { onDay } from '../../lib/media';
+  import { poller } from '../../lib/poll';
+  import { isOpen, kindText, loadProblems, nameOf, problems, unseen, type Problem } from '../../lib/problems.svelte';
+  import { session } from '../../lib/session.svelte';
+  import { toast } from '../../lib/toast.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import Modal from '../../components/Modal.svelte';
+
+  // PROB-02..04: a user's reports with their answers; for an admin everyone's, with the way to each title's files.
+  const admin = session.role === 'admin';
+  let error = $state('');
+  const failed = (e: unknown) => toast(message(e), false);
+  const load = () => loadProblems().then(() => (error = '')).catch((e) => (problems.list ? failed(e) : (error = message(e))));
+  const poll = poller(load, 30000);
+  $effect(() => { void poll.run(); return poll.start(); });
+  const fresh = $derived(unseen(problems.list ?? []).length); // they are on the screen now
+  $effect(() => { if (fresh) post('/api/media/problems/seen').then(loadProblems).catch(() => {}); });
+
+  const list = $derived([...(problems.list ?? [])].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)))); // else the newest first, as they come
+  let working = $state<number | null>(null);
+  let solving = $state<Problem | null>(null);
+  let answer = $state('');
+  async function run(p: Problem, what: () => Promise<unknown>, done: string) {
+    working = p.id;
+    try {
+      await what();
+      toast(done);
+      solving = null;
+      await load();
+    } catch (e) {
+      failed(e);
+    } finally {
+      working = null;
+    }
+  }
+  const page = (p: Problem) => `/media/${p.type}/${p.instance_id}/${p.media_id}${p.type === 'show' ? `/${p.season}` : ''}`;
+  const files = (p: Problem) => `/${p.type === 'movie' ? 'radarr' : 'sonarr'}/${p.instance_id}/${p.media_id}${p.type === 'show' ? `/${p.season}` : ''}`;
+</script>
+
+<MediaHeader>
+  <h1>Problems</h1>
+  <p class="muted">{admin ? 'What users say is wrong. Fix it in the library: another release, another subtitle or a fresh download. Then mark it solved, and they hear of it.'
+    : 'What you reported, and what came of it. Report a problem on a movie’s page, or beside an episode.'}</p>
+  {#if error}
+    <LoadError text={error} retry={load} />
+  {:else if !problems.list}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else if !list.length}
+    <p class="muted">Nothing is reported.</p>
+  {:else}
+    <ul>
+      {#each list as p (p.id)}
+        <li>
+          <div class="what">
+            <a class="title" href={page(p)}>{nameOf(p)}</a>
+            <span>{kindText(p.kind)}{#if p.note}: “{p.note}”{/if}</span>
+            <span class="muted small">{[admin && p.username, onDay(p.created_at)].filter(Boolean).join(' · ')}</span>
+            {#if isOpen(p)}<span class="badge warn">Open</span>{:else}<span class="badge good">Solved {onDay(p.solved_at!)}</span>{/if}
+            {#if p.answer}<span class="small">“{p.answer}”</span>{/if}
+          </div>
+          {#if admin && isOpen(p)}
+            <IconButton labelled sameTab icon={p.type === 'movie' ? icons.film : icons.tv} href={files(p)} label={`Open ${nameOf(p)} in the ${p.type === 'movie' ? 'Radarr' : 'Sonarr'} library`} text="Its files" />
+            <button type="button" class="primary" disabled={working !== null} aria-label={`Mark the problem with ${nameOf(p)} as solved`} onclick={() => { [solving, answer] = [p, '']; }}>Solved</button>
+          {/if}
+          {#if !isOpen(p) || p.mine}
+            <IconButton plain icon={icons.clear} disabled={working !== null} label={`${isOpen(p) ? 'Take back' : 'Remove'} the report about ${nameOf(p)}`}
+              onclick={() => run(p, () => api('DELETE', `/api/media/problems/${p.id}`), `${isOpen(p) ? 'Took back' : 'Removed'} the report about ${nameOf(p)}.`)} />
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</MediaHeader>
+
+<Modal bind:open={() => solving !== null, (v) => { if (!v) solving = null; }} title={solving ? `Solved: ${nameOf(solving)}` : 'Solved'}>
+  <form onsubmit={(e) => { e.preventDefault(); const p = solving!; void run(p, () => post(`/api/media/problems/${p.id}/solve`, { answer }), `Marked ${nameOf(p)} as solved.`); }}>
+    <label>What you did (they see this; you can leave it out)<input bind:value={answer} maxlength="500" placeholder="Replaced it with another release" /></label>
+    <p class="muted small">Everyone who reported the same about it hears of it.</p>
+    <div class="buttons"><button type="button" onclick={() => (solving = null)}>Cancel</button> <button class="primary" disabled={working !== null}>Mark as solved</button></div>
+  </form>
+</Modal>
+
+<style>
+  ul { list-style: none; margin: 0; padding: 0; max-width: 60rem; }
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+  .what { flex: 1 1 16rem; min-width: 0; display: grid; justify-items: start; gap: 0.15rem; overflow-wrap: anywhere; }
+  .title { font-weight: 600; color: inherit; }
+  form label { display: flex; flex-direction: column; gap: 0.2rem; }
+  .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+</style>

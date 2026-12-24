@@ -22,7 +22,7 @@ public sealed record Arrival(int Id, int GroupId, string Title, int Season = 0, 
 /// NOTIFY-12: "ready to watch", sent once a Sonarr or Radarr instance's imports have paused. NOTIFY-13: "new this week", at the
 /// chosen day and hour. The imports are noted by <see cref="HistoryWatcher"/>; what they were is asked when a message is due.
 /// </summary>
-public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, WebPush push, TimeProvider clock, BackgroundJobs jobs, ILogger<MediaNotices> log)
+public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory arr, NotifyRules rules, WebPush push, TitleAges ages, TimeProvider clock, BackgroundJobs jobs, ILogger<MediaNotices> log)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -107,7 +107,8 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         {
             if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.Enabled && i.DeletedAt == null, ct) is not { } instance) continue;
             var asked = await db.MediaRequests.Where(r => r.InstanceId == id && !r.Told && r.Approved != false).ToListAsync(ct); // REQ-11
-            if (!wanted && asked.Count == 0) continue;
+            var followed = await db.FollowedShows.AsNoTracking().Where(f => f.InstanceId == id).ToListAsync(ct); // NOTIFY-17
+            if (!wanted && asked.Count == 0 && followed.Count == 0) continue;
             List<Arrival> arrived;
             try { arrived = [.. (await Arrived(instance, settings, batch.From, DateTimeOffset.MaxValue, ct)).Where(a => batch.Ids.Contains(a.Id))]; }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -126,16 +127,19 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                 }
                 continue;
             }
-            await TellAskers(db, instance, settings, asked, arrived, ct);
+            var told = await TellAskers(db, instance, settings, asked, arrived, ct);
+            await TellFollowers(db, instance, settings, followed.Where(f => !told.Contains((f.UserId, f.SeriesId))).ToLookup(f => f.SeriesId, f => f.UserId), arrived, ct);
             if (wanted && Ready(instance, arrived) is { } m)
                 await rules.Raise(NotifyEvents.MediaReady, NotifyLevel.Info, m.Title, m.Body, m.Page, new(instance.Id, instance.App.ToString().ToLowerInvariant(), instance.Name));
         }
     }
 
     /// <summary>REQ-11: tells whoever asked for something of this that it is ready: once, with the first of it.</summary>
-    private async Task TellAskers(HuntarrDb db, Instance instance, GeneralSettings settings, List<MediaRequest> asked, List<Arrival> arrived, CancellationToken ct)
+    /// <returns>Who was told about which show or movie.</returns>
+    private async Task<HashSet<(int User, int Id)>> TellAskers(HuntarrDb db, Instance instance, GeneralSettings settings, List<MediaRequest> asked, List<Arrival> arrived, CancellationToken ct)
     {
-        if (asked.Count == 0) return;
+        var told = new HashSet<(int, int)>();
+        if (asked.Count == 0) return told;
         var movies = instance.App == ArrApp.Radarr;
         foreach (var group in arrived.GroupBy(a => a.GroupId))
             try
@@ -144,6 +148,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                 foreach (var r in asked.Where(r => r.Key == (movies ? ids.TmdbId : ids.TvdbId) && (RequestEndpoints.Numbers(r.Seasons) is not { } seasons || group.Any(a => seasons.Contains(a.Season)))))
                 {
                     r.Told = true;
+                    told.Add((r.UserId, group.Key));
                     push.Send(r.UserId, $"{r.Title} is ready to watch", movies ? "You asked for it." : $"You asked for it. {Count(group.Count(), "episode")} so far.", $"/media/{(movies ? "movie" : "show")}/{instance.Id}/{group.Key}");
                 }
             }
@@ -152,6 +157,26 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                 log.LogWarning("Couldn't tell who asked for {Title} that it is ready: {Error}", group.First().Title, ArrErrors.Describe(e, instance.App));
             }
         await db.SaveChangesAsync(ct);
+        return told;
+    }
+
+    /// <summary>NOTIFY-17: tells whoever follows a show what of it is ready now. An account with an age limit may have got it since.</summary>
+    private async Task TellFollowers(HuntarrDb db, Instance instance, GeneralSettings settings, ILookup<int, int> followers, List<Arrival> arrived, CancellationToken ct)
+    {
+        foreach (var show in arrived.Where(a => followers.Contains(a.GroupId)).GroupBy(a => a.GroupId))
+            try
+            {
+                var ids = followers[show.Key].ToList();
+                var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, Limit = u.Role == UserRole.User ? u.MaxAge : null }).ToListAsync(ct);
+                var rating = users.Exists(u => u.Limit is not null) ? (await arr.Create(instance, settings).Get<SonarrSeries>($"series/{show.Key}", ct)).Certification : null;
+                var age = users.Exists(u => u.Limit is not null) ? ages.Of(instance.Id, show.Key) : null;
+                if (Ready(instance, [.. show]) is { } m)
+                    foreach (var u in users.Where(u => AgeLimit.Allows(u.Limit, rating, age))) push.Send(u.Id, m.Title, m.Body, m.Page);
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                log.LogWarning("Couldn't tell who follows {Title} about its new episodes: {Error}", show.First().Title, ArrErrors.Describe(e, instance.App));
+            }
     }
 
     /// <summary>The message for what one instance imported; null when it was only upgrades.</summary>

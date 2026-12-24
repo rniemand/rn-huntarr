@@ -120,10 +120,13 @@ public static partial class SubtitleFiles
         }
     }
 
-    /// <summary>SUBS-03: writes UTF-8 beside the video, whole or not at all, never over a file that's there. Returns its name.</summary>
-    public static async Task<string> Save(string video, string language, bool hearingImpaired, string text, CancellationToken ct)
+    /// <summary>SUBS-03: writes UTF-8 beside the video, whole or not at all, never over a file that's there. Returns its name.
+    /// <paramref name="beside"/>: SUBS-23: with a number in the name when one in this language is there.</summary>
+    public static async Task<string> Save(string video, string language, bool hearingImpaired, string text, CancellationToken ct, bool beside = false)
     {
-        var path = $"{Path.ChangeExtension(video, null)}.{language}{(hearingImpaired ? ".sdh" : "")}.srt";
+        string Named(string more) => $"{Path.ChangeExtension(video, null)}.{language}{more}{(hearingImpaired ? ".sdh" : "")}.srt";
+        var path = Named("");
+        for (var n = 2; beside && n < 10 && File.Exists(path); n++) path = Named($".{n}");
         var temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {

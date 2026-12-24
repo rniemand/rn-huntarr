@@ -100,44 +100,19 @@ public static class SubtitleEndpoints
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 if (SubtitleFiles.Code(language) is not { } wanted) return UnknownLanguage();
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                string? path, scene, group, quality;
-                MediaIds ids;
-                int media;
-                var season = 0;
-                List<int> episodes = [];
-                if (instance.App == ArrApp.Sonarr)
-                {
-                    var f = await client.Get<SonarrEpisodeFile>($"episodefile/{fileId}", ct);
-                    (path, scene, group, quality, season) = (f.Path, f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name, f.SeasonNumber);
-                    var held = await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={fileId}", ct);
-                    episodes = held.ConvertAll(e => e.EpisodeNumber);
-                    ids = await client.Get<MediaIds>($"series/{media = f.SeriesId}", ct);
-                }
-                else
-                {
-                    var f = await client.Get<RadarrMovieFile>($"moviefile/{fileId}", ct);
-                    (path, scene, group, quality) = (f.Path, f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name);
-                    ids = await client.Get<MediaIds>($"movie/{media = f.MovieId}", ct);
-                }
-                path = s.LocalPath(instance.App, path);
-                if (path is null || !File.Exists(path)) return Error(UserAccess.Message(ctx, $"RnHuntarr can't see this file. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone), stop: false);
-                if (!EncodingEndpoints.Writable(Path.GetDirectoryName(path)!))
-                    return Error(UserAccess.Message(ctx, $"RnHuntarr can't write to {Path.GetDirectoryName(path)}: mount the folder read-write (without :ro) to save subtitles there.",
-                        "The server may not save subtitles beside this video. Tell the person who runs it."), stop: true);
+                var (video, refused) = await Look(ctx, client, instance, s, fileId, ct);
+                if (video is null) return refused!;
+                var (path, season, episodes, ids) = (video.Path, video.Season, video.Episodes, video.Ids);
                 try
                 {
-                    var release = $"{Path.GetFileNameWithoutExtension(path)} {scene} {quality} {(string.IsNullOrEmpty(group) ? "" : $"-{group}")}";
+                    var release = $"{Path.GetFileNameWithoutExtension(path)} {video.Scene} {video.Quality} {(string.IsNullOrEmpty(video.Group) ? "" : $"-{video.Group}")}";
                     // no source has one subtitle for several episodes, unless someone timed it for this very file
                     var found = await sources.Find(instance.App, new(wanted, ids.TvdbId, ids.TmdbId, ids.ImdbId, season, episodes.Count == 1 ? episodes[0] : null, release,
                         await SubtitleFiles.Hash(path, ct), ExactOnly: instance.App == ArrApp.Sonarr && episodes.Count != 1), s, ct);
                     if (found is null) return Results.Json(new { error = "No subtitle found." }, statusCode: StatusCodes.Status404NotFound);
                     var name = await SubtitleFiles.Save(path, wanted, found.HearingImpaired, found.Text, ct);
                     log.LogInformation("Saved {Name} from {Source} ({Match} match)", name, found.Source, found.Match);
-                    await scanner.Rescan(id, new(fileId, media, season, path)); // before the list is made again
-                    if ((await cache.Values<MissingSubtitles>(id, [Key(wanted)], ct)).GetValueOrDefault(Key(wanted)) is { } last) // SUBS-05: off the list
-                        await cache.Put(id, Key(wanted), last with { Files = [.. last.Files.Where(f => f.FileId != fileId)] });
-                    var movie = instance.App == ArrApp.Radarr;
-                    return Results.Ok(new { Name = name, found.Source, found.Match, Plex = await plex.SubtitlesChanged(movie, movie ? ids.TmdbId : ids.TvdbId, season, episodes) });
+                    return Results.Ok(new { Name = name, found.Source, found.Match, Plex = await Saved(instance, fileId, video, wanted, scanner, cache, plex, ct) });
                 }
                 catch (SubtitleException e)
                 {
@@ -150,6 +125,71 @@ public static class SubtitleEndpoints
                     return Error("The subtitle couldn't be saved beside the video: the disk refused, or a file with its name is already there.", stop: false);
                 }
             }));
+
+        // SUBS-23: a subtitle file somebody has, sent as it is. Its name here is made from the video's, never from the sender's.
+        app.MapPost("/api/instances/{id:guid}/videofiles/{fileId:int}/subtitles/file", (Guid id, int fileId, string? language, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
+                ArrCache cache, Media.MediaScanner scanner, Plex.PlexArt plex, ILogger<SubtitleSources> log, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
+            {
+                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                if (SubtitleFiles.Code(language) is not { } wanted) return UnknownLanguage();
+                using var sent = new MemoryStream();
+                var buffer = new byte[64 * 1024];
+                for (int n; (n = await ctx.Request.Body.ReadAsync(buffer, ct)) > 0; sent.Write(buffer, 0, n))
+                    if (sent.Length + n > MaxFile) return Error($"This file is too large for a subtitle: at most {MaxFile / 1024 / 1024} MB.", stop: true);
+                if (SubtitleFiles.Text(sent.ToArray(), wanted) is not { } text) return Error("This isn't an SRT subtitle file.", stop: true);
+                var (video, refused) = await Look(ctx, client, instance, await db.GeneralSettings.AsNoTracking().SingleAsync(ct), fileId, ct);
+                if (video is null) return refused!;
+                try
+                {
+                    var name = await SubtitleFiles.Save(video.Path, wanted, false, text, ct, beside: true);
+                    log.LogInformation("Saved {Name}, which {User} sent", name, Auth.Account(ctx)?.Username ?? "an account");
+                    return Results.Ok(new { Name = name, Plex = await Saved(instance, fileId, video, wanted, scanner, cache, plex, ct) });
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    log.LogWarning(e, "Couldn't save a subtitle for {File}", Path.GetFileName(video.Path));
+                    return Error("The subtitle couldn't be saved beside the video: the disk refused, or there are too many in this language already.", stop: false);
+                }
+            }));
+    }
+
+    /// <summary>SUBS-23: the largest file taken; a long film's is about 200 KB.</summary>
+    public const int MaxFile = 5 * 1024 * 1024;
+
+    private sealed record Video(string Path, string? Scene, string? Group, string? Quality, int Season, List<int> Episodes, MediaIds Ids, int Media);
+
+    /// <summary>The file a subtitle is for, or why none can be saved beside it.</summary>
+    private static async Task<(Video? Video, IResult? Refused)> Look(HttpContext ctx, ArrClient client, Instance instance, GeneralSettings s, int fileId, CancellationToken ct)
+    {
+        Video video;
+        if (instance.App == ArrApp.Sonarr)
+        {
+            var f = await client.Get<SonarrEpisodeFile>($"episodefile/{fileId}", ct);
+            var held = await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={fileId}", ct);
+            video = new(s.LocalPath(instance.App, f.Path) ?? "", f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name, f.SeasonNumber, held.ConvertAll(e => e.EpisodeNumber),
+                await client.Get<MediaIds>($"series/{f.SeriesId}", ct), f.SeriesId);
+        }
+        else
+        {
+            var f = await client.Get<RadarrMovieFile>($"moviefile/{fileId}", ct);
+            video = new(s.LocalPath(instance.App, f.Path) ?? "", f.SceneName, f.ReleaseGroup, f.Quality?.Quality?.Name, 0, [], await client.Get<MediaIds>($"movie/{f.MovieId}", ct), f.MovieId);
+        }
+        if (!File.Exists(video.Path)) return (null, Error(UserAccess.Message(ctx, $"RnHuntarr can't see this file. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone), stop: false));
+        if (!EncodingEndpoints.Writable(Path.GetDirectoryName(video.Path)!))
+            return (null, Error(UserAccess.Message(ctx, $"RnHuntarr can't write to {Path.GetDirectoryName(video.Path)}: mount the folder read-write (without :ro) to save subtitles there.",
+                "The server may not save subtitles beside this video. Tell the person who runs it."), stop: true));
+        return (video, null);
+    }
+
+    /// <summary>Tells the scan, the Missing Subs list and Plex about a new one. Returns whether Plex took it (SUBS-06).</summary>
+    private static async Task<bool?> Saved(Instance i, int fileId, Video video, string language, Media.MediaScanner scanner, ArrCache cache, Plex.PlexArt plex, CancellationToken ct)
+    {
+        await scanner.Rescan(i.Id, new(fileId, video.Media, video.Season, video.Path)); // before the list is made again
+        if ((await cache.Values<MissingSubtitles>(i.Id, [Key(language)], ct)).GetValueOrDefault(Key(language)) is { } last) // SUBS-05: off the list
+            await cache.Put(i.Id, Key(language), last with { Files = [.. last.Files.Where(f => f.FileId != fileId)] });
+        var movie = i.App == ArrApp.Radarr;
+        return await plex.SubtitlesChanged(movie, movie ? video.Ids.TmdbId : video.Ids.TvdbId, video.Season, video.Episodes);
     }
 
     private static IResult Error(string error, bool stop) => Results.Json(new { error, stop }, statusCode: StatusCodes.Status409Conflict);

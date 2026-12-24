@@ -40,6 +40,8 @@
     MediaHistory: () => import('./pages/media/MediaHistory.svelte'),
     MediaViewing: () => import('./pages/media/MediaViewing.svelte'),
     MediaThumbs: () => import('./pages/media/MediaThumbs.svelte'),
+    MediaPerson: () => import('./pages/media/MediaPerson.svelte'),
+    MediaProblems: () => import('./pages/media/MediaProblems.svelte'),
     MediaCollections: () => import('./pages/media/MediaCollections.svelte'),
     MediaRequests: () => import('./pages/media/MediaRequests.svelte'),
     MediaAlbum: () => import('./pages/media/MediaAlbum.svelte'),
@@ -129,6 +131,7 @@
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
   const mediaMatch = $derived(route.path.match(/^\/media\/movie\/([0-9a-f-]{36})\/(\d+)$/)); // MEDIA-11
+  const personMatch = $derived(route.path.match(/^\/media\/person\/(\d+)$/)); // MEDIA-44
   const showMatch = $derived(route.path.match(/^\/media\/show\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // MEDIA-12
   const musicMatch = $derived(route.path.match(/^\/media\/music\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // USERS-27, 28
   const watchMatch = $derived(route.path.match(/^\/watch\/(sonarr|radarr)\/([0-9a-f-]{36})\/(\d+)$/)); // WATCH-01
@@ -220,6 +223,8 @@
       {@render page(lazy.MediaThumbs)}
     {:else if route.path === '/media/collections'}
       {@render page(lazy.MediaCollections)}
+    {:else if route.path === '/media/problems'}
+      {@render page(lazy.MediaProblems)}
     {:else if route.path === '/media/requests'}
       {@render page(lazy.MediaRequests)}
     {:else if route.path === '/media/music'}
@@ -230,6 +235,8 @@
     {:else if showMatch}
       <!-- a season is a choice on the page, not a page of its own -->
       {#key `${showMatch[1]}/${showMatch[2]}`}{@render page(lazy.MediaShow, { id: showMatch[1], seriesId: showMatch[2], season: showMatch[3] })}{/key}
+    {:else if personMatch}
+      {#key route.path}{@render page(lazy.MediaPerson, { id: personMatch[1] })}{/key}
     {:else if mediaMatch}
       {#key route.path}{@render page(lazy.MediaMovie, { id: mediaMatch[1], movieId: mediaMatch[2] })}{/key}
     {:else if route.path === '/jobs'}

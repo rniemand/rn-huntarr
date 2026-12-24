@@ -83,11 +83,15 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
 
     // ---- backups
 
-    /// <summary>NOTIFY-16: a scheduled backup failed. A warning, so quiet hours hold it: backups run at night.</summary>
     /// <summary>REQ-05</summary>
     public void MediaRequested(string username, string title, Instance instance) => Fire(() => Raise(NotifyEvents.MediaRequest, NotifyLevel.Info,
         $"{username} asks for {title}", $"Approve or decline it in My Media, under Requests.", "/media/requests", new(instance.Id, instance.App.ToString().ToLowerInvariant(), instance.Name)));
 
+    /// <summary>PROB-03</summary>
+    public void ProblemReported(string title, string text, Instance instance) => Fire(() => Raise(NotifyEvents.ProblemReport, NotifyLevel.Info, title, text, "/media/problems",
+        new(instance.Id, instance.App.ToString().ToLowerInvariant(), instance.Name)));
+
+    /// <summary>NOTIFY-16: a scheduled backup failed. A warning, so quiet hours hold it: backups run at night.</summary>
     public void BackupFailed(string message) => Fire(() => Raise(NotifyEvents.BackupFailed, NotifyLevel.Warning, "Scheduled backup failed", message, "/scheduling"));
 
     // ---- sign-in

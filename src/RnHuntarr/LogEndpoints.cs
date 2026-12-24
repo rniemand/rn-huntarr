@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,8 @@ namespace RnHuntarr;
 /// <summary>LOG-03: <c>GET /api/logs/stream</c>, Server-Sent Events tailing the rotating log files.</summary>
 public static class LogEndpoints
 {
-    public const int BacklogBytes = 5 * 1024;
+    /// <summary>What the page opens with; LOG-12: Load earlier asks for more, up to the most.</summary>
+    public const int BacklogBytes = 5 * 1024, MostBacklogBytes = 1024 * 1024;
     public const int MaxLinesPerRead = 100;
     public const int MaxStreams = 10;
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
@@ -18,7 +20,7 @@ public static class LogEndpoints
     {
         var open = 0; // streams of this host
 
-        app.MapGet("/api/logs/stream", async (HttpContext http, string? app, Guid? instance, HuntarrDb db, AppPaths paths,
+        app.MapGet("/api/logs/stream", async (HttpContext http, string? app, Guid? instance, int? backlog, HuntarrDb db, AppPaths paths,
             TimeProvider clock, IHostApplicationLifetime lifetime) =>
         {
             app ??= "all";
@@ -56,7 +58,7 @@ public static class LogEndpoints
                 res.Headers.CacheControl = "no-cache";
                 res.Headers["X-Accel-Buffering"] = "no";
 
-                await Send(res, LogTail.Backlog(tails, BacklogBytes), ct);
+                await Send(res, LogTail.Backlog(tails, Math.Clamp(backlog ?? BacklogBytes, BacklogBytes, MostBacklogBytes)), ct);
                 var quietSince = clock.GetUtcNow();
                 while (!ct.IsCancellationRequested)
                 {
@@ -74,6 +76,17 @@ public static class LogEndpoints
             catch (OperationCanceledException) { } // client went away or the host is stopping
             finally { Interlocked.Decrement(ref open); }
             return Results.Empty;
+        });
+
+        // LOG-12: the whole log files, of one app or all, as a zip. An instance's lines are in its app's files.
+        app.MapGet("/api/logs/download", (HttpContext http, string? app, AppPaths paths, TimeProvider clock, CancellationToken ct) =>
+        {
+            app ??= "all";
+            string[] stems = app == "all" ? [Logging.SystemLog, .. Logging.Apps] : app == "system" ? [Logging.SystemLog] : Logging.Apps.Contains(app) ? [app] : [];
+            var dir = Path.Combine(paths.ConfigDir, "logs");
+            var files = stems.SelectMany(s => LogTail.Files(dir, s)).ToList();
+            return files.Count == 0 ? Results.NotFound(new { error = "There are no log files of this app yet." })
+                : Arr.LibraryEndpoints.Zip(http, files, $"rn-huntarr-logs-{clock.GetLocalNow():yyyy-MM-dd}", "logs", ct, CompressionLevel.Fastest);
         });
     }
 
@@ -106,10 +119,14 @@ public sealed partial class LogTail(string dir, string stem, string? prefix, str
         {
             tail.StartNear(bytes);
             var key = "";
-            foreach (var line in tail.Read(int.MaxValue))
+            for (var at = (tail._path, tail._pos); ; at = (tail._path, tail._pos)) // a read takes 64 KB at most
             {
-                if (Timestamp().Match(line, tail._prefixLength) is { Success: true } m) key = m.Value;
-                entries.Add((key, line));
+                foreach (var line in tail.Read(int.MaxValue))
+                {
+                    if (Timestamp().Match(line, tail._prefixLength) is { Success: true } m) key = m.Value;
+                    entries.Add((key, line));
+                }
+                if (at == (tail._path, tail._pos)) break;
             }
         }
         var merged = entries.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Line).ToList(); // stable
@@ -119,11 +136,16 @@ public sealed partial class LogTail(string dir, string stem, string? prefix, str
         return merged[from..];
     }
 
+    /// <summary>LOG-12: goes back into the files before the newest when that isn't enough.</summary>
     private void StartNear(int bytes)
     {
-        _path = Newest();
-        var length = _path is null ? 0 : new FileInfo(_path).Length;
-        _pos = Math.Max(0, length - bytes);
+        (_path, _pos) = (null, 0);
+        foreach (var file in Files(dir, stem).Reverse())
+        {
+            var length = new FileInfo(file).Length;
+            (_path, _pos) = (file, Math.Max(0, length - bytes));
+            if ((bytes -= (int)Math.Min(length, bytes)) == 0) break;
+        }
         _skipPartial = _pos > 0;
     }
 
@@ -135,7 +157,7 @@ public sealed partial class LogTail(string dir, string stem, string? prefix, str
         if (newest is null) return lines;
         if (_path is null) (_path, _pos) = (newest, 0); // created after we started: read it all
         else if (newest != _path && (!File.Exists(_path) || new FileInfo(_path).Length <= _pos))
-            (_path, _pos) = (newest, 0); // rolled over and the old file is drained
+            (_path, _pos) = (Files(dir, stem).FirstOrDefault(f => string.CompareOrdinal(f, _path) > 0) ?? newest, 0); // rolled over and the old file is drained
 
         try
         {
@@ -171,11 +193,12 @@ public sealed partial class LogTail(string dir, string stem, string? prefix, str
     }
 
     // shortcut: ordinal order is right up to Serilog's _999 roll (~10 GB per app); compare the number if that ever matters.
-    private string? Newest() =>
+    public static string[] Files(string dir, string stem) =>
         Directory.Exists(dir)
-            ? Directory.GetFiles(dir, stem + "*.log").Where(f => Path.GetFileNameWithoutExtension(f) is var n
-                && (n == stem || n.StartsWith(stem + "_", StringComparison.Ordinal))).Order(StringComparer.Ordinal).LastOrDefault()
-            : null;
+            ? [.. Directory.GetFiles(dir, stem + "*.log").Where(f => Path.GetFileNameWithoutExtension(f) is var n
+                && (n == stem || n.StartsWith(stem + "_", StringComparison.Ordinal))).Order(StringComparer.Ordinal)]
+            : [];
+    private string? Newest() => Files(dir, stem).LastOrDefault();
 
     [GeneratedRegex(@"\G\d{4}-\d\d-\d\d \d\d:\d\d:\d\d")]
     private static partial Regex Timestamp();

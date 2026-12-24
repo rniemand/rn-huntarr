@@ -18,4 +18,5 @@ test('CLEAN-05: a kept title is only under Kept', () => {
   const t = { reason: 'watched', kept: false } as CleanupTitle;
   expect(tabOf(t)).toBe('watched');
   expect(tabOf({ ...t, kept: true })).toBe('kept');
+  expect(tabOf({ ...t, leaves_on: '2026-08-01T00:00:00Z' })).toBe('leaving');
 });

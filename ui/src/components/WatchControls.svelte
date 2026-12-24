@@ -12,7 +12,7 @@
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
   let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
-    converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
+    converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
@@ -105,11 +105,12 @@
   let language = $state(savedLanguage());
   let finding = $state(false);
   let found = $state('');
-  async function find() {
+  let own = $state<HTMLInputElement>(); // SUBS-23
+  async function find(file?: File) {
     localStorage.setItem(languageKey, language);
     [finding, found] = [true, ''];
     try {
-      found = (await onfind?.(language)) ?? '';
+      found = (await onfind?.(language, file)) ?? '';
     } catch (e) {
       found = message(e);
     } finally {
@@ -376,11 +377,13 @@
                 {/each}
               {/if}
               {#if onfind}
-                <div class="find" role="group" aria-label="Find subtitles online">
-                  <select aria-label="Language to find" bind:value={language} disabled={finding}>
+                <div class="find" role="group" aria-label="Add subtitles">
+                  <select aria-label="Language of the subtitles" bind:value={language} disabled={finding}>
                     {#each languages as [code, name] (code)}<option value={code}>{name}</option>{/each}
                   </select>
-                  <button type="button" disabled={finding} onclick={find}>{finding ? 'Searching…' : 'Find online'}</button>
+                  <button type="button" disabled={finding} onclick={() => find()}>{finding ? 'Working…' : 'Find online'}</button>
+                  <button type="button" disabled={finding} title="An SRT file from this device, in the language chosen here. It is saved beside the video, for everyone" onclick={() => own?.click()}>Add a file…</button>
+                  <input class="own" type="file" accept=".srt" aria-label="Subtitle file" tabindex="-1" bind:this={own} onchange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void find(file); }} />
                   {#if found}<p class="muted" role="status">{found}</p>{/if}
                 </div>
               {/if}
@@ -458,6 +461,8 @@
   .find { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; margin-top: 0.35rem; padding: 0.5rem 0.35rem 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
   .find button { min-height: 2.75rem; padding: 0.4rem 0.75rem; border: 1px solid rgb(255 255 255 / 0.35); border-radius: var(--radius-sm); }
   .find select { min-height: 2.75rem; }
+  .own { display: none; }
+  .find button + button { grid-column: 1 / 3; }
   .find p { grid-column: 1 / 3; margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
   .track { position: relative; height: 1.75rem; }
   .rail { position: absolute; inset: 50% 0 auto; height: 5px; transform: translateY(-50%); border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 0.25); }

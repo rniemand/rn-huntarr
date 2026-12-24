@@ -51,7 +51,7 @@ as "a new version is available" are left out unless you turn them on in Settings
   more through your own Apprise API server.
 
 Each picks what it hears about: new episodes and movies, items that keep failing, encodes failed or finished, the daily download limit, an app down for a while, new health
-issues, scheduled backups that fail, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
+issues, scheduled backups that fail, problems users report, and repeated failed sign-ins. Failures are grouped, sending is retried, and optional **quiet hours** hold all but
 errors. Set **Public URL** to have messages link back to RnHuntarr.
 
 - **Ready to watch** says when new episodes or movies have arrived. A season is one message, sent a few minutes after
@@ -70,6 +70,7 @@ Targets you already had get none of these until you tick them. If Sonarr or Rada
 
 **Configuration → Logs** shows live logs for RnHuntarr and for each app's hunting. Filter by app, instance, level or text, pause, copy or
 download them. Turn on *Enable verbose logging* in Settings → General for more detail. API keys are never logged.
+**Load earlier** goes back further, and **Download full log** saves all of it as a zip. When Sonarr, Radarr or Lidarr refuses a request, the log says which one and what was answered.
 
 ## Performance
 

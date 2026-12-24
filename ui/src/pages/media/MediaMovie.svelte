@@ -13,6 +13,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import LeavingNote from '../../components/media/LeavingNote.svelte';
+  import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
   import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -74,6 +76,7 @@
     <MediaHero title={movie.title} art={cover(id, movie.images, 'fanart')} poster={cover(id, movie.images, 'poster')} {facts}>
       <WatchMark {progress} />
       {#if movie.overview}<Overview text={movie.overview} />{/if}
+      {#if movie.has_file}<LeavingNote {id} itemId={movieId} title={movie.title} />{/if}
       {#if !movie.has_file}<p>This movie isn't downloaded, so it can't be played.</p>{/if}
       <div class="actions">
         {#if movie.has_file && known}
@@ -87,6 +90,7 @@
         {/if}
         {#if movie.has_file}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
+        {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
       </div>

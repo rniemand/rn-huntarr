@@ -50,7 +50,7 @@ public static class RequestEndpoints
             });
         });
 
-        app.MapPost("/api/media/requests", (RequestBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, NotifyRules notify, TimeProvider clock, CancellationToken ct) =>
+        app.MapPost("/api/media/requests", (RequestBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, NotifyRules notify, WebPush push, TimeProvider clock, CancellationToken ct) =>
             LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, instance) =>
             {
                 if (instance.App is not (ArrApp.Radarr or ArrApp.Sonarr) || !instance.Enabled || body.Key <= 0) return Results.NotFound();
@@ -81,7 +81,9 @@ public static class RequestEndpoints
                 (mine.Title, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason, mine.Seasons, mine.Told) = (title, year, clock.GetUtcNow().UtcDateTime, null, null, text, false); // a declined one can be asked for again
                 try { await db.SaveChangesAsync(ct); }
                 catch (DbUpdateException) when (db.MediaRequests.AsNoTracking().Any(r => r.UserId == user && r.InstanceId == body.InstanceId && r.Key == body.Key)) { return Results.NoContent(); } // pressed twice
-                notify.MediaRequested(await db.Users.Where(u => u.Id == user).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone", $"{(year > 0 ? $"{title} ({year})" : title)}{Said(seasons)}", instance);
+                var (name, what) = (await db.Users.Where(u => u.Id == user).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone", $"{(year > 0 ? $"{title} ({year})" : title)}{Said(seasons)}");
+                notify.MediaRequested(name, what, instance);
+                push.SendAdmins(user, $"{name} asks for {what}", "Approve or decline it under Requests.", "/media/requests"); // REQ-13
                 return Results.NoContent();
             }));
 

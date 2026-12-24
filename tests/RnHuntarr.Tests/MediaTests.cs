@@ -428,7 +428,7 @@ public sealed class MediaTests : IAsyncLifetime
     {
         _more["append_to_response"] = """
             {"videos": {"results": [{"site": "YouTube", "type": "Teaser", "key": "teaser00"}, {"site": "YouTube", "type": "Trailer", "key": "trailer0"}]},
-             "credits": {"cast": [{"name": "Nathan", "character": "Mal", "profile_path": "/n.jpg", "order": 0}]}, "recommendations": {"results": [{"id": 30}, {"id": 404}, {"id": 20}]}}
+             "credits": {"cast": [{"name": "Nathan", "character": "Mal", "id": 7, "profile_path": "/n.jpg", "order": 0}]}, "recommendations": {"results": [{"id": 30}, {"id": 404}, {"id": 20}]}}
             """;
         _more["series"] = """
             [{"id": 1, "title": "Firefly", "tmdbId": 10, "genres": ["Western"], "statistics": {"episodeFileCount": 1}}, {"id": 2, "title": "Second", "tmdbId": 20, "statistics": {"episodeFileCount": 1}},
@@ -444,6 +444,15 @@ public sealed class MediaTests : IAsyncLifetime
         (await _http.PutAsJsonAsync("/api/settings/general", new { tmdb_api_key = "v3-key" })).EnsureSuccessStatusCode();
         var with = await More();
         Assert.Equal(("trailer0", "Mal", "First,Second,By genre"), ((string)with["trailer"]!, (string)Assert.Single(with["cast"]!.AsArray())!["role"]!, Names(with)));
+        Assert.Equal(7, (int)Assert.Single(with["cast"]!.AsArray())!["id"]!);
+
+        _more.Remove("append_to_response"); // MEDIA-44: a person is asked with it too
+        _more["person/7"] = """
+            {"id": 7, "name": "Nathan", "profile_path": "/n.jpg", "combined_credits": {"cast": [{"media_type": "tv", "id": 10}, {"media_type": "movie", "id": 20}, {"media_type": "tv", "id": 999}]}}
+            """;
+        var person = JsonNode.Parse(await _http.GetStringAsync("/api/media/people/7"))!;
+        Assert.Equal(("Nathan", "https://image.tmdb.org/t/p/w185/n.jpg", "Firefly"),
+            ((string)person["name"]!, (string)person["picture"]!, (string)Assert.Single(person["titles"]!.AsArray())!["title"]!)); // the show with a movie's id isn't theirs
     }
 
     [Fact]

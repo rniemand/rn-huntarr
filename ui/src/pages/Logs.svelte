@@ -9,6 +9,8 @@
   import { appTitles, type InstanceStatus } from '../lib/settings';
   import { copyText } from '../lib/toast.svelte';
   import Count from '../components/Count.svelte';
+  import IconButton from '../components/IconButton.svelte';
+  import * as icons from '../lib/icons';
   import { formatCount } from '../lib/count';
   import { urlParam } from '../lib/url';
 
@@ -17,7 +19,8 @@
     ['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr'], ['plex', 'Plex'], ['system', 'System'],
   ];
   const levels = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
-  const MAX_LINES = 5000;
+  const MAX_LINES = 12000; // more than the largest backlog has
+  const BACKLOGS = [5, 50, 300, 1024].map((kb) => kb * 1024); // LOG-12: what is asked for at first and by each Load earlier
 
   interface Line { id: number; text: string; level: number }
 
@@ -45,10 +48,26 @@
   let instances = $state<InstanceStatus[]>([]);
   let view: HTMLElement | undefined = $state();
 
+  let backlog = $state(0); // of BACKLOGS
+  let shownBefore = $state<number | null>(null); // lines there were when more was asked for
+  let everything = $state(false); // and no more came
+  let fromEnd = 0;
+  /** LOG-12: starts the stream again from further back; the line being read stays where it is. */
+  function earlier() {
+    if (view) fromEnd = view.scrollHeight - view.scrollTop;
+    const had = lines.length;
+    [paused, following] = [false, false];
+    backlog++;
+    connect();
+    shownBefore = had;
+  }
+  const isMore = $derived(!everything && backlog < BACKLOGS.length - 1);
+
   let nextId = 0;
   let lastLevel = 1;
   let stream: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let settle: ReturnType<typeof setTimeout> | undefined;
 
   get<InstanceStatus[]>('/api/status').then((s) => {
     instances = s;
@@ -69,13 +88,17 @@
     held = [];
     heldCount = 0;
     lastLevel = 1;
+    shownBefore = null;
     connection = 'connecting';
-    const query = new URLSearchParams({ app: source });
+    const query = new URLSearchParams({ app: source, backlog: String(BACKLOGS[backlog]) });
     if (instance) query.set('instance', instance);
     const es = new EventSource(`/api/logs/stream?${query}`);
     stream = es;
     let batch: Line[] = [];
-    es.onopen = () => (connection = 'live');
+    es.onopen = () => {
+      if (!paused) lines = []; // after a lost connection the backlog comes again
+      connection = 'live';
+    };
     es.onmessage = (e) => {
       if (batch.length === 0) queueMicrotask(flush);
       batch.push({ id: nextId++, text: e.data, level: levelOf(e.data) });
@@ -90,6 +113,14 @@
       const all = lines.concat(batch);
       lines = all.length > MAX_LINES ? all.slice(-MAX_LINES) : all;
       batch = [];
+      if (shownBefore !== null) {
+        clearTimeout(settle); // the backlog comes in parts
+        settle = setTimeout(() => {
+          everything = lines.length <= shownBefore!;
+          shownBefore = null;
+          if (view && !following) view.scrollTop = view.scrollHeight - fromEnd;
+        }, 200);
+      }
     };
     es.onerror = () => {
       if (es.readyState !== EventSource.CLOSED) {
@@ -105,6 +136,7 @@
 
   function choose() {
     if (instance && !choices.some((i) => i.instance_id === instance)) instance = '';
+    [backlog, everything, following] = [0, false, true];
     connect();
   }
 
@@ -207,11 +239,14 @@
     <button onclick={() => (paused = true)}>Pause</button>
   {/if}
   <button onclick={copyLines} disabled={!shown.length}>Copy</button>
-  <button onclick={saveLines} disabled={!shown.length}>Download</button>
+  <button onclick={saveLines} disabled={!shown.length}>Save these lines</button>
+  <IconButton labelled icon={icons.saveFile} href={`/api/logs/download?app=${source}`} label="Download every line that is kept, not only those shown here, as a zip" text="Download full log" />
   <button onclick={() => (lines = [])}>Clear view</button>
 </div>
 
 <div class="log-box">
+{#if isMore}<p class="earlier"><button type="button" class="small" disabled={connection !== 'live' || shownBefore !== null} onclick={earlier}>{shownBefore === null ? 'Load earlier' : 'Loading…'}</button></p>
+{:else}<p class="earlier muted small">{everything ? 'These are all the lines there are.' : 'Earlier lines are in the full log: use Download full log.'}</p>{/if}
 <pre class="log-view card" bind:this={view} onscroll={scrolled} aria-live="off">{#each shown as line (line.id)}<span class="lvl-{line.level}">{#each parts(line.text) as [text, hit], i (i)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}
 </span>{:else}<span class="muted">{#if lines.length}No lines match the {needle ? 'search' : 'level'}. <button type="button" class="link" onclick={() => { search = ''; minLevel = 0; }}>Show all lines</button>{:else}{connection === 'live' ? 'No lines yet.' : 'Waiting for the log stream…'}{/if}</span>{/each}</pre>
 {#if autoScroll && !following}<button type="button" class="primary small latest" onclick={() => (following = true)}>Jump to latest</button>{/if}
@@ -223,6 +258,7 @@
   .search { display: flex; gap: 0.5rem; }
   .search input { flex: 1; }
   .log-box { position: relative; }
+  .earlier { margin: 0 0 0.5rem; }
   .latest { position: absolute; right: 1.5rem; bottom: 1rem; box-shadow: 0 2px 10px rgb(0 0 0 / 0.35); }
   .log-view {
     margin: 0; padding: 0.75rem; height: calc(100dvh - 14rem - var(--player-height, 0px)); min-height: 20rem; overflow: auto;

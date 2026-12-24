@@ -136,6 +136,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("item_id");
 
+                    b.Property<int?>("KeptBy")
+                        .HasColumnType("int")
+                        .HasColumnName("kept_by");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstanceId", "ItemId")
@@ -362,6 +366,39 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("favorite_movies", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.FollowedShow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("int")
+                        .HasColumnName("series_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "SeriesId")
+                        .IsUnique();
+
+                    b.ToTable("followed_shows", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
@@ -984,6 +1021,49 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.LeavingTitle", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("app");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<DateTime>("LeavesOn")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("leaves_on");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("leaving_titles", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.LikedTrack", b =>
                 {
                     b.Property<long>("Id")
@@ -1334,6 +1414,81 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasKey("Id");
 
                     b.ToTable("plex_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.ProblemReport", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Answer")
+                        .HasColumnType("longtext")
+                        .HasColumnName("answer");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("app");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Episode")
+                        .HasColumnType("longtext")
+                        .HasColumnName("episode");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("int")
+                        .HasColumnName("group_id");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("longtext")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Season")
+                        .HasColumnType("int")
+                        .HasColumnName("season");
+
+                    b.Property<bool>("Seen")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("seen");
+
+                    b.Property<DateTime?>("SolvedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("solved_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("problem_reports", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

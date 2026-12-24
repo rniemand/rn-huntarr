@@ -325,4 +325,34 @@ public sealed class MediaNoticesTests : IAsyncLifetime
         Assert.Equal([949], db.MediaRequests.Where(r => r.Told).Select(r => r.Key));
         await Sent(0);
     }
+
+    [Fact] // NOTIFY-17
+    public async Task Followers_hear_of_a_new_episode_but_not_those_it_is_not_for()
+    {
+        await Setup("sonarr");
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path == "series/1" ? Task.FromResult(Json("""{"id": 1, "title": "Show", "tvdbId": 500, "certification": "TV-MA"}""")) : respond(path, ct);
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        db.NotificationTargets.RemoveRange(db.NotificationTargets);
+        var tv = db.Instances.Single(i => i.App == ArrApp.Sonarr).Id;
+        foreach (var (name, age) in new (string, int?)[] { ("grown", null), ("child", 10) }) db.Users.Add(new() { Username = name, Role = UserRole.User, MaxAge = age, PasswordHash = "x" });
+        await db.SaveChangesAsync();
+        foreach (var u in db.Users.Where(u => u.Role == UserRole.User).ToList())
+        {
+            db.FollowedShows.Add(new() { UserId = u.Id, InstanceId = tv, SeriesId = 1 });
+            db.PushSubscriptions.Add(new() { UserId = u.Id, Endpoint = $"https://fcm.googleapis.com/{u.Username}", EndpointHash = u.Username, Auth = "BTBZMqHH6r4Tts7J_aSIgg",
+                P256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4" });
+        }
+        await db.SaveChangesAsync();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Episode(10, 1);
+        await Look();
+        await Pass(10);
+        List<string> Pushed() => [.. _app.Arr.Requests.Select(r => r.Url).Where(u => u.StartsWith("https://fcm.googleapis.com/", StringComparison.Ordinal))];
+        for (var i = 0; i < 200 && Pushed().Count == 0; i++) await Task.Delay(25);
+        await Task.Delay(100);
+        Assert.Equal(["https://fcm.googleapis.com/grown"], Pushed());
+    }
 }

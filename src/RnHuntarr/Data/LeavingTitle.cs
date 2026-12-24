@@ -1,0 +1,14 @@
+namespace RnHuntarr.Data;
+
+/// <summary>CLEAN-08: a movie or show an admin set a date for, on which it is deleted unless somebody keeps it.</summary>
+public sealed class LeavingTitle
+{
+    public long Id { get; set; }
+    public Guid InstanceId { get; set; }
+    public ArrApp App { get; set; }
+    public int ItemId { get; set; } // Radarr's movie or Sonarr's series
+    /// <summary>What it was called then: on the day, the *arr must still know it by this, or it isn't deleted.</summary>
+    public string Title { get; set; } = "";
+    public DateTime LeavesOn { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

@@ -61,6 +61,9 @@
 {#snippet soon(c: MediaCard)}
   <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.code ?? (c.year || null), c.instance_name].filter(Boolean).join(' · ')} detail={onDay(c.at)} />
 {/snippet}
+{#snippet leaving(c: MediaCard)}
+  <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={[c.year || null, c.instance_name].filter(Boolean).join(' · ')} detail={`Until ${onDay(c.at)}`} />
+{/snippet}
 {#snippet poster(c: MediaCard)}
   <PosterTile href={about(c)} src={c.poster} title={c.title} subtitle={added(c)} check={c.watched ? 'Watched' : ''}
     progress={c.position > 0 ? { item_id: c.id, position: c.position, duration: c.duration, watched: false } : undefined} />
@@ -95,6 +98,7 @@
     <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     <MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
     <MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->
+    <MediaRow title="Leaving soon" list={data.leaving} {key} card={leaving} /><!-- CLEAN-10 -->
     {#each because.data ?? [] as b (keyOf(b.titles[0]))}<MediaRow title={`Because you ${b.liked ? 'liked' : 'watched'} ${b.title}`} list={b.titles} key={keyOf} card={like} />{/each}
     <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
     <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />

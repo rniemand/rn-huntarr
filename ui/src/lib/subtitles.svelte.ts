@@ -21,6 +21,9 @@ export function savedLanguage() {
 
 export interface Fetched { name: string; source: string; match: Outcome['match']; plex: Outcome['plex'] }
 export const fetchSubtitle = (instance: string, file: number, language: string) => post<Fetched>(`/api/instances/${instance}/videofiles/${file}/subtitles?language=${language}`);
+/** SUBS-23: a file from this device. */
+export const sendSubtitle = (instance: string, file: number, language: string, srt: File) =>
+  post<{ name: string; plex: Outcome['plex'] }>(`/api/instances/${instance}/videofiles/${file}/subtitles/file?language=${language}`, srt);
 
 // SUBS-01/02: fetching missing subtitles, one file at a time. Kept here, not in the tab, so it goes on while other pages are open.
 export interface MissingFile {

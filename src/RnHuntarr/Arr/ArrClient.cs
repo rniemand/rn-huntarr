@@ -29,9 +29,12 @@ public sealed class ArrClient
     private readonly TimeSpan _timeout;
     private readonly TimeProvider _clock;
     private readonly ILogger _log;
+    private readonly string _app;
+    private readonly string? _instance; // null: only being tried
 
-    public ArrClient(HttpClient http, ArrApp app, string apiUrl, string apiKey, TimeSpan timeout, TimeProvider clock, ILogger? log = null)
+    public ArrClient(HttpClient http, ArrApp app, string apiUrl, string apiKey, TimeSpan timeout, TimeProvider clock, ILogger? log = null, string? instance = null)
     {
+        (_app, _instance) = (app.ToString().ToLowerInvariant(), instance);
         _http = http;
         _base = new Uri($"{apiUrl.TrimEnd('/')}/api/{ApiVersion(app)}/");
         _apiKey = apiKey;
@@ -153,7 +156,15 @@ public sealed class ArrClient
         {
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!response.IsSuccessStatusCode)
+            {
+                // LOG-11: why it refused is in its answer, which the user never sees; not of an address that is only being tried (SEC-09). 404: often just gone.
+                var said = _instance is null ? "" : Logging.Short(await Logging.Start(response.Content, linked.Token));
+                if (_apiKey.Length > 0) said = said.Replace(_apiKey, "[REDACTED]");
+                using (_log.BeginAppScope(_app, _instance))
+                    _log.Log(response.StatusCode == HttpStatusCode.NotFound ? LogLevel.Debug : LogLevel.Warning, "{Method} {Url} was refused ({Status} {Reason}){Answer}", method,
+                        request.RequestUri, (int)response.StatusCode, response.ReasonPhrase, said.Length > 0 ? $". The answer: {said}" : "");
                 throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+            }
             return await read(response.Content, linked.Token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -212,11 +223,11 @@ public sealed class ArrClientFactory(IHttpClientFactory http, TimeProvider clock
     public const string Verified = "arr";
     public const string Unverified = "arr-no-ssl-verify";
 
-    public ArrClient Create(ArrApp app, string apiUrl, string apiKey, GeneralSettings general) =>
+    public ArrClient Create(ArrApp app, string apiUrl, string apiKey, GeneralSettings general, string? instance = null) =>
         new(http.CreateClient(general.SslVerify ? Verified : Unverified), app, apiUrl, apiKey,
-            TimeSpan.FromSeconds(general.ApiTimeout), clock, logs.CreateLogger<ArrClient>());
+            TimeSpan.FromSeconds(general.ApiTimeout), clock, logs.CreateLogger<ArrClient>(), instance);
 
-    public ArrClient Create(Instance instance, GeneralSettings general) => Create(instance.App, instance.ApiUrl, instance.ApiKey, general);
+    public ArrClient Create(Instance instance, GeneralSettings general) => Create(instance.App, instance.ApiUrl, instance.ApiKey, general, instance.Name);
 
     public static void Register(IServiceCollection services)
     {

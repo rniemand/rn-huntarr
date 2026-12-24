@@ -4,9 +4,10 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Media;
 
 /// <summary>CLEAN-01/03: a movie or show that could go. Reason: watched, started or unplayed. Since: when it was last played, or for an unplayed
-/// one added. Continuing: a show that still gets episodes.</summary>
+/// one added. Continuing: a show that still gets episodes.
+/// LeavesOn: CLEAN-08; KeptBy: the account that did (CLEAN-10), of one that is kept.</summary>
 public sealed record CleanupTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string Reason, DateTimeOffset? Since,
-    long Size, int Files, bool Continuing, bool Kept);
+    long Size, int Files, bool Continuing, bool Kept, DateTimeOffset? LeavesOn = null, string? KeptBy = null);
 /// <summary>Unchecked: played shows left out, as their episodes couldn't be read (CLEAN-02).</summary>
 public sealed record CleanupTitles(List<CleanupTitle> Titles, List<MediaUnreachable> Unreachable, int Unchecked);
 

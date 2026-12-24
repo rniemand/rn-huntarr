@@ -16,6 +16,7 @@
   import { poller } from './lib/poll';
   import { mediaHome } from './lib/userPaths';
   import { loadSources, sources } from './lib/titles.svelte';
+  import { isOpen, loadProblems, problems, solvedText, unseen } from './lib/problems.svelte';
   import { loadRequests, news, newsText, requests, waits } from './lib/requests.svelte';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
@@ -110,7 +111,12 @@
   const answers = session.mode === 'login';
   if (answers) requestsPoll.run();
   $effect(() => (answers ? requestsPoll.start() : undefined));
-  const asked = $derived(admin ? (requests.list ?? []).filter(waits).length : news().length);
+  // PROB-02/04: open problems for an admin, solved ones for whoever reported them
+  const problemsPoll = poller(() => loadProblems(), 60000);
+  problemsPoll.run();
+  $effect(() => problemsPoll.start());
+  const solved = $derived(unseen(problems.list ?? []));
+  const asked = $derived((admin ? (requests.list ?? []).filter(waits).length + (problems.list ?? []).filter(isOpen).length : news().length) + solved.length);
   // REQ-08: said once while the app is open; the count stays until they look
   const told = new Set<number>();
   $effect(() => {
@@ -119,6 +125,15 @@
     if (!fresh.length) return;
     for (const r of fresh) told.add(r.id);
     untrack(() => toast(newsText(fresh), true, { label: 'Show', run: () => navigate('/media/requests') }));
+  });
+
+  const heard = new Set<number>();
+  $effect(() => {
+    if (route.path === '/media/problems') return;
+    const fresh = solved.filter((p) => !heard.has(p.id));
+    if (!fresh.length) return;
+    for (const p of fresh) heard.add(p.id);
+    untrack(() => toast(solvedText(fresh), true, { label: 'Show', run: () => navigate('/media/problems') }));
   });
 
   const songs = $derived([mySongs.path, 'My Songs', playlist]); // LIKE-04: liked, disliked, playlists; QUEUE-07: the one last open

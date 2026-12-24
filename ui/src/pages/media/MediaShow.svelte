@@ -15,6 +15,9 @@
   import LoadError from '../../components/LoadError.svelte';
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import FollowButton from '../../components/media/FollowButton.svelte';
+  import LeavingNote from '../../components/media/LeavingNote.svelte';
+  import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
   import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -150,6 +153,7 @@
       {#if done(here)}<WatchMark progress={{ item_id: 0, position: 0, duration: 0, watched: true }} />{/if}
       {#if show.overview}<Overview text={show.overview} />{/if}
       {#if airs}<p>{code(airs)}{airs.title && airs.title !== 'TBA' ? ` · ${airs.title}` : ''} airs <strong>{onDay(airs.air_date_utc!)}</strong>.</p>{/if}
+      {#if here.length}<LeavingNote {id} itemId={seriesId} title={show.title} />{/if}
       {#if !here.length}<p>No episode is downloaded, so there is nothing to play.</p>{/if}
       <div class="actions">
         {#if up}
@@ -160,6 +164,7 @@
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
+        <FollowButton {id} {seriesId} title={show.title} />
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
         {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
@@ -203,6 +208,7 @@
               {/if}
               <IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
               label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => markOne(e)} />
+              <ReportProblem plain {id} itemId={e.id} title={`${show.title} ${code(e)}`} />
             </span>
             {#if e.overview}<p class="story small">{e.overview}</p>{/if}
           </li>
@@ -258,7 +264,7 @@
   @media (max-width: 600px) {
     ol li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; column-gap: 0.75rem; }
     .still { grid-row: 1; align-self: start; }
-    .mark { flex-direction: column; }
+    .mark { grid-column: 1 / 4; order: 1; justify-content: flex-end; }
     .mark :global(.icon-btn) { width: 44px; height: 44px; }
     .story { grid-column: 1 / 4; }
   }

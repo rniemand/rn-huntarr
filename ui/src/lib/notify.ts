@@ -12,6 +12,7 @@ export const events: [string, string, string][] = [
   ['media_ready', 'Ready to watch', 'New episodes and movies have arrived, sent once a batch has finished. Better-quality replacements are left out.'],
   ['weekly_summary', 'New this week', 'Once a week, the episodes and movies that arrived in the last 7 days, and what the hunts searched for. The day and hour are under All targets.'],
   ['media_request', 'Media request', 'A user asks for a movie or show. Approve or decline it in My Media, under Requests.'],
+  ['problem_report', 'Problem report', 'A user reports a problem with a movie or an episode. It is in My Media, under Problems.'],
   ['item_failing', 'Keeps failing', 'Three downloads in a row failed for an episode, movie or album, so it needs a release picked by hand. Sent once, until it is imported.'],
   ['encode_failed', 'Encode failed', 'Files that failed to encode, grouped over 2 minutes.'],
   ['encode_finished', 'Encoding finished', 'The encode queue ran dry: how many were encoded or failed, and the space saved.'],

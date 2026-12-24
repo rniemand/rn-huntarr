@@ -5,6 +5,7 @@
   import { message } from '../../lib/api';
   import { artists, loadSources, sources, titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
+  import { problems } from '../../lib/problems.svelte';
   import { requests } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { songCount } from '../../lib/playlists.svelte';
@@ -20,7 +21,8 @@
   const videos = $derived(!sources.list || has('sonarr', 'radarr') || !has('lidarr'));
   const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
     ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [...(!sources.list || has('radarr') ? [['/media/collections', 'Collections']] : []), ['/media/list', 'My List'], ['/media/history', 'History']] : []),
-    ...(videos && (session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : [])]); // REQ-01: an admin has no use for it before someone asks
+    ...(videos && (session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : []),
+    ...(videos && (problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : [])]); // PROB-02; // REQ-01: an admin has no use for it before someone asks
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
   const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path);
@@ -87,6 +89,9 @@
     <MediaTiles titles={found} kinds />
   {/if}
   {#if here !== '/media/music'}{@render singing()}{/if}
+  {#if videos && session.role === 'user' && !reading}<!-- REQ-12 -->
+    <p class="ask"><a href={`/media/requests?term=${encodeURIComponent(text.trim())}`} onclick={() => (text = '')}>Ask for “{text.trim()}”</a>{found.length ? ", if it isn't one of these" : ' to be added'}</p>
+  {/if}
 {:else}
   {@render children()}
 {/if}
@@ -99,6 +104,7 @@
   nav a:focus-visible { outline-offset: -2px; }
   @media not ((hover: none) and (pointer: coarse)) { nav a:hover { color: var(--text); background: var(--hover); } }
   nav a[aria-current] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); }
+  .ask { margin-top: 1.25rem; }
   input { flex: 0 1 20rem; min-width: 0; }
   @media (max-width: 768px) {
     nav a { min-height: 44px; }

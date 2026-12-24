@@ -97,6 +97,8 @@ builder.Services.AddSingleton<RnHuntarr.Media.MediaScanner>(); // SCAN-02
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.MediaScanner>());
 builder.Services.AddSingleton<RnHuntarr.Watch.IntroFinder>(); // WATCH-43
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.IntroFinder>());
+builder.Services.AddSingleton<RnHuntarr.Media.LeavingTitles>(); // CLEAN-09
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.LeavingTitles>());
 builder.Services.AddSingleton<TitleAges>(); // USERS-37
 builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
@@ -174,6 +176,8 @@ RnHuntarr.Media.MediaEndpoints.MapMediaEndpoints(app);
 RnHuntarr.Media.Viewing.MapViewingEndpoints(app);
 RnHuntarr.Media.RequestEndpoints.MapRequestEndpoints(app);
 RnHuntarr.Media.CleanupEndpoints.MapCleanupEndpoints(app);
+RnHuntarr.Media.LeavingTitles.MapLeavingEndpoints(app);
+RnHuntarr.Media.ProblemEndpoints.MapProblemEndpoints(app);
 app.MapPages();
 
 app.Run();

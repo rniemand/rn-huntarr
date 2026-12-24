@@ -58,13 +58,17 @@ On a show's page, click its name at the top to jump to another show: type part o
 | Watched | Everyone who started it finished it. |
 | Stopped partway | Someone began it and never finished. |
 | Never played | Nobody has played it in RnHuntarr, or in Plex with an account that is synced. |
-| Kept | What you chose to keep. |
+| Leaving soon | What is deleted on a day you set. |
+| Kept | What you or someone else chose to keep. |
 
 It only knows what's played or marked as watched in RnHuntarr, and in Plex by the [accounts you sync](video.md#plex), not in other players.
 
 **Older than** hides what was played or added recently. Tick what can go and press **Delete**: after you confirm, it's removed from
 Sonarr or Radarr with its files. **Keep** stops a title from being suggested. Favourite movies, and anything on someone's My List,
 aren't suggested at all.
+
+**Leaving soon…** deletes on a later day instead, from a week to 60 days ahead. Until then the title is in a **Leaving soon** row on My Media's Home, where
+anyone can press **Keep it**. It also stays if somebody plays it, puts it on My List or makes it a favourite. On the day itself nobody is asked again, and the files are gone for good.
 
 ## Release calendars
 

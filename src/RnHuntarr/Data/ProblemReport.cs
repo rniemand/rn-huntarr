@@ -1,0 +1,25 @@
+namespace RnHuntarr.Data;
+
+/// <summary>PROB-01: something wrong with a movie or an episode, as a user reported it.</summary>
+public sealed class ProblemReport
+{
+    public long Id { get; set; }
+    public int UserId { get; set; }
+    public Guid InstanceId { get; set; }
+    public ArrApp App { get; set; }
+    public int ItemId { get; set; } // Radarr's movie or Sonarr's episode
+    public int GroupId { get; set; } // the movie again, or the episode's series
+    public int Season { get; set; }
+    public string Title { get; set; } = "";
+    /// <summary>"S01E02 · Its name"; null: a movie.</summary>
+    public string? Episode { get; set; }
+    /// <summary>One of <see cref="Media.ProblemEndpoints.Kinds"/>.</summary>
+    public string Kind { get; set; } = "";
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? SolvedAt { get; set; }
+    /// <summary>What the admin says to it.</summary>
+    public string? Answer { get; set; }
+    /// <summary>PROB-04: the reporter saw that it is solved.</summary>
+    public bool Seen { get; set; }
+}

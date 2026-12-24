@@ -1,12 +1,14 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api, get, message, post } from '../../lib/api';
   import { episodeChoices, episodesFrom, type Episodes } from '../../lib/episodes';
   import * as icons from '../../lib/icons';
   import { onDay } from '../../lib/media';
+  import { urlParam } from '../../lib/url';
   import { loadRequests, news, requests, sawAnswers, seasonText, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { poller } from '../../lib/poll';
-  import { sources } from '../../lib/titles.svelte';
+  import { loadSources, sources } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -26,7 +28,7 @@
   const kinds = $derived([['movie', 'Movies', 'radarr'], ['show', 'Shows', 'sonarr']].filter(([, , app]) => !sources.list || sources.list.some((s) => s.app === app)));
   let kind = $state('movie');
   const asking = $derived(kinds.some(([k]) => k === kind) ? kind : (kinds[0]?.[0] ?? 'movie'));
-  let term = $state('');
+  let term = $state(urlParam('term') ?? ''); // REQ-12: what a search here didn't find
   let found = $state<{ instance_id: string; results: RequestHit[] } | null>(null);
   let searched = $state('');
   let searching = $state(false);
@@ -38,7 +40,10 @@
     if (!q || searching) return;
     searching = true;
     try {
-      found = await get(`/api/media/requests/search?kind=${asking}&term=${encodeURIComponent(q)}`);
+      const of = asking;
+      const got = await get<NonNullable<typeof found>>(`/api/media/requests/search?kind=${of}&term=${encodeURIComponent(q)}`);
+      if (of !== asking) return void setTimeout(find); // another kind was picked meanwhile
+      found = got;
       searched = q;
     } catch (err) {
       failed(err);
@@ -46,6 +51,7 @@
       searching = false;
     }
   }
+  if (!admin && untrack(() => term).trim()) void Promise.resolve(sources.list ?? loadSources().catch(() => {})).then(() => find()); // which kinds there are is asked first
   // REQ-10: a show with several seasons asks which; of one that is here, those that aren't
   let picking = $state<RequestHit | null>(null);
   let picked = $state<number[]>([]);
@@ -131,7 +137,7 @@
     <p class="muted">Ask for a movie or show that isn't here yet. It is added once an admin approves.</p>
     <form onsubmit={find}>
       {#if kinds.length > 1}
-        <select aria-label="What to ask for" value={asking} onchange={(e) => { kind = e.currentTarget.value; found = null; }}>{#each kinds as [k, label] (k)}<option value={k}>{label}</option>{/each}</select>
+        <select aria-label="What to ask for" value={asking} onchange={(e) => { kind = e.currentTarget.value; found = null; if (searched) void find(); }}>{#each kinds as [k, label] (k)}<option value={k}>{label}</option>{/each}</select>
       {/if}
       <input type="search" bind:value={term} maxlength="200" placeholder={`Find a ${asking} by name`} aria-label={`Find a ${asking} by name`} />
       <button class="primary" disabled={searching || !term.trim()}>{searching ? 'Searching…' : 'Search'}</button>
@@ -152,8 +158,8 @@
       </ul>
     {/if}
     <h2>Your requests</h2>
-    <PushToggle />
   {/if}
+  <PushToggle />
   {#if error}
     <LoadError text={error} retry={load} />
   {:else if !requests.list}

@@ -25,7 +25,6 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
     private const int Page = 500;
     /// <summary>PLEX-13: where a failure keeps what was asked, and what was answered to it.</summary>
     private const string Asked = "plex-asked", Answered = "plex-answered";
-    private const int BodyShown = 500;
 
     public sealed record Server(string Id, string Version, string OwnerName);
 
@@ -164,15 +163,9 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
 
     private static Exception Odd(Exception e, string asked, string text)
     {
-        (e.Data[Asked], e.Data[Answered]) = ($"{asked} answered something else than expected", Short(text));
+        (e.Data[Asked], e.Data[Answered]) = ($"{asked} answered something else than expected", Logging.Short(text));
         return e;
     }
-
-    /// <summary>On one line, so an answer can't pass for log lines of its own.</summary>
-    private static string Short(string text) => Blank().Replace(text.Length > BodyShown ? text[..BodyShown] + "…" : text, " ").Trim();
-
-    [GeneratedRegex(@"[\s\p{C}]+")]
-    private static partial Regex Blank();
 
     private async Task<JsonElement> GetJson(PlexSettings plex, string token, string path, GeneralSettings general, CancellationToken ct)
     {
@@ -210,9 +203,9 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
             {
                 var failed = new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
                 // a proxy in front of Plex answers for it at times, and says so here
-                var by = response.Headers.TryGetValues("Server", out var server) ? $" by {Short(string.Join(" ", server))}" : "";
+                var by = response.Headers.TryGetValues("Server", out var server) ? $" by {Logging.Short(string.Join(" ", server))}" : "";
                 failed.Data[Asked] = Request($"was refused{by}");
-                failed.Data[Answered] = Short((await Start(response.Content, linked.Token)).Replace(token, "[REDACTED]"));
+                failed.Data[Answered] = Logging.Short((await Logging.Start(response.Content, linked.Token)).Replace(token, "[REDACTED]"));
                 throw failed;
             }
             var result = await read(response.Content, linked.Token);
@@ -230,18 +223,6 @@ public sealed partial class PlexApi(IHttpClientFactory http, TimeProvider clock,
             e.Data[Asked] ??= Request("failed");
             throw;
         }
-    }
-
-    /// <summary>The first part of an error's answer; empty when it can't be read, the status says enough then.</summary>
-    private static async Task<string> Start(HttpContent content, CancellationToken ct)
-    {
-        try
-        {
-            await using var stream = await content.ReadAsStreamAsync(ct);
-            var buffer = new byte[BodyShown * 4];
-            return Encoding.UTF8.GetString(buffer, 0, await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct));
-        }
-        catch (Exception e) when (e is IOException or HttpRequestException) { return ""; }
     }
 
     private static long Key(JsonElement item) => long.TryParse(Str(item, "ratingKey"), out var key) ? key : 0;

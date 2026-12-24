@@ -1,0 +1,104 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using RnHuntarr.Data;
+using static RnHuntarr.Tests.FakeArr;
+
+namespace RnHuntarr.Tests;
+
+/// <summary>PROB: a user reports what is wrong with an episode or movie, an admin solves it. REQ-13: admins get a message on their devices.</summary>
+public sealed class ProblemTests : IAsyncLifetime
+{
+    private readonly TestApp _app = new();
+    private HttpClient _admin = null!, _anna = null!, _ben = null!;
+    private Guid _sonarr;
+
+    public async Task InitializeAsync()
+    {
+        _app.Arr.Respond = (path, _) => Task.FromResult(path switch
+        {
+            "episode/10" => Json("""{"id": 10, "seriesId": 1, "seasonNumber": 2, "episodeNumber": 3, "title": "Out of Gas"}"""),
+            "series/1" => Json("""{"id": 1, "title": "Firefly"}"""),
+            "series" => Json("""[{"id": 1, "title": "Firefly", "certification": "TV-MA"}]"""),
+            ['/', ..] => Status(HttpStatusCode.Created), // the browsers' services
+            _ => Status(HttpStatusCode.NotFound),
+        });
+        _admin = _app.Api();
+        using (var res = await _admin.PostAsJsonAsync("/api/apps/sonarr/instances", new { api_url = "http://sonarr:1", api_key = "0123456789abcdef0123456789abcdef" }))
+            _sonarr = (await res.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            foreach (var name in new[] { "anna", "ben" })
+                db.Users.Add(new() { Username = name, Role = UserRole.User, PasswordHash = RnHuntarr.Auth.HashPassword(TestApp.Password), CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+            foreach (var u in db.Users.ToList())
+                db.PushSubscriptions.Add(new() { UserId = u.Id, Endpoint = $"https://fcm.googleapis.com/{u.Username}", EndpointHash = u.Username, Auth = "BTBZMqHH6r4Tts7J_aSIgg",
+                    P256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4" });
+            await db.SaveChangesAsync();
+        }
+        (_anna, _ben) = (await SignIn("anna"), await SignIn("ben"));
+    }
+    public async Task DisposeAsync() => await _app.DisposeAsync();
+
+    private async Task<HttpClient> SignIn(string username)
+    {
+        var client = _app.Api(signIn: false);
+        (await client.PostAsJsonAsync("/api/auth/login", new { username, password = TestApp.Password })).EnsureSuccessStatusCode();
+        return client;
+    }
+    private static async Task<HttpStatusCode> Post(HttpClient who, string url, object? body = null)
+    {
+        using var res = await who.PostAsJsonAsync(url, body ?? new { });
+        return res.StatusCode;
+    }
+    private static async Task<List<JsonNode>> List(HttpClient who) => [.. (await who.GetFromJsonAsync<JsonArray>("/api/media/problems"))!.Select(r => r!)];
+    /// <summary>The devices sent to, once there are that many.</summary>
+    private async Task<List<string>> Pushed(int count)
+    {
+        List<string> Now() => [.. _app.Arr.Requests.Select(r => r.Url).Where(u => u.StartsWith("https://fcm", StringComparison.Ordinal)).Select(u => u.Split('/')[^1])];
+        for (var i = 0; i < 200 && Now().Count < count; i++) await Task.Delay(25);
+        await Task.Delay(50);
+        return Now();
+    }
+
+    [Fact]
+    public async Task A_report_reaches_the_admin_and_solving_it_answers_everyone_with_the_same()
+    {
+        var url = $"/api/media/{_sonarr}/problems/10";
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (await Post(_anna, url, new { kind = "x" }), await Post(_anna, url, new { kind = "other" }))); // other needs words
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.Conflict), (await Post(_anna, url, new { kind = "sound", note = " Crackles " }), await Post(_anna, url, new { kind = "sound" })));
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (await Post(_ben, url, new { kind = "sound" }), await Post(_ben, url, new { kind = "subtitles" })));
+        Assert.Equal(["tester", "tester", "tester"], await Pushed(3));
+
+        var one = Assert.Single(await List(_anna));
+        Assert.Equal(("Firefly", "S02E03 · Out of Gas", "Crackles", 2, 1, true), ((string)one["title"]!, (string)one["episode"]!, (string)one["note"]!, (int)one["season"]!, (int)one["media_id"]!, (bool)one["mine"]!));
+        Assert.Equal(3, (await List(_admin)).Count);
+        var solve = $"/api/media/problems/{one["id"]}/solve";
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.NoContent), (await Post(_ben, solve), await Post(_admin, solve, new { answer = "A better file" })));
+        Assert.Equal(["anna", "ben"], (await Pushed(5))[3..].Order());
+
+        Assert.Equal([("sound", "A better file", false), ("subtitles", null, false)], (await List(_ben)).OrderBy(p => (string)p["kind"]!).Select(p => ((string)p["kind"]!, (string?)p["answer"], (bool)p["seen"]!)));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_ben, "/api/media/problems/seen"));
+        Assert.Equal(1, (await List(_ben)).Count(p => (bool)p["seen"]!)); // the open one isn't
+        Assert.Equal(HttpStatusCode.NotFound, (await _ben.DeleteAsync($"/api/media/problems/{one["id"]}")).StatusCode); // anna's
+        Assert.Equal(HttpStatusCode.NoContent, (await _anna.DeleteAsync($"/api/media/problems/{one["id"]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_anna, url, new { kind = "sound" })); // it came back
+    }
+
+    [Fact]
+    public async Task An_age_limit_stops_reports_and_follows_of_what_it_hides()
+    {
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.Users.Single(u => u.Username == "ben").MaxAge = 10;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NotFound, await Post(_ben, $"/api/media/{_sonarr}/problems/10", new { kind = "sound" }));
+        Assert.Equal(HttpStatusCode.NotFound, (await _ben.PutAsync($"/api/media/{_sonarr}/follow/1", null)).StatusCode);
+        for (var n = 0; n < 2; n++) Assert.Equal(HttpStatusCode.NoContent, (await _anna.PutAsync($"/api/media/{_sonarr}/follow/1", null)).StatusCode);
+        Assert.True((bool)(await _anna.GetFromJsonAsync<JsonNode>($"/api/media/{_sonarr}/follow/1"))!["following"]!);
+    }
+}

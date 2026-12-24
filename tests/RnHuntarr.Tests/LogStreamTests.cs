@@ -26,6 +26,22 @@ public sealed class LogTailTests : IDisposable
         Assert.Equal(["2026-12-09 10:00:02 - sonarr - INFO - partial"], tail.Read(100));
     }
 
+    [Fact] // LOG-12
+    public void A_larger_backlog_goes_back_into_the_rotated_files()
+    {
+        Append("sonarr.log", Enumerable.Range(0, 3000).Select(i => Line(1, $"a{i:0000} " + new string('x', 40))).ToArray());
+        Append("sonarr_001.log", Enumerable.Range(0, 1000).Select(i => Line(2, $"b{i:0000} " + new string('x', 40))).ToArray());
+        var tail = new LogTail(_dir, "sonarr", null, null);
+
+        var lines = LogTail.Backlog([tail], 200_000);
+
+        Assert.InRange(lines.Sum(l => l.Length + 1), 199_000, 200_000);
+        Assert.Contains("a2999", lines[^1001]);
+        Assert.Contains("b0999", lines[^1]);
+        Assert.Equal(lines.Count, lines.Distinct().Count());
+        Assert.Empty(tail.Read(100));
+    }
+
     [Fact]
     public void Reads_at_most_the_limit_per_call()
     {
@@ -80,6 +96,17 @@ public sealed class LogStreamEndpointTests
 {
     private static async Task<HttpResponseMessage> Open(HttpClient api, string query = "") =>
         await api.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/logs/stream" + query), HttpCompletionOption.ResponseHeadersRead);
+
+    [Fact]
+    public async Task The_whole_log_downloads_as_a_zip()
+    {
+        await using var app = new TestApp();
+        using var api = app.Api();
+        using var zip = new System.IO.Compression.ZipArchive(await api.GetStreamAsync("/api/logs/download"));
+        using var reader = new StreamReader(Assert.Single(zip.Entries, e => e.Name == "rn-huntarr.log").Open());
+        Assert.Contains("started; config dir", await reader.ReadToEndAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync("/api/logs/download?app=bogus")).StatusCode);
+    }
 
     [Fact]
     public async Task Streams_the_backlog_as_events_with_sse_headers()

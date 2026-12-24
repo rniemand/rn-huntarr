@@ -61,7 +61,7 @@ In `docs/SPEC.md`, §30.
 
 | Call | Does |
 |------|------|
-| `GET /api/media/home` | `{continue: [], movies: [], episodes: [], aired: [], soon: [], list: []}`, each at most 20 cards. The hero is chosen in the browser. |
+| `GET /api/media/home` | `{continue: [], movies: [], episodes: [], aired: [], soon: [], list: [], leaving: []}`, each at most 20 cards. The hero is chosen in the browser. |
 | `GET /api/media/titles` | All playable movies and shows, for the grids and search. |
 | `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched, position?, duration?, updated_at?}` | MEDIA-13; the last three are MEDIA-24's Undo. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
@@ -74,6 +74,10 @@ In `docs/SPEC.md`, §30.
 | `GET, PUT /api/media/{id}/age/{item}` | `{age, rating, rated, limits}` / `{age}`; admins only, USERS-37. |
 | `GET /api/media/collections` | `{collections: [{id, title, films: []}]}`, MEDIA-38. |
 | `/api/media/requests` | REQ-06. |
+| `/api/media/problems`, `/api/media/{instance}/problems/{item_id}` | PROB. |
+| `GET /api/media/people/{person_id}` | MEDIA-44. |
+| `GET /api/media/{instance}/leaving/{item_id}`, `POST …/keep` | CLEAN-10. |
+| `GET, PUT, DELETE /api/media/{instance}/follow/{series_id}` | NOTIFY-17. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |
 | `GET /api/instances/{id}/series/{series_id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |
 

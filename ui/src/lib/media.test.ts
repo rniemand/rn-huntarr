@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { notHere, about, first, firstUp, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
-  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, ...more });
+  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, ...more });
 const names = (list: MediaTitle[]) => list.map((t) => t.title);
 
 test('sorts by title with accents among their letters, and by a value with ties and missing ones after', () => {
@@ -18,7 +18,12 @@ test('search ignores accents and case, and puts titles that start with the text 
   expect(search(list, '  ')).toEqual([]);
 });
 
-const any: Filter = { genre: '', seen: '', picture: '', codec: '' };
+const any: Filter = { genre: '', seen: '', picture: '', codec: '', length: '' };
+test('filters by length, without those whose length is not known', () => {
+  const list = [title('Short', { runtime: 85 }), title('Long', { runtime: 120 }), title('Unknown')];
+  expect(names(list.filter((t) => keep(t, { ...any, length: '100' })))).toEqual(['Short']);
+  expect(names(list.filter((t) => keep(t, { ...any, length: 'long' })))).toEqual(['Long']);
+});
 test('filters by genre and unwatched together', () => {
   const list = [title('A', { genres: ['Drama'], watched: true }), title('B', { genres: ['Drama'] }), title('C')];
   expect(names(list.filter((t) => keep(t, { ...any, genre: 'Drama', seen: 'unwatched' })))).toEqual(['B']);
@@ -29,12 +34,12 @@ test('filters by how far it is watched, and keeps the filters in the address (ME
   const list = [title('Seen', { watched: true }), title('Halfway', { started: true }), title('New')];
   expect((['unwatched', 'started', 'watched'] as const).map((seen) => names(list.filter((t) => keep(t, { ...any, seen }))))).toEqual([['Halfway', 'New'], ['Halfway'], ['Seen']]);
   const params = new URLSearchParams('q=dune&codec=AV1');
-  const filter: Filter = { genre: 'Sci-Fi & Fantasy', seen: 'started', picture: '4K HDR', codec: '' };
+  const filter: Filter = { genre: 'Sci-Fi & Fantasy', seen: 'started', picture: '4K HDR', codec: '', length: '90' };
   writeFilter(params, filter);
   expect(params.has('codec')).toBe(false);
   expect(params.get('q')).toBe('dune');
   expect(readFilter(new URLSearchParams(params.toString()))).toEqual(filter);
-  expect([readFilter(new URLSearchParams('q=dune')), readFilter(new URLSearchParams('seen=toString'))]).toEqual([null, any]);
+  expect([readFilter(new URLSearchParams('q=dune')), readFilter(new URLSearchParams('seen=toString&length=toString'))]).toEqual([null, any]);
 });
 
 test('filters by picture and codec, on what the files are', () => {
@@ -59,7 +64,7 @@ const card = (title: string, more: Partial<MediaCard> = {}): MediaCard => ({ kin
 
 test('Home opens with what was watched last, else with what is newest', () => {
   const old = card('Old'), fresh = card('Fresh', { kind: 'show', at: '2024-06-01T00:00:00Z' });
-  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], aired: [], soon: [], list: [], unreachable: [], ...more });
+  const rows = (more: Partial<MediaHome>): MediaHome => ({ continue: [], movies: [], episodes: [], aired: [], soon: [], list: [], leaving: [], unreachable: [], ...more });
   expect(first(rows({ continue: [old], episodes: [fresh] }))?.title).toBe('Old');
   expect(first(rows({ movies: [old], episodes: [fresh] }))?.title).toBe('Fresh');
   expect(first(rows({ movies: [old] }))?.title).toBe('Old');

@@ -3,7 +3,7 @@
   import type Hls from 'hls.js';
   import { message } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
-  import { fetchSubtitle, languageName } from '../lib/subtitles.svelte';
+  import { fetchSubtitle, languageName, sendSubtitle } from '../lib/subtitles.svelte';
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
@@ -135,12 +135,13 @@
     if (burned !== was) void open(); // WATCH-16: from the same place
   }
 
-  /** WATCH-25: fetches one, saved beside the video, and shows it; playing goes on. Says how it went. */
-  async function find(language: string): Promise<string> {
+  const from = (got: Awaited<ReturnType<typeof fetchSubtitle>>) => `From ${got.source}${got.match === 'title' ? ', made for another release: the timing may be off' : ''}.`;
+  /** WATCH-25: fetches one, or SUBS-23: sends this one, saved beside the video, and shows it; playing goes on. Says how it went. */
+  async function find(language: string, own?: File): Promise<string> {
     const mine = playing;
     // the server never writes over one, so looking would only cost a download
-    if (shown.subtitles.some((t) => t.key.startsWith('f') && t.language === language && !t.forced && !t.sdh)) return `There is already a subtitle file in ${languageName(language)} beside the video.`;
-    const got = await fetchSubtitle(id, shown.file_id, language);
+    if (!own && shown.subtitles.some((t) => t.key.startsWith('f') && t.language === language && !t.forced && !t.sdh)) return `There is already a subtitle file in ${languageName(language)} beside the video.`;
+    const said = own ? `Saved as ${(await sendSubtitle(id, shown.file_id, language, own)).name}.` : from(await fetchSubtitle(id, shown.file_id, language));
     if (closed || mine !== playing) return '';
     const on = stream?.session;
     const all = on ? await readSubtitles(on).catch(() => null) : null;
@@ -156,7 +157,7 @@
       subtitle = undefined;
       void open();
     }
-    return `From ${got.source}${got.match === 'title' ? ', made for another release: the timing may be off' : ''}.`;
+    return said;
   }
 
   /** WATCH-21: another sound track, from the same place. */

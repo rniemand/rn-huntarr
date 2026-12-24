@@ -112,6 +112,29 @@ public sealed class SubtitleTests : IAsyncLifetime
         Assert.Equal("[1]|[2,3]", string.Join('|', episodes.Select(e => e!["episodes"]!.ToJsonString())));
     }
 
+    [Fact] // SUBS-23
+    public async Task A_sent_file_is_saved_beside_the_video_under_its_name_and_never_over_another()
+    {
+        var radarr = await Instance("radarr");
+        async Task<(HttpStatusCode, string?)> Send(string text, string language = "en")
+        {
+            using var res = await _http.PostAsync($"{radarr}/videofiles/40/subtitles/file?language={language}", new StringContent(text));
+            var body = JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
+            return (res.StatusCode, (string?)(body["name"] ?? body["error"]));
+        }
+        await Missing(radarr);
+        Assert.Equal((HttpStatusCode.OK, "Bare.en.srt"), await Send(Srt));
+        Assert.DoesNotContain("Bare", (await Missing(radarr))["files"]!.AsArray().Select(f => (string)f!["title"]!)); // SUBS-05
+        Assert.Equal((HttpStatusCode.OK, "Bare.en.2.srt"), await Send(Srt.Replace("Hello", "Better")));
+        Assert.Equal(Srt, await File.ReadAllTextAsync(Path.Combine(_media, "Bare", "Bare.en.srt")));
+        Assert.Equal(["en", "en"], RnHuntarr.Subtitles.SubtitleFiles.For("Bare.mkv", ["Bare.en.srt", "Bare.en.2.srt"]).Select(l => l.Language));
+
+        Assert.Equal((HttpStatusCode.Conflict, "This isn't an SRT subtitle file."), await Send("<html>not one</html>"));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(Srt + new string('x', RnHuntarr.Subtitles.SubtitleEndpoints.MaxFile))).Item1);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(Srt, "../x")).Item1);
+        Assert.Equal(4, Directory.GetFiles(Path.Combine(_media, "Bare")).Length); // the video, another's subtitle and the two
+    }
+
     [Fact] // SUBS-05
     public async Task The_last_list_shows_at_once_and_is_checked_again()
     {

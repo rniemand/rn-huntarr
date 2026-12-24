@@ -17,6 +17,8 @@ public static class CleanupEndpoints
             var spared = (await db.MediaList.Select(l => new { l.InstanceId, l.ItemId }).ToListAsync(ct))
                 .Concat(await db.FavoriteMovies.Select(f => new { f.InstanceId, ItemId = f.MovieId }).ToListAsync(ct)).ToLookup(x => x.InstanceId, x => x.ItemId);
             var keeps = (await db.CleanupKeeps.AsNoTracking().ToListAsync(ct)).ToLookup(k => k.InstanceId, k => k.ItemId);
+            var leaving = await LeavingTitles.Going(db).ToDictionaryAsync(l => (l.InstanceId, l.ItemId), l => MediaPlan.Utc(l.LeavesOn), ct); // CLEAN-08
+            var by = await db.CleanupKeeps.Join(db.Users, k => k.KeptBy, u => u.Id, (k, u) => new { k.InstanceId, k.ItemId, u.Username }).ToDictionaryAsync(k => (k.InstanceId, k.ItemId), k => k.Username, ct);
             var read = await MediaEndpoints.Every<(List<CleanupTitle> Titles, int Unchecked)>(db, arr, ct, async (i, name, client) =>
             {
                 if (i.App == ArrApp.Radarr)
@@ -39,16 +41,14 @@ public static class CleanupEndpoints
                     });
                 return ([shows], (CleanupPlan.Shows(i, name, shows.Value, progress[i.Id], episodes, spared[i.Id].ToHashSet(), keeps[i.Id].ToHashSet()), played.Count - episodes.Count));
             });
-            return new CleanupTitles([.. read.SelectMany(r => r.Value.Titles ?? [])], MediaEndpoints.Unreachable(response, read), read.Sum(r => r.Value.Unchecked));
+            return new CleanupTitles([.. read.SelectMany(r => r.Value.Titles ?? []).Select(t =>
+                t with { LeavesOn = leaving.TryGetValue((t.InstanceId, t.Id), out var on) ? on : null, KeptBy = by.GetValueOrDefault((t.InstanceId, t.Id)) })], MediaEndpoints.Unreachable(response, read), read.Sum(r => r.Value.Unchecked));
         });
 
-        app.MapPut("/api/cleanup/{id:guid}/{itemId:int}/keep", async (Guid id, int itemId, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        app.MapPut("/api/cleanup/{id:guid}/{itemId:int}/keep", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
             if (await MediaEndpoints.App(db, id, ct) is null) return Results.NotFound();
-            if (await db.CleanupKeeps.AnyAsync(k => k.InstanceId == id && k.ItemId == itemId, ct)) return Results.NoContent();
-            db.CleanupKeeps.Add(new() { InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime });
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException) when (db.CleanupKeeps.Any(k => k.InstanceId == id && k.ItemId == itemId)) { } // pressed twice
+            await LeavingTitles.Keep(db, id, itemId, LikeEndpoints.UserId(ctx), clock, ct);
             return Results.NoContent();
         });
         app.MapDelete("/api/cleanup/{id:guid}/{itemId:int}/keep", async (Guid id, int itemId, HuntarrDb db, CancellationToken ct) =>

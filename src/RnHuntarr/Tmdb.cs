@@ -57,8 +57,20 @@ public static class Tmdb
         return new(List(json, "videos", "results").Where(v => Str(v, "site") == "YouTube" && Str(v, "type") is "Trailer" or "Teaser")
                 .OrderBy(v => Str(v, "type") == "Trailer" ? 0 : 1).Select(v => Str(v, "key")).FirstOrDefault(),
             [.. List(json, "credits", "cast").Where(c => Str(c, "name").Length > 0).OrderBy(c => Int(c, "order")).Take(Media.MediaPlan.Most)
-                .Select(c => new Media.MediaPerson(Str(c, "name"), Str(c, "character"), Str(c, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null))],
+                .Select(c => new Media.MediaPerson(Str(c, "name"), Str(c, "character"), Str(c, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null, Int(c, "id")))],
             [.. List(json, "recommendations", "results").Select(r => Int(r, "id")).Where(id => id > 0)]);
+    }
+
+    /// <summary>MEDIA-44: someone, with the TMDB ids of the movies and shows they play in.</summary>
+    public sealed record Person(string Name, string? Picture, List<int> Movies, List<int> Shows);
+
+    public static async Task<Person> GetPerson(IHttpClientFactory factory, string apiKey, int id, GeneralSettings general, TimeProvider clock, CancellationToken ct)
+    {
+        if (await GetJson(factory, apiKey, $"person/{id}?append_to_response=combined_credits", general, clock, ct) is not { } json) return new("", null, [], []);
+        var cast = json.TryGetProperty("combined_credits", out var c) && c.ValueKind == JsonValueKind.Object && c.TryGetProperty("cast", out var l) && l.ValueKind == JsonValueKind.Array
+            ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).ToList() : [];
+        List<int> Of(string kind) => [.. cast.Where(x => Str(x, "media_type") == kind).Select(x => Int(x, "id")).Where(x => x > 0).Distinct()];
+        return new(Str(json, "name"), Str(json, "profile_path") is { Length: > 0 } p ? $"https://image.tmdb.org/t/p/original{p}" : null, Of("movie"), Of("tv"));
     }
 
     /// <summary>A friendly, key-free message for the UI (SEC-09).</summary>

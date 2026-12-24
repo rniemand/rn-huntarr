@@ -121,3 +121,7 @@ export { default as autoPlaylist } from 'bootstrap-icons/icons/magic.svg?url'; /
 export { default as fillScreen } from 'bootstrap-icons/icons/aspect-ratio.svg?url'; // WATCH-36
 export { default as fullScreen } from 'bootstrap-icons/icons/fullscreen.svg?url';
 export { default as fullScreenExit } from 'bootstrap-icons/icons/fullscreen-exit.svg?url';
+export { default as report } from 'bootstrap-icons/icons/flag.svg?url'; // PROB-01
+export { default as follow } from 'bootstrap-icons/icons/bell.svg?url'; // NOTIFY-17
+export { default as followOn } from 'bootstrap-icons/icons/bell-fill.svg?url';
+export { default as leaving } from 'bootstrap-icons/icons/hourglass-split.svg?url'; // CLEAN-08

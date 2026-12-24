@@ -258,6 +258,24 @@ public sealed class ArrClientTests
         Assert.DoesNotContain(Key, string.Join("\n", log.Lines)); // LOG-05: the key is a header, never logged
     }
 
+    [Fact] // LOG-11
+    public async Task A_refusal_logs_the_request_and_the_answer_but_not_of_an_address_only_being_tried()
+    {
+        _arr.Respond = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+            { Content = new StringContent($"[{{\"errorMessage\":\"Path is already used\"}}]\n2026 - fake line {Key}") });
+        async Task<List<string>> Warnings(string? instance)
+        {
+            var log = new ListLogger();
+            var client = new ArrClient(new HttpClient(_arr), ArrApp.Sonarr, "http://sonarr:8989", Key, TimeSpan.FromSeconds(30), _clock, log, instance);
+            var e = await Assert.ThrowsAsync<HttpRequestException>(() => client.Post("series", new { }, default));
+            Assert.Equal("Unexpected response (400).", ArrErrors.Describe(e, ArrApp.Sonarr));
+            return [.. log.Lines.Where(l => l.StartsWith("Warning:"))];
+        }
+        var line = Assert.Single(await Warnings("Main"));
+        Assert.Contains("POST http://sonarr:8989/api/v3/series was refused (400 Bad Request). The answer: [{\"errorMessage\":\"Path is already used\"}] 2026 - fake line [REDACTED]", line);
+        Assert.DoesNotContain("The answer", Assert.Single(await Warnings(null)));
+    }
+
     [Fact]
     public async Task Real_refused_connection_is_reported_as_refused()
     {

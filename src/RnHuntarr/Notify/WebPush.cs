@@ -75,17 +75,22 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     private static byte[] Payload(string title, string body, string url) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url });
 
     /// <summary>Sends to every browser of an account, in the background; it never throws.</summary>
-    public void Send(int user, string title, string body, string url) => _ = Task.Run(async () =>
+    public void Send(int user, string title, string body, string url) => Send(db => db.PushSubscriptions.Where(p => p.UserId == user), title, body, url);
+    /// <summary>REQ-13: to every admin's browsers, but not to those of whoever it is from.</summary>
+    public void SendAdmins(int from, string title, string body, string url) =>
+        Send(db => db.PushSubscriptions.Where(p => p.UserId != from && db.Users.Any(u => u.Id == p.UserId && u.Role == UserRole.Admin)), title, body, url);
+
+    private void Send(Func<HuntarrDb, IQueryable<PushSubscription>> to, string title, string body, string url) => _ = Task.Run(async () =>
     {
         try
         {
             List<PushSubscription> all;
             using (var scope = scopes.CreateScope())
-                all = await scope.ServiceProvider.GetRequiredService<HuntarrDb>().PushSubscriptions.AsNoTracking().Where(p => p.UserId == user).ToListAsync();
+                all = await to(scope.ServiceProvider.GetRequiredService<HuntarrDb>()).AsNoTracking().ToListAsync();
             var payload = Payload(title, body.Length > 300 ? body[..300] : body, url);
-            await Task.WhenAll(all.Select(async to =>
+            await Task.WhenAll(all.Select(async one =>
             {
-                for (var attempt = 0; await Post(to, payload, CancellationToken.None) is { } error; attempt++)
+                for (var attempt = 0; await Post(one, payload, CancellationToken.None) is { } error; attempt++)
                 {
                     if (attempt == RetryDelays.Length || error == Gone)
                     {

@@ -1,9 +1,12 @@
 <script lang="ts">
   import { message } from '../../lib/api';
   import { pushOff, pushOn, pushState, pushTest, type PushState } from '../../lib/push';
+  import { session } from '../../lib/session.svelte';
   import { toast } from '../../lib/toast.svelte';
 
-  // REQ-11: messages about this user's requests on this device, also while RnHuntarr is closed.
+  // REQ-11, 13: messages to this account on this device, also while RnHuntarr is closed.
+  const about = session.role === 'admin' ? 'when somebody asks for something or reports a problem, or a show you follow has a new episode'
+    : 'when a request is ready or declined, a problem you reported is solved, or a show you follow has a new episode';
   let now = $state<PushState | null>(null);
   let busy = $state(false);
   const failed = (e: unknown) => toast(message(e), false);
@@ -20,14 +23,14 @@
   });
   const why: Partial<Record<PushState, string>> = {
     blocked: 'This browser blocks messages from RnHuntarr. Allow them in its settings for this site.',
-    https: 'To get a message on this device when a request is ready, open RnHuntarr at an https address.',
-    'home-screen': 'To get a message when a request is ready, add RnHuntarr to your Home Screen (Share → Add to Home Screen) and open it from there.',
+    https: 'To get messages on this device, open RnHuntarr at an https address.',
+    'home-screen': 'To get messages on this device, add RnHuntarr to your Home Screen (Share → Add to Home Screen) and open it from there.',
   };
 </script>
 
 {#if now === 'on' || now === 'off'}
   <div class="push">
-    <label class="check"><input type="checkbox" checked={now === 'on'} disabled={busy} onchange={(e) => { const box = e.currentTarget; void turn(box.checked).then(() => (box.checked = now === 'on')); }} /> Send a message to this device when a request is ready or declined</label>
+    <label class="check"><input type="checkbox" checked={now === 'on'} disabled={busy} onchange={(e) => { const box = e.currentTarget; void turn(box.checked).then(() => (box.checked = now === 'on')); }} /> Send a message to this device {about}</label>
     {#if now === 'on'}<button type="button" disabled={busy} onclick={() => run(async () => { await pushTest(); toast('Sent. It should show within a few seconds.'); })}>Send a test</button>{/if}
   </div>
 {:else if now && why[now]}

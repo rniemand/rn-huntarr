@@ -117,4 +117,57 @@ public sealed class CleanupTests : IAsyncDisposable
         await Change(async db => Assert.False(await db.CleanupKeeps.AnyAsync()));
         Assert.StartsWith("movie/4?deleteFiles=true", Assert.Single(_app.Arr.Requests, r => r.Method == HttpMethod.Delete).Url["http://movies:1/api/v3/".Length..]);
     }
+
+    [Fact] // CLEAN-08..10
+    public async Task A_title_with_a_day_is_deleted_on_it_unless_somebody_wants_it()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = new TestApp(clock: clock);
+        var http = app.Api();
+        var renamed = false;
+        string Movie(int id) => $$"""{"id": {{id}}, "title": "{{(renamed && id == 6 ? "Another" : $"T{id}")}}", "hasFile": true}""";
+        app.Arr.Respond = (path, _) => Task.FromResult(path.Split('?')[0] switch
+        {
+            "movie" => Json($"[{string.Join(",", Enumerable.Range(1, 7).Select(Movie))}]"),
+            ['m', 'o', 'v', 'i', 'e', '/', var n] => Json(Movie(n - '0')),
+            _ => Json("[]"),
+        });
+        using var made = await http.PostAsJsonAsync("/api/apps/radarr/instances", new { name = "movies", api_url = "http://movies:1", api_key = "0123456789abcdef0123456789abcdef" });
+        var id = JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
+        async Task Change(Action<HuntarrDb> change)
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            change(db);
+            await db.SaveChangesAsync();
+        }
+        async Task<HttpStatusCode> Leave(int item, int days) => (await http.PutAsJsonAsync($"/api/cleanup/{id}/{item}/leaving", new { days })).StatusCode;
+        async Task<List<string>> Home() => [.. JsonNode.Parse(await http.GetStringAsync("/api/media/home"))!["leaving"]!.AsArray().Select(c => (string)c!["title"]!)];
+        List<string> Deleted() => [.. app.Arr.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Url.Split('?')[0].Split('/')[^1])];
+        var job = app.Services.GetRequiredService<LeavingTitles>();
+        await job.StopAsync(default); // only the test looks
+
+        await Change(db => db.MediaList.Add(new() { UserId = 99, InstanceId = id, ItemId = 7 }));
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.Conflict), (await Leave(1, 0), await Leave(7, 7))); // 7: on a My List
+        Assert.Equal(HttpStatusCode.NoContent, await Leave(1, 14));
+        for (var n = 2; n <= 6; n++) Assert.Equal(HttpStatusCode.NoContent, await Leave(n, 7));
+        Assert.Equal(6, (await Home()).Count);
+        Assert.Equal("T1", (await Home())[^1]); // the first to go first
+
+        Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsync($"/api/media/{id}/leaving/2/keep", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.PostAsync($"/api/media/{id}/leaving/7/keep", null)).StatusCode); // it isn't leaving
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync($"/api/cleanup/{id}/4/leaving")).StatusCode); // the admin thought again
+        clock.Advance(TimeSpan.FromDays(1));
+        await Change(db => db.WatchProgress.Add(new() { UserId = 99, InstanceId = id, ItemId = 3, UpdatedAt = clock.GetUtcNow().UtcDateTime }));
+        var titles = JsonNode.Parse(await http.GetStringAsync("/api/cleanup"))!["titles"]!.AsArray();
+        Assert.Equal(["T1", "T5", "T6"], titles.Where(t => t!["leaves_on"] is not null).Select(t => (string)t!["title"]!).Order());
+        Assert.Equal(("T2", "tester"), titles.Where(t => t!["kept_by"] is not null).Select(t => ((string)t!["title"]!, (string)t["kept_by"]!)).Single());
+        Assert.Equal((0, 0), (await job.Pass(default), Deleted().Count)); // nobody's day yet
+
+        clock.Advance(TimeSpan.FromDays(6));
+        renamed = true;
+        Assert.Equal(1, await job.Pass(default));
+        Assert.Equal(["5"], Deleted()); // 6 is another movie now, 3 was played, 2 kept, 1 still has a week
+        await Change(db => Assert.Equal([1], db.LeavingTitles.Select(l => l.ItemId)));
+    }
 }

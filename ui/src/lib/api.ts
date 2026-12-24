@@ -60,7 +60,7 @@ async function send(method: string, path: string, body?: unknown, keepalive = me
   if (unsafe && !cookie(CSRF_COOKIE)) await fetch('/api/auth/mode', { credentials: 'same-origin' });
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? 'application/zip' : 'application/json'; // OPS-10: a backup
+  if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? 'application/octet-stream' : 'application/json'; // OPS-10: a backup; SUBS-23: a subtitle
   if (unsafe) headers[CSRF_HEADER] = cookie(CSRF_COOKIE) ?? '';
 
   let res: Response;
