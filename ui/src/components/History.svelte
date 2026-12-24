@@ -10,6 +10,7 @@
   import HistoryTable, { type HistoryPage as Page } from './HistoryTable.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
+  import { poller } from '../lib/poll';
 
   // HOME-17: Home's History tab.
   // HIST-04: filters, search, page size, table, pagination and Clear over GET/DELETE /api/history. HIST-06: one tab per app.
@@ -54,9 +55,10 @@
   let listed = $state({ query: '', filtered: false });
 
   let request = 0;
-  async function load() {
+  /** quiet: HIST-14's own look: the list stays as it is meanwhile, and if it fails. */
+  async function load(quiet = false) {
     const mine = ++request;
-    loading = true;
+    loading = !quiet;
     try {
       const [q, narrowed] = [query().toString(), filtered];
       const page = await get<Page>(`/api/history?${q}&page=${pageNo}&page_size=${pageSize}`);
@@ -66,11 +68,14 @@
       pageNo = page.current_page; // the server clamps
       error = '';
     } catch (e) {
-      if (mine === request) error = message(e);
+      if (mine === request && !quiet) error = message(e);
     } finally {
       if (mine === request) loading = false;
     }
   }
+
+  // HIST-14
+  $effect(() => poller(() => { if (!loading && !clearing && !error) return load(true); }, 30_000).start());
 
   // Loads on the first run and whenever the tab changes.
   $effect(() => {
