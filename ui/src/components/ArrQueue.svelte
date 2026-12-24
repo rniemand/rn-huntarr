@@ -5,6 +5,7 @@
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
   import { poller } from '../lib/poll';
+  import { queueOrders, sortQueue, type QueueOrder } from '../lib/queueSort';
   import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
   import { appTitles, type InstanceStatus } from '../lib/settings';
@@ -42,7 +43,12 @@
   $effect(() => localStorage.setItem(searchKey, search));
   const plain = (s: string) => s.toLowerCase().replace(/[\s._-]+/g, ' ').trim();
   const wanted = $derived(plain(search).split(' '));
-  const found = $derived(queue?.items.filter((i) => { const name = plain(i.title); return wanted.every((w) => name.includes(w)); }) ?? []);
+  // HOME-23: one order for every *arr's queue
+  const orderKey = 'rn-huntarr.home.queue-order';
+  const savedOrder = localStorage.getItem(orderKey) ?? '';
+  let order = $state<QueueOrder>(savedOrder in queueOrders ? (savedOrder as QueueOrder) : '');
+  $effect(() => localStorage.setItem(orderKey, order));
+  const found = $derived(sortQueue(queue?.items.filter((i) => { const name = plain(i.title); return wanted.every((w) => name.includes(w)); }) ?? [], order));
   function searchChanged() {
     picker.clear();
     asked = 1;
@@ -156,6 +162,9 @@
   {#if queue.items.length > 1 || search}
     <div class="find">
       <input type="search" class="small" placeholder="Search names" aria-label="Search the download queue" maxlength="200" bind:value={search} oninput={searchChanged} />
+      <select class="small" aria-label="Sort the download queue" bind:value={order} onchange={() => (asked = 1)}>
+        {#each Object.entries(queueOrders) as [key, label] (key)}<option value={key}>{label}</option>{/each}
+      </select>
       {#if search.trim()}<span class="muted small" role="status"><Count n={found.length} /> of <Count n={queue.items.length} /></span>{/if}
     </div>
   {/if}
@@ -241,6 +250,7 @@
   .act { width: 1%; }
   .qhead { margin: 0.75rem 0 0.25rem; }
   .find { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
+  .find select { width: auto; }
   .aqueue { max-height: 18rem; overflow: auto; }
   .aqueue td { vertical-align: baseline; } /* every column on the title's line, above a stuck item's messages */
   .qtitle { word-break: break-word; }

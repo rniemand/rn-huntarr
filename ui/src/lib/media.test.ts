@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { about, first, firstUp, keep, lasts, search, sorted, upNext, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { about, first, firstUp, keep, lasts, search, sorted, upNext, upTo, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, codec: null, uhd: null, ...more });
@@ -64,4 +64,10 @@ test('a card opens the season of its episodes, and a show from My List its own c
 
 test('says how much of a card is left', () => {
   expect([{ position: 3000, duration: 7200 }, { position: 5990, duration: 6000 }, { position: 10, duration: 6000 }, {}].map((c) => upNext(card('', c)))).toEqual(['1 h 10 min left', '1 min left', 'Next', 'Next']);
+});
+
+test('upTo (MEDIA-27) keeps specials apart and takes a file whole', () => {
+  const all = [[0, 1, 9], [1, 1, 1], [1, 2, 2], [2, 1, 3], [2, 2, 3], [2, 3, 4]].map(([season_number, episode_number, episode_file_id]) => ({ season_number, episode_number, episode_file_id }));
+  const codes = (n: number) => upTo(all, all[n]).map((e) => `${e.season_number}x${e.episode_number}`).join(' ');
+  expect([codes(0), codes(2), codes(3)]).toEqual(['0x1', '1x1 1x2', '1x1 1x2 2x1 2x2']);
 });

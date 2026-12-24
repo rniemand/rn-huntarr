@@ -18,8 +18,7 @@
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
   import PlayCount from './PlayCount.svelte';
-  import { ratingOf } from '../lib/ratings.svelte';
-  import { playsOf } from '../lib/plays.svelte';
+  import { SongSort, songColumns } from '../lib/songSort.svelte';
   import Modal from './Modal.svelte';
   import SongPager from './SongPager.svelte';
   import { Paged, listView } from '../lib/paged.svelte';
@@ -173,28 +172,10 @@
   const view = untrack(() => listView(`playlist ${id}`)); // QUEUE-19
   let query = $state(view.query);
   $effect(() => void (view.query = query));
-  type Column = 'title' | 'artist' | 'album' | 'rating' | 'plays';
-  // UI-32: the sort is remembered (for every playlist), as `column` or `column:desc`.
-  const sortKey = 'rn-huntarr.playlist.sort';
-  const [savedSort, savedDir] = (localStorage.getItem(sortKey) ?? '').split(':');
-  let sort = $state<Column | null>((['title', 'artist', 'album', 'rating', 'plays'] as const).find((c) => c === savedSort) ?? null);
-  let desc = $state(savedDir === 'desc');
-  $effect(() => localStorage.setItem(sortKey, sort ? `${sort}${desc ? ':desc' : ''}` : ''));
-  function sortBy(c: Column) {
-    const first = c === 'rating' || c === 'plays'; // RATE-01, PLAY-29: the best rated or most played first, then lowest first, then the playlist's order
-    if (sort !== c) [sort, desc] = [c, first];
-    else if (desc !== first) sort = null;
-    else desc = !first;
-  }
-  const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
+  const sorting = new SongSort('rn-huntarr.playlist.sort'); // UI-32: remembered, for every playlist
   const shown = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = (rows ?? []).filter((r) => words.every((w) => `${r.song.title} ${r.song.artist} ${r.song.album}`.toLowerCase().includes(w)));
-    if (!sort) return list;
-    const s = sort;
-    const by = (r: (typeof list)[number]) => (s === 'plays' ? playsOf : ratingOf)({ instanceId: r.song.instance_id, trackId: r.song.track_id }); // unrated: 0
-    return [...list].sort((a, b) => (s === 'rating' || s === 'plays' ? by(a) - by(b) : a.song[s].localeCompare(b.song[s], undefined, { sensitivity: 'base' }))
-      * (desc ? -1 : 1));
+    return sorting.apply((rows ?? []).filter((r) => words.every((w) => `${r.song.title} ${r.song.artist} ${r.song.album}`.toLowerCase().includes(w))));
   });
   const paged = new Paged(() => shown, () => query, view);
   const artKey = 'rn-huntarr.playlist.art';
@@ -204,7 +185,7 @@
   // Drag a row onto another to move it there (in the playlist's own order only), or onto a playlist in the side panel to add it there.
   let dragging = $state<Row | null>(null);
   let over = $state<number | null>(null);
-  const canReorder = $derived(sort === null && !busy);
+  const canReorder = $derived(sorting.column === null && !busy);
   function start(e: DragEvent, row: Row) {
     dragging = row;
     dragSongs(e, [savedOf(row.song)]);
@@ -298,11 +279,7 @@
           <th class="act" aria-label="Drag to reorder"></th>
           <th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th>
           <th class="num">#</th>{#if art}<th class="art" aria-label="Album art"></th>{/if}
-          {#each [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']] as const as [c, label] (c)}
-            <th aria-sort={ariaSort(c)}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
-          {/each}
-          <th aria-sort={ariaSort('rating')}><button type="button" class="link" onclick={() => sortBy('rating')}>Rating</button></th>
-          <th aria-sort={ariaSort('plays')}><button type="button" class="link" onclick={() => sortBy('plays')}>Plays</button></th>
+          {#each songColumns as [c, label] (c)}<th aria-sort={sorting.aria(c)}><button type="button" class="link" onclick={() => sorting.by(c)}>{label}</button></th>{/each}
           <th aria-label="Actions"></th>
         </tr>
       </thead>
@@ -319,7 +296,7 @@
             ondragleave={() => { if (over === row.key) over = null; }}
             ondrop={(e) => { e.preventDefault(); drop(row); }}
             ondragend={() => { [dragging, over] = [null, null]; }} oncontextmenu={(e) => openSongMenu(e, toItem(s), moves(row))}>
-            <td class="act grip" title={sort ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
+            <td class="act grip" title={sorting.column ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
               <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
             </td>
             <td class="act"><input type="checkbox" checked={picked.has(row.key)} onclick={(e) => pick(row, e)} aria-label={`Select ${s.title}`} /></td>
@@ -348,7 +325,7 @@
     </table>
   </div>
   <SongPager {paged} />
-  {#if sort}<p class="muted small">Sorted by {sort}: reordering works in the playlist's own order (click the heading again to go back to it).</p>{/if}
+  {#if sorting.column}<p class="muted small">Sorted by {sorting.column}: reordering works in the playlist's own order (click the heading again to go back to it).</p>{/if}
 {/if}
 
 <SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => toast(text)} />

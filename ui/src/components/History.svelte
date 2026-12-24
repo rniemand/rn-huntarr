@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // HIST-16: kept while the app is open
+  const kept = { app: 'all' as 'all' | 'sonarr' | 'radarr' | 'lidarr', search: '', operation: '', result: '', instance: '', days: 0 };
+</script>
+
 <script lang="ts">
   import LoadError from './LoadError.svelte';
   import { untrack } from 'svelte';
@@ -17,8 +22,8 @@
   const apps = [['all', 'All'], ['sonarr', 'Sonarr'], ['radarr', 'Radarr'], ['lidarr', 'Lidarr']] as const;
   const sizes = [10, 20, 30, 50, 100, 250, 1000];
 
-  let app = $state<(typeof apps)[number][0]>('all');
-  let search = $state('');
+  let app = $state<(typeof apps)[number][0]>(kept.app);
+  let search = $state(kept.search);
   const sizeKey = 'rn-huntarr.history.page-size'; // UI-51
   let pageSize = $state(sizes.find((n) => n === Number(localStorage.getItem(sizeKey))) ?? 20);
   let pageNo = $state(1);
@@ -28,10 +33,11 @@
 
   // HIST-09: by operation, instance and age
   const ages = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
-  let operation = $state('');
-  let result = $state(''); // HIST-10
-  let instance = $state('');
-  let days = $state(0);
+  let operation = $state(kept.operation);
+  let result = $state(kept.result); // HIST-10
+  let instance = $state(kept.instance);
+  let days = $state(kept.days);
+  $effect(() => void Object.assign(kept, { app, search, operation, result, instance, days }));
   let instances = $state<InstanceStatus[] | null>(null);
   const choices = $derived((instances ?? []).filter((i) => app === 'all' || i.app === app));
   get<InstanceStatus[]>('/api/status').then((s) => (instances = s)).catch(() => {});

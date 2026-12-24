@@ -17,6 +17,7 @@
   import SongPager from '../components/SongPager.svelte';
   import { Paged, listView } from '../lib/paged.svelte';
   import { ratingOf, loadRatings } from '../lib/ratings.svelte';
+  import { SongSort, songColumns } from '../lib/songSort.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { formatCount } from '../lib/count';
 
@@ -55,14 +56,9 @@
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
   const filtered = $derived((songs ?? []).filter((s) => keep(s) && found(s.item)));
 
-  // RATE-01: the Rating heading sorts: best rated first, then lowest first, then newest like first again (unrated count as 0).
-  const sortKey = 'rn-huntarr.liked.sort'; // UI-32: remembered
-  let byRating = $state<'descending' | 'ascending' | null>((['descending', 'ascending'] as const).find((d) => d === localStorage.getItem(sortKey)) ?? null);
-  $effect(() => localStorage.setItem(sortKey, byRating ?? ''));
-  const sortRating = () => (byRating = byRating === null ? 'descending' : byRating === 'descending' ? 'ascending' : null);
-  const shown = $derived(byRating === null ? filtered
-    : [...filtered].sort((a, b) => (ratingOf(a.item) - ratingOf(b.item)) * (byRating === 'descending' ? -1 : 1)));
-  const paged = new Paged(() => shown, () => [query, filter, byRating], view); // QUEUE-17
+  const sorting = new SongSort('rn-huntarr.liked.sort'); // LIKE-05; without one, newest like first
+  const shown = $derived(sorting.apply(filtered));
+  const paged = new Paged(() => shown, () => [query, filter, sorting.column, sorting.desc], view); // QUEUE-17
 
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
@@ -129,7 +125,7 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act" aria-label="Drag"></th><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th aria-sort={byRating ?? 'none'}><button type="button" class="link" onclick={sortRating}>Rating</button></th><th>Plays</th><th>Liked</th></tr></thead>
+        <thead><tr><th class="act" aria-label="Drag"></th><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th>{#each songColumns as [c, label] (c)}<th aria-sort={sorting.aria(c)}><button type="button" class="link" onclick={() => sorting.by(c)}>{label}</button></th>{/each}<th>Liked</th></tr></thead>
         <tbody>
           {#each paged.rows as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}

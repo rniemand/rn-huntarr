@@ -29,7 +29,8 @@ public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, str
 
 /// <summary>MEDIA-13: a movie, or of a show an episode, a season or, without either, all of it.</summary>
 /// <summary>Position, Duration and UpdatedAt: MEDIA-24's Undo, for one movie or episode: exactly as it was before it was marked.</summary>
-public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched, double? Position, double? Duration, DateTimeOffset? UpdatedAt);
+public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched, double? Position, double? Duration, DateTimeOffset? UpdatedAt,
+    bool UpTo = false); // MEDIA-27: watched, with every downloaded episode before it
 
 /// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
 public static class MediaEndpoints
@@ -259,7 +260,13 @@ public static class MediaEndpoints
                     var show = await WatchEndpoints.Show(cache, instance, client, series, null, ct);
                     if (body.EpisodeId is not { } episode)
                         ids.AddRange(show.Where(e => (e.HasFile || !watched) && (body.Season is null || e.SeasonNumber == body.Season)).Select(e => e.Id));
-                    else if (show.Find(e => e.Id == episode) is { } one) ids = WatchEndpoints.Items(show, one).Ids; // as the player: all in its file
+                    else if (show.Find(e => e.Id == episode) is { } one)
+                    {
+                        ids = WatchEndpoints.Items(show, one).Ids; // as the player: all in its file
+                        if (body.UpTo && watched && body.UpdatedAt is null) // the specials are a list of their own
+                            ids = [.. ids.Union(show.Where(e => e.HasFile && e.SeasonNumber == 0 == (one.SeasonNumber == 0)
+                                && (e.SeasonNumber, e.EpisodeNumber).CompareTo((one.SeasonNumber, one.EpisodeNumber)) < 0).Select(e => e.Id))];
+                    }
                     else return Results.NotFound();
                 }
                 var user = LikeEndpoints.UserId(ctx);

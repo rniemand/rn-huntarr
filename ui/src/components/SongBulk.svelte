@@ -25,7 +25,7 @@
     toast(`Added ${songCount(playable.length)} to the queue.`);
   }
   async function rateAll(n: number) {
-    const list = items;
+    const list = items.filter((i) => i.trackId != null); // a song queued before likes has none
     const results = await Promise.allSettled(list.map((i) => rate(i, n)));
     const failed = results.filter((r) => r.status === 'rejected').length;
     toast(failed ? `${formatCount(failed)} of ${songCount(list.length)} couldn't be rated.` : `Rated ${songCount(list.length)} ${n} ${n === 1 ? 'star' : 'stars'}.`, !failed);

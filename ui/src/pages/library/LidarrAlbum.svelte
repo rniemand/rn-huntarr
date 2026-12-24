@@ -18,6 +18,9 @@
   import PlayCount from '../../components/PlayCount.svelte';
   import { isAlbumSkipped, loadSkipped, toggleAlbum } from '../../lib/skipped.svelte';
   import { summary } from '../../lib/ratings.svelte';
+  import { Picker } from '../../lib/pick.svelte';
+  import { pickPage } from '../../lib/pick';
+  import SongBulk from '../../components/SongBulk.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import { shuffled, toSaved } from '../../lib/savedTracks';
   import LyricsEditor from '../../components/LyricsEditor.svelte';
@@ -178,6 +181,9 @@
   }
 
   const playable = $derived(tracks?.filter((t) => t.has_file && t.track_file_id > 0) ?? []);
+  // QUEUE-22: ticked tracks, of those that can be played
+  const picker = new Picker();
+  const order = $derived(playable.map((t) => t.id));
   // RATE-02: the album's rating, from the user's ratings of its downloaded tracks.
   const downloaded = $derived((tracks ?? []).filter((t) => t.has_file));
   const rated = $derived(summary(id, downloaded.map((t) => t.id)));
@@ -259,14 +265,16 @@
       {/if}
     {/snippet}
   </LibraryHead>
+  <SongBulk items={playable.filter((t) => picker.ids.has(t.id)).map(toItem)} onclear={() => picker.clear()} />
   <div class="card table-wrap">
     <table class="stack">
-      <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Plays</th><th>Length</th><th>Quality</th><th>Bitrate</th><th>Size</th><th>Status</th><th aria-label="Actions"></th></tr></thead>
+      <thead><tr><th class="tick">{#if order.length}<input type="checkbox" checked={order.every((k) => picker.ids.has(k))} onclick={() => (picker.ids = pickPage(picker.ids, order))} aria-label="Select every downloaded track" />{/if}</th><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Plays</th><th>Length</th><th>Quality</th><th>Bitrate</th><th>Size</th><th>Status</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
         {#each tracks as t (t.id)}
           {@const here = playingHere(t)}
           {@const on = here && !player.paused}
           <tr class:current={here} oncontextmenu={(e) => t.has_file && t.track_file_id > 0 && openSongMenu(e, toItem(t), extras(t))}>
+            <td class="tick">{#if t.has_file && t.track_file_id > 0}<input type="checkbox" checked={picker.ids.has(t.id)} onclick={(e) => picker.pick(order, t.id, e.shiftKey)} aria-label={`Select ${t.title ?? 'this track'}`} />{/if}</td>
             <td class="play">
                 {#if t.has_file && t.track_file_id > 0}
                   <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'this track'}`} onclick={() => play(t)} />
@@ -293,6 +301,7 @@
           </tr>
           {#if t.backup}
             <tr class="backup">
+              <td></td>
               <td class="play"></td>
               <td></td>
               <td class="primary muted">↳ {t.backup.name}</td>
@@ -313,7 +322,7 @@
             </tr>
           {/if}
         {:else}
-          <tr><td colspan="11" class="muted">No tracks.</td></tr>
+          <tr><td colspan="12" class="muted">No tracks.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -369,14 +378,16 @@
   .play, .acts { width: 1%; white-space: nowrap; }
   .acts { text-align: right; }
   .track-actions { display: inline-flex; }
+  .tick { width: 1%; }
+  .tick input { margin: 0; vertical-align: middle; }
   .rate { width: 1%; white-space: nowrap; }
   .rated { color: #ffc83d; }
   tr.backup td { border-top: none; font-size: 0.9em; }
   /* LIB-51: on a phone, play, the title and the menu share a line; the details flow under it */
   @media (max-width: 600px) {
     table.stack td { order: 1; }
-    table.stack td.play, table.stack td.primary, table.stack td.acts { order: 0; }
-    table.stack td.primary { flex: 1 1 calc(100% - 10rem); }
+    table.stack td.tick, table.stack td.play, table.stack td.primary, table.stack td.acts { order: 0; }
+    table.stack td.primary { flex: 1 1 calc(100% - 12rem); }
     table.stack .num::before { content: 'Track '; }
   }
 </style>

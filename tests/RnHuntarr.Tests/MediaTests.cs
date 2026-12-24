@@ -538,6 +538,11 @@ public sealed class MediaTests : IAsyncLifetime
         await Watched(sonarr, 1, 1); // watched, and its file deleted since
         await Set(new { series_id = 1, watched = false });
         Assert.Equal("", await Rows());
+        await Set(new { series_id = 1, episode_id = 2, watched = true, up_to = true }); // MEDIA-27: none after it, nor 1 without a file
+        Assert.Equal("1/2:0w", await Rows());
+        await Set(new { series_id = 1, watched = false });
+        await Set(new { series_id = 1, episode_id = 3, watched = true, up_to = true });
+        Assert.Equal("1/2:0w 1/3:0w", await Rows());
 
         Assert.Equal(HttpStatusCode.NotFound, (await Mark(sonarr, new { series_id = 1, episode_id = 77, watched = true })).StatusCode);
     }

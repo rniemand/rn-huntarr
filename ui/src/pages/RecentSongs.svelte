@@ -3,8 +3,11 @@
   import * as icons from '../lib/icons';
   import { openSongMenu } from '../lib/songMenu.svelte';
   import { player, current, playNow, enqueue, playNext, entry, type QueueItem } from '../lib/player.svelte';
-  import { fresh } from '../lib/savedTracks';
+  import { fresh, shufflePlay } from '../lib/savedTracks';
   import { recent, clearRecent } from '../lib/recent.svelte';
+  import { Picker } from '../lib/pick.svelte';
+  import { pickPage } from '../lib/pick';
+  import SongBulk from '../components/SongBulk.svelte';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
   import PlayCount from '../components/PlayCount.svelte';
@@ -29,11 +32,16 @@
     if (playingHere(item)) player.paused = !player.paused;
     else playNow(fresh(items), items.indexOf(item));
   }
+  // UI-72: ticked songs, as in Liked songs (QUEUE-12)
+  const picker = new Picker<string>();
+  const keyOf = (i: QueueItem) => `${i.instanceId}:${i.trackFileId}`;
+  const order = $derived(items.map(keyOf));
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 
 <div class="icon-row tight">
   <IconButton plain icon={icons.play} text="Play" label="Play the recently played songs again" disabled={!items.length} onclick={() => playNow(fresh(items))} />
+  <IconButton plain icon={icons.shuffle} text="Shuffle" label="Play the recently played songs in random order" disabled={!items.length} onclick={() => shufflePlay(fresh(items))} />
   <IconButton plain icon={icons.queue} text="Queue" label="Add the recently played songs to the queue" disabled={!items.length}
     onclick={() => { enqueue(fresh(items)); toast(`Added ${formatCount(items.length)} ${items.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
   <IconButton plain icon={icons.clear} text="Clear" label="Clear the recently played list" disabled={!items.length}
@@ -46,14 +54,16 @@
 {:else if !songs.length}
   <p class="muted">Nothing played yet in this browser. The last 50 songs you play show up here.</p>
 {:else}
+  <SongBulk items={items.filter((i) => picker.ids.has(keyOf(i)))} onclear={() => picker.clear()} />
   <div class="card table-wrap">
     <table>
-      <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Played</th></tr></thead>
+      <thead><tr><th class="act"><input type="checkbox" checked={order.every((k) => picker.ids.has(k))} onclick={() => (picker.ids = pickPage(picker.ids, order))} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Played</th></tr></thead>
       <tbody>
-        {#each songs as { at, item } (`${item.instanceId}:${item.trackFileId}`)}
+        {#each songs as { at, item } (keyOf(item))}
           {@const here = playingHere(item)}
           {@const on = here && !player.paused}
           <tr class:current={here} oncontextmenu={(e) => openSongMenu(e, item)}>
+            <td class="act"><input type="checkbox" checked={picker.ids.has(keyOf(item))} onclick={(e) => picker.pick(order, keyOf(item), e.shiftKey)} aria-label={`Select ${item.title}`} /></td>
             <td class="play">
               <span class="track-actions">
                 <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${item.title}`} onclick={() => play(item)} />
@@ -77,6 +87,7 @@
 {/if}
 
 <style>
-  .play, .rate { width: 1%; white-space: nowrap; }
+  .act input[type='checkbox'] { margin: 0; vertical-align: middle; }
+  .play, .rate, .act { width: 1%; white-space: nowrap; }
   .track-actions { display: inline-flex; }
 </style>

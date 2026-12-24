@@ -3,7 +3,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { firstUp, lasts, small } from '../../lib/media';
+  import { firstUp, lasts, small, upTo } from '../../lib/media';
   import { route } from '../../lib/router.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
@@ -90,6 +90,19 @@
       toast(`Marked ${code(e)} as ${was?.watched ? 'not watched' : 'watched'}.`, true, { label: 'Undo', run: () =>
         restorePlace(id, { series_id: Number(seriesId), episode_id: e.id }, was).then(reread).catch(failed) });
   }
+  /** MEDIA-27: that episode and those before it, with Undo. */
+  async function markUpTo(e: Episode) {
+    const those = new Set(upTo(here, e));
+    // with every place in the show: one that has none left is put back whole
+    const was = here.filter((x) => those.has(x) || progress[x.id]).map((x): [number, Progress | undefined] => [x.id, progress[x.id]]);
+    if (!(await mark(`to ${e.id}`, true, { episode_id: e.id, up_to: true }))) return;
+    toast(`Marked everything up to ${code(e)} as watched.`, true, { label: 'Undo', run: async () => {
+      marking = `to ${e.id}`;
+      await restorePlaces(id, { series_id: Number(seriesId) }, was).catch(failed);
+      await reread().catch(failed);
+      marking = null;
+    } });
+  }
   /** The season or show asked about, with Undo (MEDIA-26). */
   async function markAll() {
     const [what, season, watched] = [asking as 'season' | 'show', asking === 'season' ? open : undefined, !unmark];
@@ -103,7 +116,7 @@
       marking = null;
     } });
   }
-  async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number } = {}) {
+  async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number; up_to?: boolean } = {}) {
     marking = what;
     try {
       await put(`/api/media/${id}/watched`, { series_id: Number(seriesId), watched, ...of });
@@ -172,6 +185,9 @@
             </div>
             <span class="mark">
               <IconButton plain icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} label={`Download ${code(e)}`} />
+              {#if upTo(here, e).some((x) => x.episode_file_id !== e.episode_file_id && !isWatched(x))}
+                <IconButton plain icon={icons.watchedUpTo} busy={marking === `to ${e.id}`} disabled={marking !== null} label={`Mark everything up to ${code(e)} as watched`} onclick={() => markUpTo(e)} />
+              {/if}
               <IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
               label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => markOne(e)} />
             </span>

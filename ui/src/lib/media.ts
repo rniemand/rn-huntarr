@@ -59,6 +59,11 @@ export function firstUp<T extends { season_number: number }>(episodes: T[], watc
   return list.find((e) => !watched(e)) ?? list[0];
 }
 
+/** MEDIA-27: the episodes up to that one, as the server marks them: specials apart, and all in its file. */
+export const upTo = <T extends { season_number: number; episode_number: number; episode_file_id: number }>(episodes: T[], e: T) =>
+  episodes.filter((x) => x.episode_file_id === e.episode_file_id || (x.season_number === 0) === (e.season_number === 0)
+    && (x.season_number < e.season_number || x.season_number === e.season_number && x.episode_number < e.episode_number));
+
 /** MEDIA-19/20: what the badges say of a title's files. */
 export interface Files { codecs: string[]; uhd: string | null }
 /** MEDIA-21: "4K" and "HDR" are also in "4K HDR". */

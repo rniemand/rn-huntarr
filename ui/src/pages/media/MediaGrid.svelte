@@ -11,6 +11,7 @@
   import * as icons from '../../lib/icons';
   import { keep, pictures, sorted, sorts } from '../../lib/media';
   import { filesOf, loadShowCodecs, titles } from '../../lib/titles.svelte';
+  import { navigate } from '../../lib/router.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -58,6 +59,11 @@
   const kept = $derived(all.filter((t) => keep(t, { genre, unwatched, picture, codec }, filesOf(t))));
   const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => Date.parse(b.listed ?? '') - Date.parse(a.listed ?? '')) : sorted(kept, sort));
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
+  // MEDIA-28
+  function surprise() {
+    const t = shown[Math.floor(Math.random() * shown.length)];
+    navigate(`/media/${t.kind}/${t.instance_id}/${t.id}`);
+  }
   let items = $state<HTMLElement>();
 </script>
 
@@ -83,6 +89,7 @@
           {#each Object.entries(sorts).filter(([k]) => kind === 'list' || k !== 'title') as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         <label class="check small"><input type="checkbox" bind:checked={unwatched} /> Unwatched</label>
+        <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!shown.length} onclick={surprise} />
       {/if}
       <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={titles.read.reloading} onclick={() => titles.read.load(true).catch(failed)} />
     </div>

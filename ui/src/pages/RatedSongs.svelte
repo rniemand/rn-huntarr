@@ -14,6 +14,7 @@
   import PlayCount from '../components/PlayCount.svelte';
   import SongPager from '../components/SongPager.svelte';
   import { Paged, listView } from '../lib/paged.svelte';
+  import { SongSort, songColumns } from '../lib/songSort.svelte';
   import LikeButton from '../components/LikeButton.svelte';
   import { formatCount } from '../lib/count';
 
@@ -45,8 +46,9 @@
   let query = $state(view.query);
   $effect(() => void (view.query = query));
   const found = (i: QueueItem) => matches(`${i.title} ${i.artist} ${i.album}`, query);
-  const shown = $derived((songs ?? []).filter((s) => found(s.item)));
-  const paged = new Paged(() => shown, () => [query, min], view); // QUEUE-17
+  const sorting = new SongSort('rn-huntarr.rated.sort'); // LIKE-05; without one, best first, then the latest rated
+  const shown = $derived(sorting.apply((songs ?? []).filter((s) => found(s.item))));
+  const paged = new Paged(() => shown, () => [query, min, sorting.column, sorting.desc], view); // QUEUE-17
   const playable = $derived(shown.filter((s) => s.song.track_file_id > 0).map((s) => s.item));
   const playingHere = (item: QueueItem) => current()?.instanceId === item.instanceId && current()?.trackFileId === item.trackFileId;
   function play(item: QueueItem) {
@@ -93,7 +95,7 @@
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
       <table>
-        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Rated</th></tr></thead>
+        <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th>{#each songColumns as [c, label] (c)}<th aria-sort={sorting.aria(c)}><button type="button" class="link" onclick={() => sorting.by(c)}>{label}</button></th>{/each}<th>Rated</th></tr></thead>
         <tbody>
           {#each paged.rows as { song, item } (`${song.instance_id}:${song.track_id}`)}
             {@const here = playingHere(item)}
@@ -137,5 +139,8 @@
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; }
   tr.gone td { color: var(--muted); }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; white-space: nowrap; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
   label select { width: auto; margin-left: 0.3rem; }
 </style>

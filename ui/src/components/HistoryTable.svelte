@@ -22,6 +22,12 @@
 </script>
 
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { BatchSearch } from '../lib/batchSearch.svelte';
+  import { formatCount } from '../lib/count';
+  import { pickPage } from '../lib/pick';
+  import { Picker } from '../lib/pick.svelte';
+  import Count from './Count.svelte';
   import IconButton from './IconButton.svelte';
   import { library, search } from '../lib/icons';
   import { post, message } from '../lib/api';
@@ -52,16 +58,49 @@
       delete searching[e.id];
     }
   }
+
+  // HIST-16: ticked rows on this page, searched again one after another; an item in several rows once. What fails stays ticked.
+  const picker = new Picker();
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the page
+  const order = $derived(entries.filter(again).map((e) => e.id));
+  const picked = $derived(entries.filter((e) => picker.ids.has(e.id) && again(e)));
+  function searchPicked() {
+    const rows = picked;
+    const urls = [...new Set(rows.map((e) => again(e)!))];
+    return batch.run(urls, async (url) => {
+      const r = await post<SearchAnswer>(url);
+      const gone = new Set(rows.filter((e) => again(e) === url).map((e) => e.id));
+      picker.ids = new Set([...picker.ids].filter((k) => !gone.has(k)));
+      return r;
+    }, (n) => `${formatCount(n)} item${n === 1 ? '' : 's'}`);
+  }
 </script>
 
+{#if picked.length || batch.progress}
+  <div class="bulk" role="toolbar" aria-label="Selected searches">
+    {#if batch.progress}
+      <span class="spinner" aria-hidden="true"></span>
+      <strong class="small" role="status">Searching <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
+      <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
+    {:else}
+      <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+      <IconButton labelled icon={search} text="Search again" label="Search again for the selected items, one after another" onclick={searchPicked} />
+      <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+    {/if}
+  </div>
+{/if}
 <table class="stack">
   <thead>
-    <tr><th>Title</th><th>Operation</th><th>Result</th><th>Instance</th><th>When</th><th aria-label="Actions"></th></tr>
+    <tr>{#if order.length}<th class="act"><input type="checkbox" checked={order.every((k) => picker.ids.has(k))} disabled={!!batch.progress}
+      onclick={() => (picker.ids = pickPage(picker.ids, order))} aria-label="Select what can be searched for again on this page" /></th>{/if}<th>Title</th><th>Operation</th><th>Result</th><th>Instance</th><th>When</th><th aria-label="Actions"></th></tr>
   </thead>
   <tbody>
     {#each entries as entry (entry.id)}
       {@const url = again(entry)}
       <tr>
+        {#if order.length}<td class="act lead">{#if url}<input type="checkbox" checked={picker.ids.has(entry.id)} disabled={!!batch.progress}
+          onclick={(e) => picker.pick(order, entry.id, e.shiftKey)} aria-label={`Select ${entry.display_name}`} />{/if}</td>{/if}
         <td class="primary">
           {#if entry.link}
             <a href={entry.link} target="_blank" rel="noopener noreferrer" title={`Open in ${entry.instance_name}`}>{entry.display_name}</a>
@@ -85,4 +124,5 @@
 
 <style>
   .act { width: 1%; }
+  .act input { margin: 0; vertical-align: middle; }
 </style>

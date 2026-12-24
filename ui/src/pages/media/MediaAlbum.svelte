@@ -11,6 +11,9 @@
   import { isAlbumSkipped, loadSkipped, toggleAlbum } from '../../lib/skipped.svelte';
   import { openSongMenu } from '../../lib/songMenu.svelte';
   import { toast } from '../../lib/toast.svelte';
+  import { Picker } from '../../lib/pick.svelte';
+  import { pickPage } from '../../lib/pick';
+  import SongBulk from '../../components/SongBulk.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -46,6 +49,8 @@
     enqueue(album!.songs.map(toItem));
     toast(`Added ${songCount(album!.songs.length)} to the queue.`);
   }
+  const picker = new Picker(); // QUEUE-22
+  const order = $derived(album?.songs.map((s) => s.id) ?? []);
   const failed = (text: string) => toast(text, false);
   const discs = $derived(new Set(album?.songs.map((s) => s.disc)).size);
 </script>
@@ -73,14 +78,16 @@
           label={skipping ? `Shuffle and continuous play skip ${title}. Stop skipping` : `Skip ${title} in Shuffle and continuous play`} />
       {/snippet}
     </LibraryHead>
+    <SongBulk items={songs.filter((s) => picker.ids.has(s.id)).map(toItem)} onclear={() => picker.clear()} />
     <div class="card table-wrap">
       <table class="stack">
-        <thead><tr><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Plays</th><th>Length</th><th aria-label="Actions"></th></tr></thead>
+        <thead><tr><th class="tick"><input type="checkbox" checked={order.length > 0 && order.every((k) => picker.ids.has(k))} onclick={() => (picker.ids = pickPage(picker.ids, order))} aria-label="Select every song" /></th><th class="play" aria-label="Play"></th><th>#</th><th>Title</th><th>Rating</th><th>Plays</th><th>Length</th><th aria-label="Actions"></th></tr></thead>
         <tbody>
           {#each songs as s (s.id)}
             {@const on = here(s) && !player.paused}
             {@const name = s.title ?? 'this song'}
             <tr class:current={here(s)} oncontextmenu={(e) => openSongMenu(e, toItem(s))}>
+              <td class="tick"><input type="checkbox" checked={picker.ids.has(s.id)} onclick={(e) => picker.pick(order, s.id, e.shiftKey)} aria-label={`Select ${name}`} /></td>
               <td class="play"><IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${name}`} onclick={() => play(s)} /></td>
               <td class="num muted">{discs > 1 ? `${s.disc}-` : ''}{s.number ?? ''}</td>
               <td class="primary">{s.title ?? ''}</td>
@@ -93,7 +100,7 @@
               </span></td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="muted">Nothing of this album is downloaded.</td></tr>
+            <tr><td colspan="8" class="muted">Nothing of this album is downloaded.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -108,11 +115,13 @@
   .play, .acts, .rate { width: 1%; white-space: nowrap; }
   .acts { text-align: right; }
   .track-actions { display: inline-flex; }
+  .tick { width: 1%; }
+  .tick input { margin: 0; vertical-align: middle; }
   /* as on the Lidarr page (LIB-51): on a phone, play, the title and the menu share a line; the details flow under it */
   @media (max-width: 600px) {
     table.stack td { order: 1; }
-    table.stack td.play, table.stack td.primary, table.stack td.acts { order: 0; }
-    table.stack td.primary { flex: 1 1 calc(100% - 10rem); }
+    table.stack td.tick, table.stack td.play, table.stack td.primary, table.stack td.acts { order: 0; }
+    table.stack td.primary { flex: 1 1 calc(100% - 12rem); }
     table.stack .num::before { content: 'Track '; }
   }
 </style>
