@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // Kept while the app is open, so coming back from a title finds the search as it was.
+  let filter = $state('');
+</script>
+
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { api, put, message } from '../lib/api';
@@ -41,8 +46,8 @@
   $effect(() => { load(); });
 
   let tab = $state<CleanupTab>('watched');
-  let kind = $state('');
-  let filter = $state('');
+  const kindKey = 'rn-huntarr.cleanup.kind';
+  let kind = $state(['movie', 'show'].find((k) => k === localStorage.getItem(kindKey)) ?? '');
   const ageKey = 'rn-huntarr.cleanup.months';
   let months = $state(ages.find(([m]) => String(m) === localStorage.getItem(ageKey))?.[0] ?? 1);
   let sort = $state<'title' | 'since' | 'size'>('size');
@@ -133,7 +138,7 @@
     <p class="muted small">{about[tab]}</p>
     <div class="filters">
       <input type="search" placeholder="Filter by title…" aria-label="Filter by title" bind:value={filter} />
-      <select aria-label="Movies or shows" bind:value={kind}>
+      <select aria-label="Movies or shows" bind:value={kind} onchange={() => localStorage.setItem(kindKey, kind)}>
         <option value="">Movies and shows</option>
         <option value="movie">Movies</option>
         <option value="show">Shows</option>
