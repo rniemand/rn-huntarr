@@ -170,6 +170,7 @@
     busy = true;
     try {
       await api('DELETE', `/api/instances/${id}/movies/${movieId}`);
+      toast(`Deleted ${movie?.title ?? 'the movie'} and its files.`);
       navigate(`/radarr/${id}`);
     } catch (err) {
       deleteError = message(err);

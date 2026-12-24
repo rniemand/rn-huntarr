@@ -115,6 +115,7 @@
     busy = true;
     try {
       await api('DELETE', `/api/instances/${id}/series/${seriesId}`);
+      toast(`Deleted ${series?.title ?? 'the show'} and its files.`);
       navigate(`/sonarr/${id}`);
     } catch (err) {
       deleteError = message(err);

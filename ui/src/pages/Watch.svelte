@@ -259,7 +259,7 @@
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
-    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); if (app === 'sonarr') left = shown.next ? 10 : 0; }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); left = shown.next ? 10 : 0; }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
@@ -290,7 +290,8 @@
         <p class="muted">Starts in {left} s</p>
         <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left = null)}>Cancel</button>
       {:else}
-        <p role="status">There is no next episode to play.</p>
+        <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>
+        <button type="button" class="primary" onclick={close} {@attach (b) => b.focus()}>Close</button> <button type="button" onclick={startOver}>Play again</button>
       {/if}
     </div>
   {/if}
@@ -320,5 +321,4 @@
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
   .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
   .next p { margin: 0 0 0.75rem; }
-  .next p:only-child { margin: 0; }
 </style>
