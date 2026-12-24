@@ -1,7 +1,18 @@
 import { expect, test, vi } from 'vitest';
-import { preferred, restorePlaces, resumeAt, skippable, type Skip, type Subtitle } from './watch';
+import { chapterAt, cueLookOf, preferred, raisedLine, restorePlaces, resumeAt, skippable, type Skip, type Subtitle } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
+
+test('names the chapter at a time (WATCH-40)', () => {
+  const chapters = [{ from: 5, title: 'Opening' }, { from: 300, title: null }];
+  expect([0, 5, 299, 300, 9999].map((at) => chapterAt(chapters, at)?.name)).toEqual([undefined, 'Opening', 'Opening', 'Chapter 2', 'Chapter 2']);
+});
+
+test('a stored look keeps only what there is to choose, and height counts lines from the bottom (WATCH-41)', () => {
+  expect(cueLookOf(null)).toEqual({ color: '', back: '', height: '' });
+  expect(cueLookOf('yellow|striped|4')).toEqual({ color: 'yellow', back: '', height: '4' });
+  expect([raisedLine('one', 0), raisedLine('one', 2), raisedLine('one\ntwo\n', 2)]).toEqual(['auto', -3, -4]);
+});
 
 test('offers to skip what is playing, and the next episode at the last credits', () => {
   const skips: Skip[] = [{ kind: 'recap', from: 0, to: 30 }, { kind: 'intro', from: 30, to: 90 }, { kind: 'credits', from: 600, to: 660 }, { kind: 'credits', from: 1200, to: 1298 }];

@@ -419,6 +419,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("history_retention_days");
 
+                    b.Property<string>("KeepLanguages")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("keep_languages");
+
                     b.Property<int>("LidarrQueueRefresh")
                         .HasColumnType("int")
                         .HasColumnName("lidarr_queue_refresh");
@@ -486,6 +492,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<int>("RadarrStatusRefresh")
                         .HasColumnType("int")
                         .HasColumnName("radarr_status_refresh");
+
+                    b.Property<int>("RemovalKeepDays")
+                        .HasColumnType("int")
+                        .HasColumnName("removal_keep_days");
 
                     b.Property<int>("RemovalParallel")
                         .HasColumnType("int")
@@ -1722,6 +1732,43 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.TitleRating", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<bool>("Up")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("up");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("title_ratings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.TrackLyrics", b =>
                 {
                     b.Property<long>("Id")
@@ -1848,6 +1895,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("last_seen_at");
+
+                    b.Property<int?>("MaxAge")
+                        .HasColumnType("int")
+                        .HasColumnName("max_age");
 
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("tinyint(1)")
@@ -1986,6 +2037,47 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("watch_progress", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.WatchedTime", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<double>("Seconds")
+                        .HasColumnType("double")
+                        .HasColumnName("seconds");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("int")
+                        .HasColumnName("series_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("watched_time", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

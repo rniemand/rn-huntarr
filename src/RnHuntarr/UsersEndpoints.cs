@@ -8,14 +8,17 @@ using RnHuntarr.Data;
 namespace RnHuntarr;
 
 public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt,
-    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null);
+    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null);
 /// <summary>USERS-35: a video being played, with its place in seconds; or, Song, the last one played, in the last 10 minutes.</summary>
 public sealed record PlayingNow(string Title, double Position, double Duration, bool Song = false);
 
 /// <summary>Role: a user unless given (USERS-13).</summary>
-public sealed record NewAccount(string? Username, string? Password, UserRole? Role);
+public sealed record NewAccount(string? Username, string? Password, UserRole? Role, int? MaxAge = null);
 
 public sealed record RoleChange(UserRole? Role);
+
+/// <summary>USERS-36: null: no limit.</summary>
+public sealed record AgeChange(int? MaxAge);
 
 public sealed record FirstPassword(string? Password);
 
@@ -50,11 +53,12 @@ public static class UsersEndpoints
             if (await Auth.NameProblem(db, username, 0) is { } problem) errors["username"] = [problem];
             if (!Auth.IsPassword(body.Password)) errors["password"] = [Auth.PasswordRule];
             if (!Enum.IsDefined(role)) errors["role"] = [RoleRule];
+            if (body.MaxAge is < 0 or > AgeLimit.Highest) errors["max_age"] = [AgeRule];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var user = new User
             {
-                Username = username, Role = role, PasswordHash = Auth.HashPassword(body.Password!), MustChangePassword = true, CreatedAt = clock.GetUtcNow().UtcDateTime,
+                Username = username, Role = role, PasswordHash = Auth.HashPassword(body.Password!), MustChangePassword = true, MaxAge = body.MaxAge, CreatedAt = clock.GetUtcNow().UtcDateTime,
             };
             db.Users.Add(user);
             try
@@ -76,6 +80,15 @@ public static class UsersEndpoints
             (user.Role, user.SecurityStamp) = (role, NewStamp()); // USERS-04
             await db.SaveChangesAsync();
             Log(logs).LogInformation("{Admin} changed the role of {Username} to {Role}", Admin(ctx), user.Username, role);
+            return Results.NoContent();
+        }));
+
+        users.MapPut("/{id:int}/max-age", (int id, AgeChange body, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user =>
+        {
+            if (body.MaxAge is < 0 or > AgeLimit.Highest) return Results.ValidationProblem(new Dictionary<string, string[]> { ["max_age"] = [AgeRule] });
+            user.MaxAge = body.MaxAge;
+            await db.SaveChangesAsync();
+            Log(logs).LogInformation("{Admin} set the age limit of {Username} to {Age}", Admin(ctx), user.Username, body.MaxAge?.ToString() ?? "none");
             return Results.NoContent();
         }));
 
@@ -109,9 +122,10 @@ public static class UsersEndpoints
         }));
     }
 
+    private static readonly string AgeRule = $"An age from 0 to {AgeLimit.Highest}, or none.";
     private const string RoleRule = "Choose admin or user.";
     private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt,
-        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null);
+        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge);
     private static string NewStamp() => Guid.NewGuid().ToString("N");
     private static string Admin(HttpContext ctx) => ctx.User.FindFirstValue(ClaimTypes.Name)!;
     private static ILogger Log(ILoggerFactory logs) => logs.CreateLogger("RnHuntarr.Auth");

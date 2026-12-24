@@ -19,7 +19,9 @@ public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
 
 /// <summary>MEDIA-37: titles like one this user watched. MEDIA-38: a film series with two or more films here, by year.</summary>
-public sealed record MediaBecause(string Title, List<MediaTitle> Titles);
+/// Liked: it has this user's thumb up (MEDIA-40).
+public sealed record MediaBecause(string Title, List<MediaTitle> Titles, bool Liked = false);
+public sealed record ThumbBody(bool? Up);
 public sealed record MediaCollection(Guid InstanceId, int Id, string Title, List<MediaTitle> Films);
 public sealed record MediaCollections(List<MediaCollection> Collections, List<MediaUnreachable> Unreachable);
 
@@ -58,10 +60,10 @@ public static class MediaEndpoints
             {
                 if (i.App == ArrApp.Sonarr)
                 {
-                    var shows = await Series(cache, i, client, refresh, ct);
+                    var shows = await Series(ctx, cache, i, client, refresh, ct);
                     return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct), progress[i.Id]));
                 }
-                var movies = await Films(cache, i, client, refresh, ct);
+                var movies = await Films(ctx, cache, i, client, refresh, ct);
                 return ([movies], Movies(i, name, movies.Value, progress[i.Id]));
             });
             var listed = (await Listed(db, ctx, ct)).SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => MediaPlan.Utc(l.CreatedAt));
@@ -70,13 +72,13 @@ public static class MediaEndpoints
 
         // MEDIA-19: apart from the titles, which don't wait for it: Sonarr lists files per show only, so that's a call per show the first time.
         // No cache headers: they would make the page ask Sonarr for every show again. Imports refresh what they touch (CACHE-05).
-        app.MapGet("/api/media/codecs", async (HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/media/codecs", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             var read = await Every<List<ShowCodecs>>(db, arr, ct, async (i, _, client) =>
             {
                 var found = new ConcurrentBag<ShowCodecs>();
                 if (i.App != ArrApp.Sonarr) return ([], []);
-                var shows = await Series(cache, i, client, false, ct);
+                var shows = await Series(ctx, cache, i, client, false, ct);
                 await Parallel.ForEachAsync(shows.Value.Where(s => s.Statistics?.EpisodeFileCount > 0), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (s, token) =>
                 {
                     try
@@ -117,11 +119,11 @@ public static class MediaEndpoints
                 }
                 if (i.App == ArrApp.Radarr)
                 {
-                    var movies = await Films(cache, i, client, refresh, ct);
+                    var movies = await Films(ctx, cache, i, client, refresh, ct);
                     parts.Add(movies);
                     return (parts, MediaPlan.Movies(i, name, movies.Value, progress[i.Id], listed[i.Id], await Calendar<RadarrCalendarMovie>(0, ""), now));
                 }
-                var shows = await Series(cache, i, client, refresh, ct);
+                var shows = await Series(ctx, cache, i, client, refresh, ct);
                 parts.Add(shows);
                 List<SonarrImport> imports = [];
                 try
@@ -163,7 +165,7 @@ public static class MediaEndpoints
             {
                 if (i.App == ArrApp.Radarr)
                 {
-                    var movies = await Films(cache, i, client, false, ct);
+                    var movies = await Films(ctx, cache, i, client, false, ct);
                     var films = movies.Value.ToDictionary(m => m.Id);
                     return ([movies], [.. MediaPlan.Watched(progress[i.Id], films.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, (Func<Task<MediaCard>>)(() =>
                     {
@@ -172,7 +174,7 @@ public static class MediaEndpoints
                             p.Watched, p.Position, p.Duration));
                     })))]);
                 }
-                var series = await Series(cache, i, client, false, ct);
+                var series = await Series(ctx, cache, i, client, false, ct);
                 var shows = series.Value.ToDictionary(s => s.Id);
                 return ([series], [.. MediaPlan.Watched(progress[i.Id], shows.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, (Func<Task<MediaCard>>)(async () =>
                 {
@@ -194,13 +196,16 @@ public static class MediaEndpoints
         {
             if (seriesId is > 0 == movieId is > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["series_id"] = ["Either series_id or movie_id is required."] });
             var (user, moment) = (LikeEndpoints.UserId(ctx), at.UtcDateTime);
-            await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.UpdatedAt == moment && (seriesId > 0 ? p.SeriesId == seriesId : p.SeriesId == 0 && p.ItemId == movieId))
-                .ExecuteDeleteAsync(ct);
+            var entry = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.UpdatedAt == moment && (seriesId > 0 ? p.SeriesId == seriesId : p.SeriesId == 0 && p.ItemId == movieId));
+            var items = await entry.Select(p => p.ItemId).ToListAsync(ct);
+            await db.WatchedTimes.Where(t => t.UserId == user && t.InstanceId == id && items.Contains(t.ItemId)).ExecuteDeleteAsync(ct); // MEDIA-41
+            await entry.ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
         app.MapDelete("/api/media/history", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
+            await db.WatchedTimes.Where(t => t.UserId == user).ExecuteDeleteAsync(ct); // MEDIA-41
             await db.WatchProgress.Where(p => p.UserId == user).ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
@@ -219,7 +224,7 @@ public static class MediaEndpoints
                 var progress = (await Progress(db, ctx, ct))[id];
                 if (i.App == ArrApp.Radarr)
                 {
-                    var movies = (await Films(cache, i, client, false, ct)).Value;
+                    var movies = (await Films(ctx, cache, i, client, false, ct)).Value;
                     if (movies.Find(m => m.Id == itemId) is not { } movie) return Results.NotFound();
                     var credits = Kept($"credits/{itemId}", t => client.Get<List<RadarrCredit>>($"credit?movieId={itemId}", t));
                     var tmdb = await FromTmdb(movie.TmdbId);
@@ -231,7 +236,7 @@ public static class MediaEndpoints
                         Movies(i, null, together, progress),
                         Movies(i, null, Alike(movie, others.Except(together), tmdb), progress)));
                 }
-                var shows = (await Series(cache, i, client, false, ct)).Value;
+                var shows = (await Series(ctx, cache, i, client, false, ct)).Value;
                 if (shows.Find(s => s.Id == itemId) is not { } show) return Results.NotFound();
                 var more = await FromTmdb(show.TmdbId);
                 var alike = Alike(show, shows, more);
@@ -243,29 +248,32 @@ public static class MediaEndpoints
         {
             var progress = await Progress(db, ctx, ct);
             var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var user = LikeEndpoints.UserId(ctx);
+            var thumbs = (await db.TitleRatings.AsNoTracking().Where(r => r.UserId == user).ToListAsync(ct)).ToLookup(r => r.InstanceId); // MEDIA-40
             var read = await Every<List<(DateTime At, MediaBecause Row)>>(db, arr, ct, async (i, _, client) =>
             {
                 var rows = new List<(DateTime, MediaBecause)>();
-                var last = MediaPlan.WatchedLast(progress[i.Id]);
+                var last = MediaPlan.Sources(progress[i.Id], thumbs[i.Id]);
+                var down = thumbs[i.Id].Where(r => !r.Up).Select(r => r.ItemId).ToHashSet();
                 if (last.Count == 0) return ([], rows);
-                var begun = progress[i.Id].Select(p => p.SeriesId > 0 ? p.SeriesId : p.ItemId).ToHashSet();
+                var begun = progress[i.Id].Select(p => p.SeriesId > 0 ? p.SeriesId : p.ItemId).Concat(down).ToHashSet();
                 if (i.App == ArrApp.Radarr)
                 {
-                    var movies = (await Films(cache, i, client, false, ct)).Value;
-                    foreach (var (id, at) in last)
+                    var movies = (await Films(ctx, cache, i, client, false, ct)).Value;
+                    foreach (var (id, at, liked) in last)
                         if (movies.Find(m => m.Id == id) is { } movie)
-                            rows.Add((at, new(movie.Title, Movies(i, null, Alike(movie, movies.Where(m => m.HasFile && m.Id != id && !begun.Contains(m.Id)), await TmdbMore(cache, i, http, general, clock, movie.TmdbId, ct)), []))));
+                            rows.Add((at, new(movie.Title, Movies(i, null, Alike(movie, movies.Where(m => m.HasFile && m.Id != id && !begun.Contains(m.Id)), await TmdbMore(cache, i, http, general, clock, movie.TmdbId, ct)), []), liked)));
                     return ([], rows);
                 }
-                var shows = (await Series(cache, i, client, false, ct)).Value;
-                foreach (var (id, at) in last)
+                var shows = (await Series(ctx, cache, i, client, false, ct)).Value;
+                foreach (var (id, at, liked) in last)
                     if (shows.Find(s => s.Id == id) is { } show)
-                        rows.Add((at, new(show.Title, Shows(i, null, Alike(show, shows.Where(s => !begun.Contains(s.Id)), await TmdbMore(cache, i, http, general, clock, show.TmdbId, ct)), new Dictionary<int, int>(), []))));
+                        rows.Add((at, new(show.Title, Shows(i, null, Alike(show, shows.Where(s => !begun.Contains(s.Id)), await TmdbMore(cache, i, http, general, clock, show.TmdbId, ct)), new Dictionary<int, int>(), []), liked)));
                 return ([], rows);
             });
             // each title in the first row that has it
             var shown = new HashSet<(Guid, int)>();
-            return read.SelectMany(r => r.Value ?? []).OrderByDescending(r => r.At).Select(r => r.Row with { Titles = [.. r.Row.Titles.Where(t => !shown.Contains((t.InstanceId, t.Id)))] })
+            return read.SelectMany(r => r.Value ?? []).OrderByDescending(r => r.Row.Liked).ThenByDescending(r => r.At).Select(r => r.Row with { Titles = [.. r.Row.Titles.Where(t => !shown.Contains((t.InstanceId, t.Id)))] })
                 .Where(r => r.Titles.Count >= MediaPlan.BecauseLeast).Select(r =>
                 {
                     shown.UnionWith(r.Titles.Select(t => (t.InstanceId, t.Id)));
@@ -280,7 +288,7 @@ public static class MediaEndpoints
             var read = await Every<List<MediaCollection>>(db, arr, ct, async (i, name, client) =>
             {
                 if (i.App != ArrApp.Radarr) return ([], []);
-                var movies = await Films(cache, i, client, refresh, ct);
+                var movies = await Films(ctx, cache, i, client, refresh, ct);
                 return ([movies], [.. movies.Value.Where(m => m.HasFile && m.Collection is { TmdbId: > 0 }).GroupBy(m => m.Collection!.TmdbId).Where(g => g.Count() > 1)
                     .Select(g => new MediaCollection(i.Id, g.Key, g.First().Collection!.Title ?? g.First().Title, Movies(i, name, [.. g.OrderBy(m => m.Year)], progress[i.Id])))]);
             });
@@ -399,6 +407,32 @@ public static class MediaEndpoints
         {
             var user = LikeEndpoints.UserId(ctx);
             await db.MediaList.Where(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+
+        // MEDIA-40
+        app.MapGet("/api/media/{id:guid}/rating/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            return new ThumbBody(await db.TitleRatings.Where(r => r.UserId == user && r.InstanceId == id && r.ItemId == itemId).Select(r => (bool?)r.Up).SingleOrDefaultAsync(ct));
+        });
+        app.MapPut("/api/media/{id:guid}/rating/{itemId:int}", async (Guid id, int itemId, ThumbBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body.Up is not { } up) return Results.ValidationProblem(new Dictionary<string, string[]> { ["up"] = ["Required."] });
+            if (await App(db, id, ct) is null) return Results.NotFound();
+            var user = LikeEndpoints.UserId(ctx);
+            var mine = db.TitleRatings.Where(r => r.UserId == user && r.InstanceId == id && r.ItemId == itemId);
+            Task<int> Set() => mine.ExecuteUpdateAsync(u => u.SetProperty(r => r.Up, up), ct);
+            if (await Set() > 0) return Results.NoContent();
+            db.TitleRatings.Add(new() { UserId = user, InstanceId = id, ItemId = itemId, Up = up, CreatedAt = clock.GetUtcNow().UtcDateTime });
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) when (mine.Any()) { await Set(); } // pressed twice
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/media/{id:guid}/rating/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            await db.TitleRatings.Where(r => r.UserId == user && r.InstanceId == id && r.ItemId == itemId).ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
 
@@ -535,10 +569,11 @@ public static class MediaEndpoints
     internal static Task<ArrApp?> App(HuntarrDb db, Guid id, CancellationToken ct) => db.Instances
         .Where(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr)).Select(i => (ArrApp?)i.App).SingleOrDefaultAsync(ct);
 
-    internal static Task<CacheResult<List<SonarrSeries>>> Series(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
-        LibraryEndpoints.AllSeries(cache, i, client, refresh == true, ct);
-    internal static Task<CacheResult<List<RadarrMovieIn>>> Films(ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
-        LibraryEndpoints.AllMovies(cache, i, client, refresh == true, ct);
+    /// <summary>USERS-36: the shows, or movies, whoever asks may see.</summary>
+    internal static async Task<CacheResult<List<SonarrSeries>>> Series(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+        AgeLimit.Only(ctx, await LibraryEndpoints.AllSeries(cache, i, client, refresh == true, ct), s => s.Certification);
+    internal static async Task<CacheResult<List<RadarrMovieIn>>> Films(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, bool? refresh, CancellationToken ct) =>
+        AgeLimit.Only(ctx, await LibraryEndpoints.AllMovies(cache, i, client, refresh == true, ct), m => m.Certification);
 
     public static List<MediaTitle> Movies(Instance i, string? name, List<RadarrMovieIn> movies, IEnumerable<WatchProgress> progress)
     {

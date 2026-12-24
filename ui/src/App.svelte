@@ -38,6 +38,7 @@
     MediaMusic: () => import('./pages/media/MediaMusic.svelte'),
     MediaArtist: () => import('./pages/media/MediaArtist.svelte'),
     MediaHistory: () => import('./pages/media/MediaHistory.svelte'),
+    MediaViewing: () => import('./pages/media/MediaViewing.svelte'),
     MediaCollections: () => import('./pages/media/MediaCollections.svelte'),
     MediaRequests: () => import('./pages/media/MediaRequests.svelte'),
     MediaAlbum: () => import('./pages/media/MediaAlbum.svelte'),
@@ -212,6 +213,8 @@
       {@render page(lazy.MediaGrid, { kind: 'list' })}
     {:else if route.path === '/media/history'}
       {@render page(lazy.MediaHistory)}
+    {:else if route.path === '/media/viewing'}
+      {@render page(lazy.MediaViewing)}
     {:else if route.path === '/media/collections'}
       {@render page(lazy.MediaCollections)}
     {:else if route.path === '/media/requests'}

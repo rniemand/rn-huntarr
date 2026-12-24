@@ -113,9 +113,10 @@
     if (j.status !== 'running') run();
     else asking = { title: 'Cancel job', text: `Stop ${name} and take it off the queue?`, note: 'Its progress is lost. The original is left as it is, and you can queue it again later.', button: 'Cancel job', run };
   }
+  const beside = 'What was removed comes back, and the smaller file is deleted.'; // SUBS-20
   function restore(j: EncodeJob) {
     const name = file(j.source_path);
-    asking = { title: 'Restore original file', text: `Put the original of ${name} back from the backup folder?`, note: 'The encoded file is deleted.', button: 'Restore',
+    asking = { title: 'Restore original file', text: `Put the original of ${name} back${isRemoval(j) ? '' : ' from the backup folder'}?`, note: isRemoval(j) ? beside : 'The encoded file is deleted.', button: 'Restore',
       run: () => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${name}.`) };
   }
   function clear() {
@@ -213,8 +214,9 @@
   const toRestore = $derived(hPicked.filter(canRestore).map((j) => j.id));
   function restorePicked() {
     const [ids, n] = [toRestore, toRestore.length];
-    asking = { title: 'Restore original files', text: `Put the ${n === 1 ? 'original' : `${formatCount(n)} originals`} back from the backup folder?`,
-      note: `The encoded ${n === 1 ? 'file is' : 'files are'} deleted.`, button: n === 1 ? 'Restore' : `Restore ${formatCount(n)}`,
+    const removals = hPicked.filter((j) => canRestore(j) && isRemoval(j)).length;
+    asking = { title: 'Restore original files', text: `Put the ${n === 1 ? 'original' : `${formatCount(n)} originals`} back?`,
+      note: removals === n ? beside : `The ${removals ? 'encoded and smaller' : 'encoded'} ${n === 1 ? 'file is' : 'files are'} deleted.`, button: n === 1 ? 'Restore' : `Restore ${formatCount(n)}`,
       run: () => act(() => post<{ restored: number }>('/api/encoding/restore', { job_ids: ids }).finally(() => hPicker.clear()),
         ({ restored: r }) => `Restored ${formatCount(r)} ${r === 1 ? 'file' : 'files'}.`) };
   }

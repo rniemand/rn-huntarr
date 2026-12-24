@@ -153,7 +153,7 @@ public static class EncodingEndpoints
             // how many tracks went is only in the job's message: "3 non-English subtitles removed."
             var removed = await done.Where(j => EncodeJob.Removals.Contains(j.Format)).GroupBy(j => new { j.Format, j.Message })
                 .Select(g => new { g.Key.Format, g.Key.Message, Files = g.Count() }).ToListAsync(ct);
-            var backups = done.Where(j => j.BackupPath != null);
+            var backups = done.Where(j => j.BackupPath != null && !EncodeJob.Removals.Contains(j.Format));
             return new
             {
                 Kinds = groups.GroupBy(g => EncodeJob.Removals.Contains(g.Format) ? g.Format : g.App switch { ArrApp.Lidarr => "music", ArrApp.Sonarr => "episodes", _ => "movies" })
@@ -355,7 +355,11 @@ public static class EncodingEndpoints
     private static async Task<(int Restored, List<string> Errors)> RestoreAll(HuntarrDb db, Encoder encoder, IEnumerable<EncodeJob> jobs)
     {
         var (restored, errors) = (0, new List<string>());
-        foreach (var album in jobs.DistinctBy(j => j.BackupPath).GroupBy(j => (j.InstanceId, j.AlbumId)).ToList()) // ENC-26: a re-encoded file has several jobs, one original
+        var all = jobs.ToList();
+        foreach (var job in all.Where(j => EncodeJob.Removals.Contains(j.Format)).OrderByDescending(j => j.Id)) // SUBS-20: the last first: each has the file as the one before left it
+            if (await encoder.Restore(db, job, CancellationToken.None) is { } error) errors.Add(error);
+            else restored++;
+        foreach (var album in all.Where(j => !EncodeJob.Removals.Contains(j.Format)).DistinctBy(j => j.BackupPath).GroupBy(j => (j.InstanceId, j.AlbumId)).ToList()) // ENC-26: a re-encoded file has several jobs, one original
         {
             var before = restored;
             foreach (var job in album)

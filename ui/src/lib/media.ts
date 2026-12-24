@@ -103,7 +103,7 @@ export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec));
 
 /** MEDIA-37 */
-export interface MediaBecause { title: string; titles: MediaTitle[] }
+export interface MediaBecause { title: string; titles: MediaTitle[]; liked: boolean }
 /** MEDIA-38: films by year. */
 export interface MediaCollection { instance_id: string; id: number; title: string; films: MediaTitle[] }
 export interface MediaCollections { collections: MediaCollection[]; unreachable: Unreachable[] }

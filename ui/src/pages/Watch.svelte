@@ -7,14 +7,14 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
 
   let video = $state<HTMLVideoElement>();
   let stream = $state<Stream | null>(null);
-  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false }); // of the last stream, so they stay while a new one starts
+  let shown = $state({ mode: null as Stream['mode'] | null, title: '', series_id: 0, detail: null as string | null, duration: 0, next: null as Next | null, subtitles: [] as Subtitle[], audio_tracks: [] as AudioTrack[], audio_track: null as number | null, previous: null as Next | null, file_id: 0, heights: [] as number[], skips: [] as Stream['skips'], pictures: false, chapters: [] as Stream['chapters'] }); // of the last stream, so they stay while a new one starts
   let error = $state('');
   let hls: Hls | null = null;
   let convert = false; // direct play failed: converted from now on
@@ -84,6 +84,7 @@
     return () => clearInterval(t);
   });
   let cues = $state(savedCueSize()); // WATCH-34
+  let look = $state.raw(savedCueLook()); // WATCH-41
   let filled = $state(false); // WATCH-36: until the player closes
   // WATCH-37: after this many episodes that nobody touched anything during, the next one waits
   const unattended = 3;
@@ -164,6 +165,15 @@
       cue.endTime += late - moved;
     }
     moved = late;
+  }
+  // WATCH-41: one that the file puts somewhere itself stays there
+  const ours = new WeakSet<TextTrackCue>();
+  function raise() {
+    for (const cue of video?.querySelector('track')?.track.cues ?? []) {
+      if (!(cue instanceof VTTCue) || (cue.line !== 'auto' && !ours.has(cue))) continue;
+      ours.add(cue);
+      cue.line = raisedLine(cue.text, Number(look.height));
+    }
   }
   async function unread(url: string) {
     const { error: why } = await whyNot(url);
@@ -290,7 +300,7 @@
 </script>
 
 <svelte:window onkeydown={here} onpointerdown={here} />
-<main class="watch" class:filled data-cues={cues}>
+<main class="watch" class:filled data-cues={cues} data-cue-color={look.color} data-cue-back={look.back}>
   <!-- svelte-ignore a11y_media_has_caption : when it has subtitles, the chosen one is there -->
   <video bind:this={video} playsinline hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
@@ -300,7 +310,7 @@
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
       {#if text}
-        <track kind="subtitles" src={text} default label="Subtitles" onload={() => { subtitleState = ''; moved = 0; retime(); }} onerror={() => void unread(text)}
+        <track kind="subtitles" src={text} default label="Subtitles" onload={() => { subtitleState = ''; moved = 0; retime(); raise(); }} onerror={() => void unread(text)}
           {@attach showing} />
       {/if}
     {/key}
@@ -318,7 +328,7 @@
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
       {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}
-      {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))}
+      {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       {late} onlate={(seconds) => { late = seconds; retime(); }} />
   {/if}
@@ -353,6 +363,12 @@
   .watch[data-cues='small'] video::cue { font-size: 75%; }
   .watch[data-cues='large'] video::cue { font-size: 135%; }
   .watch[data-cues='larger'] video::cue { font-size: 175%; }
+  /* WATCH-41 */
+  .watch[data-cue-color='yellow'] video::cue { color: #ffe14d; }
+  .watch[data-cue-color='blue'] video::cue { color: #9fdcff; }
+  .watch[data-cue-color='grey'] video::cue { color: #c4c9cf; }
+  .watch[data-cue-back='solid'] video::cue { background: #000; }
+  .watch[data-cue-back='none'] video::cue { background: transparent; text-shadow: 0 0 2px #000, 0 0 2px #000, 1px 1px 3px #000, -1px -1px 3px #000, 1px -1px 3px #000, -1px 1px 3px #000; }
   /* above the controls while they show (Firefox has no such part: there they cover it) */
   .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
   @media (max-width: 480px) { .watch:has(:global(.over:not(.away))) video::-webkit-media-text-track-container { transform: translateY(-9.25rem); } } /* two rows of buttons */

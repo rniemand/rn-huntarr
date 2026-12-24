@@ -481,7 +481,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     }
 
     /// <summary>SUBS-08: queues files to remove the non-English <paramref name="kind"/> from (<see cref="EncodeJob.Removals"/>), but for those already in the queue. Returns how many were queued.</summary>
-    public async Task<int> EnqueueRemovals(HuntarrDb db, Guid instanceId, ArrApp app, string kind, IEnumerable<VideoFile> files, CancellationToken ct)
+    public async Task<int> EnqueueRemovals(HuntarrDb db, Guid instanceId, ArrApp app, string kind, List<string> keep, IEnumerable<VideoFile> files, CancellationToken ct)
     {
         var active = (await db.EncodeJobs.Where(j => j.InstanceId == instanceId && j.Format == kind
                 && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held))
@@ -490,7 +490,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var jobs = files.Where(f => !string.IsNullOrEmpty(f.Path) && active.Add(f.Id)).Select(f => new EncodeJob
         {
             InstanceId = instanceId, App = app, ArtistId = f.MediaId, AlbumId = f.Season, TrackFileId = f.Id, SourcePath = f.Path!,
-            Format = kind, Status = EncodeStatus.Queued, CreatedAt = now,
+            Format = kind, Quality = string.Join(',', keep), Status = EncodeStatus.Queued, CreatedAt = now, // what was asked for, whatever the setting says by then
         }).ToList();
         db.EncodeJobs.AddRange(jobs);
         await db.SaveChangesAsync(ct);
@@ -615,6 +615,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     public async Task<string?> Restore(HuntarrDb db, EncodeJob job, CancellationToken ct, bool rescan = true)
     {
         if (job.Status != EncodeStatus.Done || job.BackupPath is null) return "This file has no backup to restore.";
+        if (EncodeJob.Removals.Contains(job.Format)) return await remover.Restore(db, job, ct); // SUBS-20
         if (!File.Exists(job.BackupPath)) return $"The backup is gone: {job.BackupPath}.";
         if (await db.EncodeJobs.AnyAsync(j => j.InstanceId == job.InstanceId && j.AlbumId == job.AlbumId && j.Status == EncodeStatus.Running, ct)) // it may be reading the backup
             return "This album is being encoded. Try again when that's done.";

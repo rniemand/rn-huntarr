@@ -68,6 +68,8 @@ Sonarr and Radarr don't see the copies.
 | Keep subtitles | on | Never burned in. MP4 can't hold Blu-ray (PGS) subtitles: use an MKV preset for those. |
 | Keep only if smaller | on | Discard a copy that is no smaller than its original. Encoding stops as soon as the copy gets that big. |
 | Parallel video encoders | `1` | Files encoded at the same time, 1 to 8. HandBrake uses every CPU core for one file, so more mostly helps with a graphics card preset. Each takes 1 to 5 GB of memory (4K the most) and about 10 threads per CPU core. Another one only starts while enough is free, with up to 1.5 GB kept for RnHuntarr itself, and the Encoder page says when one waits for that. If your container has a PIDs limit, raising it lets more run at once. If it has a memory limit, allow 2 GB plus what the encodes take. |
+| Languages to keep | English | The audio and subtitles in these languages stay when you [remove the others](library.md#non-english-subtitles): `English, French`. |
+| Keep the originals (days) | `0` | How long a file is kept as it was before a removal, so that you can restore it from the Jobs page's History. It takes its space until then. |
 | Parallel removals | `1` | Files that have [non-English subtitles or audio](library.md#non-english-subtitles) removed at the same time, 1 to 4. The disk is the limit: more can be slower on one hard drive. |
 
 ### Using it

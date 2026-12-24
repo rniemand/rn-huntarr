@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using RnHuntarr.Subtitles;
 using RnHuntarr.Transcode;
 using RnHuntarr.Watch;
@@ -248,6 +249,72 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal("eng|jpn,eng*", File.ReadAllText(_movies[8].Path));
     }
 
+    private async Task Set(object settings) => (await _http.PutAsJsonAsync("/api/settings/general", settings)).EnsureSuccessStatusCode();
+    private async Task<HttpStatusCode> Restore(int job) => (await _http.PostAsync($"/api/encoding/jobs/{job}/restore", null)).StatusCode;
+    private string[] Hidden(string folder) => [.. Directory.GetFiles(Path.Combine(_media, folder), "*.rnh-original").Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)];
+
+    [Fact] // SUBS-17
+    public async Task The_languages_to_keep_are_a_setting_and_what_was_confirmed_counts()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/settings/general", new { keep_languages = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/settings/general", new { keep_languages = "English, Klingonese" })).StatusCode);
+        await Set(new { keep_languages = "English, French" });
+        (_movies[6], _audio[6]) = ((Write("A6/A6.mkv", "|jpn,fre"), ""), "jpn/fre");
+        Assert.Equal("M1:de M3:de", await Listed());
+        Assert.Equal("M6:ja", await Listed("audio"));
+
+        await _http.PostAsync("/api/encoding/pause", null);
+        Assert.Equal(1, await Queue(10));
+        await Set(new { keep_languages = "English" }); // French was to stay when this was asked
+        await _http.PostAsync("/api/encoding/resume", null);
+        for (var i = 0; i < 200 && File.ReadAllText(_movies[1].Path) != "fre,eng,-"; i++) await Task.Delay(25);
+        Assert.Equal("fre,eng,-", File.ReadAllText(_movies[1].Path));
+    }
+
+    [Fact] // SUBS-20
+    public async Task Originals_are_kept_for_a_while_and_can_be_put_back_the_last_first()
+    {
+        await Set(new { removal_keep_days = 3 });
+        Write("Many/Many.fr.srt", "beside");
+        _audio[1] = "eng/jpn";
+        File.WriteAllText(_movies[1].Path, "fre,eng|eng,jpn");
+        Assert.Equal("done", (await Remove(10)).Status);
+        Assert.Equal("done", (await Remove(10, "audio")).Status);
+        Assert.Equal("eng|eng", File.ReadAllText(_movies[1].Path));
+        Assert.False(File.Exists(Path.Combine(_media, "Many/Many.fr.srt")));
+        Assert.Equal([".Many.fr.srt.1.rnh-original", ".Many.mkv.1.rnh-original", ".Many.mkv.2.rnh-original"], Hidden("Many"));
+
+        Assert.Equal(HttpStatusCode.Conflict, await Restore(1)); // the audio went after it
+        Assert.Equal(HttpStatusCode.NoContent, await Restore(2));
+        Assert.Equal("eng|eng,jpn", File.ReadAllText(_movies[1].Path));
+        Assert.Equal(HttpStatusCode.NoContent, await Restore(1));
+        Assert.Equal("fre,eng|eng,jpn", File.ReadAllText(_movies[1].Path));
+        Assert.Equal("beside", File.ReadAllText(Path.Combine(_media, "Many/Many.fr.srt")));
+        Assert.Empty(Hidden("Many"));
+        Assert.Equal(HttpStatusCode.Conflict, await Restore(1)); // once
+
+        // both at once, in the right order
+        Assert.Equal("done", (await Remove(10)).Status);
+        Assert.Equal("done", (await Remove(10, "audio")).Status);
+        (await _http.PostAsJsonAsync("/api/encoding/restore", new { job_ids = new[] { 3, 4 } })).EnsureSuccessStatusCode();
+        Assert.Equal("fre,eng|eng,jpn", File.ReadAllText(_movies[1].Path));
+
+        // replaced since: the new file stays
+        Assert.Equal("done", (await Remove(10)).Status);
+        File.WriteAllText(_movies[1].Path, "an upgrade");
+        Assert.Equal(HttpStatusCode.Conflict, await Restore(5));
+        Assert.Equal("an upgrade", File.ReadAllText(_movies[1].Path));
+
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RnHuntarr.Data.HuntarrDb>();
+        Task<int> Prune(int days) => TrackRemover.Prune(db, new FakeTimeProvider(DateTimeOffset.UtcNow.AddDays(days)), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, default);
+        Assert.Equal(0, await Prune(2));
+        Assert.NotEmpty(Hidden("Many"));
+        Assert.Equal(1, await Prune(4));
+        Assert.Empty(Hidden("Many"));
+        Assert.Equal("an upgrade", File.ReadAllText(_movies[1].Path));
+    }
+
     [Fact]
     public void A_commentary_is_told_by_its_flag_or_name()
     {
@@ -290,5 +357,5 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
 
     [Theory]
     [InlineData("eng", false), InlineData("en-GB", false), InlineData("und", false), InlineData("", false), InlineData(null, false), InlineData("fre", true), InlineData("pt-BR", true), InlineData("fil", true)]
-    public void Only_a_known_other_language_counts(string? language, bool foreign) => Assert.Equal(foreign, SubtitleFiles.Foreign(language));
+    public void Only_a_known_other_language_counts(string? language, bool foreign) => Assert.Equal(foreign, SubtitleFiles.Unwanted(language, ["en"]));
 }

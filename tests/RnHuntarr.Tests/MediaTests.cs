@@ -609,6 +609,69 @@ public sealed class MediaTests : IAsyncLifetime
         await Send(HttpMethod.Delete, $"/api/media/{Guid.NewGuid()}/continue/1", HttpStatusCode.NotFound);
     }
 
+    [Fact] // MEDIA-40
+    public async Task Thumbs_steer_because_you_watched()
+    {
+        var radarr = await Create("radarr", "movies");
+        _more["movie"] = "[" + string.Join(',', Enumerable.Range(1, 5).Select(n => $$"""{"id": {{n}}, "title": "M{{n}}", "hasFile": true, "genres": ["Drama", "War"]}""")) + "]";
+        async Task<string> Because() => string.Join(" | ", JsonNode.Parse(await _http.GetStringAsync("/api/media/because"))!.AsArray()
+            .Select(r => $"{r!["title"]}{((bool)r["liked"]! ? "+" : "")}: {string.Join(' ', r["titles"]!.AsArray().Select(t => (string)t!["title"]!).Order())}"));
+        async Task<bool?> Mine(int item) => (bool?)JsonNode.Parse(await _http.GetStringAsync($"/api/media/{radarr}/rating/{item}"))!["up"];
+        await Watched(radarr, 0, 1);
+        Assert.Equal("M1: M2 M3 M4 M5", await Because());
+
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/2", body: new { up = false });
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/2", body: new { up = false });
+        Assert.Equal("M1: M3 M4 M5", await Because());
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/1", body: new { up = false }); // watched, and not liked
+        Assert.Equal("", await Because());
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/1", body: new { up = true });
+        Assert.Equal(("M1+: M3 M4 M5", true, false, null), (await Because(), await Mine(1), await Mine(2), await Mine(3)));
+        await Send(HttpMethod.Delete, $"/api/media/{radarr}/rating/2");
+        Assert.Equal("M1+: M2 M3 M4 M5", await Because());
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/rating/1", HttpStatusCode.BadRequest, new { });
+        await Send(HttpMethod.Put, $"/api/media/{Guid.NewGuid()}/rating/1", HttpStatusCode.NotFound, new { up = true });
+    }
+
+    [Theory] // MEDIA-41
+    [InlineData(100, 110, 10, 10)]
+    [InlineData(100, 700, 10, 10)] // skipped ahead
+    [InlineData(100, 105, 30, 5)] // paused
+    [InlineData(100, 90, 10, 0)] // went back
+    [InlineData(100, 4000, 7200, 0)] // on another day
+    public void Only_what_played_counts_as_watched(double before, double after, int passed, double seconds)
+    {
+        var now = DateTime.UtcNow;
+        Assert.Equal(seconds, RnHuntarr.Media.Viewing.Between(before, now.AddSeconds(-passed), after, now), 3);
+    }
+
+    [Fact] // MEDIA-41
+    public async Task Viewing_adds_up_a_year()
+    {
+        var (radarr, sonarr) = (await Create("radarr", "movies"), await Create("sonarr", "shows"));
+        await Watched(radarr, 0, 1); // before the time was kept: its length
+        await Watched(sonarr, 1, 2, watched: false, position: 40);
+        await Watched(sonarr, 1, 3);
+        await Change(async db =>
+        {
+            var user = (await db.Users.SingleAsync()).Id;
+            foreach (var (day, seconds) in new[] { (new DateOnly(2020, 3, 1), 600), (new DateOnly(2020, 5, 2), 300) })
+                db.WatchedTimes.Add(new() { UserId = user, InstanceId = sonarr, SeriesId = 1, ItemId = 3, Day = day, Seconds = seconds });
+            db.WatchedTimes.Add(new() { UserId = 99, InstanceId = sonarr, SeriesId = 1, ItemId = 3, Day = new(2020, 5, 2), Seconds = 5000 }); // someone else's
+            await db.SaveChangesAsync();
+        });
+        var now = JsonNode.Parse(await _http.GetStringAsync("/api/media/viewing"))!;
+        Assert.Equal((140, 1, 1), ((int)now["seconds"]!, (int)now["movies"]!, (int)now["episodes"]!)); // episode 3 was timed, so not counted twice
+        Assert.Equal(["Dune", "Firefly"], now["titles"]!.AsArray().Select(t => (string)t!["title"]!));
+        var then = JsonNode.Parse(await _http.GetStringAsync("/api/media/viewing?year=2020"))!;
+        Assert.Equal((900, 600, 300), ((int)then["seconds"]!, (int)then["months"]![2]!, (int)then["months"]![4]!));
+        Assert.Equal([DateTime.Now.Year, 2020], then["years"]!.AsArray().Select(y => (int)y!));
+        Assert.Equal("Western", (string)Assert.Single(then["genres"]!.AsArray())!["name"]!);
+
+        await Send(HttpMethod.Delete, "/api/media/history");
+        Assert.Empty(JsonNode.Parse(await _http.GetStringAsync("/api/media/viewing"))!["years"]!.AsArray());
+    }
+
     [Fact]
     public async Task My_list_holds_movies_and_shows_newest_first()
     {

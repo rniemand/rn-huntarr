@@ -88,7 +88,7 @@
 </script>
 
 <MediaHeader>
-  <div class="page-head"><h1>Watch history</h1>{#if data?.total}<button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
+  <div class="page-head"><h1>Watch history</h1>{#if data?.total}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
     <LoadError text={error} retry={() => load(page)} />
@@ -123,7 +123,7 @@
 </MediaHeader>
 
 <Modal bind:open={clearing} title="Clear history">
-  <p>Forget everything you watched? No movie or episode is marked as watched any more, and Continue watching starts empty. This can't be undone.</p>
+  <p>Forget everything you watched? No movie or episode is marked as watched any more, Continue watching starts empty, and so does Your viewing. This can't be undone.</p>
   <div class="buttons">
     <button type="button" onclick={() => (clearing = false)}>Cancel</button>
     <button type="button" class="danger" disabled={removing !== ''} onclick={clear}>Clear history</button>

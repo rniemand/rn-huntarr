@@ -233,7 +233,7 @@ public static class SearchEndpoints
         // LIB-44: library (sonarr, radarr or lidarr) searches only that kind of library; deep=false leaves out episodes and tracks.
         // MEDIA-39: kind keeps one kind of hit; playable=true what is downloaded, for an admin too.
         // LIB-70: quick=true answers with what is there; X-Search-Partial says some part is still being read, so ask again.
-        app.MapGet("/api/search", async (string? q, string? library, bool? deep, bool? quick, string? kind, bool? playable, HttpContext ctx, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/search", async (string? q, string? library, bool? deep, bool? quick, string? kind, bool? playable, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
             var admin = Auth.IsAdmin(ctx); // USERS-22: a user finds what can be played, without its page in the *arr
             ArrApp[] all = [ArrApp.Sonarr, ArrApp.Radarr, ArrApp.Lidarr];
@@ -252,6 +252,13 @@ public static class SearchEndpoints
             ct.ThrowIfCancellationRequested();
             var parts = instances.SelectMany(i => deep == false ? new[] { index.Now(i.Id, false) } : [index.Now(i.Id, false), index.Now(i.Id, true)]).ToList();
             if (parts.Any(p => !p.Complete)) ctx.Response.Headers["X-Search-Partial"] = "true";
+            if (AgeLimit.Of(ctx) is not null) // USERS-36: only what is in the lists this account sees; those of an instance that doesn't answer go without
+            {
+                var seen = (await Media.MediaEndpoints.Every<HashSet<(Guid, int)>>(db, arr, ct, async (i, _, client) => ([], i.App == ArrApp.Radarr
+                    ? [.. (await Media.MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Select(m => (i.Id, m.Id))]
+                    : [.. (await Media.MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Select(s => (i.Id, s.Id))]))).SelectMany(r => r.Value ?? []).ToHashSet();
+                parts = parts.ConvertAll(p => (p.Entries.Where(e => e.Hit.App == ArrApp.Lidarr || seen.Contains((e.Hit.InstanceId, e.ItemId))), p.Complete));
+            }
             var query = new SearchQuery(q);
             return Results.Ok(parts.SelectMany(p => p.Entries)
                 .Where(e => (admin && playable != true || e.Hit.Playable) && (kind is null || e.Hit.Kind == kind))

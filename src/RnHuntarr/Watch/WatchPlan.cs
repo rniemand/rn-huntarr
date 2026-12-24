@@ -63,6 +63,10 @@ public static partial class WatchPlan
         }
         return [.. from c in probe.Chapters let kind = Kind(c) where kind is not null select new SkipPart(kind, Math.Max(0, c.Start - probe.Start), c.End - probe.Start)];
     }
+    /// <summary>WATCH-40: the chapters to jump to; none when there is only one, which is the whole video.</summary>
+    public static List<WatchEndpoints.ChapterOut> Chapters(MediaProbe probe) => probe.Chapters.Count < 2 ? []
+        : [.. probe.Chapters.OrderBy(c => c.Start).Select(c => new WatchEndpoints.ChapterOut(Math.Max(0, c.Start - probe.Start), string.IsNullOrWhiteSpace(c.Title) ? null : c.Title.Trim()))];
+
     [GeneratedRegex(@"^(intro( start)?|op(ening)?( ?\d+)?|(opening|main|title) (credits|titles?|theme|song|sequence)|theme( song)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex IntroTitle();
     [GeneratedRegex(@"^(recap( start)?|previously( on\b.*)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

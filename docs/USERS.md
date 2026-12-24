@@ -28,7 +28,7 @@ Let other people watch and listen to your media with an account of their own, wi
 
 | Left out | Why, or what to do instead |
 |----------|----------------------------|
-| Limiting a user to some libraries or age ratings | Not wanted now. |
+| Limiting a user to some libraries | Not wanted now. An age limit came later: USERS-36. |
 | Sharing a playlist | Playlists are private. |
 | Asking for a movie or show that isn't there | Not asked for. |
 | Signing up, invitations and "forgot password" by email | An admin adds people and resets passwords. |
@@ -83,7 +83,7 @@ All below `/api`; `{i}` is `instances/{id}`.
 |-----|-----------|
 | Preferences | `GET, PUT prefs` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |
-| My Media | `GET media/titles`, `media/codecs`, `media/home`, `media/because`, `media/collections`, `media/history`, `media/{id}/more/{item}`; `DELETE media/history`, `media/{id}/history`; `GET, PUT, DELETE media/{id}/list/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
+| My Media | `GET media/titles`, `media/codecs`, `media/home`, `media/because`, `media/collections`, `media/history`, `media/viewing`, `media/{id}/more/{item}`; `DELETE media/history`, `media/{id}/history`; `GET, PUT, DELETE media/{id}/list/{item}`, `media/{id}/rating/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
 | A movie or show | `GET {i}/movies/{movie}`, `{i}/series/{series}`, `{i}/series/{series}/episodes`, `{i}/series/{series}/episodes/{episode}/picture` |
 | Video | `POST {i}/watch/{item}`, `PUT {i}/watch/{item}/progress`, `GET {i}/watch`, `{i}/watch/continue`; all of `watch/{session}/…`; `POST {i}/videofiles/{file}/subtitles`; `GET {i}/videofiles/{file}/download` |
 | Requests | `GET, POST media/requests`, `GET media/requests/search`, `DELETE media/requests/{request}`, `GET {i}/series-lookup/{tvdb}/image` |
@@ -99,8 +99,9 @@ details (`movie_file_id` stays, for Download), and `search` its `link`.
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/users` | `[{id, username, role, two_factor_enabled, must_change_password, created_at}]`, by name |
-| `POST /api/users {username, password, role}` | Adds one. 400 with field errors, 409 when not in Login mode |
+| `POST /api/users {username, password, role, max_age?}` | Adds one. 400 with field errors, 409 when not in Login mode |
 | `PUT /api/users/{id}/role {role}` | 204; 409 for the first or your own account |
+| `PUT /api/users/{id}/max-age {max_age}` | USERS-36. Same refusals |
 | `PUT /api/users/{id}/password {password}` | Sets a first password again. Same refusals |
 | `DELETE /api/users/{id}/two-factor` | Same refusals |
 | `DELETE /api/users/{id}` | Removes it and its data. Same refusals |

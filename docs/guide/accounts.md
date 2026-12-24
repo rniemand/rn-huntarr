@@ -28,7 +28,8 @@ under **Configuration → Users**, with a name, a role and a first password that
 - Everyone has their own likes, playlists, ratings, watch progress and My List.
 - **Requests:** someone asks for a movie or show under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. A [notification](dashboard.md#notifications) can tell you.
 - **Configuration → Users** shows when everyone was last here, and what they are watching now.
-- **Everyone sees the whole library.** There's no limit by age rating or library.
+- **Age limit:** for a child's account, set the highest age under **Users**. Movies and shows above it can't be found, played, downloaded or asked for,
+  and neither can those without an age rating in Sonarr or Radarr. Music isn't limited. Other accounts see the whole library.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.
 - For people outside your home, set up a [reverse proxy](installation.md#reverse-proxy) with HTTPS.

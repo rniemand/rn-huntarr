@@ -10,7 +10,7 @@ public static class CleanupEndpoints
 {
     public static void MapCleanupEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/cleanup", async (bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/cleanup", async (HttpContext ctx, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             // of every account, unlike My Media
             var progress = (await db.WatchProgress.AsNoTracking().ToListAsync(ct)).ToLookup(p => p.InstanceId);
@@ -21,10 +21,10 @@ public static class CleanupEndpoints
             {
                 if (i.App == ArrApp.Radarr)
                 {
-                    var movies = await MediaEndpoints.Films(cache, i, client, refresh, ct);
+                    var movies = await MediaEndpoints.Films(ctx, cache, i, client, refresh, ct);
                     return ([movies], (CleanupPlan.Movies(i, name, movies.Value, progress[i.Id], spared[i.Id].ToHashSet(), keeps[i.Id].ToHashSet()), 0));
                 }
-                var shows = await MediaEndpoints.Series(cache, i, client, refresh, ct);
+                var shows = await MediaEndpoints.Series(ctx, cache, i, client, refresh, ct);
                 var ids = progress[i.Id].Select(p => p.SeriesId).ToHashSet();
                 var played = shows.Value.Where(s => ids.Contains(s.Id) && s.Statistics?.EpisodeFileCount > 0 && !spared[i.Id].Contains(s.Id)).ToList();
                 var episodes = new ConcurrentDictionary<int, IReadOnlySet<int>>();

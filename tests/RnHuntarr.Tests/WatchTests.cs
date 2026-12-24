@@ -277,6 +277,14 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.DoesNotContain("-canvas_size", text);
     }
 
+    [Fact] // WATCH-40
+    public void Chapters_are_told_from_where_the_video_starts_and_one_is_none()
+    {
+        var probe = new MediaProbe(1400, []) { Start = 10, Chapters = [new(300, 600, " "), new(10, 300, " Opening ")] };
+        Assert.Equal([new(0, "Opening"), new(290, null)], WatchPlan.Chapters(probe));
+        Assert.Empty(WatchPlan.Chapters(probe with { Chapters = [new(0, 1400, "All")] }));
+    }
+
     [Fact] // WATCH-29
     public void Finds_the_intro_among_the_chapters()
     {

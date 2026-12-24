@@ -7,11 +7,12 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Subtitles;
 
-/// <summary>SUBS-08/09/12: removes the non-English subtitles in and beside a video file, or its non-English audio, for a job of the queue (<see cref="Encoder"/>).</summary>
+/// <summary>SUBS-08/09/12: removes the subtitles in and beside a video file, or its audio, in other languages than those to keep (SUBS-17), for a job of the queue (<see cref="Encoder"/>).</summary>
 public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths paths, ArrClientFactory arr, Plex.PlexArt plex, Media.MediaScanner scanner, ILogger<TrackRemover> log)
 {
-    /// <summary>Where the list of files with non-English <paramref name="kind"/> is kept.</summary>
-    public static string ListKey(string kind) => $"{kind}/non-en";
+    /// <summary>Where the list of files with <paramref name="kind"/> in other languages than those to <paramref name="keep"/> is kept.</summary>
+    public static string ListKey(string kind, List<string> keep) => $"{kind}/non-{string.Join(',', keep)}";
+    private static List<string> KeptBy(EncodeJob job) => SubtitleFiles.Kept(job.Quality); // "": queued before SUBS-17
 
     private readonly SemaphoreSlim _list = new(1); // SUBS-13: the list is read, changed and written back: one job at a time
 
@@ -24,7 +25,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         {
             job.SizeBefore = new FileInfo(job.SourcePath) is { Exists: true } file ? file.Length : null;
             progress(0);
-            removed = await Remove(db, job, audio, p => progress(p), ct);
+            removed = await Remove(db, job, audio, settings.RemovalKeepDays > 0, p => progress(p), ct);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -32,11 +33,17 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             throw e as EncodeException ?? new EncodeException(e is Win32Exception ? "ffmpeg or mkvmerge isn't installed; the Docker image has both."
                 : e is IOException or UnauthorizedAccessException ? $"The disk refused: {e.Message}" : "Something went wrong. The logs say why.");
         }
-        (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, new FileInfo(job.SourcePath).Length, $"{removed} non-English {(audio ? "audio track" : "subtitle")}{(removed == 1 ? "" : "s")} removed.");
+        (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, new FileInfo(job.SourcePath).Length, $"{removed} non-{string.Join("/", KeptBy(job).Select(SubtitleFiles.Name))} {(audio ? "audio track" : "subtitle")}{(removed == 1 ? "" : "s")} removed.");
         log.LogInformation("{Path}: {Result}", job.SourcePath, job.Message);
+        await Changed(db, job, settings);
+    }
+
+    /// <summary>The file isn't what it was: it's read again, is off the list, and the *arr is told.</summary>
+    private async Task Changed(HuntarrDb db, EncodeJob job, GeneralSettings settings)
+    {
         VideoFile video = new(job.TrackFileId, job.ArtistId, job.AlbumId, job.SourcePath);
         await scanner.Rescan(job.InstanceId, video); // before the list is made again
-        var list = ListKey(job.Format);
+        var list = ListKey(job.Format, KeptBy(job));
         await _list.WaitAsync(CancellationToken.None);
         try
         {
@@ -48,30 +55,41 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             _ = Task.Run(() => Tell(arr.Create(instance, settings), instance, video), CancellationToken.None); // the next file needn't wait for the *arr
     }
 
-    private async Task<int> Remove(HuntarrDb db, EncodeJob job, bool audio, Action<double> progress, CancellationToken ct)
+    private async Task<int> Remove(HuntarrDb db, EncodeJob job, bool audio, bool backup, Action<double> progress, CancellationToken ct)
     {
-        var (app, path) = (job.App, job.SourcePath);
+        var (app, path, keep) = (job.App, job.SourcePath, KeptBy(job));
+        if (!File.Exists(path) && job.BackupPath is { } stopped && stopped == Hidden(path, job.Id) && File.Exists(stopped)) File.Move(stopped, path); // RnHuntarr was stopped between the two moves below
         if (!File.Exists(path)) throw new EncodeException($"RnHuntarr can't find {path}. {VideoEndpoints.NotFound(app)}");
         var dir = Path.GetDirectoryName(path)!;
         if (!EncodingEndpoints.Writable(dir)) throw new EncodeException($"RnHuntarr can't write to {dir}: mount the folder read-write (without :ro).");
         var probe = await ffmpeg.Probe(path, ct);
-        var drop = probe.Streams.Where(s => s.Type == (audio ? "audio" : "subtitle") && SubtitleFiles.Foreign(s.Language)).ToList();
+        var drop = probe.Streams.Where(s => s.Type == (audio ? "audio" : "subtitle") && SubtitleFiles.Unwanted(s.Language, keep)).ToList();
         // SUBS-11: the *arr doesn't tell a commentary from the film's own sound
-        if (audio && !probe.Streams.Any(s => s is { Type: "audio", Extra: false } && SubtitleFiles.Code(s.Language) == "en"))
-            throw new EncodeException("It has no English audio besides a commentary or description, so its audio was left alone.");
-        if (drop.Count > 0) await Rewrite(db, job, audio, probe, drop, progress, ct);
+        if (audio && !probe.Streams.Any(s => s is { Type: "audio", Extra: false } && SubtitleFiles.Code(s.Language) is { } code && keep.Contains(code)))
+            throw new EncodeException($"It has no {string.Join(" or ", keep.Select(SubtitleFiles.Name))} audio besides a commentary or description, so its audio was left alone.");
+        if (drop.Count > 0) await Rewrite(db, job, audio, backup, probe, drop, progress, ct);
         if (audio) return drop.Count;
-        var beside = SubtitleFiles.ForeignBeside(path);
+        var beside = SubtitleFiles.UnwantedBeside(path, keep);
         foreach (var file in beside)
         {
-            File.Delete(file);
-            if (Path.GetExtension(file).Equals(".sub", StringComparison.OrdinalIgnoreCase)) File.Delete(Path.ChangeExtension(file, ".idx")); // its other half
+            Away(file);
+            if (Path.GetExtension(file).Equals(".sub", StringComparison.OrdinalIgnoreCase)) Away(Path.ChangeExtension(file, ".idx")); // its other half
+        }
+
+        void Away(string file)
+        {
+            if (!backup) File.Delete(file);
+            else if (File.Exists(file))
+            {
+                job.BackupPath ??= Hidden(file, job.Id);
+                File.Move(file, Hidden(file, job.Id), overwrite: true);
+            }
         }
         return drop.Count + beside.Count;
     }
 
     /// <summary>SUBS-09: writes the file without those tracks beside it, checks that everything else is in it, and only then puts it in the original's place.</summary>
-    private async Task Rewrite(HuntarrDb db, EncodeJob job, bool audio, MediaProbe probe, List<MediaStream> drop, Action<double> progress, CancellationToken ct)
+    private async Task Rewrite(HuntarrDb db, EncodeJob job, bool audio, bool backup, MediaProbe probe, List<MediaStream> drop, Action<double> progress, CancellationToken ct)
     {
         var (app, path) = (job.App, job.SourcePath);
         var mkv = Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase);
@@ -103,12 +121,90 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(path)); // not the entrypoint's umask 077
             List<string> copies = app == ArrApp.Radarr ? [.. paths.Versions(path).Select(v => v.Path)] : paths.EncodedFor(app, path) is { } copy ? [copy] : [];
             ct.ThrowIfCancellationRequested();
-            File.Move(temp, path, overwrite: true);
+            if (backup)
+            {
+                var hidden = job.BackupPath = Hidden(path, job.Id);
+                await db.SaveChangesAsync(CancellationToken.None); // known before it's there
+                try
+                {
+                    File.Move(path, hidden, overwrite: true);
+                    File.Move(temp, path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    try { if (!File.Exists(path)) File.Move(hidden, path); }
+                    catch (Exception again) when (again is IOException or UnauthorizedAccessException)
+                    {
+                        throw new EncodeException($"The disk refused ({again.Message}) halfway. The original is safe but has another name now, {hidden}: rename it to {Path.GetFileName(path)}.");
+                    }
+                    job.BackupPath = null;
+                    throw;
+                }
+            }
+            else File.Move(temp, path, overwrite: true);
             foreach (var c in copies) // VENC-15: a copy older than its file doesn't count, but these are still of this one
                 try { File.SetLastWriteTimeUtc(c, DateTime.UtcNow); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("Can't touch {Copy}: {Error}", c, e.Message); }
         }
         finally { File.Delete(temp); }
+    }
+
+    private const string Kept = ".rnh-original";
+    /// <summary>SUBS-20: where a file is kept, on the same disk and so moved at once: hidden, and by its name no video or subtitle to a scanner.</summary>
+    private static string Hidden(string file, long job) => Path.Combine(Path.GetDirectoryName(file)!, $".{Path.GetFileName(file)}.{job}{Kept}");
+    /// <summary>What a job kept, in the video's folder and its subtitle folders.</summary>
+    private static List<string> KeptOf(EncodeJob job)
+    {
+        try
+        {
+            return [.. Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(job.SourcePath))!, $".*.{job.Id}{Kept}",
+                new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, AttributesToSkip = FileAttributes.System })]; // not hidden ones: these are
+        }
+        catch (DirectoryNotFoundException) { return []; }
+    }
+
+    /// <summary>SUBS-20: puts back what a done job removed. Returns why it can't, or null.</summary>
+    public async Task<string?> Restore(HuntarrDb db, EncodeJob job, CancellationToken ct)
+    {
+        var (path, name) = (Path.GetFullPath(job.SourcePath), Path.GetFileName(job.SourcePath)); // written as the folder's listing writes it: they're compared
+        if (await db.EncodeJobs.AnyAsync(j => j.Status == EncodeStatus.Running && j.SourcePath == job.SourcePath, ct)) return $"{name} is being worked on. Try again when that's done.";
+        var kept = KeptOf(job);
+        if (kept.Count == 0) return $"The original of {name} is gone.";
+        // upgraded, renamed or changed again since: the old one would then be put over a file it has nothing to do with
+        if (new FileInfo(path) is not { Exists: true } now || now.Length != job.SizeAfter && kept.Contains(Hidden(path, job.Id)))
+            return $"{name} was changed or replaced since, so its original wasn't put back. If something else was removed from it later, restore that first.";
+        try
+        {
+            foreach (var file in kept)
+            {
+                var back = Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileName(file)[1..^$".{job.Id}{Kept}".Length]);
+                if (back == path || !File.Exists(back)) File.Move(file, back, overwrite: true); // a subtitle fetched since stays
+                else File.Delete(file);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"Can't restore {name}: {e.Message} Is its folder mounted read-write?"; }
+        (job.Status, job.Message, job.BackupPath) = (EncodeStatus.Restored, "Original restored.", null);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await Changed(db, job, await db.GeneralSettings.AsNoTracking().SingleAsync(CancellationToken.None));
+        return null;
+    }
+
+    /// <summary>SUBS-20: deletes the originals kept longer than the setting says. A folder that can't be seen now is left for another day.</summary>
+    public static async Task<int> Prune(HuntarrDb db, TimeProvider clock, ILogger log, CancellationToken ct)
+    {
+        var before = clock.GetUtcNow().UtcDateTime.AddDays(-(await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).RemovalKeepDays);
+        var gone = 0;
+        foreach (var job in await db.EncodeJobs.Where(j => EncodeJob.Removals.Contains(j.Format) && j.BackupPath != null && j.FinishedAt < before).ToListAsync(ct))
+            try
+            {
+                if (!Directory.Exists(Path.GetDirectoryName(job.SourcePath)) || job.Status != EncodeStatus.Done && !File.Exists(job.SourcePath)) continue; // never the only copy there is
+                foreach (var file in KeptOf(job)) File.Delete(file);
+                job.BackupPath = null;
+                gone++;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("Can't delete the original of {Path}: {Error}", job.SourcePath, e.Message); }
+        await db.SaveChangesAsync(ct);
+        return gone;
     }
 
     /// <summary>An unfinished file is shorter; without a track it may be so by a moment.</summary>

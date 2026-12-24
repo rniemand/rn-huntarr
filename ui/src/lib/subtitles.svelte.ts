@@ -27,8 +27,9 @@ export interface MissingFile {
   file_id: number; media_id: number; title: string; year: number; season: number; episodes: number[]; episode_title: string | null;
   name: string; size: number; audio: string[]; embedded: string[] | null; local: string[]; remove: string[] | null;
   tracks: AudioTrack[] | null; // SUBS-16
+  original: string | null; // SUBS-18
 }
-export interface MissingReport { checked: number; unseen: number; unseen_help: string | null; open_subtitles: boolean; files: MissingFile[] }
+export interface MissingReport { checked: number; unseen: number; unseen_help: string | null; open_subtitles: boolean; files: MissingFile[]; keep: string[] | null; keep_days: number }
 export interface Outcome { file: MissingFile; saved?: string; source?: string; match?: 'title' | 'release' | 'exact'; error?: string;
   /** SUBS-06: Plex was told; false: it couldn't be; null: not connected, or it doesn't have the video. */
   plex?: boolean | null }

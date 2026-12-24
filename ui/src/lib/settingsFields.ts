@@ -42,6 +42,8 @@ export interface General {
   video_keep_smaller: boolean;
   video_parallel: number;
   removal_parallel: number;
+  keep_languages: string;
+  removal_keep_days: number;
   video_seek_pictures: boolean;
   video_auto_sonarr: boolean;
   video_auto_radarr: boolean;
@@ -152,8 +154,13 @@ export const videoTracks: Field<Key>[] = [
 
 // SUBS-13
 export const removals: Field<Key>[] = [
+  // SUBS-17, SUBS-20
+  { key: 'keep_languages', label: 'Languages to keep', type: 'text', placeholder: 'English',
+    help: 'The audio and subtitles in these languages stay, separated by commas: English, French. The Non-EN Subs and Non-EN Audio tabs list the files with others. Audio is only removed from a file that has one of these.' },
+  { key: 'removal_keep_days', label: 'Keep the originals (days)', type: 'int', min: 0, max: 90,
+    help: 'How long a file is kept as it was, hidden beside the new one, so that it can be restored on the Jobs page. Until then no space is freed, and more is used. 0: not kept.' },
   { key: 'removal_parallel', label: 'Parallel removals', type: 'int', min: 1, max: 4,
-    help: 'How many files have their non-English subtitles or audio removed at the same time (1–4), both kinds together. Each is copied without them, so the disk is the limit: more helps on an SSD or an array, and can be slower on one hard drive.' },
+    help: 'How many files have subtitles or audio removed at the same time (1–4), both kinds together. Each is copied without them, so the disk is the limit: more helps on an SSD or an array, and can be slower on one hard drive.' },
 ];
 
 export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads]; // checked before a save
@@ -168,7 +175,7 @@ export const tabOf: Record<string, Tab> = Object.fromEntries([
   ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
   ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
     'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
-    'video_keep_smaller', 'video_parallel', 'removal_parallel', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
+    'video_keep_smaller', 'video_parallel', 'removal_parallel', 'keep_languages', 'removal_keep_days', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
     'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
   ...stateful.map((f) => [f.key, 'state']),
   ...notify.map((f) => [f.key, 'notifications']),

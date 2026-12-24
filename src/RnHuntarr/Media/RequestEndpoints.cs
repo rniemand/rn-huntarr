@@ -36,7 +36,7 @@ public static class RequestEndpoints
                 var results = await client.Get<List<LookupIn>>($"{(kind == "movie" ? "movie" : "series")}/lookup?term={Uri.EscapeDataString(term)}", ct);
                 var user = LikeEndpoints.UserId(ctx);
                 var asked = (await db.MediaRequests.Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false).Select(r => r.Key).ToListAsync(ct)).ToHashSet();
-                return Results.Ok(new RequestHits(id, [.. results.Select(r => (Hit: r, Result: LookupResult.From(r, instance))).Where(r => r.Result is not null)
+                return Results.Ok(new RequestHits(id, [.. results.Select(r => (Hit: r, Result: LookupResult.From(r, instance))).Where(r => r.Result is not null && AgeLimit.Allows(AgeLimit.Of(ctx), r.Hit.Certification))
                     .DistinctBy(r => r.Result!.Key).Take(30).Select(r => (r.Hit, r.Result!, Key: int.Parse(r.Result!.Key)))
                     .Select(r => new RequestHit(r.Key, r.Item2.Title, r.Item2.Year, r.Item2.Overview, r.Item2.Poster, r.Hit.Id > 0, asked.Contains(r.Key)))]));
             });
@@ -52,8 +52,8 @@ public static class RequestEndpoints
                 if (await db.MediaRequests.CountAsync(r => r.UserId == user && r.Approved == null, ct) >= MaxWaiting)
                     return Error(StatusCodes.Status409Conflict, $"You have {MaxWaiting} requests waiting already.");
                 // its name comes from the *arr, not from the request
-                var (known, title, year) = await LookUp(client, instance.App, body.Key, ct);
-                if (title is null) return Error(StatusCodes.Status404NotFound, $"{instance.App} doesn't know this one.");
+                var (known, title, year, rating) = await LookUp(client, instance.App, body.Key, ct);
+                if (title is null || !AgeLimit.Allows(AgeLimit.Of(ctx), rating)) return Error(StatusCodes.Status404NotFound, $"{instance.App} doesn't know this one.");
                 if (known) return Error(StatusCodes.Status409Conflict, $"{title} is in the library already.");
                 if (mine is null) db.MediaRequests.Add(mine = new() { UserId = user, InstanceId = body.InstanceId, App = instance.App, Key = body.Key });
                 (mine.Title, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason) = (title, year, clock.GetUtcNow().UtcDateTime, null, null); // a declined one can be asked for again
@@ -75,9 +75,9 @@ public static class RequestEndpoints
             {
                 if (!asked.Contains(i.Id)) return ([], []);
                 if (i.App == ArrApp.Radarr)
-                    return ([], (await MediaEndpoints.Films(cache, i, client, false, ct)).Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId)
+                    return ([], (await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId)
                         .ToDictionary(m => m.TmdbId, m => (m.Id, m.HasFile, SearchIndex.Cover(i.Id, m.Images, "poster"))));
-                return ([], (await MediaEndpoints.Series(cache, i, client, false, ct)).Value.Where(s => s.TvdbId > 0).DistinctBy(s => s.TvdbId)
+                return ([], (await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Where(s => s.TvdbId > 0).DistinctBy(s => s.TvdbId)
                     .ToDictionary(s => s.TvdbId, s => (s.Id, s.Statistics?.EpisodeFileCount > 0, SearchIndex.Cover(i.Id, s.Images, "poster"))));
             });
             var here = read.Where(r => r.Value is not null).ToDictionary(r => r.Instance.Id, r => r.Value!);
@@ -128,12 +128,12 @@ public static class RequestEndpoints
         db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Approved == null || r.Id == request.Id).ExecuteUpdateAsync(u => u.SetProperty(r => r.Approved, approved).SetProperty(r => r.Reason, reason));
 
     /// <summary>Known: the *arr has it. Title null: there is no such movie or show.</summary>
-    private static async Task<(bool Known, string? Title, int Year)> LookUp(ArrClient client, ArrApp app, int key, CancellationToken ct)
+    private static async Task<(bool Known, string? Title, int Year, string? Rating)> LookUp(ArrClient client, ArrApp app, int key, CancellationToken ct)
     {
         // the search by name: Radarr's movie/lookup/tmdb doesn't say whether it has the movie
         var found = app == ArrApp.Sonarr ? (await client.Get<List<LookupIn>>($"series/lookup?term=tvdb:{key}", ct)).Find(r => r.TvdbId == key)
             : (await client.Get<List<LookupIn>>($"movie/lookup?term=tmdb:{key}", ct)).Find(r => r.TmdbId == key);
-        return (found?.Id > 0, found?.Title, found?.Year ?? 0);
+        return (found?.Id > 0, found?.Title, found?.Year ?? 0, found?.Certification);
     }
 
     private static IResult Invalid(string field, string why) => Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [why] });

@@ -27,7 +27,10 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     DateTimeOffset? PreviousAiring = null, // CLEAN-03
     int TvdbId = 0, // PLEX-09
     bool Favorite = false, // LIB-103
-    int TmdbId = 0); // MEDIA-32
+    int TmdbId = 0, // MEDIA-32
+    ArrLanguage? OriginalLanguage = null); // SUBS-18
+/// <summary>SUBS-18: a language as Sonarr and Radarr name it: "Japanese".</summary>
+public sealed record ArrLanguage(string? Name);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,
     bool HasFile, bool Monitored, int EpisodeFileId = 0, string? Quality = null, long? Size = null, int SeriesId = 0,
     bool Encoded = false, EncodeStatus? Encoding = null, // VENC-05: has an encoded copy; queued, running or held to encode
@@ -89,7 +92,8 @@ public sealed record RadarrMovieIn(int Id, string Title, int Year, string? Statu
     List<string>? Genres = null, DateTimeOffset? Added = null, RadarrRatings? Ratings = null, // MEDIA-09
     int QualityProfileId = 0, // LIB-66
     int TmdbId = 0, // LIB-69
-    string? YouTubeTrailerId = null, RadarrMovieCollection? Collection = null); // MEDIA-32
+    string? YouTubeTrailerId = null, RadarrMovieCollection? Collection = null, // MEDIA-32
+    ArrLanguage? OriginalLanguage = null); // SUBS-18
 public sealed record RadarrMovieCollection(string? Title, int TmdbId);
 /// <summary>MEDIA-32: someone in a movie's cast or crew (<c>credit?movieId=</c>).</summary>
 public sealed record RadarrCredit(string? PersonName, string? Character, int Order, string? Type, List<RemoteImage>? Images);
@@ -172,7 +176,7 @@ public sealed record ArtistDiscover(List<DiscoverArtist> Artists, List<RadarrPro
 
 /// <summary>FIND-01: a hit of Sonarr's, Radarr's or Lidarr's lookup; <paramref name="Id"/> is set when it is in the library already.</summary>
 public sealed record LookupIn(int Id, string? Title, string? ArtistName, int Year, string? Disambiguation, string? Overview, List<string>? Genres,
-    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images);
+    int TvdbId, int TmdbId, string? ForeignArtistId, List<RemoteImage>? Images, string? Certification = null);
 /// <summary><paramref name="Key"/> names it when adding: the TVDB, TMDB or MusicBrainz id. <paramref name="Path"/> is its library page, if it has one.</summary>
 public sealed record LookupResult(string Key, string Title, int? Year, string? Comment, string? Overview, List<string> Genres, string Link,
     string? Poster, string? Path)

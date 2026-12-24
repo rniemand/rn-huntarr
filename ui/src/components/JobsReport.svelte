@@ -11,7 +11,7 @@
   /** Shows the failed jobs in History. */
   let { onfailed }: { onfailed: () => void } = $props();
 
-  const names: Record<Kind['kind'], string> = { music: 'Music encoded', episodes: 'Episodes encoded', movies: 'Movies encoded', subtitles: 'Non-English subtitles removed', audio: 'Non-English audio removed' };
+  const names: Record<Kind['kind'], string> = { music: 'Music encoded', episodes: 'Episodes encoded', movies: 'Movies encoded', subtitles: 'Subtitles removed', audio: 'Audio tracks removed' };
   const periods = [[0, 'All time'], [7, 'Last 7 days'], [30, 'Last 30 days'], [365, 'Last 12 months']] as const;
   let days = $state(0);
   let report = $state.raw<Report | null>(null);
@@ -46,8 +46,8 @@
   <dl class="summary" aria-label="Jobs in numbers">
     <div class={freed < 0 ? 'warn' : 'good'} title="From encoding music and removing subtitles and audio"><dt>{freed < 0 ? 'Space added' : 'Space saved'}</dt><dd>{bytes(Math.abs(freed))}</dd></div>
     <div title="Files that went well"><dt>Files done</dt><dd><Count n={sum(kinds, (k) => k.files)} /></dd></div>
-    {#if tracks('subtitles')}<div title="Non-English subtitles removed"><dt>Subtitles removed</dt><dd><Count n={tracks('subtitles')} /></dd></div>{/if}
-    {#if tracks('audio')}<div title="Non-English audio tracks removed"><dt>Audio removed</dt><dd><Count n={tracks('audio')} /></dd></div>{/if}
+    {#if tracks('subtitles')}<div title="Subtitles removed in languages you don't keep"><dt>Subtitles removed</dt><dd><Count n={tracks('subtitles')} /></dd></div>{/if}
+    {#if tracks('audio')}<div title="Audio tracks removed in languages you don't keep"><dt>Audio removed</dt><dd><Count n={tracks('audio')} /></dd></div>{/if}
     {#if copies.length}<div class="quiet" title="Encoded episodes and movies are copies beside the originals"><dt>Video copies</dt><dd>{bytes(sum(copies, (k) => k.size_after))}</dd></div>{/if}
     {#if report.backups}<div class="quiet" title="Music originals kept in the backup folder"><dt>Backups</dt><dd>{bytes(report.backup_size)}</dd></div>{/if}
     <div class={failed ? 'bad' : 'quiet'} title="Failed jobs still in History">
@@ -71,7 +71,7 @@
         {/each}
       </tbody>
     </table></div>
-    <p class="muted small">Sizes are those logged as each job ran. Restored music doesn't count.
+    <p class="muted small">Sizes are those logged as each job ran. Restored files don't count. Originals kept for some days after a removal still use their space until then.
       {#if copies.length}Encoded episodes and movies are copies beside the originals, so they use space rather than save it.{/if}
       {#if report.backups}Backups of music still use their space until you delete them.{/if}</p>
   </section>

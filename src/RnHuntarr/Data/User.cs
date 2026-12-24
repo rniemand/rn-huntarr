@@ -25,6 +25,9 @@ public sealed class User
     /// <summary>USERS-18: signed in with a password someone else chose; nothing works until it is changed.</summary>
     public bool MustChangePassword { get; set; }
 
+    /// <summary>USERS-36: the age whose movies and shows a user may see; null: all of them. Nothing for an admin.</summary>
+    public int? MaxAge { get; set; }
+
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }
 

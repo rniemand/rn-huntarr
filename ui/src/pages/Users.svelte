@@ -10,11 +10,13 @@
   import { session, refreshSession, type Role } from '../lib/session.svelte';
 
   // USERS-12..15: the accounts, and adding and changing the others.
-  interface Account { id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
-  type Act = 'add' | 'role' | 'password' | 'twofa' | 'remove';
+  // USERS-36: up to what age's movies and shows an account sees
+  const ages: [number, string][] = [[0, 'All ages (G, TV-G)'], [7, '7 (TV-Y7)'], [10, '10 (PG, TV-PG)'], [12, '12'], [13, '13 (PG-13)'], [14, '14 (TV-14)'], [15, '15'], [16, '16'], [17, '17 (R, TV-MA)']];
+  interface Account { max_age: number | null; id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
+  type Act = 'add' | 'role' | 'age' | 'password' | 'twofa' | 'remove';
 
   const roles: Record<Role, string> = { admin: 'Admin', user: 'User' };
-  const titles: Record<Act, string> = { add: 'Add user', role: 'Change role', password: 'Reset password', twofa: 'Turn off two-factor sign-in', remove: 'Remove account' };
+  const titles: Record<Act, string> = { add: 'Add user', role: 'Change role', age: 'Set age limit', password: 'Reset password', twofa: 'Turn off two-factor sign-in', remove: 'Remove account' };
 
   let accounts = $state<Account[] | null>(null);
   let loadError = $state('');
@@ -22,6 +24,7 @@
   let who = $state<Account | null>(null); // null while adding
   let username = $state('');
   let role = $state<Role>('user');
+  let maxAge = $state<number | null>(null);
   let password = $state('');
   let shown = $state(false);
   let busy = $state(false);
@@ -53,7 +56,7 @@
   const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 
   function open(what: Act, account: Account | null = null) {
-    [act, who, username, role, password, shown, error, fields] = [what, account, '', 'user', random(), false, '', {}];
+    [act, who, username, role, maxAge, password, shown, error, fields] = [what, account, '', 'user', account?.max_age ?? null, random(), false, '', {}];
   }
 
   async function submit(event: SubmitEvent) {
@@ -61,7 +64,8 @@
     const [name, path] = [who?.username ?? username.trim(), `/api/users/${who?.id}`];
     [busy, error, fields] = [true, '', {}];
     try {
-      if (act === 'add') await post('/api/users', { username: name, role, password });
+      if (act === 'add') await post('/api/users', { username: name, role, password, max_age: role === 'user' ? maxAge : null });
+      else if (act === 'age') await put(`${path}/max-age`, { max_age: maxAge });
       else if (act === 'role') await put(`${path}/role`, { role: otherRole });
       else if (act === 'password') await put(`${path}/password`, { password });
       else if (act === 'twofa') await api('DELETE', `${path}/two-factor`);
@@ -69,6 +73,7 @@
       toast({
         add: `${name} can sign in now, and chooses a new password first.`,
         role: `${name} is now ${otherRole === 'admin' ? 'an admin' : 'a user'}.`,
+        age: maxAge === null ? `${name} sees every movie and show now.` : `${name} sees only movies and shows for age ${maxAge} and under now.`,
         password: `${name} has to sign in with the new password, and then change it.`,
         twofa: `${name} signs in without a code now.`,
         remove: `${name} was removed.`,
@@ -99,13 +104,14 @@
     <p class="small muted">Users can play and download your music, shows and movies. Admins can do everything, like you.</p>
     <div class="table-wrap">
       <table class="small stack">
-        <thead><tr><th>Name</th><th>Role</th><th>Two-factor</th><th>Password</th><th>Last here</th><th>Added</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Role</th><th>Age limit</th><th>Two-factor</th><th>Password</th><th>Last here</th><th>Added</th><th></th></tr></thead>
         <tbody>
           {#each accounts as a (a.id)}
             {@const own = a.username === session.username}
             <tr>
               <td class="primary">{a.username}{#if own}{' '}<span class="badge muted">You</span>{/if}</td>
               <td><span class="badge" class:good={a.role === 'admin'} class:muted={a.role === 'user'}>{roles[a.role]}</span></td>
+              <td data-label="Age limit">{a.role === 'admin' || a.max_age === null ? 'None' : a.max_age === 0 ? 'All ages' : a.max_age}</td>
               <td data-label="Two-factor">{a.two_factor_enabled ? 'On' : 'Off'}</td>
               <td data-label="Password">{a.must_change_password ? 'Not changed yet' : 'Own'}</td>
               <td data-label="Last here">{here(a)}
@@ -119,6 +125,7 @@
                   <span class="muted">First account</span>
                 {:else}
                   <button type="button" class="link" onclick={() => open('role', a)} aria-label={`Change the role of ${a.username}`}>Change role</button>
+                  {#if a.role === 'user'}<button type="button" class="link" onclick={() => open('age', a)} aria-label={`Set the age limit of ${a.username}`}>Age limit</button>{/if}
                   <button type="button" class="link" onclick={() => open('password', a)} aria-label={`Reset the password of ${a.username}`}>Reset password</button>
                   {#if a.two_factor_enabled}
                     <button type="button" class="link" onclick={() => open('twofa', a)} aria-label={`Turn off two-factor for ${a.username}`}>Turn off two-factor</button>
@@ -133,6 +140,18 @@
     </div>
   </section>
 {/if}
+
+{#snippet ageLimit()}
+  <label>Movies and shows for
+    <select bind:value={maxAge}>
+      <option value={null}>Every age: no limit</option>
+      {#each ages as [age, label] (age)}<option value={age}>{label}</option>{/each}
+      {#if maxAge !== null && !ages.some(([age]) => age === maxAge)}<option value={maxAge}>{maxAge}</option>{/if}
+    </select>
+  </label>
+  {#if fields.max_age}<p class="error small" role="alert">{fields.max_age[0]}</p>{/if}
+  {#if maxAge !== null}<p class="small muted">Others can't be found, played, downloaded or asked for. That goes too for a title without an age rating in Sonarr or Radarr. Music has no ratings, so it isn't limited.</p>{/if}
+{/snippet}
 
 {#snippet firstPassword()}
   <label>First password <input type={shown ? 'text' : 'password'} bind:value={password} autocomplete="new-password" minlength="8" required /></label>
@@ -156,7 +175,11 @@
           <option value="admin">Admin: everything, like you</option>
         </select>
       </label>
+      {#if role === 'user'}{@render ageLimit()}{/if}
       {@render firstPassword()}
+    {:else if act === 'age'}
+      <p>What <strong>{who?.username}</strong> may see:</p>
+      {@render ageLimit()}
     {:else if act === 'role'}
       <p>Make <strong>{who?.username}</strong> {otherRole === 'admin' ? 'an admin? Admins can do everything, including changing settings, deleting media and managing accounts.' : 'a user? They can then only play and download media.'}</p>
       <p class="small muted">They have to sign in again.</p>

@@ -402,6 +402,12 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("history_retention_days");
 
+                    b.Property<string>("KeepLanguages")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("keep_languages");
+
                     b.Property<int>("LidarrQueueRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("lidarr_queue_refresh");
@@ -469,6 +475,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<int>("RadarrStatusRefresh")
                         .HasColumnType("INTEGER")
                         .HasColumnName("radarr_status_refresh");
+
+                    b.Property<int>("RemovalKeepDays")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removal_keep_days");
 
                     b.Property<int>("RemovalParallel")
                         .HasColumnType("INTEGER")
@@ -1647,6 +1657,41 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("songs", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.TitleRating", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<bool>("Up")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("up");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("title_ratings", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.TrackLyrics", b =>
                 {
                     b.Property<long>("Id")
@@ -1767,6 +1812,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("last_seen_at");
+
+                    b.Property<int?>("MaxAge")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("max_age");
 
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("INTEGER")
@@ -1899,6 +1948,45 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("watch_progress", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.WatchedTime", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<double>("Seconds")
+                        .HasColumnType("REAL")
+                        .HasColumnName("seconds");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("series_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("watched_time", (string)null);
                 });
 #pragma warning restore 612, 618
         }

@@ -6,15 +6,15 @@
   import { clock, Scrub } from '../lib/scrub.svelte';
   import { message } from '../lib/api';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
-  import { cueSizes, sleeps, type AudioTrack, type CueSize, type Sleep, type Subtitle } from '../lib/watch';
+  import { chapterAt, chapterName, cueLooks, cueSizes, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Subtitle } from '../lib/watch';
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, episodes, filled, onfilled, pictures }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
+  let { video, length, title, detail, converted, failed, next, onnext, auto, onauto, previous, onprevious, onclose, onfind, subtitles, subtitle, subtitleState, onsubtitle, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures }: { video: HTMLVideoElement; length: number; title: string; detail: string | null;
     converted: boolean; failed: boolean; next: string | null; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onfind: ((language: string) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void;
-    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void;
+    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
     filled: boolean; onfilled: (on: boolean) => void; pictures: string | null } = $props();
 
@@ -133,7 +133,7 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes';
+  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters';
   let menu = $state<'' | Menu>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
   const open = (which: Menu, any: boolean) => (menu = menu === which || !any ? '' : which);
   let showKeys = $state(false);
@@ -203,7 +203,7 @@
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -218,7 +218,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), t: () => open('sleep', true), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -235,6 +235,11 @@
     hover = e.pointerType === 'mouse' && width ? Math.max(0, Math.min(1, (e.clientX - left) / width)) * total : null;
   }
   const bubble = $derived(scrub.target ?? hover);
+  const chapter = $derived(chapterAt(chapters, at)); // WATCH-40
+  function jump(to: number) {
+    menu = '';
+    seek(to);
+  }
 
   // WATCH-38: the picture there, one for every 10 seconds, once the pointer rests: each is made when it's asked for
   const spot = $derived(pictures && bubble !== null && total ? Math.floor(bubble / 10) * 10 : null);
@@ -279,6 +284,18 @@
             {/if}
           </div>
         {/if}
+        {#if chapters.length}
+          <div class="pick"><!-- WATCH-40 -->
+            <IconButton icon={icons.chapters} label={chapter ? `Chapters: ${chapter.name}` : 'Chapters'} disabled={!ready} onclick={() => open('chapters', true)} />
+            {#if menu === 'chapters'}
+              <div class="menu down" role="group" aria-label="Chapters">
+                {#each chapters as c, i (i)}
+                  <button type="button" aria-pressed={i === chapter?.index} onclick={() => jump(c.from)} {@attach (b) => { if (untrack(() => i === (chapter?.index ?? 0))) b.focus(); }}>{chapterName(chapters, i)}<span class="muted">{clock(c.from)}</span></button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
         {#if canNight}<IconButton icon={icons.night} on={night} label={night ? 'Night mode is on. Turn off (V)' : 'Night mode: quiet speech louder, loud scenes quieter (V)'} onclick={setNight} />{/if}
         <!-- WATCH-36 -->
         <IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />
@@ -301,9 +318,10 @@
         <div class="rail" aria-hidden="true">
           {#each loaded as [from, to] (from)}<span class="loaded" style:left={part(from)} style:right={`calc(100% - ${part(to)})`}></span>{/each}
           <span class="played" style:width={part(at)}></span>
+          {#each chapters as c, i (i)}{#if c.from > 0 && c.from < total}<span class="mark" style:left={part(c.from)}></span>{/if}{/each}
         </div>
         {#if bubble !== null && total}<span class="bubble" style:--at={part(bubble)} aria-hidden="true">
-          {#key picture}{#if picture}<img src={picture} alt="" onerror={(e) => e.currentTarget.remove()} />{/if}{/key}{clock(bubble)}</span>{/if}
+          {#key picture}{#if picture}<img src={picture} alt="" onerror={(e) => e.currentTarget.remove()} />{/if}{/key}{#if chapters.length}<span class="in">{chapterAt(chapters, bubble)?.name}</span>{/if}{clock(bubble)}</span>{/if}
         <input type="range" min="0" max={total} step="any" value={at} disabled={!ready} aria-label="Seek" aria-valuetext={`${clock(at)} of ${clock(total)}`}
           oninput={(e) => scrub.drag(Number(e.currentTarget.value))} onchange={scrub.commit} onpointerup={(e) => { scrub.commit(); letGo(e); }} />
       </div>
@@ -351,6 +369,11 @@
                 <label class="timing"><span>Size</span><!-- WATCH-34 -->
                   <select value={cues} onchange={(e) => oncues(e.currentTarget.value as CueSize)}>{#each cueSizes as [size, name] (size)}<option value={size}>{name}</option>{/each}</select>
                 </label>
+                {#each Object.entries(cueLooks) as [key, { label, choices }] (key)}<!-- WATCH-41 -->
+                  <label class="timing"><span>{label}</span>
+                    <select value={look[key as keyof CueLook]} onchange={(e) => onlook({ ...look, [key]: e.currentTarget.value })}>{#each choices as [value, name] (value)}<option {value}>{name}</option>{/each}</select>
+                  </label>
+                {/each}
               {/if}
               {#if onfind}
                 <div class="find" role="group" aria-label="Find subtitles online">
@@ -441,6 +464,8 @@
   .rail span { position: absolute; inset-block: 0; }
   .loaded { background: rgb(255 255 255 / 0.35); }
   .played { left: 0; background: var(--accent); }
+  .rail .mark { width: 3px; background: rgb(0 0 0 / 0.85); }
+  .bubble .in { display: block; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bubble { position: absolute; left: var(--at); bottom: 100%; transform: translateX(-50%); padding: 0.1rem 0.45rem; border-radius: 5px; background: rgb(0 0 0 / 0.85); font-size: 0.85rem;
     font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; }
   .bubble:has(img) { left: clamp(7.5rem, var(--at), 100% - 7.5rem); padding: 0.25rem; }

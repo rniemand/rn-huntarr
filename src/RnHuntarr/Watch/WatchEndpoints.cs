@@ -21,7 +21,9 @@ public static class WatchEndpoints
     }
     /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35); Pictures: the seek bar has them (WATCH-38).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters);
+    /// <summary>WATCH-40: From: seconds into the video.</summary>
+    public sealed record ChapterOut(double From, string? Title);
     /// <summary>An episode to play: Code is S01E02.</summary>
     public sealed record NextOut(int ItemId, string Code, string? Title);
     public sealed record ProgressBody(double Position, double Duration);
@@ -108,7 +110,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original), seriesId, s.VideoSeekPictures && probe.Video is not null));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), WatchPlan.Skips(original), seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original)));
                 }
                 catch (Win32Exception)
                 {
@@ -139,6 +141,13 @@ public static class WatchEndpoints
                 async Task Save()
                 {
                     var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && items.Ids.Contains(p.ItemId)).ToListAsync(ct);
+                    if (rows.Find(p => p.ItemId == itemId) is { } last && Media.Viewing.Between(last.Position, last.UpdatedAt, body.Position, now) is > 0 and var seconds) // MEDIA-41
+                    {
+                        var day = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+                        if (await db.WatchedTimes.SingleOrDefaultAsync(t => t.UserId == user && t.InstanceId == id && t.ItemId == itemId && t.Day == day, ct) is not { } spent)
+                            db.WatchedTimes.Add(spent = new() { UserId = user, InstanceId = id, ItemId = itemId, SeriesId = items.Series, Day = day });
+                        spent.Seconds += seconds;
+                    }
                     foreach (var item in items.Ids)
                     {
                         var row = rows.Find(p => p.ItemId == item);

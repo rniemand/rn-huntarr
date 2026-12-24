@@ -3,7 +3,7 @@ import { api, get, post, put, statusMessage } from './api';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
-  previous: Next | null; series_id: number; file_id: number; heights: number[]; skips: Skip[]; pictures: boolean } // position: where to carry on (WATCH-07)
+  previous: Next | null; series_id: number; file_id: number; heights: number[]; skips: Skip[]; pictures: boolean; chapters: Chapter[] } // position: where to carry on (WATCH-07)
 
 /** WATCH-33: when the video pauses by itself: in so many minutes, or at the end of this one. */
 export type Sleep = null | 15 | 30 | 60 | 'end';
@@ -15,6 +15,33 @@ export const cueSizes: [CueSize, string][] = [['small', 'Small'], ['', 'Normal']
 const cueKey = 'rn-huntarr.subtitles-size';
 export const savedCueSize = (): CueSize => cueSizes.find(([s]) => s === localStorage.getItem(cueKey))?.[0] ?? '';
 export const saveCueSize = (size: CueSize) => localStorage.setItem(cueKey, size);
+
+/** WATCH-41: how text subtitles look, kept on this device too. The first of each is as it always was. */
+export const cueLooks = {
+  color: { label: 'Colour', choices: [['', 'White'], ['yellow', 'Yellow'], ['blue', 'Light blue'], ['grey', 'Grey']] },
+  back: { label: 'Background', choices: [['', 'Shaded'], ['none', 'None, outlined'], ['solid', 'Black']] },
+  height: { label: 'Height', choices: [['', 'Bottom'], ['2', 'Higher'], ['4', 'Highest']] }, // lines up from the bottom
+} as const;
+export type CueLook = Record<keyof typeof cueLooks, string>;
+const lookKey = 'rn-huntarr.subtitles-look';
+export const cueLookOf = (stored: string | null) => {
+  const parts = (stored ?? '').split('|');
+  return Object.fromEntries(Object.entries(cueLooks).map(([key, { choices }], i) => [key, choices.find(([c]) => c === parts[i])?.[0] ?? ''])) as CueLook;
+};
+export const savedCueLook = () => cueLookOf(localStorage.getItem(lookKey));
+export const saveCueLook = (look: CueLook) => localStorage.setItem(lookKey, Object.keys(cueLooks).map((k) => look[k as keyof CueLook]).join('|'));
+
+/** The line a subtitle starts on to end `up` lines above the bottom: they're counted from there, from -1. One that wraps on a narrow screen ends lower. */
+export const raisedLine = (text: string, up: number) => (up ? -(up + text.trim().split('\n').length) : 'auto');
+
+/** WATCH-40: from: seconds into the video. */
+export interface Chapter { from: number; title: string | null }
+/** The chapter at `at`: its place in the list and its name; null before the first. */
+export function chapterAt(chapters: Chapter[], at: number) {
+  const index = chapters.filter((c) => c.from <= at).length - 1; // they are in order
+  return index < 0 ? null : { index, name: chapterName(chapters, index) };
+}
+export const chapterName = (chapters: Chapter[], index: number) => chapters[index].title ?? `Chapter ${index + 1}`;
 
 /** WATCH-29/30: a part to skip, in seconds. */
 export interface Skip { kind: 'intro' | 'recap' | 'credits'; from: number; to: number }

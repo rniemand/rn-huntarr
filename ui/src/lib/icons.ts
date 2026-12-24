@@ -13,6 +13,7 @@ export { default as restart } from 'bootstrap-icons/icons/skip-start-fill.svg?ur
 export { default as watchedUpTo } from 'bootstrap-icons/icons/check2-all.svg?url'; // MEDIA-27
 export { default as dice } from 'bootstrap-icons/icons/dice-5.svg?url'; // MEDIA-28
 export { default as episodes } from 'bootstrap-icons/icons/list-ol.svg?url'; // WATCH-35
+export { default as chapters } from 'bootstrap-icons/icons/bookmarks.svg?url'; // WATCH-40
 export { default as trailer } from 'bootstrap-icons/icons/youtube.svg?url'; // MEDIA-32
 export { default as markWatched } from 'bootstrap-icons/icons/check-circle.svg?url'; // MEDIA-13
 export { default as media } from 'bootstrap-icons/icons/play-btn.svg?url'; // MEDIA-01
@@ -42,6 +43,9 @@ export { default as pickSongs } from 'bootstrap-icons/icons/funnel.svg?url'; // 
 export { default as like } from 'bootstrap-icons/icons/heart.svg?url';
 export { default as liked } from 'bootstrap-icons/icons/heart-fill.svg?url';
 export { default as dislike } from 'bootstrap-icons/icons/hand-thumbs-down.svg?url';
+export { default as dislikeOn } from 'bootstrap-icons/icons/hand-thumbs-down-fill.svg?url'; // MEDIA-40
+export { default as thumbUp } from 'bootstrap-icons/icons/hand-thumbs-up.svg?url';
+export { default as thumbUpOn } from 'bootstrap-icons/icons/hand-thumbs-up-fill.svg?url';
 export { default as quality } from 'bootstrap-icons/icons/badge-hd.svg?url';
 export { default as popOut } from 'bootstrap-icons/icons/pip.svg?url';
 export { default as playlist } from 'bootstrap-icons/icons/bookmark-heart.svg?url';

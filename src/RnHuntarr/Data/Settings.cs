@@ -112,6 +112,10 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(1, 8, ErrorMessage = RangeMsg)] public int VideoParallel { get; set; } = 1;
     /// <summary>SUBS-13: how many files have their non-English subtitles or audio removed at once.</summary>
     [Range(1, 4, ErrorMessage = RangeMsg)] public int RemovalParallel { get; set; } = 1;
+    /// <summary>SUBS-17: the languages whose audio and subtitles stay when the others are removed, by name or code: "English, French".</summary>
+    [StringLength(200)] public string KeepLanguages { get; set; } = "English";
+    /// <summary>SUBS-20: how many days a file is kept as it was before its audio or subtitles were removed; 0: not at all.</summary>
+    [Range(0, 90, ErrorMessage = RangeMsg)] public int RemovalKeepDays { get; set; }
     /// <summary>WATCH-38: the player's seek bar shows a picture of the place under the pointer; ffmpeg makes each when it's asked for.</summary>
     public bool VideoSeekPictures { get; set; }
     /// <summary>VENC-12: queue newly imported Sonarr episodes / Radarr movies automatically.</summary>
@@ -146,6 +150,10 @@ public sealed class GeneralSettings : IValidatableObject
             yield return new($"Must be one of: {string.Join(", ", Transcode.EncodeFormats.All.Keys)}.", [nameof(EncodingFormat)]);
         else if (!format.Qualities.ContainsKey(EncodingQuality))
             yield return new($"Must be one of: {string.Join(", ", format.Qualities.Keys)}.", [nameof(EncodingQuality)]);
+        var keep = KeepLanguages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (keep.Length == 0) yield return new("Name at least one language.", [nameof(KeepLanguages)]);
+        foreach (var language in keep.Where(l => Subtitles.SubtitleFiles.Code(l) is null))
+            yield return new($"'{language}' isn't a language RnHuntarr knows. Write them as English, French.", [nameof(KeepLanguages)]);
         if (EncodingMaxRate is not (0 or 44100 or 48000)) yield return new("Must be one of: 0, 44100, 48000.", [nameof(EncodingMaxRate)]);
         if (string.IsNullOrWhiteSpace(VideoPresetSonarr)) yield return new("Pick a preset.", [nameof(VideoPresetSonarr)]);
         if (string.IsNullOrWhiteSpace(VideoPresetRadarr)) yield return new("Pick a preset.", [nameof(VideoPresetRadarr)]);

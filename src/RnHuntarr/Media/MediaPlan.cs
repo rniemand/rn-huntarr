@@ -40,6 +40,14 @@ public static partial class MediaPlan
     public static List<(int Id, DateTime At)> WatchedLast(IEnumerable<WatchProgress> progress) => [.. progress.Where(p => p.Watched).GroupBy(p => p.SeriesId > 0 ? p.SeriesId : p.ItemId)
         .Select(g => (g.Key, g.Max(p => p.UpdatedAt))).OrderByDescending(x => x.Item2).Take(BecauseOf)];
 
+    /// <summary>MEDIA-40: what "Because you…" goes by: the last titles with a thumb up, then those watched last without a thumb down.</summary>
+    public static List<(int Id, DateTime At, bool Liked)> Sources(IEnumerable<WatchProgress> progress, IEnumerable<TitleRating> thumbs)
+    {
+        var rated = thumbs.ToDictionary(r => r.ItemId);
+        return [.. rated.Values.Where(r => r.Up).OrderByDescending(r => r.CreatedAt).Take(BecauseOf).Select(r => (r.ItemId, r.CreatedAt, true)),
+            .. WatchedLast(progress.Where(p => !rated.ContainsKey(p.SeriesId > 0 ? p.SeriesId : p.ItemId))).Select(w => (w.Id, w.At, false))];
+    }
+
     /// <summary>MEDIA-19: "H.264 MKV": the picture's codec, by one name for the *arr's several (x264, h264, AVC), and the kind of file. Null: not known.</summary>
     public static string? Codec(string? path, RadarrMediaInfo? info)
     {

@@ -9,13 +9,16 @@ namespace RnHuntarr.Subtitles;
 /// <summary>SUBS-01: a downloaded file without subtitles in the wanted language. <paramref name="Embedded"/>, <paramref name="Local"/> and
 /// <paramref name="Audio"/> are language codes ("" in Local: the file's name gives none); Embedded is null when the *arr hasn't analysed the file.
 /// <paramref name="Remove"/>: SUBS-07/11: the subtitle or audio languages that aren't English. <paramref name="Tracks"/>: SUBS-16: on the audio list, the audio tracks ffprobe
-/// found in the file; null when the scan hasn't read it, so that Audio is only the *arr's word.</summary>
+/// found in the file; null when the scan hasn't read it, so that Audio is only the *arr's word.
+/// <paramref name="Original"/>: SUBS-18: the language it was made in, when the *arr says.</summary>
 public sealed record MissingSubtitle(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string Name, long Size,
-    List<string> Audio, List<string>? Embedded, List<string> Local, List<string>? Remove = null, List<AudioTrack>? Tracks = null);
-public sealed record AudioTrack(string? Language, string Codec, string? Profile, string? Layout, int Channels, string? Title, bool Extra);
+    List<string> Audio, List<string>? Embedded, List<string> Local, List<string>? Remove = null, List<AudioTrack>? Tracks = null, string? Original = null);
+/// <summary>Bytes: SUBS-19: about how much of the file it takes; 0 when the file doesn't say.</summary>
+public sealed record AudioTrack(string? Language, string Codec, string? Profile, string? Layout, int Channels, string? Title, bool Extra, long Bytes = 0);
 /// <summary><paramref name="Checked"/>: files looked at; <paramref name="Unseen"/>: those whose folder RnHuntarr can't see, judged by embedded subtitles only;
-/// <paramref name="OpenSubtitles"/>: its API key is set, which movies need.</summary>
-public sealed record MissingSubtitles(int Checked, int Unseen, string? UnseenHelp, bool OpenSubtitles, List<MissingSubtitle> Files);
+/// <paramref name="OpenSubtitles"/>: its API key is set, which movies need. <paramref name="Keep"/>: SUBS-17: the languages that stay;
+/// <paramref name="KeepDays"/>: SUBS-20.</summary>
+public sealed record MissingSubtitles(int Checked, int Unseen, string? UnseenHelp, bool OpenSubtitles, List<MissingSubtitle> Files, List<string>? Keep = null, int KeepDays = 0);
 
 /// <summary>SUBS-08: the last removal of a file's non-English subtitles or audio. Progress: 0 to 1, while it runs.</summary>
 public sealed record SubtitleRemoval(int FileId, EncodeStatus Status, double? Progress, string? Error);
@@ -27,7 +30,7 @@ public sealed record MediaIds(int TvdbId = 0, int TmdbId = 0, string? ImdbId = n
 /// <summary>SUBS-01..03, 07, 08, 11: the Missing Subs, Non-EN Subs and Non-EN Audio tabs of a Sonarr or Radarr library, and fetching a subtitle for a file.</summary>
 public static class SubtitleEndpoints
 {
-    private sealed record Item(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string? Path, long Size, RadarrMediaInfo? Media);
+    private sealed record Item(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string? Path, long Size, RadarrMediaInfo? Media, string? Original);
 
     public static void MapSubtitleEndpoints(this IEndpointRouteBuilder app)
     {
@@ -55,10 +58,11 @@ public static class SubtitleEndpoints
                 {
                     if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                     var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                    var read = await cache.Get(instance, TrackRemover.ListKey(kind), refresh == true, t => Check(client, instance, cache, scanner, s, null, refresh == true && changed != true, t, audio: kind == EncodeJob.Audio), ct,
+                    var keep = SubtitleFiles.Kept(s.KeepLanguages);
+                    var read = await cache.Get(instance, TrackRemover.ListKey(kind, keep), refresh == true, t => Check(client, instance, cache, scanner, s, null, refresh == true && changed != true, t, audio: kind == EncodeJob.Audio, keep), ct,
                         freshFor: TimeSpan.Zero);
                     read.Describe(response);
-                    return Results.Ok(read.Value);
+                    return Results.Ok(read.Value with { Keep = keep, KeepDays = s.RemovalKeepDays });
                 }));
 
             // SUBS-08: queues files to have them removed, in the background; the list below says how far they are. The UI asks first.
@@ -75,7 +79,7 @@ public static class SubtitleEndpoints
                         try { files[i] = await VideoEndpoints.File(s, client, instance.App, ids[i], token); }
                         catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { } // deleted or upgraded since the list was made
                     });
-                    return Results.Ok(new { Queued = await encoder.EnqueueRemovals(db, id, instance.App, kind, files.OfType<VideoFile>(), ct) });
+                    return Results.Ok(new { Queued = await encoder.EnqueueRemovals(db, id, instance.App, kind, SubtitleFiles.Kept(s.KeepLanguages), files.OfType<VideoFile>(), ct) });
                 }));
             app.MapGet($"/api/instances/{{id:guid}}/non-english-{kind}/removals", async (Guid id, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct) =>
             {
@@ -153,10 +157,10 @@ public static class SubtitleEndpoints
 
     private static string Key(string language) => $"subtitles/{language}";
 
-    /// <summary>SUBS-01: goes through the library's files and their folders, for those without subtitles in a language, or (null) SUBS-07: with any that aren't English, or
-    /// (<paramref name="audio"/>) SUBS-11: with audio in English and in another language. SCAN-06: what the scan knows of a file is used; the others are
+    /// <summary>SUBS-01: goes through the library's files and their folders, for those without subtitles in a language, or (null) SUBS-07: with any but those to <paramref name="keep"/>, or
+    /// (<paramref name="audio"/>) SUBS-11: with audio in one of those and in another language. SCAN-06: what the scan knows of a file is used; the others are
     /// judged by the *arr's media info and a look in their folder. <paramref name="refresh"/>: every folder is looked in.</summary>
-    private static async Task<MissingSubtitles> Check(ArrClient client, Instance instance, ArrCache cache, Media.MediaScanner scanner, GeneralSettings s, string? wanted, bool refresh, CancellationToken ct, bool audio = false)
+    private static async Task<MissingSubtitles> Check(ArrClient client, Instance instance, ArrCache cache, Media.MediaScanner scanner, GeneralSettings s, string? wanted, bool refresh, CancellationToken ct, bool audio = false, List<string>? keep = null)
     {
         // A show or a movie folder at a time, keeping only what misses subtitles: a big library's episodes don't all fit in a small container.
         var missing = new ConcurrentBag<MissingSubtitle>();
@@ -173,8 +177,8 @@ public static class SubtitleEndpoints
             var heard = Codes(file?.Audio ?? media?.AudioLanguages);
             var spoken = file is { Extra.Count: > 0 } ? [.. heard.Union(file.Extra)] : heard;
             List<string>? remove = wanted is not null ? null
-                : audio ? heard.Contains("en") ? [.. spoken.Where(SubtitleFiles.Foreign)] : []
-                : [.. (embedded ?? []).Where(SubtitleFiles.Foreign).Concat(local.Where(SubtitleFiles.Foreign).Select(l => l.Language!)).Distinct()];
+                : audio ? heard.Exists(keep!.Contains) ? [.. spoken.Where(l => SubtitleFiles.Unwanted(l, keep!))] : []
+                : [.. (embedded ?? []).Where(l => SubtitleFiles.Unwanted(l, keep!)).Concat(local.Where(l => SubtitleFiles.Unwanted(l, keep!)).Select(l => l.Language!)).Distinct()];
             return (remove is null ? embedded?.Contains(wanted!) != true && !local.Any(l => l.Language == wanted && !l.Forced) : remove.Count > 0, spoken, embedded, remove);
         }
         void Look(IEnumerable<Item> items)
@@ -202,7 +206,7 @@ public static class SubtitleEndpoints
                     var (listed, spoken, embedded, remove) = Judge(file, i.Media, local);
                     if (listed)
                         missing.Add(new(i.FileId, i.MediaId, i.Title, i.Year, i.Season, i.Episodes, i.EpisodeTitle, Path.GetFileName(path), file?.Size ?? i.Size,
-                            spoken, embedded, [.. local.Where(l => wanted is null || !l.Forced).Select(l => l.Language ?? "").Distinct()], remove));
+                            spoken, embedded, [.. local.Where(l => wanted is null || !l.Forced).Select(l => l.Language ?? "").Distinct()], remove, Original: wanted is null ? SubtitleFiles.Code(i.Original?.Split(" (")[0]) : null));
                 }
             }
         }
@@ -230,7 +234,7 @@ public static class SubtitleEndpoints
 
     private static async Task<List<Item>> Movies(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct) =>
         [.. (await LibraryEndpoints.AllMovies(cache, instance, client, refresh, ct)).Value.Where(m => m.MovieFile is not null)
-            .Select(m => new Item(m.MovieFile!.Id, m.Id, m.Title, m.Year, 0, [], null, m.MovieFile.Path, m.MovieFile.Size, m.MovieFile.MediaInfo))];
+            .Select(m => new Item(m.MovieFile!.Id, m.Id, m.Title, m.Year, 0, [], null, m.MovieFile.Path, m.MovieFile.Size, m.MovieFile.MediaInfo, m.OriginalLanguage?.Name))];
 
     private const int Folders = 8;
 
@@ -260,7 +264,7 @@ public static class SubtitleEndpoints
             use(read.Files.Select(f =>
             {
                 var episodes = held[f.Id].OrderBy(e => e.EpisodeNumber).ToList();
-                return new Item(f.Id, show.Id, show.Title, show.Year, f.SeasonNumber, [.. episodes.Select(e => e.EpisodeNumber)], episodes.FirstOrDefault()?.Title, f.Path, f.Size, f.MediaInfo);
+                return new Item(f.Id, show.Id, show.Title, show.Year, f.SeasonNumber, [.. episodes.Select(e => e.EpisodeNumber)], episodes.FirstOrDefault()?.Title, f.Path, f.Size, f.MediaInfo, show.OriginalLanguage?.Name);
             }));
         }
     }

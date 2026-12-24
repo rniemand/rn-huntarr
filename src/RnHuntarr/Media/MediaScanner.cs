@@ -238,8 +238,11 @@ public sealed class MediaScanner : BackgroundService
         var found = new Dictionary<int, List<AudioTrack>>();
         foreach (var some in files.Chunk(500).Select(c => c.ToList()))
             foreach (var row in await Use(db => db.MediaFiles.Where(f => f.InstanceId == instance && some.Contains(f.FileId) && f.Details != null).Select(f => new { f.FileId, f.Details }).ToListAsync(ct)))
-                found[row.FileId] = [.. JsonSerializer.Deserialize<MediaDetails>(row.Details!, Json)!.Tracks.Where(t => t.Type == "audio")
-                    .Select(t => new AudioTrack(t.Language, t.Codec, t.Profile, t.Layout, t.Channels, t.Title, t.Extra))];
+                {
+                var details = JsonSerializer.Deserialize<MediaDetails>(row.Details!, Json)!;
+                found[row.FileId] = [.. details.Tracks.Where(t => t.Type == "audio")
+                    .Select(t => new AudioTrack(t.Language, t.Codec, t.Profile, t.Layout, t.Channels, t.Title, t.Extra, (long)(t.BitRate / 8.0 * details.Duration)))];
+            }
         return found;
     }
 

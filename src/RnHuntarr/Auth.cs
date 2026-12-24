@@ -157,6 +157,7 @@ public static partial class Auth
         app.UseAuthentication();
         app.Use(ClientAndBypass);
         app.UseAuthorization();
+        app.Use(AgeLimit.Gate); // USERS-36
         app.UseRateLimiter();
         app.Use(Csrf);
     }

@@ -35,27 +35,37 @@ public static partial class SubtitleFiles
     public static string? Code(string? language) => Codes.GetValueOrDefault((language ?? "").Trim().ToLowerInvariant().Split('-', '_')[0]);
 
     /// <summary>The same, or the file's own word for a language that has no such code ("fil"); null when it says nothing.</summary>
-    public static string? Named(string? language) => Code(language) ?? (Foreign(language) ? language!.Trim().ToLowerInvariant() : null);
+    public static string? Named(string? language) => Code(language) ?? (Unwanted(language, []) ? language!.Trim().ToLowerInvariant() : null);
 
     /// <summary>The languages in an *arr's media info: "eng/fre" or "English / French".</summary>
     public static List<string> All(string? list) => [.. (list ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(l => Code(l) ?? l.ToLowerInvariant()).Distinct()];
 
-    /// <summary>SUBS-07: a language that isn't English; not when nothing says which it is.</summary>
-    public static bool Foreign(string? language) => Code(language) is { } code ? code != "en"
+    /// <summary>SUBS-17: the codes of the languages to keep, from the setting (or from codes: "en,fr"). Never none: everything would go.</summary>
+    public static List<string> Kept(string languages) => [.. languages.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Code).OfType<string>().DefaultIfEmpty("en").Distinct()];
+
+    /// <summary>"English" for "en"; the code itself when .NET doesn't know it.</summary>
+    public static string Name(string code)
+    {
+        try { return CultureInfo.GetCultureInfo(code).EnglishName; }
+        catch (CultureNotFoundException) { return code; }
+    }
+
+    /// <summary>SUBS-07, 17: a language that isn't one of those to keep; not when nothing says which it is.</summary>
+    public static bool Unwanted(string? language, IReadOnlyCollection<string> keep) => Code(language) is { } code ? !keep.Contains(code)
         : (language ?? "").Trim().ToLowerInvariant() is not ("" or "und" or "unk" or "unknown" or "undetermined" or "mis" or "mul" or "zxx");
 
     /// <summary>The same for a file beside the video. ".hi" alone stays: it can mean Hindi, but often English for the hearing impaired.</summary>
-    public static bool Foreign(Local file) => file.Language is not (null or "en" or "hi");
+    public static bool Unwanted(Local file, IReadOnlyCollection<string> keep) => file.Language is { } language and not "hi" && !keep.Contains(language);
 
-    /// <summary>SUBS-08: the non-English subtitle files of <paramref name="video"/>, without those of another video whose name starts the same ("Film.Extended.mkv").</summary>
-    public static List<string> ForeignBeside(string video)
+    /// <summary>SUBS-08: the subtitle files of <paramref name="video"/> in other languages than those to keep, without those of another video whose name starts the same ("Film.Extended.mkv").</summary>
+    public static List<string> UnwantedBeside(string video, IReadOnlyCollection<string> keep)
     {
         var folder = Path.GetDirectoryName(video)!;
         var name = Path.GetFileNameWithoutExtension(video) + ".";
         var others = Directory.EnumerateFiles(folder).Where(f => Transcode.EncodePaths.VideoExtensions.Contains(Path.GetExtension(f)))
             .Select(f => Path.GetFileNameWithoutExtension(f) + ".").Where(n => n.Length > name.Length && n.StartsWith(name, StringComparison.OrdinalIgnoreCase)).ToList();
-        return [.. For(video, In(folder) ?? []).Where(Foreign).Select(l => l.File)
+        return [.. For(video, In(folder) ?? []).Where(l => Unwanted(l, keep)).Select(l => l.File)
             .Where(f => !others.Exists(o => Path.GetFileName(f).StartsWith(o, StringComparison.OrdinalIgnoreCase)))];
     }
 

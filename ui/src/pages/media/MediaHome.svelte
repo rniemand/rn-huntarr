@@ -95,7 +95,7 @@
     <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     <MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
     <MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->
-    {#each because.data ?? [] as b (keyOf(b.titles[0]))}<MediaRow title={`Because you watched ${b.title}`} list={b.titles} key={keyOf} card={like} />{/each}
+    {#each because.data ?? [] as b (keyOf(b.titles[0]))}<MediaRow title={`Because you ${b.liked ? 'liked' : 'watched'} ${b.title}`} list={b.titles} key={keyOf} card={like} />{/each}
     <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
     <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
   {/if}

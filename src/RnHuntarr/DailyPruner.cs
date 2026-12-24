@@ -5,7 +5,7 @@ namespace RnHuntarr;
 
 /// <summary>
 /// Daily clean-up, at start-up and then every 24 h: history past <c>history_retention_days</c> (HIST-05) and
-/// searched-item rows that no longer affect selection (STATE-07), and library cache entries nobody reads (CACHE-10).
+/// searched-item rows that no longer affect selection (STATE-07), and library cache entries nobody reads (CACHE-10), and originals kept long enough (SUBS-20).
 /// </summary>
 public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock, BackgroundJobs jobs, ILogger<DailyPruner> log) : BackgroundService
 {
@@ -32,6 +32,7 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
         var hidden = await Health.HealthMonitor.PruneHidden(db, ct);
+        if (await Subtitles.TrackRemover.Prune(db, clock, log, ct) is > 0 and var originals) log.LogInformation("Deleted {Count} originals of files whose audio or subtitles were removed", originals); // SUBS-20
         if (history + state + cache + hidden > 0)
             log.LogInformation("Pruned {History} history entries, {State} searched-item rows, {Cache} library cache entries and {Hidden} hidden health issues",
                 history, state, cache, hidden);

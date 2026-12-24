@@ -16,6 +16,8 @@
 - **Collections:** film series you have two or more films of, in order.
 - **Search** at the top finds movies, shows, artists, albums and songs.
 - **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
+- **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
+- **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show; you approve or decline. They see a number beside My Media once it's ready or declined.
 - **On a title's page:** the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover).
@@ -51,7 +53,8 @@ named in the logs.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access.
-- **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size there too.
+- **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size, colour, background and height there too, for this device.
+- **Chapters:** marks on the seek bar, and a list to jump from, when the file has them.
 - **Episodes** lists the whole show, so you can jump to any episode.
 - **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode.
 - **Night mode:** quiet speech louder, loud scenes quieter. Not on iPhones and iPads.
@@ -69,7 +72,8 @@ named in the logs.
 | `M` / `V` | Mute / night mode |
 | `A` / `C` | Audio track / subtitles |
 | `P` / `N` | Previous / next episode |
-| `E` / `T` | Episodes / sleep timer |
+| `E` / `H` | Episodes / chapters |
+| `T` | Sleep timer |
 | `<` `>` | Speed |
 | `I` | Picture in picture (Firefox has its own button) |
 | `S` | Stop |
