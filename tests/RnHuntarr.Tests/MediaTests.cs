@@ -286,6 +286,90 @@ public sealed class MediaTests : IAsyncLifetime
         Assert.Equal(("New, Old", "New, Old", "Old, New", "Band"), (Names("added"), Names("recent"), Names("most"), (string?)albums["added"]![0]!["artist"]));
     }
 
+    [Fact] // MEDIA-37, MEDIA-38
+    public async Task Titles_like_those_watched_and_film_series_come_from_what_is_here()
+    {
+        _more["movie"] = """
+            [{"id": 1, "title": "Dune", "year": 2021, "hasFile": true, "genres": ["Sci-Fi"], "collection": {"title": "Dune Collection", "tmdbId": 9}},
+             {"id": 2, "title": "Dune 2", "year": 2024, "hasFile": true, "genres": ["Sci-Fi"], "collection": {"title": "Dune Collection", "tmdbId": 9}},
+             {"id": 3, "title": "Alone", "hasFile": true, "genres": ["Sci-Fi"], "collection": {"title": "One", "tmdbId": 8}}, {"id": 4, "title": "Not here", "hasFile": false, "genres": ["Sci-Fi"], "collection": {"title": "One", "tmdbId": 8}},
+             {"id": 5, "title": "Arrival", "hasFile": true, "genres": ["Sci-Fi"]}, {"id": 6, "title": "Begun", "hasFile": true, "genres": ["Sci-Fi"]}, {"id": 7, "title": "Cars", "hasFile": true, "genres": ["Family"]}]
+            """;
+        var radarr = await Create("radarr", "movies");
+        async Task<JsonArray> Because() => JsonNode.Parse(await _http.GetStringAsync("/api/media/because"))!.AsArray();
+        Assert.Empty(await Because());
+        await Watched(radarr, 0, 1);
+        await Watched(radarr, 0, 7); // nothing is like it
+        await Watched(radarr, 0, 6, watched: false, position: 40);
+        var row = Assert.Single(await Because())!;
+        Assert.Equal("Dune", (string?)row["title"]);
+        Assert.Equal(["Alone", "Arrival", "Dune 2"], row["titles"]!.AsArray().Select(t => (string)t!["title"]!).Order());
+
+        var series = Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/media/collections"))!["collections"]!.AsArray())!;
+        Assert.Equal("Dune Collection", (string?)series["title"]);
+        Assert.Equal([("Dune", true), ("Dune 2", false)], series["films"]!.AsArray().Select(t => ((string)t!["title"]!, (bool)t["watched"]!)));
+    }
+
+    [Fact] // CAL-01
+    public async Task The_calendar_link_works_without_signing_in_until_it_is_replaced()
+    {
+        _calendar = """
+            [{"id": 1, "title": "Dune, Part; Two", "year": 2024, "monitored": true, "digitalRelease": "2024-03-01T00:00:00Z", "physicalRelease": "2024-04-01T00:00:00Z"}, {"id": 2, "title": "Unwanted", "monitored": false, "inCinemas": "2024-03-01T00:00:00Z"}]
+            """;
+        await Create("radarr", "movies");
+        using var guest = _app.Api(signIn: false);
+        async Task<string?> Link(HttpMethod method) => (string?)JsonNode.Parse(await (await _http.SendAsync(new(method, "/api/calendar-link"))).Content.ReadAsStringAsync())!["path"];
+        Assert.Null(await Link(HttpMethod.Get));
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync("/api/calendar/x/releases.ics")).StatusCode);
+        var first = await Link(HttpMethod.Post);
+        Assert.Equal(first, await Link(HttpMethod.Get));
+        var res = await guest.GetAsync(first);
+        Assert.Equal("text/calendar", res.Content.Headers.ContentType!.MediaType);
+        var text = await res.Content.ReadAsStringAsync();
+        Assert.Contains("DTSTART;VALUE=DATE:20240301\r\nDTEND;VALUE=DATE:20240302\r\nSUMMARY:Dune\\, Part\\; Two (2024)\r\nDESCRIPTION:Digital release\r\n", text);
+        Assert.Equal((2, false), (text.Split("BEGIN:VEVENT").Length - 1, text.Contains("Unwanted")));
+        Assert.DoesNotContain(first!.Split('/')[3], await _http.GetStringAsync("/api/settings/general"));
+        (await _http.PutAsJsonAsync("/api/settings/general", new { api_timeout = 100 })).EnsureSuccessStatusCode(); // other settings leave it alone
+        Assert.Equal(first, await Link(HttpMethod.Get));
+
+        _app.Arr.Respond = (_, _) => throw new HttpRequestException(HttpRequestError.ConnectionError);
+        await Change(db => db.ArrCache.ExecuteDeleteAsync());
+        await _http.DeleteAsync("/api/library-cache");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await guest.GetAsync(first)).StatusCode); // not an empty calendar
+
+        var second = await Link(HttpMethod.Post);
+        Assert.NotEqual(first, second);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(first)).StatusCode);
+        await _http.DeleteAsync("/api/calendar-link");
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(second)).StatusCode);
+    }
+
+    [Fact]
+    public void Long_calendar_lines_are_folded_between_characters()
+    {
+        var text = RnHuntarr.Arr.CalendarFeed.Text([new("1", DateTimeOffset.UnixEpoch, TimeSpan.FromMinutes(30), string.Concat(Enumerable.Repeat("é🎬", 40)) + "\nEND:VEVENT", null)], DateTimeOffset.UnixEpoch);
+        Assert.All(text.Split("\r\n"), l => Assert.True(System.Text.Encoding.UTF8.GetByteCount(l) <= 75));
+        Assert.Contains(string.Concat(Enumerable.Repeat("é🎬", 40)) + "\\nEND:VEVENT\r\n", text.Replace("\r\n ", ""));
+    }
+
+    [Fact] // USERS-34, USERS-35
+    public async Task An_admin_sees_who_is_here_and_what_plays()
+    {
+        var film = Path.Combine(_tv, "film.mkv");
+        await File.WriteAllTextAsync(film, "film");
+        _more["movie/1"] = $$"""{"id": 1, "title": "Dune", "hasFile": true, "movieFile": {"id": 5, "path": {{JsonSerializer.Serialize(film)}}} }""";
+        var radarr = await Create("radarr", "movies");
+        async Task<JsonNode> Me() => Assert.Single(JsonNode.Parse(await _http.GetStringAsync("/api/users"))!.AsArray())!;
+        Assert.Empty((await Me())["playing"]!.AsArray());
+        Assert.InRange((DateTimeOffset)(await Me())["last_seen_at"]!, DateTimeOffset.UtcNow.AddMinutes(-2), DateTimeOffset.UtcNow);
+
+        (await _http.PostAsJsonAsync($"/api/instances/{radarr}/watch/1", new { })).EnsureSuccessStatusCode();
+        (await _http.PutAsJsonAsync($"/api/instances/{radarr}/watch/1/progress", new { position = 200, duration = 1000 })).EnsureSuccessStatusCode();
+        var playing = Assert.Single((await Me())["playing"]!.AsArray())!;
+        Assert.StartsWith("Dune", (string?)playing["title"]);
+        Assert.Equal((200, 1000, false), ((double)playing["position"]!, (double)playing["duration"]!, (bool)playing["song"]!));
+    }
+
     [Fact] // WATCH-38
     public async Task The_seek_bars_pictures_are_there_once_turned_on()
     {

@@ -502,6 +502,48 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal("Old name", list["tracks"]![1]!["album"]!.GetValue<string>());
     }
 
+    [Fact] // QUEUE-24
+    public async Task A_playlist_that_fills_itself_has_the_songs_its_rules_say()
+    {
+        var id = Guid.Parse(await Create("lidarr"));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            var user = db.Users.Single().Id;
+            void Song(int track, string genres, int? year, int rating = 0, int playedDaysAgo = -1, int artist = 7)
+            {
+                db.Songs.Add(new() { InstanceId = id, TrackId = track, ArtistId = artist, AlbumId = 20, Title = $"{track}", Artist = "A", Album = "B", Genres = genres, Year = year });
+                if (rating > 0) db.TrackRatings.Add(new() { UserId = user, InstanceId = id, TrackId = track, Rating = rating });
+                if (playedDaysAgo >= 0) db.TrackPlays.Add(new() { UserId = user, InstanceId = id, TrackId = track, Count = 1, LastPlayedAt = DateTime.UtcNow.AddDays(-playedDaysAgo) });
+            }
+            Song(1, "|Rock|", 1990, 4, 60);
+            Song(2, "|Pop|Rock|", 1995, 5);
+            Song(3, "|Rock|", 1995, 5, 3);
+            Song(4, "|Rock|", 1995, 3);
+            Song(5, "|Hard Rock|", 1995, 5);
+            Song(6, "|Rock|", 1995, 5, artist: 8);
+            db.TrackRatings.Add(new() { UserId = user + 1, InstanceId = id, TrackId = 4, Rating = 5 }); // someone else's
+            db.SkippedArtists.Add(new() { UserId = user, InstanceId = id, ArtistId = 8, Artist = "Skipped" });
+            db.SaveChanges();
+        }
+        Task<HttpResponseMessage> Make(object rules, string name = "Mix", params object[] tracks) => _http.PostAsJsonAsync("/api/saved-queues", new { name, tracks, rules });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Make(new { limit = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Make(new { min_rating = 6 })).StatusCode);
+        using var made = await Make(new { genre = "Rock", min_rating = 4, not_played_days = 30, order = "rating" });
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var url = $"/api/saved-queues/{JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]}";
+        async Task<string> Tracks() => string.Join(",", JsonNode.Parse(await _http.GetStringAsync(url))!["tracks"]!.AsArray().Select(t => (int)t!["track_id"]!));
+        Assert.Equal("2,1", await Tracks());
+        var listed = JsonNode.Parse(await _http.GetStringAsync("/api/saved-queues"))![0]!;
+        Assert.Equal((2, true), ((int)listed["track_count"]!, (bool)listed["auto"]!));
+
+        var song = new { instance_id = id, track_id = 4, artist_id = 7, album_id = 20, title = "4", artist = "A", album = "B" };
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.PostAsJsonAsync($"{url}/tracks", new[] { song })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync(url, new { name = "Mix", tracks = new[] { song } })).StatusCode); // it stays one that fills itself
+        (await _http.PutAsJsonAsync(url, new { name = "Mix", tracks = Array.Empty<object>(), rules = new { from_year = 1991, to_year = 1995, limit = 1, order = "newest" } })).EnsureSuccessStatusCode();
+        Assert.Equal("2", await Tracks());
+    }
+
     [Fact] // QUEUE-16
     public async Task A_playlist_save_based_on_an_old_version_is_refused()
     {

@@ -15,7 +15,7 @@ public static partial class UserAccess
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
-        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
+        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         // requests; answering them is for admins

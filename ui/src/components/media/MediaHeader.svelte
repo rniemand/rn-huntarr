@@ -9,6 +9,7 @@
   import { session } from '../../lib/session.svelte';
   import { songCount } from '../../lib/playlists.svelte';
   import PosterTile from '../PosterTile.svelte';
+  import FoundMusic from './FoundMusic.svelte';
   import MediaTiles from './MediaTiles.svelte';
   import { formatCount } from '../../lib/count';
 
@@ -18,7 +19,7 @@
   const has = (...apps: string[]) => !!sources.list?.some((s) => apps.includes(s.app));
   const videos = $derived(!sources.list || has('sonarr', 'radarr') || !has('lidarr'));
   const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
-    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [['/media/list', 'My List'], ['/media/history', 'History']] : []),
+    ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [...(!sources.list || has('radarr') ? [['/media/collections', 'Collections']] : []), ['/media/list', 'My List'], ['/media/history', 'History']] : []),
     ...(videos && (session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : [])]); // REQ-01: an admin has no use for it before someone asks
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
@@ -47,9 +48,11 @@
   });
   const found = $derived(videos ? search(titles.data?.titles ?? [], text) : []);
   const singers = $derived(music ? search((artists.data?.artists ?? []).map((a) => ({ ...a, title: a.name })), text) : []);
+  let more = $state(''); // MEDIA-39: albums and songs
+  let asking = $state(false);
   const parts = $derived([found.length && `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}`,
-    singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`].filter(Boolean));
-  const kinds = $derived(!videos ? 'artists' : music ? 'movies, shows and artists' : 'movies and shows');
+    singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`, more].filter(Boolean));
+  const kinds = $derived(!videos ? 'music' : music ? 'movies, shows and music' : 'movies and shows');
 </script>
 
 <div class="media-head">
@@ -71,15 +74,16 @@
       {/each}
     </div>
   {/if}
+  {#if music}<FoundMusic {text} bind:found={more} bind:busy={asking} />{/if}
 {/snippet}
 
 {#if searching && (titles.data || artists.data)}
   <h1>Search</h1>
-  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading ? 'Searching…' : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
+  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading || asking ? 'Searching…' : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
   <!-- what the page is about comes first -->
   {#if here === '/media/music'}{@render singing()}{/if}
   {#if found.length}
-    {#if singers.length}<h2>Movies and shows</h2>{/if}
+    {#if singers.length || more}<h2>Movies and shows</h2>{/if}
     <MediaTiles titles={found} kinds />
   {/if}
   {#if here !== '/media/music'}{@render singing()}{/if}

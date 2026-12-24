@@ -19,6 +19,8 @@ public sealed class User
 
     public DateTime CreatedAt { get; set; }
     public UserRole Role { get; set; }
+    /// <summary>USERS-34: the last request with this account, to within <see cref="Auth.SeenEvery"/>.</summary>
+    public DateTime? LastSeenAt { get; set; }
 
     /// <summary>USERS-18: signed in with a password someone else chose; nothing works until it is changed.</summary>
     public bool MustChangePassword { get; set; }

@@ -23,6 +23,7 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 
 - **Liked** and **disliked** songs, **top rated** (one to five stars) and **recently played**.
 - **Playlists:** create, rename, reorder by dragging, and add songs by searching. Tick several songs to act on them together.
+- **Playlists that fill themselves:** give rules, such as rock you rated 4 and up and haven't played for a month, and the songs are picked each time you open it.
 - Save the current queue as a playlist.
 
 These are your own: every [account](accounts.md) has its own likes, ratings and playlists.

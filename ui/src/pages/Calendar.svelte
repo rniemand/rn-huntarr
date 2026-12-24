@@ -16,6 +16,7 @@
   import { tip } from '../lib/tooltip';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
+  import CalendarLink from '../components/CalendarLink.svelte';
   import LoadError from '../components/LoadError.svelte';
   import UnmonitoredToggle from '../components/UnmonitoredToggle.svelte';
 
@@ -152,6 +153,7 @@
     {/if}
     <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
     <UnmonitoredToggle />
+    {#if !id}<CalendarLink />{/if}
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
       <select aria-label="Month" value={month.getMonth()} onchange={(e) => (month = new Date(month.getFullYear(), Number(e.currentTarget.value), 1))}>

@@ -3,11 +3,14 @@
   import Modal from '../components/Modal.svelte';
   import { toast, copyText } from '../lib/toast.svelte';
   import { date } from '../lib/library';
+  import { ago } from '../lib/cache.svelte';
+  import { poller } from '../lib/poll';
+  import { clock } from '../lib/scrub.svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
   import { session, refreshSession, type Role } from '../lib/session.svelte';
 
   // USERS-12..15: the accounts, and adding and changing the others.
-  interface Account { id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string }
+  interface Account { id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
   type Act = 'add' | 'role' | 'password' | 'twofa' | 'remove';
 
   const roles: Record<Role, string> = { admin: 'Admin', user: 'User' };
@@ -36,7 +39,15 @@
       else loadError = message(e);
     }
   }
-  load();
+  // USERS-34/35: who is here, and what they play
+  const poll = poller(load, 30_000);
+  poll.run();
+  $effect(() => poll.start());
+  const here = (a: Account) => {
+    if (!a.last_seen_at) return 'Not yet';
+    const seconds = (Date.now() - Date.parse(a.last_seen_at)) / 1000;
+    return seconds < 150 ? 'Now' : `${ago(seconds)} ago`;
+  };
 
   /** 16 characters without look-alikes: 80 random bits. */
   const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
@@ -88,7 +99,7 @@
     <p class="small muted">Users can play and download your music, shows and movies. Admins can do everything, like you.</p>
     <div class="table-wrap">
       <table class="small stack">
-        <thead><tr><th>Name</th><th>Role</th><th>Two-factor</th><th>Password</th><th>Added</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Role</th><th>Two-factor</th><th>Password</th><th>Last here</th><th>Added</th><th></th></tr></thead>
         <tbody>
           {#each accounts as a (a.id)}
             {@const own = a.username === session.username}
@@ -97,6 +108,9 @@
               <td><span class="badge" class:good={a.role === 'admin'} class:muted={a.role === 'user'}>{roles[a.role]}</span></td>
               <td data-label="Two-factor">{a.two_factor_enabled ? 'On' : 'Off'}</td>
               <td data-label="Password">{a.must_change_password ? 'Not changed yet' : 'Own'}</td>
+              <td data-label="Last here">{here(a)}
+                {#each a.playing as p (`${p.song}${p.title}`)}<span class="playing">{p.song ? 'Listened to' : 'Watching'} {p.title}{#if p.duration > 0}{' '}<span class="muted">{clock(p.position)} of {clock(p.duration)}</span>{/if}</span>{/each}
+              </td>
               <td data-label="Added">{date(a.created_at)}</td>
               <td class="row-acts">
                 {#if own}
@@ -163,7 +177,8 @@
 </Modal>
 
 <style>
-  .card { max-width: 60rem; }
+  .card { max-width: 70rem; }
+  .playing { display: block; min-width: 11rem; }
   .row-acts { white-space: nowrap; }
   .row-acts > * + * { margin-left: 0.75rem; }
   td .badge { margin-left: 0.25rem; }

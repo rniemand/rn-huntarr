@@ -102,6 +102,12 @@ export function writeFilter(params: URLSearchParams, f: Filter) {
 export const keep = (t: MediaTitle, f: Filter, files?: Files) => (!f.genre || t.genres.includes(f.genre)) && (!f.seen || seens[f.seen][1](t))
   && (!f.picture || !!files?.uhd?.includes(f.picture)) && (!f.codec || !!files?.codecs.includes(f.codec));
 
+/** MEDIA-37 */
+export interface MediaBecause { title: string; titles: MediaTitle[] }
+/** MEDIA-38: films by year. */
+export interface MediaCollection { instance_id: string; id: number; title: string; films: MediaTitle[] }
+export interface MediaCollections { collections: MediaCollection[]; unreachable: Unreachable[] }
+
 /** MEDIA-31 */
 export interface MediaHistory { items: MediaCard[]; total: number; unreachable: Unreachable[] }
 /** MEDIA-32: trailer: YouTube's id. */

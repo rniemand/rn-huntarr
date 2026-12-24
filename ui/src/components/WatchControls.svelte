@@ -7,6 +7,7 @@
   import { message } from '../lib/api';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
   import { cueSizes, sleeps, type AudioTrack, type CueSize, type Sleep, type Subtitle } from '../lib/watch';
+  import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
@@ -64,6 +65,19 @@
     video.muted = muted;
     localStorage.setItem(volumeKey, String(volume));
   });
+
+  // WATCH-39: takes the sound over only once it's on and playing: before the user did something here a browser keeps it silent
+  let night = $state(canNight && localStorage.getItem(nightKey) === '1');
+  let sound: ReturnType<typeof takeSound> | undefined;
+  $effect(() => {
+    if (night && !paused) sound ??= takeSound(video);
+    sound?.set(night);
+  });
+  $effect(() => () => sound?.close());
+  function setNight() {
+    night = !night;
+    localStorage.setItem(nightKey, night ? '1' : '0');
+  }
 
   function louder(by: number) {
     volume = Math.min(1, Math.max(0, Math.round((volume + by) * 100) / 100));
@@ -189,7 +203,7 @@
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'],
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -204,7 +218,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), t: () => open('sleep', true), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), t: () => open('sleep', true), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -265,6 +279,7 @@
             {/if}
           </div>
         {/if}
+        {#if canNight}<IconButton icon={icons.night} on={night} label={night ? 'Night mode is on. Turn off (V)' : 'Night mode: quiet speech louder, loud scenes quieter (V)'} onclick={setNight} />{/if}
         <!-- WATCH-36 -->
         <IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />
         <div class="pick">

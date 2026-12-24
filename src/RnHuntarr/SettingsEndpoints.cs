@@ -35,6 +35,7 @@ public static class SettingsEndpoints
             if (Merge(current, body, json, out var merged, m =>
                 {
                     m.WeeklySummaryAt = current.WeeklySummaryAt; // NOTIFY-13: not a setting
+                    m.CalendarKey = current.CalendarKey; // CAL-01: nor is this
                     m.TmdbApiKey = Secret("tmdb_api_key", current.TmdbApiKey).Trim();
                     m.OpenSubtitlesApiKey = Secret("open_subtitles_api_key", current.OpenSubtitlesApiKey).Trim();
                     m.OpenSubtitlesPassword = Secret("open_subtitles_password", current.OpenSubtitlesPassword);

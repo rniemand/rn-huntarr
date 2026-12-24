@@ -67,6 +67,8 @@ In `docs/SPEC.md`, §30.
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
 | `DELETE /api/media/history`, `/api/media/{instance}/history?series_id=\|movie_id=&at=` | MEDIA-35. |
 | `GET /api/media/albums` | `{added: [], recent: [], most: []}`, MEDIA-36. |
+| `GET /api/media/because` | `[{title, titles: []}]`, MEDIA-37. |
+| `GET /api/media/collections` | `{collections: [{id, title, films: []}]}`, MEDIA-38. |
 | `/api/media/requests` | REQ-06. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |
 | `GET /api/instances/{id}/series/{series_id}/episodes/{episode_id}/picture` | MEDIA-15. JPEG; 404 when there is none. |

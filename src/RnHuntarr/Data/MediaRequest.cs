@@ -13,4 +13,6 @@ public sealed class MediaRequest
     public DateTime CreatedAt { get; set; }
     /// <summary>Null: not answered yet.</summary>
     public bool? Approved { get; set; }
+    /// <summary>REQ-07: why it was declined, in the admin's words.</summary>
+    public string? Reason { get; set; }
 }

@@ -102,7 +102,9 @@ public static class WatchEndpoints
                         ? WatchPlan.Cuts(keys, original) : null;
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    return sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality) is not { } session
+                    var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality);
+                    if (added is not null) sessions.Opened(user, id, itemId, detail is null ? title : $"{title} {detail}");
+                    return added is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
@@ -132,6 +134,7 @@ public static class WatchEndpoints
                     sessions.Items[(id, itemId)] = items = Items(await Show(cache, instance, client, e.SeriesId, e, ct), e);
                 }
                 var user = LikeEndpoints.UserId(ctx);
+                sessions.Reached(user, id, itemId, body.Position, body.Duration);
                 var now = clock.GetUtcNow().UtcDateTime;
                 async Task Save()
                 {

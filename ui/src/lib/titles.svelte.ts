@@ -2,7 +2,7 @@
 // between pages and Back doesn't start from nothing.
 import { get } from './api';
 import { Cached } from './cache.svelte';
-import type { Files, MediaAlbums, MediaArtists, MediaHome, MediaTitle, MediaTitles } from './media';
+import type { Files, MediaAlbums, MediaArtists, MediaBecause, MediaCollections, MediaHome, MediaTitle, MediaTitles } from './media';
 
 class Kept<T> {
   data = $state.raw<T | null>(null);
@@ -22,6 +22,8 @@ export async function loadShowCodecs() {
 export const filesOf = (t: MediaTitle): Files | undefined =>
   t.kind === 'show' ? showCodecs.of[`${t.instance_id}/${t.id}`] : { codecs: t.codec ? [t.codec] : [], uhd: t.uhd };
 export const home = new Kept<MediaHome>('/api/media/home');
+export const because = new Kept<MediaBecause[]>('/api/media/because'); // MEDIA-37
+export const collections = new Kept<MediaCollections>('/api/media/collections'); // MEDIA-38
 export const artists = new Kept<MediaArtists>('/api/media/artists'); // USERS-26
 export const albums = new Kept<MediaAlbums>('/api/media/albums'); // MEDIA-36
 /** USERS-25: the enabled libraries, which say what My Media has; null until known. */

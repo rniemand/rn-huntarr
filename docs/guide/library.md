@@ -73,6 +73,10 @@ together. Tick **Shows**, **Movies** or **Music** to choose what you see. Click 
 
 A key above the month says what the colours mean. Each library also has a calendar of its own.
 
+**In your own calendar:** the calendar button at the top makes a private link that Google Calendar, Apple Calendar or Outlook can follow. Anyone with
+the link can see the releases, so you can replace it or turn it off there. Google Calendar and Outlook on the web read it from the internet, so
+RnHuntarr has to be [reachable from there](installation.md#reverse-proxy).
+
 ## Discover and add
 
 On **Home**, the Discover tab of each app suggests things you don't have yet:

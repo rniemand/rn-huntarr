@@ -14,7 +14,7 @@ public sealed record SearchHit(ArrApp App, Guid InstanceId, string InstanceName,
 public sealed record SongRef(int TrackId, int ArtistId, int AlbumId, string Artist, string Album, bool HasFile, int TrackFileId = 0);
 
 /// <summary>QUEUE-05: one song found for a playlist.</summary>
-public sealed record SongHit(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string Title, string Artist, string Album, string? Image, bool HasFile);
+public sealed record SongHit(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string Title, string Artist, string Album, string? Image, bool HasFile, int TrackFileId = 0);
 
 /// <summary>LIB-70: a hit as the index keeps it: its title and subtitle already in lower case, so a search only compares, and
 /// the id of the show, movie or artist it belongs to.</summary>
@@ -231,8 +231,9 @@ public static class SearchEndpoints
     {
         // LIB-26: an empty q only warms the indexes (the dialog sends one on opening) and returns [].
         // LIB-44: library (sonarr, radarr or lidarr) searches only that kind of library; deep=false leaves out episodes and tracks.
+        // MEDIA-39: kind keeps one kind of hit; playable=true what is downloaded, for an admin too.
         // LIB-70: quick=true answers with what is there; X-Search-Partial says some part is still being read, so ask again.
-        app.MapGet("/api/search", async (string? q, string? library, bool? deep, bool? quick, HttpContext ctx, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/search", async (string? q, string? library, bool? deep, bool? quick, string? kind, bool? playable, HttpContext ctx, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
             var admin = Auth.IsAdmin(ctx); // USERS-22: a user finds what can be played, without its page in the *arr
             ArrApp[] all = [ArrApp.Sonarr, ArrApp.Radarr, ArrApp.Lidarr];
@@ -253,7 +254,7 @@ public static class SearchEndpoints
             if (parts.Any(p => !p.Complete)) ctx.Response.Headers["X-Search-Partial"] = "true";
             var query = new SearchQuery(q);
             return Results.Ok(parts.SelectMany(p => p.Entries)
-                .Where(e => admin || e.Hit.Playable)
+                .Where(e => (admin && playable != true || e.Hit.Playable) && (kind is null || e.Hit.Kind == kind))
                 .Select(e => (e.Hit, Score: query.Score(e.Title, e.Subtitle)))
                 .Where(x => x.Score > 0)
                 .OrderByDescending(x => x.Score).ThenBy(x => SearchIndex.Rank(x.Hit.Kind)).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
@@ -291,7 +292,7 @@ public static class SearchEndpoints
                 : scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase).Take(SongLimit);
             var songs = ordered
                 .Select(x => new SongHit(x.Hit.InstanceId, x.Hit.Song!.TrackId, x.Hit.Song.ArtistId, x.Hit.Song.AlbumId, x.Hit.Title,
-                    x.Hit.Song.Artist, x.Hit.Song.Album, x.Hit.Image, x.Hit.Song.HasFile))
+                    x.Hit.Song.Artist, x.Hit.Song.Album, x.Hit.Image, x.Hit.Song.HasFile, x.Hit.Song.TrackFileId))
                 .ToList();
             return Results.Ok(new { songs, complete = parts.All(p => p.Complete) });
         });

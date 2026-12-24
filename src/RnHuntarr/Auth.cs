@@ -30,6 +30,8 @@ public static partial class Auth
     public static readonly TimeSpan Sliding = TimeSpan.FromDays(7);
     public static readonly TimeSpan Absolute = TimeSpan.FromDays(30);
     public const int LoginPermitsPerMinute = 5;
+    /// <summary>USERS-34: how often an account's last visit is written down.</summary>
+    public static readonly TimeSpan SeenEvery = TimeSpan.FromMinutes(1);
 
     private const string StampClaim = "rnh:stamp";
     private const string IssuedClaim = "rnh:issued";
@@ -128,6 +130,9 @@ public static partial class Auth
             return;
         }
         ctx.HttpContext.Items[typeof(User)] = user;
+        if (user.LastSeenAt is { } seen && now.UtcDateTime - seen < SeenEvery) return;
+        try { await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.LastSeenAt, now.UtcDateTime)); }
+        catch (System.Data.Common.DbException) { } // the database is busy: the next request writes it
     }
 
     [System.Text.RegularExpressions.GeneratedRegex("^/api/instances/[0-9a-f-]{36}/(series|movies|missing-subtitles|non-english-subtitles|non-english-audio|albums|encoding/candidates)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]

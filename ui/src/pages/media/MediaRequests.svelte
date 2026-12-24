@@ -3,7 +3,7 @@
   import { episodeChoices, episodesFrom, type Episodes } from '../../lib/episodes';
   import * as icons from '../../lib/icons';
   import { onDay } from '../../lib/media';
-  import { loadRequests, requests, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
+  import { loadRequests, news, requests, sawAnswers, state as stateOf, waits, type MediaRequest, type RequestHit } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { sources } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -18,6 +18,7 @@
   const failed = (e: unknown) => toast(message(e), false);
   const load = () => loadRequests().then(() => (error = '')).catch((e) => (requests.list ? failed(e) : (error = message(e))));
   $effect(() => void load());
+  $effect(() => { if (!admin && news().length) sawAnswers(); }); // REQ-08
 
   const kinds = $derived([['movie', 'Movies', 'radarr'], ['show', 'Shows', 'sonarr']].filter(([, , app]) => !sources.list || sources.list.some((s) => s.app === app)));
   let kind = $state('movie');
@@ -72,7 +73,14 @@
     }
   }
   const remove = (r: MediaRequest) => change(r, () => api('DELETE', `/api/media/requests/${r.id}`), waits(r) && !admin ? `Took back the request for ${named(r)}.` : `Removed the request for ${named(r)}.`);
-  const decline = (r: MediaRequest) => change(r, () => post(`/api/media/requests/${r.id}/decline`), `Declined ${named(r)}.`);
+  // REQ-07
+  let declining = $state<MediaRequest | null>(null);
+  let reason = $state('');
+  async function decline(e: SubmitEvent) {
+    e.preventDefault();
+    const r = declining!;
+    if (await change(r, () => post(`/api/media/requests/${r.id}/decline`, { reason }), `Declined ${named(r)}.`)) declining = null;
+  }
 
   // Approving asks what adding needs, starting with what was chosen last on Discover and Search
   let approving = $state<MediaRequest | null>(null);
@@ -148,10 +156,11 @@
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
             <span class="muted small">{[r.kind === 'movie' ? 'Movie' : 'Show', admin && r.username, onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
             <span class="badge {tone}">{text}</span>
+            {#if r.reason && r.item_id === null}<span class="small">“{r.reason}”</span>{/if}
           </div>
           {#if admin && waits(r)}
             <button type="button" class="primary" disabled={working !== null} aria-label={`Approve ${named(r)}`} onclick={() => approve(r)}>Approve</button>
-            <button type="button" disabled={working !== null} aria-label={`Decline ${named(r)}`} onclick={() => decline(r)}>Decline</button>
+            <button type="button" disabled={working !== null} aria-label={`Decline ${named(r)}`} onclick={() => { [declining, reason] = [r, '']; }}>Decline</button>
           {:else}
             <IconButton plain icon={icons.clear} disabled={working !== null} label={`${waits(r) ? 'Take back' : 'Remove'} the request for ${named(r)}`} onclick={() => remove(r)} />
           {/if}
@@ -175,6 +184,16 @@
       </div>
     </form>
   {/if}
+</Modal>
+
+<Modal bind:open={() => declining !== null, (v) => { if (!v) declining = null; }} title={declining ? `Decline ${named(declining)}` : 'Decline'}>
+  <form class="approve" onsubmit={decline}>
+    <label>Why (they see this; you can leave it out)<input bind:value={reason} maxlength="300" placeholder="Already on Netflix" /></label>
+    <div class="buttons">
+      <button type="button" onclick={() => (declining = null)}>Cancel</button>
+      <button class="danger" disabled={working !== null}>Decline</button>
+    </div>
+  </form>
 </Modal>
 
 <style>

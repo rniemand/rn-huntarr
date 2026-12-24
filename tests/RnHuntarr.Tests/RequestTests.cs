@@ -107,11 +107,15 @@ public sealed class RequestTests : IAsyncLifetime
         await Ask(_user, 949);
         Assert.Equal(HttpStatusCode.NoContent, await Post(_user, "/api/media/requests", new { instance_id = _sonarr, key = 500 }));
         var id = (long)(await List(_user)).Single(r => (string?)r["kind"] == "movie")["id"]!;
-        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/decline"));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/decline", new { reason = " On Netflix " }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(_admin, $"/api/media/requests/{id}/decline", new { reason = new string('x', 301) }));
+        async Task<string?> Reason() => (string?)(await List(_user)).Single(r => (long)r["id"]! == id)["reason"]; // REQ-07
+        Assert.Equal("On Netflix", await Reason());
         async Task<JsonNode?> Answer() => (await List(_user)).Single(r => (long)r["id"]! == id)["approved"];
         Assert.False((bool)(await Answer())!);
         await Ask(_user, 949);
         Assert.Null(await Answer());
+        Assert.Null(await Reason());
 
         Assert.Equal(HttpStatusCode.NotFound, (await _other.DeleteAsync($"/api/media/requests/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _user.DeleteAsync($"/api/media/requests/{id}")).StatusCode);

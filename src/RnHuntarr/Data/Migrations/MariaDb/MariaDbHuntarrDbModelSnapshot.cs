@@ -344,6 +344,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("auth_mode");
 
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("calendar_key");
+
                     b.Property<bool>("CheckForUpdates")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("check_for_updates");
@@ -1095,6 +1100,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("key");
 
+                    b.Property<string>("Reason")
+                        .HasColumnType("longtext")
+                        .HasColumnName("reason");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -1406,6 +1415,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("name");
+
+                    b.Property<string>("RulesJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("rules_json");
 
                     b.Property<int>("TrackCount")
                         .HasColumnType("int")
@@ -1831,6 +1844,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_seen_at");
 
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("tinyint(1)")

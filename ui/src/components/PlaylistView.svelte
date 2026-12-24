@@ -14,6 +14,8 @@
   import { toItem, toSaved, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { isDisliked, loadLikes } from '../lib/likes.svelte';
   import { loadPlaylists, playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
+  import AutoRulesFields from './AutoRulesFields.svelte';
+  import { rulesText, type AutoRules } from '../lib/autoPlaylist';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -39,6 +41,7 @@
   let errors = $state<string[]>([]);
   let error = $state('');
   let busy = $state(false);
+  let rules = $state<AutoRules | null>(null); // QUEUE-24: it fills itself, so its songs can't be changed here
   let saving: Promise<unknown> = Promise.resolve();
   let n = 0;
 
@@ -47,11 +50,12 @@
   let latest = 0; // a load that a newer load or a save has overtaken is dropped
   function load() {
     const mine = ++latest;
-    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string }>(`/api/saved-queues/${id}`)
+    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string; rules: AutoRules | null }>(`/api/saved-queues/${id}`)
       .then((q) => {
         if (mine !== latest) return;
         if (name === savedName) name = q.name; // else a new name is being typed
         [savedName, errors, error, version] = [q.name, q.errors, '', q.updated_at];
+        rules = q.rules;
         rows = q.tracks.map((song) => ({ key: n++, song }));
       })
       .catch((e) => {
@@ -75,7 +79,7 @@
     rows = next;
     busy = true;
     try {
-      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: next.map((r) => savedOf(r.song)), updated_at: version });
+      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: rules ? [] : next.map((r) => savedOf(r.song)), updated_at: version, ...(rules && { rules }) });
       saving = request.catch(() => {});
       const saved = await request;
       version = saved.updated_at;
@@ -92,6 +96,17 @@
     }
   }
   const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && toast('Renamed.')); };
+  let editing = $state<AutoRules | null>(null);
+  async function saveRules(e: SubmitEvent) {
+    e.preventDefault();
+    if (!rows || !editing) return;
+    const before = rules;
+    rules = $state.snapshot(editing);
+    if (await save(rows)) {
+      editing = null;
+      await load();
+    } else rules = before;
+  }
   // UI-23: a removal can be undone from its toast: the songs go back to their places, and later changes stay.
   async function takeOut(gone: Row[], text: string) {
     if (!rows) return false;
@@ -137,7 +152,7 @@
   let deleting = $state(false);
   async function deletePlaylist() {
     busy = true;
-    const gone = { name: savedName, tracks: (rows ?? []).map((r) => savedOf(r.song)) };
+    const gone = { name: savedName, tracks: rules ? [] : (rows ?? []).map((r) => savedOf(r.song)), ...(rules && { rules: $state.snapshot(rules) }) };
     try {
       await api('DELETE', `/api/saved-queues/${id}`);
       deleting = false;
@@ -185,7 +200,7 @@
   // Drag a row onto another to move it there (in the playlist's own order only), or onto a playlist in the side panel to add it there.
   let dragging = $state<Row | null>(null);
   let over = $state<number | null>(null);
-  const canReorder = $derived(sorting.column === null && !busy);
+  const canReorder = $derived(sorting.column === null && !busy && !rules);
   function start(e: DragEvent, row: Row) {
     dragging = row;
     dragSongs(e, [savedOf(row.song)]);
@@ -204,6 +219,7 @@
   }
   // QUEUE-14: the same from the song menu, for a phone or the keyboard. Up and down step over rows the search hides.
   const moves = (row: Row): SongAction[] => {
+    if (rules) return [];
     const at = shown.indexOf(row);
     const to = (label: string, target: Row | undefined): SongAction =>
       ({ label, disabled: !canReorder || !target || target === row, run: async () => {
@@ -255,21 +271,28 @@
       onclick={() => shufflePlay(playable.map(toItem).filter((i) => !isDisliked(i)))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
       onclick={() => { enqueue(fresh(playable.map(toItem))); toast(`Added ${songCount(playable.length)} to the queue.`); }} />
-    <IconButton plain icon={icons.savedQueues} text="Add current queue" label="Add the current queue's songs to this playlist" disabled={busy || !player.queue.length}
-      onclick={addCurrent} />
+    {#if rules}
+      <IconButton plain icon={icons.refresh} text="Fill again" label={`Look up the songs of “${savedName}” again`} disabled={busy} onclick={() => { load(); onchange(); }} />
+    {:else}
+      <IconButton plain icon={icons.savedQueues} text="Add current queue" label="Add the current queue's songs to this playlist" disabled={busy || !player.queue.length}
+        onclick={addCurrent} />
+    {/if}
   </div>
+  {#if rules}<p class="small">Fills itself: {rulesText(rules)}. <button type="button" class="link" onclick={() => (editing = $state.snapshot(rules))}>Change the rules</button></p>{/if}
 
   <div class="tools">
-    <button type="button" class="primary small add" onclick={() => (adding = true)}>
-      <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>Add song
-    </button>
+    {#if !rules}
+      <button type="button" class="primary small add" onclick={() => (adding = true)}>
+        <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>Add song
+      </button>
+    {/if}
     <input type="search" class="small" bind:value={query} placeholder="Search title, artist or album" aria-label="Search this playlist" />
     <label class="inline small"><input type="checkbox" bind:checked={art} /> Album art</label>
     <span class="muted small">{query ? `${formatCount(shown.length)} of ${songCount(rows.length)}` : songCount(rows.length)}</span>
   </div>
 
   <SongBulk items={pickedRows.map((r) => toItem(r.song))} onclear={() => (picked = new Set())}>
-    <IconButton plain icon={icons.clear} text="Remove" label="Remove the selected songs from this playlist" disabled={busy} onclick={removePicked} />
+    {#if !rules}<IconButton plain icon={icons.clear} text="Remove" label="Remove the selected songs from this playlist" disabled={busy} onclick={removePicked} />{/if}
   </SongBulk>
 
   <div class="card table-wrap">
@@ -296,7 +319,7 @@
             ondragleave={() => { if (over === row.key) over = null; }}
             ondrop={(e) => { e.preventDefault(); drop(row); }}
             ondragend={() => { [dragging, over] = [null, null]; }} oncontextmenu={(e) => openSongMenu(e, toItem(s), moves(row))}>
-            <td class="act grip" title={sorting.column ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
+            <td class="act grip" title={sorting.column || rules ? 'Drag onto a playlist on the left to add it there' : 'Drag to move, or onto a playlist on the left'}>
               <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.grip}")`}></span>
             </td>
             <td class="act"><input type="checkbox" checked={picked.has(row.key)} onclick={(e) => pick(row, e)} aria-label={`Select ${s.title}`} /></td>
@@ -313,13 +336,13 @@
               <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} disabled={s.track_file_id === 0} onclick={() => play(s)} />
               <IconButton plain icon={icons.playNext} label={`Play ${s.title} next`} disabled={s.track_file_id === 0}
                 onclick={() => { playNext([toItem(s)]); toast(`${s.title || 'The song'} plays next.`); }} />
-              <IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />
+              {#if !rules}<IconButton plain icon={icons.clear} label={`Remove ${s.title} from this playlist`} disabled={busy} onclick={() => remove(row)} />{/if}
               <LikeButton item={toItem(s)} onerror={(text) => toast(text, false)} />
               <IconButton plain icon={icons.more} label={`More for ${s.title}`} onclick={(e) => openSongMenu(e, toItem(s), moves(row))} />
             </td>
           </tr>
         {:else}
-          <tr><td colspan={art ? 10 : 9} class="muted">{#if rows.length}No songs match the search. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button>{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
+          <tr><td colspan={art ? 10 : 9} class="muted">{#if rows.length}No songs match the search. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button>{:else if rules}No songs match the rules now.{:else}No songs yet: <button type="button" class="link" onclick={() => (adding = true)}>add some</button>, add them from an album page, or drag them here from another playlist.{/if}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -329,6 +352,18 @@
 {/if}
 
 <SongSearch bind:open={adding} playlist={{ id, name: savedName }} {have} onadded={(text) => toast(text)} />
+
+<Modal bind:open={() => editing !== null, (v) => { if (!v) editing = null; }} title="Rules of this playlist">
+  {#if editing}
+    <form onsubmit={saveRules}>
+      <AutoRulesFields bind:rules={editing} />
+      <div class="actions">
+        <button type="button" onclick={() => (editing = null)}>Cancel</button>
+        <button type="submit" class="primary" disabled={busy}>Save</button>
+      </div>
+    </form>
+  {/if}
+</Modal>
 
 <Modal bind:open={deleting} title="Delete playlist">
   <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)})?</p>

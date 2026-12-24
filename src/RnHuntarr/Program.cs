@@ -151,6 +151,7 @@ app.MapSongEndpoints();
 app.MapPrefEndpoints();
 app.MapLyricsEndpoints();
 app.MapSavedQueueEndpoints();
+app.MapCalendarFeed();
 app.MapSearchEndpoints();
 app.MapUpgradeEndpoints();
 app.MapHistoryEndpoints();

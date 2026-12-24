@@ -46,6 +46,8 @@ public sealed class GeneralSettings : IValidatableObject
     [Range(0, 23, ErrorMessage = RangeMsg)] public int WeeklySummaryHour { get; set; } = 17;
     /// <summary>NOTIFY-13: when the last one was dealt with, so a restart doesn't repeat it.</summary>
     [JsonIgnore] public DateTime? WeeklySummaryAt { get; set; }
+    /// <summary>CAL-01: what the calendar link's address holds; empty: there is no link.</summary>
+    [JsonIgnore] public string CalendarKey { get; set; } = "";
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }

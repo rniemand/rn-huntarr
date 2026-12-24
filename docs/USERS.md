@@ -83,7 +83,7 @@ All below `/api`; `{i}` is `instances/{id}`.
 |-----|-----------|
 | Preferences | `GET, PUT prefs` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |
-| My Media | `GET media/titles`, `media/codecs`, `media/home`, `media/history`, `media/{id}/more/{item}`; `DELETE media/history`, `media/{id}/history`; `GET, PUT, DELETE media/{id}/list/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
+| My Media | `GET media/titles`, `media/codecs`, `media/home`, `media/because`, `media/collections`, `media/history`, `media/{id}/more/{item}`; `DELETE media/history`, `media/{id}/history`; `GET, PUT, DELETE media/{id}/list/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
 | A movie or show | `GET {i}/movies/{movie}`, `{i}/series/{series}`, `{i}/series/{series}/episodes`, `{i}/series/{series}/episodes/{episode}/picture` |
 | Video | `POST {i}/watch/{item}`, `PUT {i}/watch/{item}/progress`, `GET {i}/watch`, `{i}/watch/continue`; all of `watch/{session}/…`; `POST {i}/videofiles/{file}/subtitles`; `GET {i}/videofiles/{file}/download` |
 | Requests | `GET, POST media/requests`, `GET media/requests/search`, `DELETE media/requests/{request}`, `GET {i}/series-lookup/{tvdb}/image` |

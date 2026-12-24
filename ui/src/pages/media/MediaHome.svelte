@@ -2,8 +2,8 @@
   import { tick } from 'svelte';
   import { api, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { about, first, onDay, playing, upNext, type MediaCard } from '../../lib/media';
-  import { home } from '../../lib/titles.svelte';
+  import { about, first, keyOf, onDay, playing, upNext, type MediaCard, type MediaTitle } from '../../lib/media';
+  import { because, home } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { resumeAt, saved } from '../../lib/watch';
   import IconButton from '../../components/IconButton.svelte';
@@ -23,6 +23,7 @@
   $effect(() => {
     // a place just saved first, so the page the player closes to has it
     saved().then(() => home.read.load()).catch((e) => (home.data ? toast(message(e), false) : (error = message(e))));
+    saved().then(() => because.read.load()).catch(() => {}); // MEDIA-37: an extra: Home is whole without it
   });
 
   const hero = $derived(data && first(data));
@@ -65,6 +66,10 @@
     progress={c.position > 0 ? { item_id: c.id, position: c.position, duration: c.duration, watched: false } : undefined} />
 {/snippet}
 
+{#snippet like(t: MediaTitle)}
+  <PosterTile href={`/media/${t.kind}/${t.instance_id}/${t.id}`} src={t.poster} title={t.title} subtitle={String(t.year || '')} />
+{/snippet}
+
 <MediaHeader>
   <h1 class="unseen">My Media</h1>
   <MediaUnreachable list={data?.unreachable} />
@@ -90,6 +95,7 @@
     <MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     <MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
     <MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->
+    {#each because.data ?? [] as b (keyOf(b.titles[0]))}<MediaRow title={`Because you watched ${b.title}`} list={b.titles} key={keyOf} card={like} />{/each}
     <MediaRow title="Recently added movies" href="/media/movies" list={data.movies} {key} card={poster} />
     <MediaRow title="Recently added episodes" href="/media/shows" list={data.episodes} {key} card={poster} />
   {/if}

@@ -22,6 +22,27 @@ public sealed class WatchSessions : IDisposable
     /// <summary>WATCH-06: the show and episodes of the files played, by instance and episode, so saving a place doesn't ask Sonarr each time.</summary>
     public readonly ConcurrentDictionary<(Guid Instance, int Episode), (int Series, List<int> Ids)> Items = new();
 
+    /// <summary>USERS-35: what each account plays. A player saves its place every 10 s while it plays, so one that is silent for longer has paused or closed.</summary>
+    public sealed record Playing(string Title, DateTimeOffset At, double Position = 0, double Duration = 0);
+    public static readonly TimeSpan Silent = TimeSpan.FromSeconds(45);
+    private readonly ConcurrentDictionary<(int User, Guid Instance, int Item), Playing> _playing = new();
+
+    public void Opened(int user, Guid instance, int item, string title)
+    {
+        var now = _clock.GetUtcNow();
+        foreach (var (key, old) in _playing) if (now - old.At > IdleEnd) _playing.TryRemove(key, out _);
+        _playing[(user, instance, item)] = new(title, now);
+    }
+    public void Reached(int user, Guid instance, int item, double position, double duration)
+    {
+        if (_playing.TryGetValue((user, instance, item), out var p)) _playing[(user, instance, item)] = p with { At = _clock.GetUtcNow(), Position = position, Duration = duration };
+    }
+    public ILookup<int, Playing> Now()
+    {
+        var now = _clock.GetUtcNow();
+        return _playing.Where(p => now - p.Value.At <= Silent).ToLookup(p => p.Key.User, p => p.Value);
+    }
+
     private readonly ConcurrentDictionary<Guid, Stream> _streams = new();
     private readonly Lock _adding = new();
     private readonly Ffmpeg _ffmpeg;

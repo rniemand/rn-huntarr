@@ -10,5 +10,10 @@
     { "src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any" },
     { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any maskable" },
     { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "My Media", "url": "/media", "icons": [{ "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" }] },
+    { "name": "My Songs", "url": "/liked", "icons": [{ "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" }] },
+    { "name": "Calendar", "url": "/calendar", "icons": [{ "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" }] }
   ]
 }

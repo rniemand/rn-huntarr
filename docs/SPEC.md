@@ -631,6 +631,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-71** (at the user's request) Discover (DISC-01, SDISC-01, LDISC-01), Radarr's Collections (LIB-69) and Missing Subs (SUBS-01) keep their search and page while the app is open; Collections also its With missing films only.
 - **UI-72** (at the user's request) Recently played (UI-40) has **Shuffle** and tick boxes with QUEUE-09's bar.
 - **UI-73** (at the user's request) Global search (UI-52) also finds My Media's pages (My Media, Movies, Shows, Music, My List, Watch history) and, with a sign-in, Account and, for admins, Users.
+- **UI-74** (at the user's request) The installed app's icon has shortcuts (long press, or right-click) to My Media, My Songs and Calendar.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
@@ -847,6 +848,7 @@ SABnzbd only, for now; more (history, speed limit, priorities) may follow.
 - **QUEUE-21** (at the user's request) With more than seven playlists, My Songs' side panel and the Add to playlist window have a box to find one by name.
 - **QUEUE-22** (at the user's request) The songs on the Lidarr and My Media album pages have tick boxes with QUEUE-09's bar: Play next, Queue, Add to playlist and Rate.
 - **QUEUE-23** (at the user's request) The queue window has a search and tick boxes (shift-click ticks a range): **Play next** and **Remove** (with Undo) for the ticked songs shown.
+- **QUEUE-24** (at the user's request) **Playlists that fill themselves** (New playlist → Fill it by itself, by rules): a genre, at least so many stars, liked, from and to a year, not played for so many days, at most 1–500 songs, in a random order or by rating, plays or year. The songs are looked up in the song table (SONG-01) each time the playlist is opened or played, from every Lidarr, without disliked songs and skipped artists and albums. Songs can't be added, removed or moved there; **Duplicate** makes an ordinary playlist of what is in it now. Kept as `rules` in `saved_queues`; `POST` and `PUT /api/saved-queues` take `rules` with no `tracks`, `auto` in the list says which they are, and adding songs answers 409. A playlist stays the kind it was made.
 - **PLAY-16** (at the user's request) The mini player (PLAY-15) drops its volume row: a volume button opens a small panel with mute and the slider, and an **Add to playlist** button opens a list of the playlists over the player; picking one adds the song to its end (QUEUE-03, a duplicate is skipped) and says so under the controls for 5 seconds (a failure stays until the next action). Clicking elsewhere or Escape closes either panel.
 - **PLAY-17** (at the user's request) The player's queue tools add **Shuffle** (the songs after the current one, in a random order; off with fewer than two) and **Repeat**, which cycles off → the queue → this song (highlighted while on, saved with the queue). Repeating the queue, a song that plays to the end goes to the end of the queue instead of leaving it (PLAY-06), so the queue loops and continuous play (PLAY-11) adds nothing; a dislike still removes the song. Repeating the song, it starts again from the beginning. Each change says so in a toast (UI-22).
 - **PLAY-18** (at the user's request) Keyboard shortcuts drive the player from any page while a song is loaded: Space or K play / pause, ← / → back / forward 5 seconds, P / N previous / next song, M mute, L like / unlike, R repeat, S shuffle; ? (or the keyboard button on the desktop player) lists them. They're ignored while typing in a field, in a tab strip or slider, in a dialog, with Ctrl / Alt / Cmd held, and Space on a focused button presses that button.
@@ -1180,6 +1182,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-36** (at the user's request) **Fill the screen** (key Z) enlarges the picture until it covers the whole player, cutting off its edges; pressed again, all of it shows. Kept until the player closes.
 - **WATCH-37** (at the user's request) After 3 episodes that started by themselves (WATCH-09) with no key, click or tap in the player, the next one waits and the message asks **Still watching?**
 - **WATCH-38** (at the user's request) **Pictures on the seek bar** (Settings → General → Video player, `video_seek_pictures`, off by default): holding the mouse over the bar, or dragging along it, shows the picture there, one for every 10 seconds. ffmpeg makes each when it's asked for, from the nearest key frame before it, at most two at a time (`GET /api/watch/{session}/picture?at=`). They aren't kept on the server.
+- **WATCH-39** (at the user's request) **Night mode** (or V) makes quiet speech louder and loud scenes quieter, in the browser: nothing is converted for it. Remembered on the device. It plays in stereo. Not on iPhones and iPads, where Safari would go silent.
 
 ### Safety
 
@@ -1216,6 +1219,9 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 - **MEDIA-34** (at the user's request) **Coming soon** on Home, after Recently aired: from Sonarr's and Radarr's calendars, monitored and not downloaded, in the next 14 days, soonest first, at most 20. A show appears once, with its next episode, also one with nothing downloaded yet; a movie by its digital or disc release, not its cinema one.
 - **MEDIA-35** (at the user's request) An entry in History (MEDIA-31) can be **removed**, with Undo, and **Clear history** removes them all after asking. The history is the places and watched marks themselves (WATCH-06), so what is removed is no longer watched. `DELETE /api/media/{instance}/history?series_id=|movie_id=&at=`, `DELETE /api/media/history`.
 - **MEDIA-36** (at the user's request) The Music page (USERS-26) opens with rows of albums: **Recently played** and **Most played** by this account (PLAY-29) and **Recently added** to Lidarr, at most 20 each (`GET /api/media/albums`).
+- **MEDIA-37** (at the user's request) Home has up to three rows **Because you watched …**: of the movies and shows this account finished last, those with at least three titles like them (as MEDIA-32) that it hasn't started. A title stands in one of them only (`GET /api/media/because`, apart from Home's other rows, so those don't wait).
+- **MEDIA-38** (at the user's request) **Collections** (`/media/collections`): the film series with two or more films downloaded, A–Z, each a row by year that says how many were watched (`GET /api/media/collections`).
+- **MEDIA-39** (at the user's request) My Media's search box also finds downloaded albums (at most 10) and songs (at most 20, with Play and the song menu) from two letters on, through the search index (LIB-26). `GET /api/search` takes `kind` and `playable`.
 - **MEDIA-08** A row scrolls sideways by touch, trackpad, keyboard and, with a mouse, arrow buttons at its ends. Its heading links to the full page.
 
 ### Movies and Shows
@@ -1328,6 +1334,8 @@ Admin and user roles, so others can play your media with an account of their own
 - **USERS-31** (at the user's request) When the list of users can't be read again after a change, the one shown stays, with a message.
 - **USERS-32** (at the user's request) The Music page (USERS-26) sorts A–Z or by **Most songs** (kept in this browser; the A–Z bar goes).
 - **USERS-33** (at the user's request) The album page (USERS-28) has **Shuffle** and shows how long its songs last together. Shuffle there plays the whole album, also one skipped in shuffle.
+- **USERS-34** (at the user's request) The Users page shows when each account was **last here**, to the minute. Any open page counts, as it asks for news.
+- **USERS-35** (at the user's request) It also shows what each account is **watching**, with the place in it, and the song it played in the last 10 minutes. A player that was paused or closed is gone within a minute. Kept in memory only, except the plays that were kept already (PLAY-29).
 
 ## 32. Clean up — `CLEAN` (at the user's request)
 
@@ -1378,3 +1386,10 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **REQ-04** An admin **approves**, choosing the quality profile, root folder and, for a show, the episodes, as on Discover (DISC-02, SDISC-04), and it is added and searched for; or **declines**. The answer goes to everyone waiting for that title. If adding fails, the request goes on waiting. One added by hand meanwhile counts as answered.
 - **REQ-05** `media_request` (info, on for new targets): someone asks for something; links to the page.
 - **REQ-06** API: `GET, POST /api/media/requests`, `GET /api/media/requests/search?kind=&term=`, `DELETE /api/media/requests/{id}` for users; `POST /api/media/requests/{id}/approve` and `/decline` for admins. Requests go with the account (USERS-15).
+- **REQ-07** (at the user's request) Declining asks for a reason, at most 300 characters, which can be left out (`{reason}`). Whoever asked sees it with the request; asking again clears it.
+- **REQ-08** (at the user's request) A user sees beside My Media how many of their requests became ready to watch or were declined since they last opened Requests, on any of their devices, and gets a short message with a link while RnHuntarr is open.
+
+## 36. Calendar link — `CAL` (at the user's request)
+
+- **CAL-01** `GET /api/calendar/{key}/releases.ics` is an iCalendar feed of the monitored releases of every enabled Sonarr, Radarr and Lidarr, from 30 days back to 90 ahead: episodes at their time, movies (cinema, digital, disc) and albums as whole days. It needs no sign-in, as calendar apps can't: the key, 256 random bits, is the permission, and a wrong one is a 404. When an app doesn't answer the feed is a 503, so the calendar keeps what it has.
+- **CAL-02** On the Calendar page an admin makes the link, copies it, replaces it (the old one stops working) or turns it off (`GET, POST, DELETE /api/calendar-link`). There is none until then. It starts with RnHuntarr's own address (NOTIFY-06) when that is set, else with the one in the browser. General settings don't show it.

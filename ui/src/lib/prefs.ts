@@ -8,7 +8,7 @@ const USER_KEY = 'rn-huntarr.prefs-user'; // whose prefs this browser holds
 // The keys changed here that the server hasn't taken yet. Kept in the browser, so a reload sends them instead of putting the server's
 // older value back.
 const UNSAVED_KEY = 'rn-huntarr.prefs-unsaved';
-const DEVICE = new Set([USER_KEY, UNSAVED_KEY, 'rn-huntarr.volume', 'rn-huntarr.subtitles-size', 'rn-huntarr.sidebar.apps-collapsed', 'rn-huntarr.mini-lyrics', 'rn-huntarr.download-alerts']);
+const DEVICE = new Set([USER_KEY, UNSAVED_KEY, 'rn-huntarr.volume', 'rn-huntarr.night', 'rn-huntarr.subtitles-size', 'rn-huntarr.sidebar.apps-collapsed', 'rn-huntarr.mini-lyrics', 'rn-huntarr.download-alerts']);
 const personal = (key: string) => key.startsWith(PREFIX) && !DEVICE.has(key);
 export const syncs = (key: string) => personal(key) && !key.endsWith('.results'); // Prowlarr's cached results: too big
 

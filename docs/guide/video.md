@@ -9,12 +9,14 @@
 
 ## My Media
 
-- **Home:** carry on where you left off, what aired in the last two weeks, what's coming in the next two, what's new, and your list.
+- **Home:** carry on where you left off, what aired in the last two weeks, what's coming in the next two, what's new, your list, and titles like those you watched.
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR and video format.
 - **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
+- **Collections:** film series you have two or more films of, in order.
+- **Search** at the top finds movies, shows, artists, albums and songs.
 - **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
-- **Requests:** people with a [user account](accounts.md) ask for a movie or show; you approve or decline.
+- **Requests:** people with a [user account](accounts.md) ask for a movie or show; you approve or decline. They see a number beside My Media once it's ready or declined.
 - **On a title's page:** the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover).
 - **A show's page** says when the next episode airs, and which ones aren't out yet.
@@ -52,6 +54,7 @@ named in the logs.
 - **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size there too.
 - **Episodes** lists the whole show, so you can jump to any episode.
 - **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode.
+- **Night mode:** quiet speech louder, loud scenes quieter. Not on iPhones and iPads.
 - **Fill the screen** with a wide film, by cutting off its edges.
 - **Pictures on the seek bar** show where you're going. Turn them on in [Settings](settings.md) → General: they give the server a little work.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection.
@@ -63,7 +66,7 @@ named in the logs.
 | `↑` `↓` | Volume |
 | `0`–`9` | Jump to that tenth of the video |
 | `F` / `Z` | Full screen / fill the screen |
-| `M` | Mute |
+| `M` / `V` | Mute / night mode |
 | `A` / `C` | Audio track / subtitles |
 | `P` / `N` | Previous / next episode |
 | `E` / `T` | Episodes / sleep timer |

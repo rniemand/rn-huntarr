@@ -13,6 +13,8 @@
   import Skipped from './Skipped.svelte';
   import RatedSongs from './RatedSongs.svelte';
   import RecentSongs from './RecentSongs.svelte';
+  import AutoRulesFields from '../components/AutoRulesFields.svelte';
+  import { newRules, type AutoRules } from '../lib/autoPlaylist';
   import PlaylistView from '../components/PlaylistView.svelte';
   import Count from '../components/Count.svelte';
   import LoadError from '../components/LoadError.svelte';
@@ -62,13 +64,15 @@
   let creating = $state(false);
   let newName = $state('');
   let createError = $state('');
+  let rules = $state<AutoRules | null>(null); // QUEUE-24
+  const startNew = () => { [createError, newName, rules, creating] = ['', '', null, true]; };
   const current = $derived(player.queue.map(toSaved).filter((t) => t !== null));
   async function create(e: SubmitEvent, tracks: SongIn[]) {
     e.preventDefault();
     busy = true;
     createError = '';
     try {
-      const p = await post<Playlist>('/api/saved-queues', { name: newName, tracks });
+      const p = await post<Playlist>('/api/saved-queues', { name: newName, tracks, ...(creating && rules && { rules }) });
       [creating, newName] = [false, ''];
       await loadPlaylists();
       navigate(`/queues/${p.id}`);
@@ -97,7 +101,7 @@
 
 <div class="songs">
   <aside class="card side" aria-label="Playlists">
-    <button type="button" class="new" onclick={() => { [createError, newName, creating] = ['', '', true]; }}>
+    <button type="button" class="new" onclick={startNew}>
       <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>New playlist
     </button>
     <ul>
@@ -133,11 +137,11 @@
       {/if}
       {#each found as p (p.id)}
         <li class:on={p.id === playlistId} class:over={over === p.id}
-          ondragover={(e) => { if (takes(e)) { e.preventDefault(); over = p.id; } }}
+          ondragover={(e) => { if (takes(e) && !p.auto) { e.preventDefault(); over = p.id; } }}
           ondragleave={() => { if (over === p.id) over = null; }}
           ondrop={(e) => drop(e, p)}>
           <a href={`/queues/${p.id}`} title={songCount(p.track_count)}>
-            <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.queue}")`}></span><span class="name">{p.name}</span>
+            <span class="icon" aria-hidden="true" style:mask-image={`url("${p.auto ? icons.autoPlaylist : icons.queue}")`}></span><span class="name">{p.name}</span>
             <span class="count muted"><Count n={p.track_count} /></span>
           </a>
           <span class="acts">
@@ -151,7 +155,7 @@
     </ul>
     {#if playlists.error}<LoadError small text={playlists.error} retry={loadPlaylists} />{/if}
     {#if playlists.list?.length === 0}
-      <p class="muted small">No playlists yet. <button type="button" class="link" onclick={() => { [createError, newName, creating] = ['', '', true]; }}>Make one</button></p>
+      <p class="muted small">No playlists yet. <button type="button" class="link" onclick={startNew}>Make one</button></p>
     {/if}
   </aside>
 
@@ -193,7 +197,13 @@
   <form onsubmit={(e) => create(e, [])}>
     <!-- svelte-ignore a11y_autofocus -->
     <input bind:value={newName} maxlength="100" placeholder="Name" aria-label="Playlist name" autofocus />
-    <p class="muted small">It starts empty: add songs with Add song, from an album page, or by dragging them onto it.</p>
+    <label class="check"><input type="checkbox" bind:checked={() => rules !== null, (on) => (rules = on ? newRules() : null)} /> Fill it by itself, by rules</label>
+    {#if rules}
+      <AutoRulesFields bind:rules />
+      <p class="muted small">The songs are looked up again each time you open it. Songs you dislike, and artists and albums you skip, stay out.</p>
+    {:else}
+      <p class="muted small">It starts empty: add songs with Add song, from an album page, or by dragging them onto it.</p>
+    {/if}
     {#if createError}<p class="error small" role="alert">{createError}</p>{/if}
     <div class="actions">
       <button type="button" onclick={() => (creating = false)}>Cancel</button>

@@ -18,7 +18,7 @@
   import { session } from '../lib/session.svelte';
   import Lyrics from './Lyrics.svelte';
   import { toSaved } from '../lib/savedTracks';
-  import { playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
+  import { ownPlaylists, playlists, loadPlaylists, addToPlaylist } from '../lib/playlists.svelte';
   import { isAlbumSkipped, isArtistSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RadioChoices from './RadioChoices.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -164,9 +164,9 @@
           {@render button(icons.clear, 'Close', () => (pop = null))}
         </div>
         {#if playlists.error}<LoadError text={playlists.error} retry={loadPlaylists} />{/if}
-        {#if playlists.list?.length === 0}<p class="muted small">No playlists yet: make one in My Songs.</p>{/if}
+        {#if playlists.list && !ownPlaylists().length}<p class="muted small">No playlists yet: make one in My Songs.</p>{/if}
         <ul>
-          {#each playlists.list ?? [] as p (p.id)}
+          {#each ownPlaylists() as p (p.id)}
             <li><button type="button" onclick={() => addTo(p)}>{p.name} <span class="muted"><Count n={p.track_count} /></span></button></li>
           {/each}
         </ul>

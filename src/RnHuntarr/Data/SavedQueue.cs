@@ -9,6 +9,8 @@ public sealed class SavedQueue
     public string Name { get; set; } = "";
     public string TracksJson { get; set; } = "[]";
     public int TrackCount { get; set; }
+    /// <summary>QUEUE-24: Arr.AutoRules, of a playlist that fills itself: it keeps no songs. Null: an ordinary one.</summary>
+    public string? RulesJson { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

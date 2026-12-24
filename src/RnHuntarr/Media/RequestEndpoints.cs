@@ -10,13 +10,15 @@ public sealed record RequestHit(int Key, string Title, int? Year, string? Overvi
 public sealed record RequestHits(Guid InstanceId, List<RequestHit> Results);
 public sealed record RequestBody(Guid InstanceId, int Key);
 /// <summary>REQ-03: Kind: movie or show; ItemId: the *arr's, once it is in the library; Ready: something of it is downloaded.</summary>
-public sealed record RequestOut(long Id, string Kind, Guid InstanceId, int Key, string Title, int Year, string? Poster, string Username, DateTimeOffset CreatedAt, bool? Approved, int? ItemId, bool Ready);
+public sealed record RequestOut(long Id, string Kind, Guid InstanceId, int Key, string Title, int Year, string? Poster, string Username, DateTimeOffset CreatedAt, bool? Approved, int? ItemId, bool Ready, string? Reason = null);
+public sealed record DeclineBody(string? Reason);
 
 /// <summary>REQ: users ask for a movie or show; an admin has it added, or declines.</summary>
 public static class RequestEndpoints
 {
     /// <summary>How many one account can have waiting.</summary>
     public const int MaxWaiting = 50;
+    public const int MaxReason = 300;
 
     public static void MapRequestEndpoints(this IEndpointRouteBuilder app)
     {
@@ -54,7 +56,7 @@ public static class RequestEndpoints
                 if (title is null) return Error(StatusCodes.Status404NotFound, $"{instance.App} doesn't know this one.");
                 if (known) return Error(StatusCodes.Status409Conflict, $"{title} is in the library already.");
                 if (mine is null) db.MediaRequests.Add(mine = new() { UserId = user, InstanceId = body.InstanceId, App = instance.App, Key = body.Key });
-                (mine.Title, mine.Year, mine.CreatedAt, mine.Approved) = (title, year, clock.GetUtcNow().UtcDateTime, null); // a declined one can be asked for again
+                (mine.Title, mine.Year, mine.CreatedAt, mine.Approved, mine.Reason) = (title, year, clock.GetUtcNow().UtcDateTime, null, null); // a declined one can be asked for again
                 try { await db.SaveChangesAsync(ct); }
                 catch (DbUpdateException) when (db.MediaRequests.AsNoTracking().Any(r => r.UserId == user && r.InstanceId == body.InstanceId && r.Key == body.Key)) { return Results.NoContent(); } // pressed twice
                 notify.MediaRequested(await db.Users.Where(u => u.Id == user).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone", year > 0 ? $"{title} ({year})" : title, instance);
@@ -82,7 +84,7 @@ public static class RequestEndpoints
             return rows.Select(r =>
             {
                 var (q, known) = (r.Request, here.GetValueOrDefault(r.Request.InstanceId)?.TryGetValue(r.Request.Key, out var k) == true ? k : ((int Id, bool Ready, string? Poster)?)null);
-                return new RequestOut(q.Id, q.App == ArrApp.Radarr ? "movie" : "show", q.InstanceId, q.Key, q.Title, q.Year, known?.Poster, r.Username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.Id, known?.Ready ?? false);
+                return new RequestOut(q.Id, q.App == ArrApp.Radarr ? "movie" : "show", q.InstanceId, q.Key, q.Title, q.Year, known?.Poster, r.Username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.Id, known?.Ready ?? false, q.Approved == false ? q.Reason : null);
             }).ToList();
         });
 
@@ -111,17 +113,19 @@ public static class RequestEndpoints
             });
         });
 
-        app.MapPost("/api/media/requests/{requestId:long}/decline", async (long requestId, HuntarrDb db, CancellationToken ct) =>
+        app.MapPost("/api/media/requests/{requestId:long}/decline", async (long requestId, DeclineBody? body, HuntarrDb db, CancellationToken ct) =>
         {
+            var reason = body?.Reason?.Trim();
+            if (reason?.Length > MaxReason) return Invalid("reason", $"At most {MaxReason} characters.");
             if (await db.MediaRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct) is not { } request) return Error(StatusCodes.Status404NotFound, "This request was taken back.");
-            await Answer(db, request, false);
+            await Answer(db, request, false, string.IsNullOrEmpty(reason) ? null : reason);
             return Results.NoContent();
         });
     }
 
     // no request token: once it is added, the answer is kept
-    private static Task Answer(HuntarrDb db, MediaRequest request, bool approved) =>
-        db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Approved == null || r.Id == request.Id).ExecuteUpdateAsync(u => u.SetProperty(r => r.Approved, approved));
+    private static Task Answer(HuntarrDb db, MediaRequest request, bool approved, string? reason = null) =>
+        db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Approved == null || r.Id == request.Id).ExecuteUpdateAsync(u => u.SetProperty(r => r.Approved, approved).SetProperty(r => r.Reason, reason));
 
     /// <summary>Known: the *arr has it. Title null: there is no such movie or show.</summary>
     private static async Task<(bool Known, string? Title, int Year)> LookUp(ArrClient client, ArrApp app, int key, CancellationToken ct)

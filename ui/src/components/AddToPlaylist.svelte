@@ -1,7 +1,7 @@
 <script lang="ts">
   import { post, message } from '../lib/api';
   import * as icons from '../lib/icons';
-  import { playlists, loadPlaylists, addToPlaylist, songCount, type Playlist, type SongIn, findPlaylists, manyPlaylists } from '../lib/playlists.svelte';
+  import { ownPlaylists, playlists, loadPlaylists, addToPlaylist, songCount, type Playlist, type SongIn, findPlaylists, manyPlaylists } from '../lib/playlists.svelte';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import { toast } from '../lib/toast.svelte';
@@ -17,7 +17,7 @@
   let name = $state('');
   let error = $state('');
   let find = $state('');
-  const found = $derived(findPlaylists(find)); // QUEUE-21
+  const found = $derived(findPlaylists(find).filter((p) => !p.auto)); // QUEUE-21
 
   export function show() {
     [error, name, find, open] = ['', '', '', true];
@@ -52,7 +52,7 @@
 
 <Modal bind:open title="Add to playlist">
   {#if playlists.error}<LoadError small text={playlists.error} retry={loadPlaylists} />{/if}
-  {#if playlists.list?.length}
+  {#if ownPlaylists().length}
     {#if manyPlaylists()}<input type="search" class="find" bind:value={find} placeholder="Find a playlist" aria-label="Find a playlist" />{/if}
     {#if !found.length}<p class="muted small" role="status">No playlist matches.</p>{/if}
     <ul class="picks">

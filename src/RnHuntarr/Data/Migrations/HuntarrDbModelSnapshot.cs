@@ -327,6 +327,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("auth_mode");
 
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("calendar_key");
+
                     b.Property<bool>("CheckForUpdates")
                         .HasColumnType("INTEGER")
                         .HasColumnName("check_for_updates");
@@ -1055,6 +1060,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("key");
 
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -1347,6 +1356,10 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
+
+                    b.Property<string>("RulesJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("rules_json");
 
                     b.Property<int>("TrackCount")
                         .HasColumnType("INTEGER")
@@ -1750,6 +1763,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_seen_at");
 
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("INTEGER")

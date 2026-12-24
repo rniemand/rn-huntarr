@@ -5,13 +5,13 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Arr;
 
 /// <summary><c>UpdatedAt</c> (QUEUE-16): the version this replaces, as it was read; when it has changed since, the save is refused.</summary>
-public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks, DateTime? UpdatedAt = null);
+public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks, DateTime? UpdatedAt = null, AutoRules? Rules = null); // Rules: QUEUE-24
 public sealed record SavedQueueTrackIn(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string? Title, string? Artist, string? Album);
-public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, DateTime CreatedAt, DateTime UpdatedAt)
+public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, DateTime CreatedAt, DateTime UpdatedAt, bool Auto = false)
 {
-    public static SavedQueueSummary From(SavedQueue q) => new(q.Id, q.Name, q.TrackCount, q.CreatedAt, q.UpdatedAt);
+    public static SavedQueueSummary From(SavedQueue q) => new(q.Id, q.Name, q.TrackCount, q.CreatedAt, q.UpdatedAt, q.RulesJson is not null);
 }
-public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> Tracks, List<string> Errors, DateTime UpdatedAt);
+public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> Tracks, List<string> Errors, DateTime UpdatedAt, AutoRules? Rules = null);
 
 /// <summary>QUEUE-01: named play queues, saved in RnHuntarr (so an account has its own in every browser, USERS-16; another's is a 404): list, create, open (with each song's
 /// current track file, as for Liked songs), replace (rename, edit or overwrite the songs) and delete.</summary>
@@ -22,19 +22,25 @@ public static class SavedQueueEndpoints
 
     public static void MapSavedQueueEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/saved-queues", (HttpContext ctx, HuntarrDb db) =>
-            Mine(ctx, db).AsNoTracking().ToList().OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase).Select(SavedQueueSummary.From).ToList());
+        app.MapGet("/api/saved-queues", async (HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var list = new List<SavedQueueSummary>();
+            foreach (var q in (await Mine(ctx, db).AsNoTracking().ToListAsync(ct)).OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase))
+                list.Add(SavedQueueSummary.From(q) with { TrackCount = q.RulesJson is { } rules ? await AutoPlaylist.Count(db, q.UserId, AutoPlaylist.Read(rules), clock.GetUtcNow().UtcDateTime, ct) : q.TrackCount });
+            return list;
+        });
 
-        app.MapGet("/api/saved-queues/{id:long}", async (long id, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        app.MapGet("/api/saved-queues/{id:long}", async (long id, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, TimeProvider clock, CancellationToken ct) =>
         {
             if (await Mine(ctx, db).AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return Results.NotFound();
-            var (tracks, errors) = await TrackLookup.Resolve(Read(queue), db, arr, ct);
-            return Results.Ok(new SavedQueueDetail(queue.Id, queue.Name, tracks.OfType<ResolvedTrack>().ToList(), errors, queue.UpdatedAt));
+            var rules = queue.RulesJson is { } json ? AutoPlaylist.Read(json) : null;
+            var (tracks, errors) = await TrackLookup.Resolve(rules is null ? Read(queue) : await AutoPlaylist.Songs(db, queue.UserId, rules, clock.GetUtcNow().UtcDateTime, ct), db, arr, ct);
+            return Results.Ok(new SavedQueueDetail(queue.Id, queue.Name, tracks.OfType<ResolvedTrack>().ToList(), errors, queue.UpdatedAt, rules));
         });
 
         app.MapPost("/api/saved-queues", (SavedQueueIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
-            var queue = new SavedQueue { UserId = LikeEndpoints.UserId(ctx), CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var queue = new SavedQueue { UserId = LikeEndpoints.UserId(ctx), CreatedAt = clock.GetUtcNow().UtcDateTime, RulesJson = body.Rules is null ? null : "{}" };
             if (Apply(queue, body, db, clock) is { } problem) return problem;
             db.SavedQueues.Add(queue);
             db.SaveChanges();
@@ -56,6 +62,7 @@ public static class SavedQueueEndpoints
         app.MapPost("/api/saved-queues/{id:long}/tracks", (long id, List<SavedQueueTrackIn> body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
             if (Mine(ctx, db).SingleOrDefault(q => q.Id == id) is not { } queue) return Results.NotFound();
+            if (queue.RulesJson is not null) return Results.Conflict(new { error = $"“{queue.Name}” fills itself, so songs can't be added to it." });
             var tracks = Read(queue).Select(t => new SavedQueueTrackIn(t.InstanceId, t.TrackId, t.ArtistId, t.AlbumId, t.Title, t.Artist, t.Album)).ToList();
             var have = tracks.Select(t => (t.InstanceId, t.TrackId)).ToHashSet();
             var added = body.Where(t => have.Add((t.InstanceId, t.TrackId))).ToList();
@@ -88,6 +95,9 @@ public static class SavedQueueEndpoints
         else if (db.SavedQueues.AsNoTracking().Where(q => q.UserId == queue.UserId && q.Id != queue.Id).Select(q => q.Name).AsEnumerable()
                  .Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
             errors["name"] = ["There's already a queue with this name."];
+        // QUEUE-24: what a playlist is stays: one that fills itself has rules and no songs
+        if (body.Rules is null != queue.RulesJson is null) errors["rules"] = ["A playlist either fills itself or keeps the songs you add."];
+        else if (body.Rules is { } given && (AutoPlaylist.Problem(given) ?? (tracks.Count > 0 ? "A playlist that fills itself keeps no songs." : null)) is { } wrong) errors["rules"] = [wrong];
         if (tracks.Count > MaxTracks)
             errors["tracks"] = [$"A queue can hold at most {MaxTracks} songs."];
         else
@@ -103,6 +113,7 @@ public static class SavedQueueEndpoints
         queue.TracksJson = JsonSerializer.Serialize(tracks.Select(t => new TrackRef(t.InstanceId, t.TrackId, t.ArtistId, t.AlbumId, Clip(t.Title),
             Clip(t.Artist), Clip(t.Album))).ToList(), Json);
         queue.TrackCount = tracks.Count;
+        if (body.Rules is { } rules) queue.RulesJson = AutoPlaylist.Write(rules);
         // QUEUE-16: a version stamp: whole milliseconds (as every database keeps them), and always later than the last one
         var now = clock.GetUtcNow().UtcDateTime;
         now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));

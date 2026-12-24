@@ -18,6 +18,11 @@ public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, st
 public sealed record MediaUnreachable(string Name, string Error, long? Age);
 public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable> Unreachable);
 
+/// <summary>MEDIA-37: titles like one this user watched. MEDIA-38: a film series with two or more films here, by year.</summary>
+public sealed record MediaBecause(string Title, List<MediaTitle> Titles);
+public sealed record MediaCollection(Guid InstanceId, int Id, string Title, List<MediaTitle> Films);
+public sealed record MediaCollections(List<MediaCollection> Collections, List<MediaUnreachable> Unreachable);
+
 public sealed record MediaSource(Guid InstanceId, ArrApp App, string Name, bool Primary);
 
 /// <summary>USERS-26..28: Music; only what is downloaded. Songs: how many. Duration is in milliseconds, as Lidarr gives it.</summary>
@@ -207,17 +212,8 @@ public static class MediaEndpoints
             {
                 if (i.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                async Task<T?> Kept<T>(string key, Func<CancellationToken, Task<T>> fetch) where T : class
-                {
-                    try
-                    {
-                        var kept = await cache.Get(i, key, false, fetch, ct, MoreFor);
-                        return (kept.State == CacheState.Stale ? await cache.Get(i, key, true, fetch, ct) : kept).Value;
-                    }
-                    catch (Exception) when (!ct.IsCancellationRequested) { return null; }
-                }
-                Task<Tmdb.More?> FromTmdb(int tmdbId) => tmdbId > 0 && general.HasTmdbApiKey
-                    ? Kept($"tmdb/{tmdbId}", t => Tmdb.GetMore(http, general.TmdbApiKey, i.App == ArrApp.Radarr, tmdbId, general, clock, t)) : Task.FromResult<Tmdb.More?>(null);
+                Task<T?> Kept<T>(string key, Func<CancellationToken, Task<T>> fetch) where T : class => KeptMore(cache, i, key, fetch, ct);
+                Task<Tmdb.More?> FromTmdb(int tmdbId) => TmdbMore(cache, i, http, general, clock, tmdbId, ct);
                 static List<MediaPerson> Faces(IEnumerable<MediaPerson> cast) =>
                     [.. cast.Select(p => p with { Role = string.IsNullOrWhiteSpace(p.Role) ? null : p.Role, Picture = MediaPlan.Face(p.Picture) })];
                 var progress = (await Progress(db, ctx, ct))[id];
@@ -233,14 +229,63 @@ public static class MediaEndpoints
                     var together = movie.Collection is { TmdbId: > 0 } c ? others.Where(m => m.Collection?.TmdbId == c.TmdbId).OrderBy(m => m.Year).ToList() : [];
                     return Results.Ok(new MediaMore(MediaPlan.Trailer(movie.YouTubeTrailerId) ?? MediaPlan.Trailer(tmdb?.Trailer), Faces(cast.Count > 0 ? cast : tmdb?.Cast ?? []), movie.Collection?.Title,
                         Movies(i, null, together, progress),
-                        Movies(i, null, MediaPlan.Similar(movie.Genres, others.Except(together), tmdb?.Similar ?? [], m => (m.TmdbId, m.Genres, Score(m.Ratings))), progress)));
+                        Movies(i, null, Alike(movie, others.Except(together), tmdb), progress)));
                 }
                 var shows = (await Series(cache, i, client, false, ct)).Value;
                 if (shows.Find(s => s.Id == itemId) is not { } show) return Results.NotFound();
                 var more = await FromTmdb(show.TmdbId);
-                var alike = MediaPlan.Similar(show.Genres, shows.Where(s => s.Statistics?.EpisodeFileCount > 0 && s.Id != itemId), more?.Similar ?? [], s => (s.TmdbId, s.Genres, Score(s.Ratings)));
+                var alike = Alike(show, shows, more);
                 return Results.Ok(new MediaMore(MediaPlan.Trailer(more?.Trailer), Faces(more?.Cast ?? []), null, [], Shows(i, null, alike, await Left(cache, i, client, alike, progress, ct), progress)));
             }));
+
+        // MEDIA-37: apart from Home's other rows, which don't wait for TMDB. Of the titles watched last, those with enough like them that weren't watched.
+        app.MapGet("/api/media/because", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var progress = await Progress(db, ctx, ct);
+            var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var read = await Every<List<(DateTime At, MediaBecause Row)>>(db, arr, ct, async (i, _, client) =>
+            {
+                var rows = new List<(DateTime, MediaBecause)>();
+                var last = MediaPlan.WatchedLast(progress[i.Id]);
+                if (last.Count == 0) return ([], rows);
+                var begun = progress[i.Id].Select(p => p.SeriesId > 0 ? p.SeriesId : p.ItemId).ToHashSet();
+                if (i.App == ArrApp.Radarr)
+                {
+                    var movies = (await Films(cache, i, client, false, ct)).Value;
+                    foreach (var (id, at) in last)
+                        if (movies.Find(m => m.Id == id) is { } movie)
+                            rows.Add((at, new(movie.Title, Movies(i, null, Alike(movie, movies.Where(m => m.HasFile && m.Id != id && !begun.Contains(m.Id)), await TmdbMore(cache, i, http, general, clock, movie.TmdbId, ct)), []))));
+                    return ([], rows);
+                }
+                var shows = (await Series(cache, i, client, false, ct)).Value;
+                foreach (var (id, at) in last)
+                    if (shows.Find(s => s.Id == id) is { } show)
+                        rows.Add((at, new(show.Title, Shows(i, null, Alike(show, shows.Where(s => !begun.Contains(s.Id)), await TmdbMore(cache, i, http, general, clock, show.TmdbId, ct)), new Dictionary<int, int>(), []))));
+                return ([], rows);
+            });
+            // each title in the first row that has it
+            var shown = new HashSet<(Guid, int)>();
+            return read.SelectMany(r => r.Value ?? []).OrderByDescending(r => r.At).Select(r => r.Row with { Titles = [.. r.Row.Titles.Where(t => !shown.Contains((t.InstanceId, t.Id)))] })
+                .Where(r => r.Titles.Count >= MediaPlan.BecauseLeast).Select(r =>
+                {
+                    shown.UnionWith(r.Titles.Select(t => (t.InstanceId, t.Id)));
+                    return r;
+                }).Take(MediaPlan.BecauseRows).ToList();
+        });
+
+        // MEDIA-38
+        app.MapGet("/api/media/collections", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var progress = await Progress(db, ctx, ct);
+            var read = await Every<List<MediaCollection>>(db, arr, ct, async (i, name, client) =>
+            {
+                if (i.App != ArrApp.Radarr) return ([], []);
+                var movies = await Films(cache, i, client, refresh, ct);
+                return ([movies], [.. movies.Value.Where(m => m.HasFile && m.Collection is { TmdbId: > 0 }).GroupBy(m => m.Collection!.TmdbId).Where(g => g.Count() > 1)
+                    .Select(g => new MediaCollection(i.Id, g.Key, g.First().Collection!.Title ?? g.First().Title, Movies(i, name, [.. g.OrderBy(m => m.Year)], progress[i.Id])))]);
+            });
+            return new MediaCollections([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
+        });
 
         // USERS-26
         app.MapGet("/api/media/artists", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
@@ -425,6 +470,24 @@ public static class MediaEndpoints
 
     /// <summary>MEDIA-32: a cast and a trailer hardly change.</summary>
     private static readonly TimeSpan MoreFor = TimeSpan.FromDays(7);
+
+    /// <summary>MEDIA-32: an extra of a title, kept for a week; null when its source doesn't answer.</summary>
+    private static async Task<T?> KeptMore<T>(ArrCache cache, Instance i, string key, Func<CancellationToken, Task<T>> fetch, CancellationToken ct) where T : class
+    {
+        try
+        {
+            var kept = await cache.Get(i, key, false, fetch, ct, MoreFor);
+            return (kept.State == CacheState.Stale ? await cache.Get(i, key, true, fetch, ct) : kept).Value;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+    }
+    private static Task<Tmdb.More?> TmdbMore(ArrCache cache, Instance i, IHttpClientFactory http, GeneralSettings general, TimeProvider clock, int tmdbId, CancellationToken ct) => tmdbId > 0 && general.HasTmdbApiKey
+        ? KeptMore(cache, i, $"tmdb/{tmdbId}", t => Tmdb.GetMore(http, general.TmdbApiKey, i.App == ArrApp.Radarr, tmdbId, general, clock, t), ct) : Task.FromResult<Tmdb.More?>(null);
+
+    private static List<RadarrMovieIn> Alike(RadarrMovieIn movie, IEnumerable<RadarrMovieIn> others, Tmdb.More? tmdb) =>
+        MediaPlan.Similar(movie.Genres, others, tmdb?.Similar ?? [], m => (m.TmdbId, m.Genres, Score(m.Ratings)));
+    private static List<SonarrSeries> Alike(SonarrSeries show, IEnumerable<SonarrSeries> others, Tmdb.More? tmdb) =>
+        MediaPlan.Similar(show.Genres, others.Where(s => s.Statistics?.EpisodeFileCount > 0 && s.Id != show.Id), tmdb?.Similar ?? [], s => (s.TmdbId, s.Genres, Score(s.Ratings)));
 
     internal sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
 

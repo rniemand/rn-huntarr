@@ -33,6 +33,12 @@ public static partial class MediaPlan
     public const int AiredDays = 14;
     /// <summary>MEDIA-34: how many days ahead something counts as coming soon.</summary>
     public const int SoonDays = 14;
+    /// <summary>MEDIA-37: how many "Because you watched" rows, how many titles make one, and of how many titles watched last it is tried (an instance).</summary>
+    public const int BecauseRows = 3, BecauseLeast = 3, BecauseOf = 6;
+
+    /// <summary>MEDIA-37: the movies, or shows, this user finished something of, the last first.</summary>
+    public static List<(int Id, DateTime At)> WatchedLast(IEnumerable<WatchProgress> progress) => [.. progress.Where(p => p.Watched).GroupBy(p => p.SeriesId > 0 ? p.SeriesId : p.ItemId)
+        .Select(g => (g.Key, g.Max(p => p.UpdatedAt))).OrderByDescending(x => x.Item2).Take(BecauseOf)];
 
     /// <summary>MEDIA-19: "H.264 MKV": the picture's codec, by one name for the *arr's several (x264, h264, AVC), and the kind of file. Null: not known.</summary>
     public static string? Codec(string? path, RadarrMediaInfo? info)

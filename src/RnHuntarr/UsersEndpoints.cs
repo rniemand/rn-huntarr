@@ -7,7 +7,10 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
-public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt);
+public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt,
+    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null);
+/// <summary>USERS-35: a video being played, with its place in seconds; or, Song, the last one played, in the last 10 minutes.</summary>
+public sealed record PlayingNow(string Title, double Position, double Duration, bool Song = false);
 
 /// <summary>Role: a user unless given (USERS-13).</summary>
 public sealed record NewAccount(string? Username, string? Password, UserRole? Role);
@@ -23,8 +26,19 @@ public static class UsersEndpoints
     {
         var users = app.MapGroup("/api/users").AddEndpointFilter(UserEndpoints.NeedsSession);
 
-        users.MapGet("", async (HuntarrDb db) => (await db.Users.AsNoTracking().ToListAsync())
-            .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(Dto).ToList());
+        users.MapGet("", async (HuntarrDb db, Watch.WatchSessions sessions, TimeProvider clock) =>
+        {
+            var watching = sessions.Now();
+            var lately = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
+            var songs = (await db.TrackPlays.AsNoTracking().Where(p => p.LastPlayedAt > lately)
+                .Join(db.Songs, p => new { p.InstanceId, p.TrackId }, s => new { s.InstanceId, s.TrackId }, (p, s) => new { p.UserId, p.LastPlayedAt, s.Artist, s.Title }).ToListAsync())
+                .ToLookup(p => p.UserId);
+            return (await db.Users.AsNoTracking().ToListAsync()).OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(u => Dto(u) with
+            {
+                Playing = [.. watching[u.Id].Select(p => new PlayingNow(p.Title, p.Position, p.Duration)),
+                    .. songs[u.Id].OrderByDescending(p => p.LastPlayedAt).Take(1).Select(p => new PlayingNow($"{p.Artist} – {p.Title}", 0, 0, Song: true))],
+            }).ToList();
+        });
 
         users.MapPost("", async (NewAccount body, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs) =>
         {
@@ -96,7 +110,8 @@ public static class UsersEndpoints
     }
 
     private const string RoleRule = "Choose admin or user.";
-    private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt);
+    private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt,
+        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null);
     private static string NewStamp() => Guid.NewGuid().ToString("N");
     private static string Admin(HttpContext ctx) => ctx.User.FindFirstValue(ClaimTypes.Name)!;
     private static ILogger Log(ILoggerFactory logs) => logs.CreateLogger("RnHuntarr.Auth");
