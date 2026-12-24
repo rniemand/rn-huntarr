@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import LoadError from '../../components/LoadError.svelte';
   import { api, post, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
@@ -17,6 +18,10 @@
   import { encoding } from '../../lib/encoding.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
+  import { poller } from '../../lib/poll';
+  import { Picker } from '../../lib/pick.svelte';
+  import { pickPage } from '../../lib/pick';
+  import { BatchSearch } from '../../lib/batchSearch.svelte';
 
   // LIB-02: one season: its episodes with aired date and status. LIB-11: per episode, monitor, search, and delete its file. LIB-14: the file's quality and size. LIB-17: an interactive search, picking the release to grab.
   interface Season { season_number: number; monitored: boolean; images: ArrImage[] | null }
@@ -42,6 +47,10 @@
   $effect(() => {
     loadAll().catch((e) => (error = message(e)));
   });
+
+  // VENC-23: while something is queued, so a finished copy shows up by itself
+  const waiting = $derived(!!episodes?.some((e) => e.encoding));
+  $effect(() => (waiting ? poller(loadEpisodes, 10_000).start() : undefined));
 
   let progress = $state<Record<number, Progress | undefined>>({}); // WATCH-08
   $effect(() => {
@@ -137,6 +146,41 @@
       busy = false;
     }
   }
+
+  // LIB-82: ticked episodes, searched for, encoded or their files deleted one after another; what fails stays ticked.
+  const picker = new Picker();
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the page
+  let doing = $state('');
+  let deletingPicked = $state(false);
+  const picked = $derived((episodes ?? []).filter((e) => picker.ids.has(e.id)));
+  // one file can hold several episodes: it is encoded or deleted once
+  const files = $derived([...new Map(picked.filter((e) => e.has_file).map((e) => [e.episode_file_id, e])).values()]);
+  const toEncode = $derived(files.filter((e) => !e.encoded && !e.encoding));
+  const alsoGone = $derived((episodes ?? []).filter((e) => e.has_file && !picker.ids.has(e.id) && files.some((f) => f.episode_file_id === e.episode_file_id)));
+  const some = (noun: string) => (n: number) => `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`;
+  const untick = (gone: (e: Episode) => boolean) => (picker.ids = new Set(picked.filter((e) => !gone(e)).map((e) => e.id)));
+  async function runPicked(what: string, rows: Episode[], noun: string, did: string, act: (e: Episode) => Promise<unknown>) {
+    doing = what;
+    await batch.run(rows, act, some(noun), did);
+    await loadEpisodes().catch((err) => toast(message(err), false));
+  }
+  const searchPicked = () => runPicked('Searching', picked, 'episode', 'searched', async (e) => {
+    await post(`/api/instances/${id}/episodes/${e.id}/search`);
+    untick((x) => x.id === e.id);
+  });
+  const encodePicked = () => runPicked('Queuing', toEncode, 'file', 'queued to encode', async (e) => {
+    if (!(await post<{ queued: number }>(`${fileUrl(e)}/encode`)).queued) throw new Error(`${code(e)} is already encoded or queued.`);
+    untick((x) => x.episode_file_id === e.episode_file_id);
+  });
+  function deletePicked(event: SubmitEvent) {
+    event.preventDefault();
+    deletingPicked = false;
+    return runPicked('Deleting', files, 'file', 'deleted', async (e) => {
+      await api('DELETE', `/api/instances/${id}/episodes/${e.id}/file`);
+      untick((x) => x.episode_file_id === e.episode_file_id);
+    });
+  }
 </script>
 
 {#if error}
@@ -173,13 +217,35 @@
       {/each}
     </nav>
   {/if}
+  {#if picked.length || batch.progress}
+    <div class="bulk" role="toolbar" aria-label="Selected episodes">
+      {#if batch.progress}
+        <span class="spinner" aria-hidden="true"></span>
+        <strong class="small" role="status">{doing} <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
+        <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
+      {:else}
+        <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+        <IconButton labelled icon={icons.search} text="Search" label="Search for the selected episodes, one after another" onclick={searchPicked} />
+        {#if encoding.sonarr && toEncode.length}
+          <IconButton labelled icon={icons.encodeVideo} text="Encode" label="Encode the selected episodes that have no encoded copy yet" onclick={encodePicked} />
+        {/if}
+        {#if files.length}
+          <IconButton labelled icon={icons.trash} tone="danger" text="Delete" label="Delete the files of the selected episodes" onclick={() => (deletingPicked = true)} />
+        {/if}
+        <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
+      {/if}
+    </div>
+  {/if}
+  {@const order = episodes.map((e) => e.id)}
   <div class="card table-wrap">
     <table class="stack">
-      <thead><tr><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>File</th><th></th></tr></thead>
+      <thead><tr><th class="tick"><input type="checkbox" checked={order.length > 0 && order.every((k) => picker.ids.has(k))} disabled={!!batch.progress}
+        onclick={() => (picker.ids = pickPage(picker.ids, order))} aria-label="Select every episode of the season" /></th><th>#</th><th>Title</th><th>Aired</th><th>Status</th><th>File</th><th></th></tr></thead>
       <tbody>
         {#each episodes as e (e.id)}
           {@const [label, tone] = episodeState(e)}
           <tr>
+            <td class="tick"><input type="checkbox" checked={picker.ids.has(e.id)} disabled={!!batch.progress} onclick={(ev) => picker.pick(order, e.id, ev.shiftKey)} aria-label={`Select ${code(e)}`} /></td>
             <td class="lead">{e.episode_number}</td>
             <td class="primary">{e.title ?? ''} <WatchMark progress={progress[e.id]} /></td>
             <td class="muted">{date(e.air_date_utc)}</td>
@@ -211,7 +277,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="muted">No episodes.</td></tr>
+          <tr><td colspan="7" class="muted">No episodes.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -233,6 +299,18 @@
   </form>
 </Modal>
 
+<Modal bind:open={deletingPicked} title="Delete episode files">
+  <form onsubmit={deletePicked}>
+    <p>Delete {files.length === 1 ? 'the file' : `the ${formatCount(files.length)} files`} of the selected episodes of <strong>{series?.title} {title}</strong> ({gb(files.reduce((n, e) => n + (e.size ?? 0), 0))})?</p>
+    {#if alsoGone.length}<p class="warning small">{alsoGone.map(code).join(', ')} {alsoGone.length === 1 ? 'is' : 'are'} in the same files, so {alsoGone.length === 1 ? 'it goes' : 'they go'} too.</p>{/if}
+    <p class="muted small">Sonarr deletes the files from disk (or moves them to its recycle bin, if one is set). The episodes stay in Sonarr. This cannot be undone here.</p>
+    <div class="actions">
+      <button type="button" onclick={() => (deletingPicked = false)}>Cancel</button>
+      <button class="danger">Delete</button>
+    </div>
+  </form>
+</Modal>
+
 <Modal bind:open={() => removingEncoded !== null, (v) => { if (!v) removingEncoded = null; }} title="Delete encoded copy">
   <form onsubmit={confirmRemoveEncoded}>
     <p>Delete the encoded copy of <strong>{series?.title} {removingEncoded ? code(removingEncoded) : ''}</strong>?</p>
@@ -246,6 +324,7 @@
 </Modal>
 
 <style>
+  .tick { width: 1%; }
   .copy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
   .divide { width: 1px; height: 1.1rem; margin: 0 0.35rem; background: var(--border); }
   .season-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }

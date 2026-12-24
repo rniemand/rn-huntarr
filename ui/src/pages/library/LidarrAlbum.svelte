@@ -26,6 +26,7 @@
   import CacheNotice from '../../components/CacheNotice.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
+  import { poller } from '../../lib/poll';
 
   // LIB-06: one album: its cover, then the tracks. LIB-13: search for it, and delete its track files. LIB-21: an interactive search, picking the release to grab.
   // PLAY-01/02: a downloaded track plays in the app-wide player (PlayerBar), with the album's next tracks queued after it;
@@ -62,7 +63,18 @@
   // ENC-02 / ENC-05: queue the album to encode, or put back the originals of its encoded files.
   let encodeInfo = $state<{ queued: number; restorable: number } | null>(null);
   const loadEncodeInfo = () => get<{ queued: number; restorable: number }>(`/api/instances/${id}/albums/${albumId}/encoding`)
-    .then((e) => (encodeInfo = e)).catch(() => {});
+    .then((e) => {
+      encodeInfo = e;
+      if (e.queued) [following, quiet] = [true, 0];
+    }).catch(() => {});
+  // ENC-43: while tracks are queued, and for a minute after the last one: Lidarr then rescans the folder before it lists the new files
+  let following = $state(false);
+  let quiet = 0; // looks since nothing was queued
+  const follow = poller(async () => {
+    await Promise.all([loadEncodeInfo(), reads[2].load()]);
+    if (!encodeInfo?.queued && ++quiet >= 6) following = false;
+  }, 10_000);
+  $effect(() => (following ? follow.start() : undefined));
   loadEncodeInfo();
   let encodingBusy = $state(false);
   let restoring = $state(false);

@@ -119,10 +119,16 @@
     else desc = !desc;
   }
   const ariaSort = (c: Column) => (sort !== c ? 'none' : desc ? 'descending' : 'ascending');
+  // PSRCH-12: narrow the results by words in the name or indexer
+  let words = $state('');
+  const kept = $derived.by(() => {
+    const w = words.toLowerCase().split(/\s+/).filter(Boolean);
+    return (results ?? []).filter((r) => w.every((x) => `${r.title} ${r.indexer}`.toLowerCase().includes(x)));
+  });
   const shown = $derived.by(() => {
-    if (!results || !sort) return results ?? [];
+    if (!sort) return kept;
     const k = key[sort];
-    return [...results].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * (desc ? -1 : 1));
+    return [...kept].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * (desc ? -1 : 1));
   });
 
   // No term: allowed with a category, which lists that category's latest releases.
@@ -180,6 +186,7 @@
       searched = query.trim() ? `“${query.trim()}”` : `the latest in ${searchCat.trim()}`;
       searchedAt = Date.now();
       sent = {};
+      words = '';
       remember(results.length);
     } catch (err) {
       error = message(err);
@@ -261,6 +268,9 @@
   {#if results.length === 0}
     <p class="muted small">No usenet results for {searched}.</p>
   {:else}
+    {#if results.length > 1}
+      <input type="search" class="small narrow" bind:value={words} placeholder="Filter by name or indexer" aria-label="Filter the results by name or indexer" />
+    {/if}
     <div class="table-wrap presults">
       <table class="small">
         <thead>
@@ -297,11 +307,13 @@
                 {/if}
               </td>
             </tr>
+          {:else}
+            <tr><td colspan="7" class="muted">No result matches. <button type="button" class="link" onclick={() => (words = '')}>Clear the filter</button></td></tr>
           {/each}
         </tbody>
       </table>
     </div>
-    <p class="muted small"><Count n={results.length} /> usenet {results.length === 1 ? 'result' : 'results'} for {searched}</p>
+    <p class="muted small" role="status">{#if words.trim()}<Count n={shown.length} /> of{' '}{/if}<Count n={results.length} /> usenet {results.length === 1 ? 'result' : 'results'} for {searched}</p>
   {/if}
 {/if}
 </div>
@@ -368,6 +380,7 @@
   .clear-history { margin-top: 0.6rem; }
   .phistory .table-wrap { max-height: 16rem; overflow: auto; margin-top: 0.4rem; }
   .phistory td { padding-block: 0.15rem; }
+  .narrow { width: min(20rem, 100%); margin-top: 0.6rem; }
   .presults { max-height: 22rem; overflow: auto; margin-top: 0.5rem; }
   .title { word-break: break-word; }
   .title .badge { margin-left: 0.35rem; }
