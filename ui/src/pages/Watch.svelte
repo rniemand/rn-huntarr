@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type Hls from 'hls.js';
-  import { message, post } from '../lib/api';
+  import { ApiError, message, post } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { fetchSubtitle, languageName, sendSubtitle } from '../lib/subtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -134,7 +134,10 @@
       if (Date.now() < sleepAt) return;
       if (left) left = 0; // counting down to the next one: it waits
       else if (!error && !video?.readyState) return; // the next one is still opening: once it's there
-      else video?.pause();
+      else {
+        if (error) still = true;
+        video?.pause();
+      }
       setSleep(null);
     }, 1000);
     return () => clearInterval(t);
@@ -252,6 +255,7 @@
     const mine = ++attempt;
     drop();
     error = '';
+    lost = false;
     try {
       const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio, height), import('hls.js')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
@@ -290,9 +294,12 @@
         video.currentTime = place;
       }
       if (party) party.opened();
-      else video.play().catch(() => {}); // a browser may want a click first: the controls are there
+      else if (!still) video.play().catch(() => {}); // a browser may want a click first: the controls are there
+      still = false;
     } catch (e) {
-      if (mine === attempt && !closed) fail(message(e));
+      if (mine !== attempt || closed) return;
+      if (e instanceof ApiError && e.status === 0) disconnected();
+      else fail(message(e));
     }
   }
 
@@ -300,6 +307,25 @@
     drop();
     error = text;
   }
+
+  // WATCH-46: RnHuntarr doesn't answer: once it does, the video goes on by itself from the same place
+  let lost = $state(false);
+  let still = false; // it was paused, or nobody may be there any more: it opens again without playing
+  function disconnected() {
+    fail("Can't reach RnHuntarr. The video carries on once it is back.");
+    lost = true;
+  }
+  $effect(() => {
+    if (!lost) return;
+    const since = Date.now();
+    const t = setInterval(async () => {
+      const back = await fetch('/api/auth/mode', { credentials: 'same-origin' }).then((r) => r.ok, () => false);
+      if (!back || !lost || closed) return;
+      if (Date.now() - since > 5 * 60_000) still = true;
+      retry();
+    }, 3000);
+    return () => clearInterval(t);
+  });
 
   /** From the same place, converted. */
   function reopen() {
@@ -311,9 +337,13 @@
   async function failed(url: string, ended: () => void) {
     const mine = attempt;
     const mode = stream?.mode;
+    const paused = !!video?.paused;
     const { status, error: why } = await whyNot(url);
     if (closed || mine !== attempt) return;
-    if (status === 410) ended(); // the file says it is longer than it is
+    if (status === 0) {
+      still = paused;
+      disconnected();
+    } else if (status === 410) ended(); // the file says it is longer than it is
     else if ((status === 200 && mode === 'direct') || (status === 500 && mode === 'repackaged')) reopen();
     else if ((status === 404 || status === 200) && renewals++ < 2) void open(); // WATCH-13; or it was only late
     else fail(status === 200 ? "This browser couldn't play the video." : why);
@@ -346,6 +376,7 @@
       clearTimeout(offer);
       clearTimeout(forget);
       [skipped, passed] = [null, []];
+      still = false;
       [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
       if (fromStart) history.replaceState(history.state, '', location.pathname); // once: a reload carries on
@@ -428,7 +459,7 @@
     </div>
   {/if}
   {#if error}
-    <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={retry}>Try again</button></div>
+    <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={() => { still = false; retry(); }}>Try again</button></div>
   {/if}
 </main>
 

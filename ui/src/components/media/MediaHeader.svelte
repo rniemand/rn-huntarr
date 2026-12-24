@@ -7,6 +7,8 @@
   import { toast } from '../../lib/toast.svelte';
   import { problems } from '../../lib/problems.svelte';
   import { requests } from '../../lib/requests.svelte';
+  import { mediaNews, problemsText, requestsText } from '../../lib/mediaNews.svelte';
+  import { scrollFade } from '../../lib/poll';
   import { session } from '../../lib/session.svelte';
   import { songCount } from '../../lib/playlists.svelte';
   import PosterTile from '../PosterTile.svelte';
@@ -26,6 +28,17 @@
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
   const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
+
+  // MEDIA-48
+  const fresh = $derived(mediaNews(session.role === 'admin'));
+  const counts = $derived<Record<string, [number, string]>>({ '/media/requests': [fresh.requests, requestsText(fresh.requests, session.role === 'admin')],
+    '/media/problems': [fresh.open + fresh.solved, problemsText(fresh)] });
+  let nav: HTMLElement;
+  $effect(() => { // on a phone the open page's link may be past the edge
+    void links;
+    const link = nav.querySelector<HTMLElement>('[aria-current]');
+    if (link) nav.scrollLeft += link.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - link.offsetWidth) / 2;
+  });
 
   // in the address, so Back from a title and a reload keep it, and the side panel's link opens the page without it
   let text = $state(new URLSearchParams(location.search).get('q') ?? '');
@@ -58,9 +71,9 @@
 </script>
 
 <div class="media-head">
-  <nav aria-label="My Media">
+  <nav aria-label="My Media" bind:this={nav} use:scrollFade>
     {#each links as [href, label] (href)}
-      <a {href} aria-current={here === href ? (href === route.path ? 'page' : 'true') : undefined} onclick={() => (text = '')}>{label}</a>
+      <a {href} aria-current={here === href ? (href === route.path ? 'page' : 'true') : undefined} onclick={() => (text = '')}>{label}{#if counts[href]?.[0]}<span class="badge count" aria-label={counts[href][1]}>{formatCount(counts[href][0])}</span>{/if}</a>
     {/each}
   </nav>
   <input type="search" placeholder={`Search ${kinds}`} aria-label={`Search ${kinds}`} bind:value={text}
@@ -104,6 +117,7 @@
   nav a:focus-visible { outline-offset: -2px; }
   @media not ((hover: none) and (pointer: coarse)) { nav a:hover { color: var(--text); background: var(--hover); } }
   nav a[aria-current] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); }
+  .count { margin-left: 0.4rem; color: var(--accent); }
   .ask { margin-top: 1.25rem; }
   input { flex: 0 1 20rem; min-width: 0; }
   @media (max-width: 768px) {

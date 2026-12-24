@@ -636,6 +636,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **UI-72** (at the user's request) Recently played (UI-40) has **Shuffle** and tick boxes with QUEUE-09's bar.
 - **UI-73** (at the user's request) Global search (UI-52) also finds My Media's pages (My Media, Movies, Shows, Music, My List, Watch history) and, with a sign-in, Account and, for admins, Users.
 - **UI-74** (at the user's request) The installed app's icon has shortcuts (long press, or right-click) to My Media, My Songs and Calendar.
+- **UI-75** (at the user's request) Global search (UI-52) also finds My Media's **Problems** and **Your thumbs**. The setup wizard (AUTH-02) leaves out two-factor when nobody has to sign in.
 - **UI-12** The User page has tabs **Account** (username and password, each with a Change button) and **Two-factor** (status with Set up / Turn off). Every change happens in a static modal; errors stay in the modal, success closes it and shows a note on the tab.
 - **UI-06** All destructive actions (reset stats/state/strikes, clear history, delete schedule, remove instance) require confirmation.
 
@@ -1204,6 +1205,7 @@ Plays downloaded episodes and movies in the browser. API, design, measurements a
 - **WATCH-43** (at the user's request) With **Find intros by their sound** (`find_intros`, off by default) a background job (`IntroFinder`, every 30 minutes) compares the sound of the first minutes (40%, at most 10) of a season's episodes with ffmpeg's Chromaprint and keeps the stretch of 15 to 150 seconds that they share. An episode is compared with up to four next to it, and two must agree when there are three or more. The player offers it as Skip intro when the file's chapters name none (WATCH-29). It takes the files the media scan knows (SCAN-01), one at a time, each once until it changes; one without a match is tried again as more episodes come, until three were compared. Specials are left out.
 - **WATCH-44** (at the user's request) With **Make them for every video beforehand** too (`video_seek_pictures_ahead`, off by default) a background job (`SeekPictures`, every 30 minutes) makes WATCH-38's pictures for every file the media scan knows, the newest first, one file at a time, from its key frames, and keeps them in one file each in `/config/seek-pictures`. It waits while a video is converted for a viewer, and stops with less than 5 GB free there. They go when the video goes or changes; a file that gives none isn't tried again until it changes. Until a file has them they are made on demand. `SEEK_PICTURES_BACKGROUND=false` turns the job off (the test host sets it).
 - **WATCH-45** (at the user's request) **Watch together** in the player (or `W`): who joins, by **Watch along** on My Media's Home or by the link (`?together=`), plays the same title in step. Pausing, playing, seeking and going to another episode count for everyone, whoever does it and however (a key, headphones, the lock screen). While somebody has to load, the others wait, for at most 30 seconds. A player that is a little off plays 5% faster or slower; more than 2.5 seconds, it jumps. Speed is normal for all; subtitles, sound track, quality and volume stay each viewer's own. Each opens the title with their own account, so an age limit (USERS-36) holds, and an account with one doesn't see the rooms on Home. Rooms are in memory (at most 50, of 20 players): a restart ends them, and one that is empty for 10 minutes. API in `docs/PLAYER.md`, §4.
+- **WATCH-46** (at the user's request) When RnHuntarr can't be reached the player says so, asks every 3 seconds, and carries on by itself from the same place once it answers. It stays paused if it was, if the sleep timer ran out, or after more than 5 minutes.
 
 ### Safety
 
@@ -1251,6 +1253,7 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
 - **MEDIA-45** (at the user's request) Movies and Shows can be filtered by **length**: a movie's, or an episode's.
 - **MEDIA-46** (at the user's request) A film series and a person's page also show the **films that aren't here**, with **Ask for it** (REQ-01), or that it was asked for already. Released ones only; not for an account with an age limit. A person's need the TMDB key.
 - **MEDIA-47** (at the user's request) **Lists** with a name beside My List: **Lists** on a title's page puts it on one or makes one. **Shared** ones everybody sees, adds to and takes from; only its owner renames, shares or deletes it. They are under My List (`/media/list/{id}`). At most 50 for each account, of 1000 titles. Titles on one aren't suggested by Clean up, as with My List, and they go with their owner's account (`/api/media/lists…`; `named_lists`, `named_list_items`).
+- **MEDIA-48** (at the user's request) The number beside My Media says what it counts (requests, open problems, solved ones), and **Requests** and **Problems** in My Media's header each have their own. On a phone that header fades out where it goes on and shows the open page's link; a title's buttons are two to a row, with Play on its own.
 - **MEDIA-08** A row scrolls sideways by touch, trackpad, keyboard and, with a mouse, arrow buttons at its ends. Its heading links to the full page.
 
 ### Movies and Shows
@@ -1430,6 +1433,7 @@ Copies what was watched in Plex to RnHuntarr and, for the accounts that choose i
 - **REQ-12** (at the user's request) A search on My Media offers to **ask for** what was typed, which opens Requests with it filled in and searched. Users only.
 - **REQ-13** (at the user's request) Admins can have messages on their device too (REQ-11): of a new request and of a reported problem (PROB-03), except their own.
 - **REQ-14** (at the user's request) **Requests** beside a user on the Users page sets their rules: **movies and shows are added at once**, each with a quality profile, without an admin's answer, and **at most so many a month** (by the server's calendar; declined ones don't count). The Requests page says how many are left. What was added at once is in the notification (`PUT /api/users/{id}/requests`, `GET /api/media/requests/rules`).
+- **REQ-15** (at the user's request) A tapped message (REQ-11) opens in a RnHuntarr window that is open already, unless it is playing a video; else in a new one.
 
 ### Problems — `PROB` (at the user's request)
 

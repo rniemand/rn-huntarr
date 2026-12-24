@@ -7,7 +7,6 @@
 
   // AUTH-02 wizard: account → auth mode → optional 2FA → done.
   type Step = 'account' | 'mode' | 'twofa' | 'done';
-  const steps: Step[] = ['account', 'mode', 'twofa', 'done'];
   const titles: Record<Step, string> = { account: 'Account', mode: 'Sign-in', twofa: 'Two-factor', done: 'Done' };
 
   let step = $state<Step>('account');
@@ -15,6 +14,7 @@
   let password = $state('');
   let confirm = $state('');
   let mode = $state<AuthMode>('login');
+  const steps = $derived<Step[]>(mode === 'no_login' ? ['account', 'mode', 'done'] : ['account', 'mode', 'twofa', 'done']); // nobody signs in, so no code either
   let error = $state('');
   let fields = $state<Record<string, string[]>>({});
   let busy = $state(false);
@@ -60,7 +60,7 @@
     run(async () => {
       await put('/api/settings/general', { auth_mode: mode });
       await refreshSession();
-      step = 'twofa';
+      step = mode === 'no_login' ? 'done' : 'twofa';
     });
   }
 
@@ -117,7 +117,7 @@
         <button class="primary" disabled={busy}>Continue</button>
       </form>
     {:else if step === 'twofa'}
-      <p class="muted">Optional: ask for a code from an authenticator app at every sign-in. You can also do this later on the User page.</p>
+      <p class="muted">Optional: ask for a code from an authenticator app at every sign-in. You can also do this later on the Account page.</p>
       <TwoFactorSetup ondone={() => (step = 'done')} />
       <button class="link" onclick={() => (step = 'done')}>Skip for now</button>
     {:else}

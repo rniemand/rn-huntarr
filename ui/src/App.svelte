@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Component } from 'svelte';
   import { setUnauthorizedHandler, message } from './lib/api';
-  import { route, navigate, interceptLinks, leaving, pageKey } from './lib/router.svelte';
+  import { route, navigate, openView, interceptLinks, leaving, pageKey } from './lib/router.svelte';
   import Modal from './components/Modal.svelte';
   import { session, refreshSession, startAfresh, returnKey } from './lib/session.svelte';
   import Layout from './Layout.svelte';
@@ -76,6 +76,12 @@
     if (!session.ready) return;
     if (!session.authenticated) forgetPrefs();
     else if (!prefsPulled() && !session.mustChangePassword) pullPrefs().then((changed) => changed && location.reload(), () => {});
+  });
+
+  // REQ-15: a tapped message asks for a window that isn't playing a video, then opens its page there
+  navigator.serviceWorker?.addEventListener('message', ({ data, ports }: MessageEvent<{ free?: boolean; open?: string }>) => {
+    if (data.free && !route.path.startsWith('/watch/')) ports[0].postMessage(true);
+    if (data.open) openView(data.open);
   });
 
   // Where the current session may be: setup until an account exists, login until signed in (AUTH-02, AUTH-03).

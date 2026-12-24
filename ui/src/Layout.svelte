@@ -16,8 +16,9 @@
   import { poller } from './lib/poll';
   import { mediaHome } from './lib/userPaths';
   import { loadSources, sources } from './lib/titles.svelte';
-  import { isOpen, loadProblems, problems, solvedText, unseen } from './lib/problems.svelte';
-  import { loadRequests, news, newsText, requests, waits } from './lib/requests.svelte';
+  import { loadProblems, problems, solvedText, unseen } from './lib/problems.svelte';
+  import { loadRequests, news, newsText } from './lib/requests.svelte';
+  import { mediaNews, newsLabel } from './lib/mediaNews.svelte';
   import IconButton from './components/IconButton.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
@@ -118,7 +119,8 @@
   problemsPoll.run();
   $effect(() => problemsPoll.start());
   const solved = $derived(unseen(problems.list ?? []));
-  const asked = $derived((admin ? (requests.list ?? []).filter(waits).length + (problems.list ?? []).filter(isOpen).length : news().length) + solved.length);
+  const fromMedia = $derived(mediaNews(admin));
+  const asked = $derived(fromMedia.requests + fromMedia.open + fromMedia.solved);
   // REQ-08: said once while the app is open; the count stays until they look
   const told = new Set<number>();
   $effect(() => {
@@ -269,7 +271,7 @@
     {/each}
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
-      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{:else if href === mediaPath && asked > 0}<span class="badge count" aria-label={admin ? `${formatCount(asked)} ${asked === 1 ? 'request waits' : 'requests wait'} for an answer` : `${formatCount(asked)} of your requests ${asked === 1 ? 'was' : 'were'} answered`}>{formatCount(asked)}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{:else if href === mediaPath && asked > 0}<span class="badge count" aria-label={newsLabel(fromMedia, admin)}>{formatCount(asked)}</span>{/if}</a>
     {/snippet}
     {#each links as [href, label, icon] (href)}
       {#if href === mySongs.path}

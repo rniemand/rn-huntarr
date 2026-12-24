@@ -268,5 +268,9 @@
     .mark :global(.icon-btn) { width: 44px; height: 44px; }
     .story { grid-column: 1 / 4; }
   }
-  @media (max-width: 480px) { .actions > :global(.icon-btn) { flex: 1 1 100%; } }
+  @media (max-width: 480px) { /* Play on a line of its own, the rest two to a row */
+    .actions > :global(:is(.icon-btn, .thumbs)) { flex: 1 1 calc(50% - 0.3rem); }
+    .actions > :global(.icon-btn.primary) { flex-basis: 100%; }
+    .actions > :global(.thumbs > *) { flex: 1; }
+  }
 </style>

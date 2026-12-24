@@ -156,7 +156,7 @@ ffmpeg -ss T -i file:<path> -output_ts_offset T+1 -map 0:v:0 -map 0:<audio>
   phone that went away without saying so would hold a place for 30 minutes.
 - **The temporary folder** is `rn-huntarr-watch/<hash of the config folder>` in the system's, so two RnHuntarrs don't empty each other's.
 - **A last segment under a second** joins the one before it.
-- A server restart while watching shows "Can't reach RnHuntarr" with Try again (from the same place) when it is asked for something meanwhile.
+- A server restart while watching shows "Can't reach RnHuntarr" when it is asked for something meanwhile. The player asks every 3 seconds and carries on from the same place (WATCH-46).
 - `POST …/watch/{item_id}` doesn't return `position`, `watched`, `subtitles` or `next`, nor take `burn`, until the slices that use them.
 
 ### W2, as built
