@@ -59,7 +59,7 @@ public sealed class ArrQueueTests : IAsyncLifetime
              item["download_client"]!.GetValue<string>(), item["size"]!.GetValue<long>(), item["size_left"]!.GetValue<long>()));
         // The release's own title isn't repeated before its message; another file's name is.
         Assert.Equal(["No files found are eligible for import", "sample.mkv: Sample"], item["messages"]!.AsArray().Select(m => m!.GetValue<string>()));
-        Assert.Contains(_app.Arr.Requests, r => r.Url.StartsWith("http://sonarr:8989/api/v3/queue?page=1&pageSize=50") && r.ApiKey == Key);
+        Assert.Contains(_app.Arr.Requests, r => r.Url.StartsWith("http://sonarr:8989/api/v3/queue?page=1&pageSize=1000") && r.ApiKey == Key);
     }
 
     [Theory] // HOME-20

@@ -21,7 +21,7 @@ public sealed record QueueBlocked(string Search);
 /// <summary>QUEUE-01: an instance's download queue (<c>/api/{v}/queue</c>), listed and deleted from, for the Home card's Overview tab.</summary>
 public static class ArrQueueEndpoints
 {
-    public const int PageSize = 50;
+    public const int PageSize = 1000; // HOME-21: in effect all of it; the page shows 50 at a time
 
     private sealed record Message(string? Title, List<string>? Messages);
     private sealed record QueueRecord(int Id, string? Title, long Size, long Sizeleft, string? Timeleft, string? Status,

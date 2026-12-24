@@ -15,6 +15,7 @@
   import * as icons from '../lib/icons';
   import Count from './Count.svelte';
   import LoadError from './LoadError.svelte';
+  import Pager from './Pager.svelte';
 
   // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every {app}_queue_refresh seconds (REFRESH-01) while shown, so an
   // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
@@ -35,12 +36,21 @@
   poll.run();
   $effect(() => poll.start());
 
+  // HOME-21: 50 to a page; the page number stays when the queue shrinks, as far as there are pages
+  const pageSize = 50;
+  let asked = $state(1);
+  let box = $state<HTMLElement>();
+  const pages = $derived(Math.max(1, Math.ceil((queue?.items.length ?? 0) / pageSize)));
+  const at = $derived(Math.min(asked, pages));
+  const shown = $derived(queue?.items.slice((at - 1) * pageSize, at * pageSize) ?? []);
+
   // HOME-20: its season, movie or album in the library
   const page = (i: Item) => `/${instance.app}/${instance.instance_id}/${i.media_id}${i.part_id === null ? '' : `/${i.part_id}`}`;
 
   // HOME-19: ticked downloads, to delete together. One that leaves the queue is no longer counted.
   const picker = new Picker();
   const ids = $derived(queue?.items.map((i) => i.id) ?? []);
+  const pageIds = $derived(shown.map((i) => i.id));
   const picked = $derived(queue?.items.filter((i) => picker.ids.has(i.id)) ?? []);
   // A season pack has a row for each episode, but is one download: deleting one row deletes them all.
   const downloads = (list: Item[]) => list.filter((i, n) => !i.download_id || list.findIndex((x) => x.download_id === i.download_id) === n);
@@ -137,12 +147,12 @@
       <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
     </div>
   {/if}
-  <div class="table-wrap aqueue">
+  <div class="table-wrap aqueue" bind:this={box}>
     <table class="small stack">
-      <thead><tr><th class="act"><input type="checkbox" checked={ids.every((id) => picker.ids.has(id))}
-        onclick={() => (picker.ids = pickPage(picker.ids, ids))} aria-label="Select all the downloads listed" /></th><th></th><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
+      <thead><tr><th class="act"><input type="checkbox" checked={pageIds.every((id) => picker.ids.has(id))}
+        onclick={() => (picker.ids = pickPage(picker.ids, pageIds))} aria-label="Select the downloads on this page" /></th><th></th><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
       <tbody>
-        {#each queue.items as i (i.id)}
+        {#each shown as i (i.id)}
           {@const l = look(i)}
           <tr>
             <td class="act"><input type="checkbox" checked={picker.ids.has(i.id)} onclick={(e) => picker.pick(ids, i.id, e.shiftKey)} aria-label={`Select ${i.title}`} /></td>
@@ -164,6 +174,7 @@
       </tbody>
     </table>
   </div>
+  {#if pages > 1}<Pager page={at} {pages} onpage={(p) => { asked = p; box?.scrollTo({ top: 0 }); }} />{/if}
   {#if queue.total > queue.items.length}<p class="muted small">Showing the first <Count n={queue.items.length} /> of <Count n={queue.total} /> items.</p>{/if}
 {:else if queue}
   <p class="muted small">Nothing is downloading.</p><!-- UI-34 -->
