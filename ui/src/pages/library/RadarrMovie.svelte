@@ -20,7 +20,8 @@
   import WatchMark from '../../components/WatchMark.svelte';
   import { loadProgress, type Progress } from '../../lib/watch';
   import { Downloads } from '../../lib/downloads.svelte';
-  import { encoding } from '../../lib/encoding.svelte';
+  import { encoding, toastQueued } from '../../lib/encoding.svelte';
+  import { searchNote, type SearchAnswer } from '../../lib/history';
   import { visible } from '../../lib/libraryPrefs.svelte';
   import { filters, keep, sorts } from './RadarrMovies.svelte';
 
@@ -91,8 +92,7 @@
   async function search() {
     searching = true;
     try {
-      await post(`/api/instances/${id}/movies/${movieId}/search`);
-      toast(`Search finished for ${movie?.title ?? 'the movie'}.`);
+      toast(searchNote(movie?.title ?? 'the movie', await post<SearchAnswer>(`/api/instances/${id}/movies/${movieId}/search`)));
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -109,7 +109,7 @@
     encodingBusy = true;
     try {
       const r = await post<{ queued: number }>(`${fileUrl}/encode`);
-      toast(r.queued ? 'Queued to encode.' : 'Nothing to encode: already encoded or queued.');
+      toastQueued(r.queued, 'Queued to encode.', 'Nothing to encode: already encoded or queued.');
       await load();
     } catch (err) {
       toast(message(err), false);

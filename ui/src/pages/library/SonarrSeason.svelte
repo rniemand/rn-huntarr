@@ -16,7 +16,8 @@
   import WatchMark from '../../components/WatchMark.svelte';
   import { loadProgress, type Progress } from '../../lib/watch';
   import { Downloads } from '../../lib/downloads.svelte';
-  import { encoding } from '../../lib/encoding.svelte';
+  import { encoding, toastQueued } from '../../lib/encoding.svelte';
+  import { searchNote, type SearchAnswer } from '../../lib/history';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
   import { poller } from '../../lib/poll';
@@ -68,8 +69,7 @@
   async function search(e: Episode) {
     searching[e.id] = true;
     try {
-      await post(`/api/instances/${id}/episodes/${e.id}/search`);
-      toast(`Search finished for ${code(e)}.`);
+      toast(searchNote(code(e), await post<SearchAnswer>(`/api/instances/${id}/episodes/${e.id}/search`)));
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -83,8 +83,7 @@
     const what = `${series?.title} ${title}`;
     searchingSeason = true;
     try {
-      await post(`/api/instances/${id}/series/${seriesId}/seasons/${season}/search`);
-      toast(`Search finished for ${what}.`);
+      toast(searchNote(what, await post<SearchAnswer>(`/api/instances/${id}/series/${seriesId}/seasons/${season}/search`)));
       await loadEpisodes();
     } catch (err) {
       toast(message(err), false);
@@ -101,7 +100,7 @@
     encodingBusy[key] = true;
     try {
       const r = await post<{ queued: number }>(url);
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} from ${what} to encode.`, `Nothing to encode in ${what}: already encoded or queued.`);
       await loadEpisodes();
     } catch (err) {
       toast(message(err), false);
@@ -173,8 +172,9 @@
     await loadEpisodes().catch((err) => toast(message(err), false));
   }
   const searchPicked = () => runPicked('Searching', picked, 'episode', 'searched', async (e) => {
-    await post(`/api/instances/${id}/episodes/${e.id}/search`);
+    const r = await post<SearchAnswer>(`/api/instances/${id}/episodes/${e.id}/search`);
     untick((x) => x.id === e.id);
+    return r;
   });
   const encodePicked = () => runPicked('Queuing', toEncode, 'file', 'queued to encode', async (e) => {
     if (!(await post<{ queued: number }>(`${fileUrl(e)}/encode`)).queued) throw new Error(`${code(e)} is already encoded or queued.`);

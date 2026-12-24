@@ -4,7 +4,8 @@
   import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
-  import { encoding } from '../../lib/encoding.svelte';
+  import { encoding, toastQueued } from '../../lib/encoding.svelte';
+  import { searchNote, type SearchAnswer } from '../../lib/history';
   import { bySeason, cover, gb, neighbours, savedGallerySort, sortGallery, type ArrImage, showStatus } from '../../lib/library';
   import { loadContinue, type Next } from '../../lib/watch';
   import { navigate } from '../../lib/router.svelte';
@@ -79,7 +80,7 @@
     encodingSeason = s.season_number;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/seasons/${s.season_number}/encode`);
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.` : `Nothing to encode in ${what}: already encoded or queued.`);
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.`, `Nothing to encode in ${what}: already encoded or queued.`);
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -92,7 +93,7 @@
     encodingShow = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/encode`);
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.` : `Nothing to encode in ${series?.title}: already encoded or queued.`);
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} of ${series?.title} to encode.`, `Nothing to encode in ${series?.title}: already encoded or queued.`);
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -106,8 +107,7 @@
     const title = series?.title;
     searching = true;
     try {
-      const r = await post<{ running: boolean } | undefined>(`/api/instances/${id}/series/${seriesId}/search-missing`);
-      toast(r?.running ? `Sonarr is still searching for ${title}.` : `Search finished for ${title}.`);
+      toast(searchNote(title ?? 'the show', await post<SearchAnswer>(`/api/instances/${id}/series/${seriesId}/search-missing`)));
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -128,7 +128,8 @@
       toast(`Deleted ${series?.title ?? 'the show'} and its files.`);
       navigate(`/sonarr/${id}`);
     } catch (err) {
-      deleteError = message(err);
+      if (deleting) deleteError = message(err);
+      else toast(message(err), false);
       busy = false;
     }
   }

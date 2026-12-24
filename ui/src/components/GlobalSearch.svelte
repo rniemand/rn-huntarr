@@ -86,12 +86,26 @@
       ...(admin ? findSettings(q) : []).map((f) => ({ title: f.label, path: `/settings#${f.key}`, icon: settings, about: `Setting · ${f.tab}` })).slice(0, 4),
     ];
   });
+  // UI-69: the last things opened from here, offered before anything is typed; kept in this browser for each user.
+  type Opened = Omit<Row, 'icon' | 'song'>;
+  const openedKey = `rn-huntarr.search.opened.${session.username ?? ''}`;
+  const readOpened = (): Opened[] => { try { const v = JSON.parse(localStorage.getItem(openedKey) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  let opened = $state.raw(readOpened());
+  function setOpened(list: Opened[]) {
+    opened = list;
+    localStorage.setItem(openedKey, JSON.stringify(list));
+  }
+  function remember({ title, path, about, app, kind, instance_id, instance_name, image, link }: Row) {
+    setOpened([{ title, path, about, app, kind, instance_id, instance_name, image, link }, ...opened.filter((o) => o.path !== path)].slice(0, 8));
+  }
+  const recent = $derived(opened.filter((o) => (!scope || o.app === scope) && !(o.path.startsWith('/queues/') && playlists.list?.every((p) => `/queues/${p.id}` !== o.path))) // a deleted playlist
+    .map((o): Row => ({ ...o, icon: o.app ? icons[o.app] : o.path.startsWith('/queues/') ? playlist : pages.find(([path]) => path === o.path)?.[2] ?? settings })));
   const lookups = $derived(query.trim() && searched === query.trim() && !loading && !error && !hits.length
     ? connected.filter((a) => !scope || a === scope).map((a): Row => ({ title: `Look up “${searched}” in ${appTitles[a]}`, icon: searchIcon, about: 'Not in your library? Find it and add it',
       path: `/?app=${a}&${a}=search&${a}-find=${encodeURIComponent(searched.slice(0, 200))}` })) : []);
   // A page, playlist or setting whose name starts with the query comes first; the rest go after the library.
   const starts = (r: Row) => r.title.toLowerCase().startsWith(query.trim().toLowerCase());
-  const rows = $derived<Row[]>([...own.filter(starts), ...hits.map((h) => ({ ...h, icon: icons[h.app], about: `${h.kind}${h.subtitle ? ` · ${h.subtitle}` : ''} · ${h.instance_name}` })),
+  const rows = $derived<Row[]>(!query.trim() ? recent : [...own.filter(starts), ...hits.map((h) => ({ ...h, icon: icons[h.app], about: `${h.kind}${h.subtitle ? ` · ${h.subtitle}` : ''} · ${h.instance_name}` })),
     ...own.filter((r) => !starts(r)), ...lookups]);
   let seq = 0;
   let timer: ReturnType<typeof setTimeout>;
@@ -155,6 +169,7 @@
   function go(row: Row | undefined) {
     if (!row) return;
     dialog.close();
+    if (row.icon !== searchIcon) remember(row); // not a lookup
     if (row.kind) navigate(row.path);
     else openView(row.path);
   }
@@ -214,6 +229,9 @@
     {:else if loading && hits.length === 0}
       <p class="muted status">Searching…</p>
     {/if}
+    {#if !query.trim() && recent.length}
+      <p class="muted small status recent">Recently opened <button type="button" class="link" onclick={() => { setOpened([]); input?.focus(); }}>Clear</button></p>
+    {/if}
     <ul id="global-search-results" role="listbox" aria-label="Results">
       {#each rows as hit, i (hit.path + hit.about + hit.title + i)}
         <li id="global-search-{i}" role="option" aria-selected={i === selected} class:selected={i === selected} onmousemove={() => (selected = i)}>
@@ -259,6 +277,7 @@
   .scopes .icon { width: 0.9rem; height: 0.9rem; }
   .deep { margin-left: auto; font-size: 0.85rem; color: var(--muted); }
   .status { margin: 0; padding: 0.75rem 1rem; }
+  .recent { display: flex; justify-content: space-between; padding-bottom: 0; }
   .status :global(p) { margin: 0; }
   ul { list-style: none; margin: 0; padding: 0.25rem 0; max-height: 60dvh; overflow-y: auto; }
   ul:empty { display: none; }

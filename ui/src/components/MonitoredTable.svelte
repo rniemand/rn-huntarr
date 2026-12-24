@@ -4,6 +4,9 @@
   /** A column: what it shows, and what it sorts by (default: the text). `tone` makes it a badge, `href` a link. */
   export interface Column<T> { id: string; label: string; text: (row: T) => string; by?: (row: T) => string | number; href?: (row: T) => string;
     tone?: (row: T) => Tone; num?: boolean }
+
+  // LIB-89: each table's filter, order and page, by table and instance, kept while the app is open.
+  const views: Record<string, { filter: string; page: number; sort: string; desc: boolean }> = {};
 </script>
 
 <script lang="ts" generics="T">
@@ -14,6 +17,7 @@
   import Pager from './Pager.svelte';
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
   import { matches } from '../lib/library';
+  import { searchNote, type SearchAnswer } from '../lib/history';
   import { pickPage, pickRows } from '../lib/pick';
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import * as icons from '../lib/icons';
@@ -33,10 +37,13 @@
   const sizes = [25, 50, 100];
   const savedSize = Number(localStorage.getItem(untrack(() => sizeKey)));
   let pageSize = $state(sizes.includes(savedSize) ? savedSize : 25);
-  let sort = $state(untrack(() => first));
-  let desc = $state(untrack(() => firstDesc));
-  let filter = $state('');
-  let page = $state(1);
+  const viewKey = $derived(`${sizeKey} ${id}`);
+  const kept = untrack(() => views[viewKey]);
+  let sort = $state(untrack(() => kept?.sort ?? first));
+  let desc = $state(untrack(() => kept?.desc ?? firstDesc));
+  let filter = $state(kept?.filter ?? '');
+  let page = $state(kept?.page ?? 1);
+  $effect(() => void (views[viewKey] = { filter, page, sort, desc }));
   const shown = $derived.by(() => {
     const c = columns.find((x) => x.id === sort)!;
     const key = c.by ?? ((r: T) => sortName(c.text(r)).toLocaleLowerCase());
@@ -59,13 +66,13 @@
   let working = $state<Record<string, 'search' | 'unmonitor'>>({});
   let picking = $state<ReleaseSearch | null>(null);
 
-  async function act(row: T, kind: 'search' | 'unmonitor', run: () => Promise<unknown>, done: string) {
+  async function act(row: T, kind: 'search' | 'unmonitor', run: () => Promise<unknown>, done: string | ((answer: SearchAnswer) => string)) {
     const { url } = item(row);
     working[url] = kind;
     try {
-      await run();
+      const answer = (await run()) as SearchAnswer;
       if (kind === 'unmonitor') unmonitored(row);
-      toast(done);
+      toast(typeof done === 'string' ? done : done(answer));
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -86,8 +93,9 @@
     const { url } = item(row);
     working[url] = 'search';
     try {
-      await post(`${url}/search`);
+      const r = await post(`${url}/search`);
       picked = new Set([...picked].filter((u) => u !== url)); // what's left ticked wasn't searched, or failed
+      return r;
     } finally {
       delete working[url];
     }
@@ -138,7 +146,7 @@
           {/each}
           <td class="row-action">
             <IconButton icon={icons.search} text="Search" label={`Search for ${name}`} busy={working[url] === 'search'} disabled={url in working}
-              onclick={() => act(r, 'search', () => post(`${url}/search`), `Search finished for ${name}.`)} />
+              onclick={() => act(r, 'search', () => post(`${url}/search`), (r) => searchNote(name, r))} />
             <IconButton icon={icons.releases} text="Pick" label={`Interactive search for ${name}: pick the release`} disabled={url in working}
               onclick={() => (picking = { url: `${url}/releases`, title: parts.join(' – '), what: name })} />
             {#if monitored}

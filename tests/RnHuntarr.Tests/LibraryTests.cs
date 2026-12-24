@@ -522,6 +522,37 @@ public sealed class LibraryTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/api/instances/{await Create("radarr")}/series/5/seasons/2/search", null)).StatusCode);
     }
 
+    [Fact] // LIB-88
+    public async Task A_search_says_how_many_releases_were_grabbed_for_its_item()
+    {
+        var old = _app.Arr.Respond;
+        var history = Json("[]");
+        _app.Arr.Respond = (path, ct) => path == "command/9" ? Task.FromResult(Json("{\"id\": 9, \"status\": \"completed\", \"queued\": \"2026-12-01T10:00:00Z\"}"))
+            : path.StartsWith("history/since?date=2026-12-01T10", StringComparison.Ordinal) ? Task.FromResult(history) : old(path, ct);
+        var id = await Create("sonarr");
+        async Task<int> Found(string search)
+        {
+            using var res = await _http.PostAsync($"/api/instances/{id}/{search}", null);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            return JsonNode.Parse(await res.Content.ReadAsStringAsync())!["grabbed"]!.GetValue<int>();
+        }
+        Assert.Equal(0, await Found("series/5/seasons/2/search"));
+
+        const string events = """
+            [{"eventType": "grabbed", "seriesId": 5, "episodeId": 1, "episode": {"seasonNumber": 2}, "sourceTitle": "Pack"},
+             {"eventType": "grabbed", "seriesId": 5, "episodeId": 2, "episode": {"seasonNumber": 2}, "sourceTitle": "Pack"},
+             {"eventType": "grabbed", "seriesId": 5, "episodeId": 3, "episode": {"seasonNumber": 3}, "sourceTitle": "Other season"},
+             {"eventType": "grabbed", "seriesId": 6, "episodeId": 4, "episode": {"seasonNumber": 2}, "sourceTitle": "Other show"},
+             {"eventType": "downloadFolderImported", "seriesId": 5, "episodeId": 1, "episode": {"seasonNumber": 2}, "sourceTitle": "Imported"}]
+            """;
+        history = Json(events);
+        Assert.Equal(1, await Found("series/5/seasons/2/search"));
+        history = Json(events);
+        Assert.Equal(2, await Found("series/5/search-missing"));
+        history = Json(events);
+        Assert.Equal(1, await Found("episodes/4/search"));
+    }
+
     [Fact] // LIB-76
     public async Task Search_missing_searches_only_that_shows_missing_episodes()
     {

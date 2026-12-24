@@ -756,7 +756,7 @@ public static partial class LibraryEndpoints
                     var episode = await client.Get<SonarrStrategy.Episode>($"episode/{episodeId}", ct);
                     await SearchProfile.Apply(client, instance, SonarrStrategy.Profile(await client.Get<SonarrStrategy.Series>($"series/{episode.SeriesId}", ct)), ct);
                 }
-                return await Search(client, new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, ct);
+                return await Search(client, instance, new { name = "EpisodeSearch", episodeIds = new[] { episodeId } }, e => e.EpisodeId == episodeId, ct);
             }));
 
         // LIB-49: the same for a whole season; Sonarr searches its monitored episodes and may take a season pack.
@@ -766,7 +766,8 @@ public static partial class LibraryEndpoints
             {
                 if (instance.QualityProfileId is not null)
                     await SearchProfile.Apply(client, instance, SonarrStrategy.Profile(await client.Get<SonarrStrategy.Series>($"series/{seriesId}", ct)), ct);
-                return await Search(client, new { name = "SeasonSearch", seriesId, seasonNumber = season }, ct);
+                return await Search(client, instance, new { name = "SeasonSearch", seriesId, seasonNumber = season },
+                    e => e.SeriesId == seriesId && e.Episode?.SeasonNumber == season, ct);
             }));
 
         // LIB-76: the same for what a show is missing: its monitored, aired episodes without a file, a season at a time.
@@ -776,7 +777,7 @@ public static partial class LibraryEndpoints
             {
                 if (instance.QualityProfileId is not null)
                     await SearchProfile.Apply(client, instance, SonarrStrategy.Profile(await client.Get<SonarrStrategy.Series>($"series/{seriesId}", ct)), ct);
-                return await Search(client, new { name = "MissingEpisodeSearch", seriesId, monitored = true }, ct);
+                return await Search(client, instance, new { name = "MissingEpisodeSearch", seriesId, monitored = true }, e => e.SeriesId == seriesId, ct);
             }));
 
         // LIB-17: an interactive search. Sonarr asks its indexers now (it can take a while) and keeps the results for 30 minutes;
@@ -1136,7 +1137,7 @@ public static partial class LibraryEndpoints
             {
                 if (instance.QualityProfileId is not null)
                     await SearchProfile.Apply(client, instance, [(movieId, (await client.Get<RadarrStrategy.Movie>($"movie/{movieId}", ct)).QualityProfileId)], ct);
-                return await Search(client, new { name = "MoviesSearch", movieIds = new[] { movieId } }, ct);
+                return await Search(client, instance, new { name = "MoviesSearch", movieIds = new[] { movieId } }, e => e.MovieId == movieId, ct);
             }));
 
         // LPROF-01: the profiles the app's page offers.
@@ -1166,7 +1167,7 @@ public static partial class LibraryEndpoints
             {
                 if (instance.QualityProfileId is not null)
                     await SearchProfile.Apply(client, instance, LidarrStrategy.Profiles([(await client.Get<LidarrStrategy.Album>($"album/{albumId}", ct)).Artist]), ct);
-                return await Search(client, new { name = "AlbumSearch", albumIds = new[] { albumId } }, ct);
+                return await Search(client, instance, new { name = "AlbumSearch", albumIds = new[] { albumId } }, e => e.AlbumId == albumId, ct);
             }));
 
         // LIB-78: everything the artist is missing: monitored, released albums without all their tracks, one after another.
@@ -1176,7 +1177,7 @@ public static partial class LibraryEndpoints
             {
                 if (instance.QualityProfileId is not null)
                     await SearchProfile.Apply(client, instance, LidarrStrategy.Profiles([await client.Get<LidarrStrategy.Artist>($"artist/{artistId}", ct)]), ct);
-                return await Search(client, new { name = "MissingAlbumSearch", artistId }, ct);
+                return await Search(client, instance, new { name = "MissingAlbumSearch", artistId }, e => e.ArtistId == artistId, ct);
             }));
 
         // LIB-07: cover art, proxied (the CSP allows same-origin images only, and the *arr wants its API key). Read through the
@@ -1713,13 +1714,31 @@ public static partial class LibraryEndpoints
 
     // UI-15: answers once the *arr has finished the search (polled every second, up to 3 minutes), so the button's spinner
     // lasts as long as the search does. Still running after that: 202 with running. Leaving the page cancels the wait only.
-    private static async Task<IResult> Search(ArrClient client, object command, CancellationToken ct) =>
-        await client.WaitForCommand(await client.PostCommand(command, ct), 1, 180, ct) switch
+    private static async Task<IResult> Search(ArrClient client, Instance instance, object command, Func<HistoryEvent, bool> mine, CancellationToken ct)
+    {
+        var id = await client.PostCommand(command, ct);
+        return await client.WaitForCommand(id, 1, 180, ct) switch
         {
             CommandOutcome.Failed => Results.Json(new { error = "The search failed; see the *arr's logs." }, statusCode: StatusCodes.Status502BadGateway),
             CommandOutcome.TimedOut => Results.Json(new { running = true }, statusCode: StatusCodes.Status202Accepted),
-            _ => Results.NoContent(),
+            _ => await Grabbed(client, instance, id, mine, ct) is { } grabbed ? Results.Ok(new { grabbed }) : Results.NoContent(),
         };
+    }
+
+    /// <summary>LIB-88: how many releases the *arr grabbed for the item since the search was queued, by the *arr's own clock; null when it can't say.</summary>
+    private static async Task<int?> Grabbed(ArrClient client, Instance instance, int command, Func<HistoryEvent, bool> mine, CancellationToken ct)
+    {
+        try
+        {
+            if ((await client.Get<CommandStatus>($"command/{command}", ct)).Queued is not { } queued) return null;
+            return (await HistoryWatcher.Since(client, instance, queued, ct))
+                .Where(e => e.EventType == "grabbed" && mine(e)).DistinctBy(e => e.SourceTitle).Count(); // a season pack is an event per episode
+        }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException or JsonException)
+        {
+            return null; // the search itself worked
+        }
+    }
 
     /// <summary>VENC-05: the instance's files waiting or encoding now, by file id.</summary>
     private static async Task<Dictionary<int, EncodeStatus?>> EncodeJobs(HuntarrDb db, Guid id, CancellationToken ct) =>

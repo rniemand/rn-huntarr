@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // LIB-89: each instance's filter, order and page, kept while the app is open.
+  const views: Record<string, { filter: string; page: number; sort: string | null; desc: boolean }> = {};
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import { post, message } from '../lib/api';
@@ -11,7 +16,7 @@
   import { matches } from '../lib/library';
   import { sortName } from '../lib/titleSort';
   import { bytes } from '../lib/sabnzbd';
-  import { encoding, loadEncoding } from '../lib/encoding.svelte';
+  import { encoding, loadEncoding, toastQueued } from '../lib/encoding.svelte';
   import * as icons from '../lib/icons';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -32,8 +37,9 @@
   });
 
   const PAGE_SIZE = 25;
-  let filter = $state('');
-  let page = $state(1);
+  const kept = untrack(() => views[id]); // LIB-89
+  let filter = $state(kept?.filter ?? '');
+  let page = $state(kept?.page ?? 1);
   const name = (f: File) => f.path.split(/[\\/]/).pop() ?? f.path;
   const from = (f: File) => (f.from_backup ? 'Backup' : f.lossy ? 'Lossy file' : 'This file');
 
@@ -43,8 +49,9 @@
     quality: ['Quality', (f: File) => f.quality ?? ''], from: ['Encoded from', from], size: ['Size', (f: File) => f.size],
   } as const;
   type Column = keyof typeof columns;
-  let sort = $state<Column | null>(null);
-  let desc = $state(false);
+  let sort = $state<Column | null>((kept?.sort as Column | null | undefined) ?? null);
+  let desc = $state(kept?.desc ?? false);
+  $effect(() => void (views[id] = { filter, page, sort, desc }));
   const { compare } = new Intl.Collator(undefined, { numeric: true });
   // Apart from the filter, and each key made once: there can be 100,000 files.
   const sorted = $derived.by(() => {
@@ -72,7 +79,7 @@
     try {
       const r = await post<{ queued: number }>(url, body);
       files = files?.filter((f) => !gone(f)) ?? null;
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.');
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} to encode.`, 'Nothing to queue: already queued or encoded.');
       loadEncoding().catch(() => {});
     } catch (e) {
       toast(message(e), false);

@@ -1,4 +1,4 @@
-// LIB-87: what the *arr is downloading for the movie or season on screen.
+// LIB-87: what the *arr is downloading for the movie, season or album on screen.
 import { get } from './api';
 import type { Tone } from './library';
 import { poller } from './poll';
@@ -27,7 +27,7 @@ export function downloadBadge(all: Download[]): { label: string; tone: Tone; tit
 /** Create while a component is set up. `mine`: the downloads the page is about; `gone` runs when one of them has left the queue, mostly by being imported. */
 export class Downloads {
   private all = $state.raw<Download[]>([]);
-  constructor(app: 'sonarr' | 'radarr', id: () => string, private mine: (d: Download) => boolean, gone: () => unknown) {
+  constructor(app: 'sonarr' | 'radarr' | 'lidarr', id: () => string, private mine: (d: Download) => boolean, gone: () => unknown) {
     $effect(() => {
       const url = `/api/instances/${id()}/arr-queue`;
       return poller(async () => {

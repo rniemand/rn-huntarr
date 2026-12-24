@@ -10,7 +10,7 @@ public sealed record SystemStatus(string? AppName, string? Version);
 
 public sealed record Page<T>(int TotalRecords, List<T> Records);
 
-public sealed record CommandStatus(int Id, string? Name, string? Status);
+public sealed record CommandStatus(int Id, string? Name, string? Status, DateTimeOffset? Queued = null);
 
 public enum CommandOutcome { NotWaited, Completed, Failed, TimedOut }
 

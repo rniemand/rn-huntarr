@@ -1,4 +1,6 @@
 import { get } from './api';
+import { navigate } from './router.svelte';
+import { toast } from './toast.svelte';
 
 // ENC-07: the job queue's state the sidebar and library pages need.
 // VENC-01: sonarr / radarr: whether video encoding is on for that app.
@@ -18,6 +20,10 @@ export interface EncodeQueue {
   progress: number | null; // ENC-10: the file encoding now, 0–1
   low_memory: boolean; // VENC-21/22: the next file waits for free memory or threads
 }
+
+/** ENC-45: says what was queued to encode, with a way to the queue; or why nothing was. */
+export const toastQueued = (n: number, queued: string, nothing: string) =>
+  toast(n ? queued : nothing, true, n ? { label: 'View jobs', run: () => navigate('/jobs') } : undefined);
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export const isRemoval = (j: EncodeJob) => j.format === 'subtitles' || j.format === 'audio';

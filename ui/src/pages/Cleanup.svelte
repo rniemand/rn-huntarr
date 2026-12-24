@@ -1,6 +1,12 @@
 <script module lang="ts">
-  // Kept while the app is open, so coming back from a title finds the search as it was.
+  import type { CleanupTab } from '../lib/cleanup';
+
+  // Kept while the app is open, so coming back from a title finds the list as it was.
   let filter = $state('');
+  let tab = $state<CleanupTab>('watched');
+  let sort = $state<'title' | 'since' | 'size'>('size');
+  let desc = $state(true);
+  let page = $state(1);
 </script>
 
 <script lang="ts">
@@ -8,7 +14,7 @@
   import { api, put, message } from '../lib/api';
   import { BatchSearch } from '../lib/batchSearch.svelte';
   import { Cached } from '../lib/cache.svelte';
-  import { keyOf, oldEnough, tabOf, type CleanupTab, type CleanupTitle, type CleanupTitles } from '../lib/cleanup';
+  import { keyOf, oldEnough, tabOf, type CleanupTitle, type CleanupTitles } from '../lib/cleanup';
   import * as icons from '../lib/icons';
   import { date, matches } from '../lib/library';
   import { byTitle } from '../lib/titleSort';
@@ -45,7 +51,6 @@
   }
   $effect(() => { load(); });
 
-  let tab = $state<CleanupTab>('watched');
   const kindKey = 'rn-huntarr.cleanup.kind';
   let kind = $state(['movie', 'show'].find((k) => k === localStorage.getItem(kindKey)) ?? '');
   const ageKey = 'rn-huntarr.cleanup.months';
@@ -55,9 +60,6 @@
     localStorage.setItem(kindKey, kind);
     localStorage.setItem(ageKey, String(months));
   }
-  let sort = $state<'title' | 'since' | 'size'>('size');
-  let desc = $state(true);
-  let page = $state(1);
 
   const all = $derived((data?.titles ?? []).filter((t) => (!kind || t.kind === kind) && oldEnough(t.since, months) && matches(`${t.title} ${t.year}`, filter)));
   const counts = $derived(Object.fromEntries(tabs.map(([id]) => [id, all.filter((t) => tabOf(t) === id).length])));
@@ -71,9 +73,11 @@
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
   const sum = (list: CleanupTitle[]) => bytes(list.reduce((n, t) => n + t.size, 0));
   const titles = (n: number) => `${formatCount(n)} title${n === 1 ? '' : 's'}`;
+  const view = () => [tab, kind, filter, months].join('\n');
+  let last = view();
   $effect(() => {
-    void [tab, kind, filter, months];
-    page = 1;
+    if (view() !== last) page = 1; // not when the page opens again
+    last = view();
   });
 
   function sortBy(column: typeof sort) {

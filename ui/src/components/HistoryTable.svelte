@@ -25,7 +25,7 @@
   import IconButton from './IconButton.svelte';
   import { library, search } from '../lib/icons';
   import { post, message } from '../lib/api';
-  import { searchAgain } from '../lib/history';
+  import { searchAgain, searchNote, type SearchAnswer } from '../lib/history';
   import { toast } from '../lib/toast.svelte';
 
   let { entries }: { entries: HistoryEntry[] } = $props();
@@ -45,8 +45,7 @@
   async function run(e: HistoryEntry, url: string) {
     searching[e.id] = true;
     try {
-      const r = await post<{ running: boolean } | undefined>(url);
-      toast(r?.running ? `${e.instance_name} is still searching for ${e.display_name}.` : `Search finished for ${e.display_name}.`);
+      toast(searchNote(e.display_name, await post<SearchAnswer>(url)));
     } catch (err) {
       toast(message(err), false);
     } finally {

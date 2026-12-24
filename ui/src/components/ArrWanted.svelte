@@ -6,6 +6,7 @@
   import IconButton from './IconButton.svelte';
   import Pager from './Pager.svelte';
   import ListSize from './ListSize.svelte';
+  import { searchNote, type SearchAnswer } from '../lib/history';
   import { listSize } from '../lib/listSize.svelte';
   import Modal from './Modal.svelte';
   import ReleasePicker, { type ReleaseSearch } from './ReleasePicker.svelte';
@@ -156,8 +157,7 @@
   async function searchNow(item: Item) {
     working[item.id] = 'Searching…';
     try {
-      await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
-      toast(`Search finished for ${item.name}.`);
+      toast(searchNote(item.name, await post<SearchAnswer>(`/api/instances/${id}/${kind[app]}/${item.id}/search`)));
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -203,8 +203,9 @@
   const searchPicked = () => batch.run(pickedItems, async (item) => {
     working[item.id] = 'Searching…';
     try {
-      await post(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
+      const r = await post<SearchAnswer>(`/api/instances/${id}/${kind[app]}/${item.id}/search`);
       picked = new Set([...picked].filter((i) => i !== item.id)); // what's left ticked wasn't searched, or failed
+      return r;
     } finally {
       delete working[item.id];
     }

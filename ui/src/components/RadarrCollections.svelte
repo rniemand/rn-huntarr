@@ -6,19 +6,20 @@
   import { isMissing, listed, tally, type CollectionMovie, type MovieCollection } from '../lib/collections';
   import * as icons from '../lib/icons';
   import type { Tone } from '../lib/library';
+  import { listSize } from '../lib/listSize.svelte';
   import type { InstanceStatus } from '../lib/settings';
   import { toast } from '../lib/toast.svelte';
   import CacheNotice from './CacheNotice.svelte';
   import IconButton from './IconButton.svelte';
   import LoadError from './LoadError.svelte';
   import Modal from './Modal.svelte';
+  import ListSize from './ListSize.svelte';
   import Pager from './Pager.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
   // LIB-69: the Radarr library's Collections tab: film series, what's missing from each, and adding it.
   let { id }: { id: string } = $props();
-  const PAGE_SIZE = 10;
   interface Profile { id: number; name: string }
 
   let collections = $state<MovieCollection[] | null>(null);
@@ -52,9 +53,9 @@
   let missingOnly = $state(true);
   let page = $state(1);
   const shown = $derived(listed(collections ?? [], search, missingOnly));
-  const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / listSize.n)));
   const current = $derived(Math.min(page, pages));
-  const paged = $derived(shown.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
+  const paged = $derived(shown.slice((current - 1) * listSize.n, current * listSize.n));
   const profileName = (n: number) => profiles.find((p) => p.id === n)?.name ?? `profile ${n}`;
 
   const name = (m: CollectionMovie) => (m.year ? `${m.title} (${m.year})` : m.title);
@@ -178,6 +179,7 @@
   {/each}
   <Pager bind:page {pages}>
     <span class="spacer"></span>
+    <ListSize total={shown.length} onchange={() => (page = 1)} />
     <span class="muted" role="status">{shown.length === collections.length ? formatCount(collections.length) : `${formatCount(shown.length)} of ${formatCount(collections.length)}`} collections</span>
   </Pager>
 {/if}

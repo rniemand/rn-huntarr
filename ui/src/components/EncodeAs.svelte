@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { get, message, post } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
+  import { toastQueued } from '../lib/encoding.svelte';
   import Modal from './Modal.svelte';
   import LoadError from './LoadError.svelte';
 
@@ -39,7 +40,7 @@
     error = '';
     try {
       const r = await post<{ queued: number }>(`${url}/encode?preset=${encodeURIComponent(picked)}`);
-      toast(r.queued ? `Queued ${title} to encode as ${picked}.` : `Nothing to encode: ${title} already has a ${picked} version, or it is queued.`);
+      toastQueued(r.queued, `Queued ${title} to encode as ${picked}.`, `Nothing to encode: ${title} already has a ${picked} version, or it is queued.`);
       open = false;
       onqueued().catch((e) => toast(message(e), false));
     } catch (e) {

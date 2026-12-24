@@ -107,7 +107,7 @@ public sealed class HistoryWatcher(IServiceScopeFactory scopes, ArrClientFactory
         }
     }
 
-    private static Task<List<HistoryEvent>> Since(ArrClient client, Instance instance, DateTimeOffset since, CancellationToken ct) =>
+    internal static Task<List<HistoryEvent>> Since(ArrClient client, Instance instance, DateTimeOffset since, CancellationToken ct) =>
         client.Get<List<HistoryEvent>>($"history/since?date={Uri.EscapeDataString(since.UtcDateTime.ToString("o"))}"
             + (instance.App == ArrApp.Sonarr ? "&includeEpisode=true" : ""), ct);
 

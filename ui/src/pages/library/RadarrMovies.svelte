@@ -30,7 +30,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import { untrack } from 'svelte';
   import { api, message, post } from '../../lib/api';
-  import { encoding } from '../../lib/encoding.svelte';
+  import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { cover, gb, gallerySortKey, instanceName, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import IconButton from '../../components/IconButton.svelte';
@@ -94,7 +94,7 @@
     queuing[m.id] = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/videofiles/${m.movie_file_id}/encode`);
-      toast(r.queued ? `Queued ${m.title} to encode.` : 'Nothing to encode: already encoded or queued.');
+      toastQueued(r.queued, `Queued ${m.title} to encode.`, 'Nothing to encode: already encoded or queued.');
       if (r.queued) m.encoding = 'queued';
       else await data.load();
     } catch (e) {

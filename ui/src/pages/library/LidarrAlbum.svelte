@@ -22,7 +22,9 @@
   import LyricsEditor from '../../components/LyricsEditor.svelte';
   import ProwlarrSearch from '../../components/ProwlarrSearch.svelte';
   import { bytes, type SabInstance } from '../../lib/sabnzbd';
-  import { encoding, loadEncoding } from '../../lib/encoding.svelte';
+  import { encoding, loadEncoding, toastQueued } from '../../lib/encoding.svelte';
+  import { searchNote, type SearchAnswer } from '../../lib/history';
+  import { Downloads } from '../../lib/downloads.svelte';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import Count from '../../components/Count.svelte';
@@ -61,6 +63,8 @@
     load().catch((e) => (error = message(e)));
   });
 
+  const downloads = new Downloads('lidarr', () => id, (d) => d.part_id === Number(albumId), () => load(true)); // LIB-87
+
   loadSkipped();
   const skipping = $derived(isAlbumSkipped(id, Number(albumId))); // SKIP-02
 
@@ -87,7 +91,7 @@
     encodingBusy = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${albumId}/encode`);
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} to encode.` : 'Nothing to encode: every track matches the encoding settings or is queued already.');
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} to encode.`, 'Nothing to encode: every track matches the encoding settings or is queued already.');
       loadEncoding().catch(() => {});
     } catch (err) {
       toast(message(err), false);
@@ -144,8 +148,7 @@
   async function search() {
     searching = true;
     try {
-      await post(`/api/instances/${id}/albums/${albumId}/search`);
-      toast(`Search finished for ${album?.title ?? 'the album'}.`);
+      toast(searchNote(album?.title ?? 'the album', await post<SearchAnswer>(`/api/instances/${id}/albums/${albumId}/search`)));
     } catch (err) {
       toast(message(err), false);
     } finally {
@@ -166,7 +169,8 @@
       deleting = false;
       await load(); // Lidarr may also unmonitor it, depending on its settings
     } catch (err) {
-      deleteError = message(err);
+      if (deleting) deleteError = message(err);
+      else toast(message(err), false);
     } finally {
       busy = false;
     }
@@ -208,13 +212,15 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   {@const [label, tone] = albumState(album)}
+  {@const download = downloads.badge()}
   <CacheNotice meta={worst(...reads.map((r) => r.meta))} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`], [artistName, `/lidarr/${id}/${artistId}`]]} title={album.title}
     src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]} prev={around.prev} next={around.next}
     reload={{ run: () => load(true).catch((e) => toast(message(e), false)), busy: reads.some((r) => r.reloading) }}>
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
-      <span class="badge {tone}">{label}</span>
+      {#if !download || label === 'Downloaded' || label === 'Partial'}<span class="badge {tone}">{label}</span>{/if}
+      {#if download}<span class="badge {download.tone}" title={download.title || undefined}>{download.label}</span>{/if}
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
       {#if rated.n}<span class="small rated">★ {rated.avg.toFixed(1)} <span class="muted">average · <Count n={rated.n} /> of <Count n={downloaded.length} /> rated</span></span>{/if}<!-- RATE-02 -->
     </div>

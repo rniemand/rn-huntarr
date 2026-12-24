@@ -6,7 +6,8 @@
   import { Picker } from '../../lib/pick.svelte';
   import { pickPage } from '../../lib/pick';
   import { toast } from '../../lib/toast.svelte';
-  import { encoding } from '../../lib/encoding.svelte';
+  import { encoding, toastQueued } from '../../lib/encoding.svelte';
+  import { searchNote, type SearchAnswer } from '../../lib/history';
   import { cover, albumState, showStatus, matches, neighbours, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import { bytes } from '../../lib/sabnzbd';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -107,7 +108,7 @@
     encodingId = a.id;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/albums/${a.id}/encode`);
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.` : `Nothing to encode in ${a.title}: every track matches the encoding settings or is queued already.`);
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} of ${a.title} to encode.`, `Nothing to encode in ${a.title}: every track matches the encoding settings or is queued already.`);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -121,7 +122,7 @@
     encodingArtist = true;
     try {
       const r = await post<{ queued: number }>(`/api/instances/${id}/artists/${artistId}/encode`);
-      toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.` : `Nothing to encode for ${artist?.artist_name}: every track matches the encoding settings or is queued already.`);
+      toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'track' : 'tracks'} of ${artist?.artist_name} to encode.`, `Nothing to encode for ${artist?.artist_name}: every track matches the encoding settings or is queued already.`);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -138,8 +139,7 @@
   async function searchAlbum(a: Album) {
     searchingId = a.id;
     try {
-      await post(`/api/instances/${id}/albums/${a.id}/search`);
-      toast(`Search finished for ${a.title}.`);
+      toast(searchNote(a.title, await post<SearchAnswer>(`/api/instances/${id}/albums/${a.id}/search`)));
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -163,8 +163,9 @@
     await list.load().catch((e) => toast(message(e), false));
   }
   const searchPicked = () => runPicked('Searching', toSearch, 'searched', async (a) => {
-    await post(`/api/instances/${id}/albums/${a.id}/search`);
+    const r = await post<SearchAnswer>(`/api/instances/${id}/albums/${a.id}/search`);
     untick(a);
+    return r;
   });
   const encodePicked = () => runPicked('Queuing', toEncode, 'queued to encode', async (a) => {
     if (!(await post<{ queued: number }>(`/api/instances/${id}/albums/${a.id}/encode`)).queued) throw new Error(`${a.title} is already encoded or queued.`);
@@ -180,8 +181,7 @@
     const name = artist?.artist_name;
     searchingAll = true;
     try {
-      const r = await post<{ running: boolean } | undefined>(`/api/instances/${id}/artists/${artistId}/search-missing`);
-      toast(r?.running ? `Lidarr is still searching for ${name}.` : `Search finished for ${name}.`);
+      toast(searchNote(name ?? 'the artist', await post<SearchAnswer>(`/api/instances/${id}/artists/${artistId}/search-missing`)));
     } catch (e) {
       toast(message(e), false);
     } finally {
