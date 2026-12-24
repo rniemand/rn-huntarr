@@ -2,12 +2,14 @@
   import { message } from '../../lib/api';
   import { Cached } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
+  import { albumOrders, savedAlbumOrder, sortAlbums } from '../../lib/library';
   import type { ArtistPage } from '../../lib/media';
-  import { playNow } from '../../lib/player.svelte';
+  import { enqueue, playNow } from '../../lib/player.svelte';
   import { songCount } from '../../lib/playlists.svelte';
-  import { artistSongs, shuffled } from '../../lib/savedTracks';
+  import { artistSongs, shuffled, toSaved } from '../../lib/savedTracks';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleArtist } from '../../lib/skipped.svelte';
   import { toast } from '../../lib/toast.svelte';
+  import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
@@ -29,17 +31,27 @@
   loadSkipped();
   const skipping = $derived(isArtistSkipped(id, Number(artistId)));
 
+  // LIB-102: no sizes here, so not by size
+  const orderKey = 'rn-huntarr.media-albums.order';
+  const orders = Object.entries(albumOrders).filter(([key]) => key !== 'size');
+  let order = $state(savedAlbumOrder(orderKey, 'newest'));
+  $effect(() => localStorage.setItem(orderKey, order));
+
+  const allSongs = () => artistSongs(id, artistId, artist!.name, artist!.albums);
   let busy = $state(false);
-  async function play(shuffle: boolean) {
+  async function play(shuffle: boolean, add = false) {
     busy = true;
     try {
-      let songs = await artistSongs(id, artistId, artist!.name, artist!.albums);
+      let songs = await allSongs();
       if (shuffle) {
         await loadSkipped();
         songs = shuffled(songs.filter((s) => !isAlbumSkipped(id, s.albumId))); // SKIP-02
       }
-      if (songs.length) playNow(songs);
-      else toast('No downloaded songs to play.', false);
+      if (!songs.length) toast('No downloaded songs to play.', false);
+      else if (add) {
+        enqueue(songs);
+        toast(`Added ${songCount(songs.length)} to the queue.`);
+      } else playNow(songs);
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -63,15 +75,24 @@
         {#if albums.length}
           <IconButton labelled tone="primary" icon={icons.play} text="Play all" label={`Play all of ${name}'s songs`} {busy} onclick={() => play(false)} />
           <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${name}'s songs`} disabled={busy} onclick={() => play(true)} />
+          <!-- QUEUE-20 -->
+          <IconButton labelled icon={icons.queue} text="Queue all" label={`Add all of ${name}'s songs to the queue`} disabled={busy} onclick={() => play(false, true)} />
+          <AddToPlaylist labelled text="Add to playlist" label={`Add all of ${name}'s songs to a playlist`} songs={async () => (await allSongs()).map((s) => toSaved(s)!)} />
         {/if}
         <IconButton labelled tone="warn" icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), name)}
           label={skipping ? `Shuffle and continuous play skip ${name}. Stop skipping` : `Skip ${name} in Shuffle and continuous play`} />
       {/snippet}
     </LibraryHead>
     {#if albums.length}
-      <h2>Albums</h2>
+      <div class="section-head"><h2>Albums</h2>
+        {#if albums.length > 1}
+          <select aria-label="Sort albums" bind:value={order}>
+            {#each orders as [key, label] (key)}<option value={key}>{label}</option>{/each}
+          </select>
+        {/if}
+      </div>
       <div class="gallery small-tiles">
-        {#each albums as a (a.id)}
+        {#each sortAlbums(albums, order) as a (a.id)}
           <PosterTile square href={`/media/music/${id}/${artistId}/${a.id}`} src={a.cover} title={a.title}
             subtitle={[a.release_date?.slice(0, 4), a.type !== 'Album' && a.type, songCount(a.songs)].filter(Boolean).join(' · ')} />
         {/each}

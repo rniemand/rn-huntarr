@@ -8,6 +8,7 @@
   import { navigate } from '../../lib/router.svelte';
   import { cover, gb, neighbours, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
+  import TitleSwitcher, { type Choice } from '../../components/TitleSwitcher.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
@@ -54,12 +55,13 @@
   const downloads = new Downloads('radarr', () => id, (d) => d.media_id === Number(movieId), () => data.load(true)); // LIB-87
 
   // LIB-42: Prev and Next, through the library gallery's movies in its order, keeping its filters and the show-unmonitored choice.
-  type Listed = { id: number; title: string; year: number; monitored: boolean; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean };
+  type Listed = { id: number; title: string; year: number; monitored: boolean; has_file: boolean; size_on_disk: number; certification: string | null; favorite: boolean; images: ArrImage[] | null };
   let movies = $state<Listed[] | null>(null);
   const all = new Cached<Listed[]>(() => `/api/instances/${id}/movies`, (m) => (movies = m));
   $effect(() => {
     all.load().catch(() => {}); // only the buttons depend on it
   });
+  const choices = $derived<Choice[] | null>(movies && movies.map((m) => ({ id: m.id, title: m.title, year: m.year, image: cover(id, m.images, 'poster'), href: `/radarr/${id}/${m.id}` }))); // LIB-101
   const around = $derived.by(() => {
     const shown = sortGallery(visible(movies ?? []).filter((m) => keep(m, filters[id]) || String(m.id) === movieId), sorts[savedGallerySort('radarr', sorts)]?.[1], (m) => m.title);
     return neighbours(shown, movieId, 'movie', (m) => m.title, (m) => `/radarr/${id}/${m.id}`);
@@ -210,6 +212,9 @@
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
     </dl>
     {#if movie.overview}<Overview text={movie.overview} />{/if}
+    {#snippet current()}
+      {#if movie}<TitleSwitcher title={movie.title} current={movie.id} {choices} load={() => all.load()} noun="movie" />{/if}
+    {/snippet}
     {#snippet actions()}
       {#if movie}
         {#if movie.has_file}<IconButton labelled sameTab icon={icons.play} text="Play" label={`Play ${movie.title}`} href={`/watch/radarr/${id}/${movie.id}`} />{/if}

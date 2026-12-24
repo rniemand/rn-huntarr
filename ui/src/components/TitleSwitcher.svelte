@@ -16,6 +16,8 @@
     title: string; current: number; choices: Choice[] | null; load: () => Promise<void>; noun: string;
   } = $props();
 
+  const one = $derived(`${/^[aeiou]/.test(noun) ? 'an' : 'a'} ${noun}`);
+
   const uid = $props.id();
   let open = $state(false);
   let query = $state('');
@@ -77,8 +79,8 @@
   </button>
   {#if open}
     <div class="pop">
-      <input type="search" bind:this={input} bind:value={query} oninput={() => { at = 0; reveal('nearest'); }} onkeydown={onkey} placeholder={`Find a ${noun}…`} autocomplete="off"
-        role="combobox" aria-label={`Find a ${noun}`} aria-expanded="true" aria-autocomplete="list" aria-controls={`${uid}-list`}
+      <input type="search" bind:this={input} bind:value={query} oninput={() => { at = 0; reveal('nearest'); }} onkeydown={onkey} placeholder={`Find ${one}…`} autocomplete="off"
+        role="combobox" aria-label={`Find ${one}`} aria-expanded="true" aria-autocomplete="list" aria-controls={`${uid}-list`}
         aria-activedescendant={found.length ? `${uid}-${at}` : undefined} />
       {#if error}<LoadError small text={error} retry={show} />
       {:else if !choices}<p class="muted small" role="status">Loading…</p>

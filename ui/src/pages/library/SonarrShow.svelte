@@ -1,6 +1,10 @@
 <script lang="ts">
   import LoadError from '../../components/LoadError.svelte';
-  import { api, post, message } from '../../lib/api';
+  import { onDestroy } from 'svelte';
+  import { api, post, put, message } from '../../lib/api';
+  import { BatchSearch } from '../../lib/batchSearch.svelte';
+  import { Picker } from '../../lib/pick.svelte';
+  import { pickPage } from '../../lib/pick';
   import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -75,13 +79,56 @@
     return `${formatCount(st.episode_file_count)} episode files${st.size_on_disk ? ` (${gb(st.size_on_disk)})` : ''} and the show's folder`;
   });
 
+  const nameOf = (s: Season) => (s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`);
+  const seasonUrl = (s: Season) => `/api/instances/${id}/series/${seriesId}/seasons/${s.season_number}`;
+
+  // LIB-99: search for a monitored season from its tile.
+  let searchingSeason = $state<number | null>(null);
+  async function searchSeason(s: Season) {
+    searchingSeason = s.season_number;
+    try {
+      toast(searchNote(`${series?.title} ${nameOf(s)}`, await post<SearchAnswer>(`${seasonUrl(s)}/search`)));
+    } catch (err) {
+      toast(message(err), false);
+    } finally {
+      searchingSeason = null;
+    }
+  }
+
+  // LIB-99: ticked seasons, as LIB-85's albums: what was searched or encoded is unticked, so what fails stays.
+  const picker = new Picker();
+  const batch = new BatchSearch();
+  onDestroy(batch.stop); // leaving the page
+  let doing = $state('');
+  const shown = $derived(visible(seasons));
+  const picked = $derived(shown.filter((s) => picker.ids.has(s.season_number)));
+  const toSearch = $derived(picked.filter((s) => s.monitored));
+  const toEncode = $derived(picked.filter((s) => s.statistics?.episode_file_count));
+  const untick = (s: Season) => (picker.ids = new Set([...picker.ids].filter((k) => k !== s.season_number)));
+  async function runPicked(what: string, rows: Season[], did: string, act: (s: Season) => Promise<unknown>) {
+    doing = what;
+    await batch.run(rows, act, (n) => `${formatCount(n)} season${n === 1 ? '' : 's'}`, did);
+    await data.load().catch((err) => toast(message(err), false));
+  }
+  const searchPicked = () => runPicked('Searching', toSearch, 'searched', async (s) => {
+    const r = await post<SearchAnswer>(`${seasonUrl(s)}/search`);
+    untick(s);
+    return r;
+  });
+  const encodePicked = () => runPicked('Queuing', toEncode, 'queued to encode', async (s) => {
+    if (!(await post<{ queued: number }>(`${seasonUrl(s)}/encode`)).queued) throw new Error(`${nameOf(s)} is already encoded or queued.`);
+    untick(s);
+  });
+  const monitorPicked = (monitored: boolean) => runPicked('Changing', picked.filter((s) => s.monitored !== monitored), monitored ? 'monitored' : 'unmonitored',
+    (s) => put(`${seasonUrl(s)}/monitored`, { monitored }));
+
   // VENC-02: encode every downloaded episode of a season, from its tile.
   let encodingSeason = $state<number | null>(null);
   async function encodeSeason(s: Season) {
-    const what = s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`;
+    const what = nameOf(s);
     encodingSeason = s.season_number;
     try {
-      const r = await post<{ queued: number }>(`/api/instances/${id}/series/${seriesId}/seasons/${s.season_number}/encode`);
+      const r = await post<{ queued: number }>(`${seasonUrl(s)}/encode`);
       toastQueued(r.queued, `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'episode' : 'episodes'} from ${what} to encode.`, `Nothing to encode in ${what}: already encoded or queued.`);
     } catch (err) {
       toast(message(err), false);
@@ -179,18 +226,43 @@
   </LibraryHead>
   <QualityProfile {id} app="Sonarr" noun="show" name={series.title} url={`/api/instances/${id}/series/${series.id}`} reload={() => data.load(true)}
     bind:open={profileOpen} bind:current={series.quality_profile_id} bind:label={profileName} />
-  <div class="section-head"><h2>Seasons</h2><UnmonitoredToggle /></div>
+  <div class="section-head"><h2>Seasons</h2>
+    {#if shown.length || picker.on}<button type="button" class="link small select" disabled={!!batch.progress} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}
+    <UnmonitoredToggle /></div>
+  {#if picker.on}
+    <div class="bulk pick" role="toolbar" aria-label="Selected seasons">
+      {#if batch.progress}
+        <span class="spinner" aria-hidden="true"></span>
+        <strong class="small" role="status">{doing} <Count n={batch.progress.at} /> of <Count n={batch.progress.of} />…</strong>
+        <button type="button" class="small" onclick={batch.stop}>Stop after this one</button>
+      {:else}
+        <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
+        <button type="button" class="link small" disabled={!shown.length} onclick={() => (picker.ids = pickPage(picker.ids, shown.map((s) => s.season_number)))}>{shown.length && picked.length === shown.length ? 'Select none' : 'Select all'}</button>
+        <IconButton labelled icon={icons.search} text="Search" label="Search for the selected seasons that are monitored, one after another" disabled={!toSearch.length} onclick={searchPicked} />
+        {#if encoding.sonarr}
+          <IconButton labelled icon={icons.encodeVideo} text="Encode" label="Encode every downloaded episode of the selected seasons" disabled={!toEncode.length} onclick={encodePicked} />
+        {/if}
+        <IconButton labelled icon={icons.monitored} text="Monitor" label="Monitor the selected seasons" disabled={picked.every((s) => s.monitored)} onclick={() => monitorPicked(true)} />
+        <IconButton labelled icon={icons.unmonitored} text="Unmonitor" label="Stop monitoring the selected seasons" disabled={!picked.some((s) => s.monitored)} onclick={() => monitorPicked(false)} />
+        <button type="button" class="link small" onclick={() => picker.toggle()}>Done</button>
+      {/if}
+    </div>
+  {/if}
   <div class="gallery small-tiles">
-    {#each visible(seasons) as s (s.season_number)}
-      {@const name = s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`}
+    {#each shown as s (s.season_number)}
+      {@const name = nameOf(s)}
       <div class="season">
         <PosterTile href={`/sonarr/${id}/${series.id}/${s.season_number}`} src={cover(id, s.images, 'poster') ?? poster}
           title={name}
+          onpick={picker.on ? (e) => { if (!batch.progress) picker.pick(shown.map((x) => x.season_number), s.season_number, e.shiftKey); } : undefined} picked={picker.on && picker.ids.has(s.season_number)}
           subtitle={s.statistics ? `${formatCount(s.statistics.episode_file_count)} / ${formatCount(s.statistics.total_episode_count)} episodes` : ''}
           badge={downloads.tile((d) => d.part_id === s.season_number) ?? (s.monitored ? null : ['Unmonitored', 'warn'])} have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} />
         <div class="season-actions">
           <!-- LIB-65 -->
           <MonitorToggle bind:monitored={s.monitored} url={`/api/instances/${id}/series/${series.id}/seasons/${s.season_number}/monitored`} item={name} />
+          {#if s.monitored}
+            <IconButton plain icon={icons.search} label={`Search for ${name}`} busy={searchingSeason === s.season_number} onclick={() => searchSeason(s)} />
+          {/if}
           {#if encoding.sonarr && s.statistics?.episode_file_count}
             <IconButton labelled icon={icons.encodeVideo} text="Encode" label={`Encode every downloaded episode of ${name}`}
               busy={encodingSeason === s.season_number} onclick={() => encodeSeason(s)} />
@@ -214,6 +286,8 @@
 </Modal>
 
 <style>
+  .pick { position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.25rem); z-index: 6; } /* in view while the gallery scrolls */
+  .select { margin-right: auto; }
   .season { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
   .season-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; }
 </style>

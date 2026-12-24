@@ -9,8 +9,10 @@
   import { Downloads } from '../../lib/downloads.svelte';
   import { encoding, toastQueued } from '../../lib/encoding.svelte';
   import { searchNote, type SearchAnswer } from '../../lib/history';
-  import { cover, albumState, showStatus, matches, neighbours, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, albumState, showStatus, albumOrderKey, albumOrders, matches, neighbours, savedAlbumOrder, savedGallerySort, sortAlbums, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import { bytes } from '../../lib/sabnzbd';
+  import TitleSwitcher, { type Choice } from '../../components/TitleSwitcher.svelte';
+  import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
   import { libraryPrefs, visible } from '../../lib/libraryPrefs.svelte';
@@ -21,7 +23,7 @@
   import QualityProfile from '../../components/QualityProfile.svelte';
   import * as icons from '../../lib/icons';
   import { playNow, enqueue, type QueueItem } from '../../lib/player.svelte';
-  import { artistSongs, shuffled } from '../../lib/savedTracks';
+  import { artistSongs, shuffled, toSaved } from '../../lib/savedTracks';
   import { Cached, worst } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { filters, gaps, missingOnly, sorts } from './LidarrArtists.svelte';
@@ -47,11 +49,12 @@
   const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
   const downloads = new Downloads('lidarr', () => id, (d) => d.media_id === Number(artistId), () => list.load(true)); // LIB-91
   // LIB-36, LIB-83: Prev and Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
-  let artists = $state<{ id: number; artist_name: string; monitored: boolean; statistics?: LidarrStats | null }[] | null>(null);
+  let artists = $state<{ id: number; artist_name: string; monitored: boolean; statistics?: LidarrStats | null; images: ArrImage[] | null }[] | null>(null);
   const all = new Cached<NonNullable<typeof artists>>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
   $effect(() => {
     all.load().catch(() => {}); // only the buttons depend on it
   });
+  const choices = $derived<Choice[] | null>(artists && artists.map((a) => ({ id: a.id, title: a.artist_name, image: cover(id, a.images, 'poster'), href: `/lidarr/${id}/${a.id}` }))); // LIB-101
   const around = $derived.by(() => {
     const shown = sortGallery(visible(artists ?? []).filter((a) => (matches(a.artist_name, filters[id] ?? '') && (!missingOnly[id] || gaps(a) > 0)) || String(a.id) === artistId), sorts[savedGallerySort('lidarr', sorts)]?.[1], (a) => a.artist_name);
     return neighbours(shown, artistId, 'artist', (a) => a.artist_name, (a) => `/lidarr/${id}/${a.id}`);
@@ -154,7 +157,9 @@
   const batch = new BatchSearch();
   onDestroy(batch.stop); // leaving the page
   let doing = $state('');
-  const shown = $derived(visible(albums ?? []));
+  let order = $state(savedAlbumOrder(albumOrderKey, 'oldest')); // LIB-102
+  $effect(() => localStorage.setItem(albumOrderKey, order));
+  const shown = $derived(sortAlbums(visible(albums ?? []), order));
   const picked = $derived(shown.filter((a) => picker.ids.has(a.id)));
   const toSearch = $derived(picked.filter((a) => a.monitored));
   const toEncode = $derived(picked.filter((a) => a.encodable));
@@ -217,6 +222,9 @@
       <div class="upgrades"><dt>Quality profile</dt><dd>{profileName || '—'}</dd></div>
     </dl>
     {#if artist.overview}<Overview text={artist.overview} />{/if}
+    {#snippet current()}
+      {#if artist}<TitleSwitcher title={artist.artist_name} current={artist.id} {choices} load={() => all.load()} noun="artist" />{/if}
+    {/snippet}
     {#snippet actions()}
       {#if artist && albums}
         {#if artist.statistics?.track_file_count}
@@ -226,6 +234,8 @@
             disabled={loadingTracks} onclick={() => playAll(false, true)} />
           <IconButton labelled icon={icons.queue} text="Queue all" label={`Add all of ${artist.artist_name}'s downloaded tracks to the queue`}
             disabled={loadingTracks} onclick={() => playAll(true)} />
+          <!-- QUEUE-20 -->
+          <AddToPlaylist labelled text="Add to playlist" label={`Add all of ${artist.artist_name}'s downloaded tracks to a playlist`} songs={async () => (await allTracks()).map((t) => toSaved(t)!)} />
         {/if}
         {#if lacking}
           <IconButton labelled icon={icons.search} text="Search missing" label={`Search missing: ${artist.artist_name}'s monitored albums that are out and aren't complete`} busy={searchingAll} onclick={searchMissing} />
@@ -243,6 +253,11 @@
   </LibraryHead>
   <div class="section-head"><h2>Albums</h2>
     {#if shown.length || picker.on}<button type="button" class="link small select" disabled={!!batch.progress} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}
+    {#if shown.length > 1}
+      <select aria-label="Sort albums" bind:value={order}>
+        {#each Object.entries(albumOrders) as [key, label] (key)}<option value={key}>{label}</option>{/each}
+      </select>
+    {/if}
     <UnmonitoredToggle /></div>
   {#if picker.on}
     <div class="bulk pick" role="toolbar" aria-label="Selected albums">

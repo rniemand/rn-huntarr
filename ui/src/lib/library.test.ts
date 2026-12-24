@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { findTitles, neighbours } from './library';
+import { findTitles, neighbours, sortAlbums, type AlbumOrder } from './library';
 
 describe('findTitles (LIB-64)', () => {
   const all = ['The Office', 'S.W.A.T.', "Grey's Anatomy", 'Pokémon', 'Office Ladies', 'Aqua Teen Hunger Force', 'Mr. & Mrs. Smith'].map((title) => ({ title }));
@@ -28,4 +28,11 @@ describe('neighbours (LIB-83)', () => {
     expect(of('9').next).toBeNull();
   });
   test('nothing for an item not in the list', () => expect(of('4')).toEqual({ prev: null, next: null }));
+});
+
+test('sortAlbums (LIB-102): undated albums last by date', () => {
+  const albums = [{ title: 'B', release_date: null }, { title: 'C', release_date: '2001-05-01T00:00:00Z' }, { title: 'A', release_date: '1999-05-01T00:00:00Z' }]
+    .map((a, i) => ({ ...a, statistics: { size_on_disk: i } }));
+  const by = (order: AlbumOrder) => sortAlbums(albums, order).map((a) => a.title).join('');
+  expect([by('oldest'), by('newest'), by('title'), by('size')]).toEqual(['ACB', 'CAB', 'ABC', 'ACB']);
 });

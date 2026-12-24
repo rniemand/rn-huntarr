@@ -1,5 +1,6 @@
 <script lang="ts">
   import LoadError from '../components/LoadError.svelte';
+  import PasswordField from '../components/PasswordField.svelte';
   import { toast } from '../lib/toast.svelte';
   import { get, post, put, message, ApiError } from '../lib/api';
   import { refreshSession } from '../lib/session.svelte';
@@ -149,7 +150,7 @@
     <form onsubmit={changeName}>
       <label>New username <input bind:value={newName} autocomplete="username" minlength="3" maxlength="64" required /></label>
       {#if fieldError('name', 'username')}<p class="error small">{fieldError('name', 'username')}</p>{/if}
-      <label>Password <input type="password" bind:value={namePassword} autocomplete="current-password" required /></label>
+      <PasswordField label="Password" bind:value={namePassword} autocomplete="current-password" />
       {#if fieldError('name', 'password')}<p class="error small">{fieldError('name', 'password')}</p>{/if}
       {#if notes.name && !notes.name.fields?.username && !notes.name.fields?.password}<p class="error small" role="alert">{notes.name.text}</p>{/if}
       <div class="actions">
@@ -159,11 +160,11 @@
     </form>
   {:else if modal === 'password'}
     <form onsubmit={changePassword}>
-      <label>Current password <input type="password" bind:value={currentPassword} autocomplete="current-password" required /></label>
+      <PasswordField label="Current password" bind:value={currentPassword} autocomplete="current-password" />
       {#if fieldError('password', 'current_password')}<p class="error small">{fieldError('password', 'current_password')}</p>{/if}
-      <label>New password <input type="password" bind:value={newPassword} autocomplete="new-password" minlength="8" required /></label>
+      <PasswordField label="New password" bind:value={newPassword} autocomplete="new-password" minlength={8} />
       {#if fieldError('password', 'new_password')}<p class="error small">{fieldError('password', 'new_password')}</p>{/if}
-      <label>Confirm new password <input type="password" bind:value={confirmPassword} autocomplete="new-password" required /></label>
+      <PasswordField label="Confirm new password" bind:value={confirmPassword} autocomplete="new-password" />
       {#if notes.password && !notes.password.fields?.current_password && !notes.password.fields?.new_password}<p class="error small" role="alert">{notes.password.text}</p>{/if}
       <p class="small muted">Other signed-in browsers are signed out when the password changes.</p>
       <div class="actions">
@@ -176,7 +177,7 @@
   {:else if modal === 'twofa-off'}
     <form onsubmit={disable}>
       <p class="small muted">Enter your password and a current code from your authenticator app.</p>
-      <label>Password <input type="password" bind:value={offPassword} autocomplete="current-password" required /></label>
+      <PasswordField label="Password" bind:value={offPassword} autocomplete="current-password" />
       {#if fieldError('twofa', 'password')}<p class="error small">{fieldError('twofa', 'password')}</p>{/if}
       <label>Code <input bind:value={offCode} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /></label>
       {#if fieldError('twofa', 'code')}<p class="error small">{fieldError('twofa', 'code')}</p>{/if}

@@ -82,6 +82,22 @@ export interface Album {
   added?: string | null; // LIB-47: when Lidarr added it
 }
 
+/** LIB-102: the orders an artist's albums can be in; undated ones come last by date. */
+export const albumOrders = { oldest: 'Oldest first', newest: 'Newest first', title: 'A–Z', size: 'Largest first' };
+export type AlbumOrder = keyof typeof albumOrders;
+/** The Lidarr library's, kept in this browser; the album page's Prev and Next follow it. */
+export const albumOrderKey = 'rn-huntarr.lidarr-albums.order';
+export function savedAlbumOrder(key: string, usual: AlbumOrder): AlbumOrder {
+  const saved = localStorage.getItem(key) ?? '';
+  return saved in albumOrders ? (saved as AlbumOrder) : usual;
+}
+export function sortAlbums<T extends { title: string; release_date: string | null; statistics?: { size_on_disk: number } | null }>(albums: T[], order: AlbumOrder): T[] {
+  if (order === 'title') return [...albums].sort((a, b) => byTitle(a.title, b.title));
+  if (order === 'size') return [...albums].sort((a, b) => (b.statistics?.size_on_disk ?? 0) - (a.statistics?.size_on_disk ?? 0));
+  const way = order === 'oldest' ? 1 : -1;
+  return [...albums].sort((a, b) => (a.release_date && b.release_date ? way * (Date.parse(a.release_date) - Date.parse(b.release_date)) : Number(!a.release_date) - Number(!b.release_date)));
+}
+
 export function albumState(a: Album): [string, Tone] {
   const s = a.statistics;
   if (s && s.track_count > 0 && s.track_file_count >= s.track_count) return ['Downloaded', 'good'];

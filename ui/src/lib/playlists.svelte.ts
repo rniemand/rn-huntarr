@@ -1,5 +1,6 @@
 import { get, post, message } from './api';
 import { formatCount } from './count';
+import { findTitles } from './library';
 
 // QUEUE-02: the playlists (saved queues), shared by My Songs' side panel and the album page's Add to playlist.
 export interface Playlist { id: number; name: string; track_count: number; updated_at: string }
@@ -11,6 +12,11 @@ export const playlists = $state<{ list: Playlist[] | null; error: string }>({ li
 export const loadPlaylists = () => get<Playlist[]>('/api/saved-queues')
   .then((list) => { playlists.list = list; playlists.error = ''; })
   .catch((e) => { playlists.error = message(e); });
+
+/** QUEUE-21: with more playlists than this there's a box to find one. */
+export const manyPlaylists = () => (playlists.list?.length ?? 0) > 7;
+export const findPlaylists = (text: string) =>
+  (manyPlaylists() ? findTitles((playlists.list ?? []).map((p) => ({ ...p, title: p.name })), text) : playlists.list ?? []);
 
 /** QUEUE-07: the My Songs list last open (/liked, /disliked, /queues or /queues/{id}), kept in this browser: the sidebar's My Songs opens it. */
 const lastKey = 'rn-huntarr.my-songs';

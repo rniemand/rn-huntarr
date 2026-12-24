@@ -1,5 +1,6 @@
 <script lang="ts">
   import { post, put, message, ApiError } from '../lib/api';
+  import PasswordField from '../components/PasswordField.svelte';
   import { navigate } from '../lib/router.svelte';
   import { session, refreshSession, type AuthMode } from '../lib/session.svelte';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
@@ -83,9 +84,9 @@
         <p class="muted">Create the account you will sign in with.</p>
         <label>Username <input bind:value={username} autocomplete="username" required /></label>
         {#if fields.username}<p class="error">{fields.username[0]}</p>{/if}
-        <label>Password <input type="password" bind:value={password} autocomplete="new-password" required /></label>
+        <PasswordField label="Password" bind:value={password} autocomplete="new-password" />
         {#if fields.password}<p class="error">{fields.password[0]}</p>{/if}
-        <label>Confirm password <input type="password" bind:value={confirm} autocomplete="new-password" required /></label>
+        <PasswordField label="Confirm password" bind:value={confirm} autocomplete="new-password" />
         {#if (username || password || confirm) && accountProblem}<p class="muted small">{accountProblem}</p>{/if}
         {#if error && !Object.keys(fields).length}<p class="error" role="alert">{error}</p>{/if}
         <button class="primary" disabled={busy || !!accountProblem}>Create account</button>

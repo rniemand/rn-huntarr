@@ -5,7 +5,7 @@
   import { navigate } from '../lib/router.svelte';
   import { player, playNow, enqueue } from '../lib/player.svelte';
   import { toItem, toSaved, fresh, type SavedTrack } from '../lib/savedTracks';
-  import { playlists, loadPlaylists, addToPlaylist, songCount, rememberMySongs, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
+  import { playlists, loadPlaylists, addToPlaylist, songCount, findPlaylists, manyPlaylists, rememberMySongs, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
@@ -26,6 +26,8 @@
   $effect(() => rememberMySongs(path)); // QUEUE-07
   // QUEUE-07: a remembered playlist that's gone (deleted elsewhere) falls back to the list
   $effect(() => { if (playlistId && playlists.list && !playlists.list.some((p) => p.id === playlistId)) navigate('/queues'); });
+  let find = $state('');
+  const found = $derived(findPlaylists(find)); // QUEUE-21
   let busy = $state(false);
   async function run(action: () => Promise<string>) {
     busy = true;
@@ -125,7 +127,11 @@
       <li class:on={path === '/skipped-albums'}>
         <a href="/skipped-albums"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.skipAlbum}")`}></span>Skipped albums</a>
       </li>
-      {#each playlists.list ?? [] as p (p.id)}
+      {#if manyPlaylists()}
+        <li class="find"><input type="search" class="small" bind:value={find} placeholder="Find a playlist" aria-label="Find a playlist" /></li>
+        {#if !found.length}<li class="muted small none" role="status">No playlist matches.</li>{/if}
+      {/if}
+      {#each found as p (p.id)}
         <li class:on={p.id === playlistId} class:over={over === p.id}
           ondragover={(e) => { if (takes(e)) { e.preventDefault(); over = p.id; } }}
           ondragleave={() => { if (over === p.id) over = null; }}
@@ -207,10 +213,13 @@
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
   li:nth-child(6) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  .find { padding: 0.25rem 0.5rem; }
+  .find input { width: 100%; }
+  .none { padding: 0.35rem 0.5rem; }
   li.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   li.over { box-shadow: inset 0 0 0 2px var(--accent); }
   li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; color: var(--text); text-decoration: none; }
-  @media not ((hover: none) and (pointer: coarse)) { li:not(.on):hover { background: var(--hover); } }
+  @media not ((hover: none) and (pointer: coarse)) { li:not(.on, .find, .none):hover { background: var(--hover); } }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { margin-left: auto; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .acts { display: flex; flex: none; }

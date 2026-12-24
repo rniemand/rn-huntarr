@@ -1,5 +1,6 @@
 <script lang="ts">
   import { post, message, ApiError } from '../lib/api';
+  import PasswordField from '../components/PasswordField.svelte';
   import { startAfresh } from '../lib/session.svelte';
 
   let username = $state('');
@@ -41,7 +42,7 @@
       <button type="button" class="link small" onclick={() => { needCode = false; password = ''; error = ''; }}>Use another account</button>
     {:else}
       <label>Username <input bind:value={username} autocomplete="username" required /></label>
-      <label>Password <input type="password" bind:value={password} autocomplete="current-password" required /></label>
+      <PasswordField label="Password" bind:value={password} autocomplete="current-password" />
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>

@@ -2,7 +2,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { api, get, post, message } from '../../lib/api';
-  import { cover, date, albumState, neighbours, type Album } from '../../lib/library';
+  import { cover, date, albumState, neighbours, albumOrderKey, savedAlbumOrder, sortAlbums, type Album } from '../../lib/library';
   import { visible } from '../../lib/libraryPrefs.svelte';
   import { lasts } from '../../lib/media';
   import * as icons from '../../lib/icons';
@@ -43,7 +43,7 @@
   let artistName = $state('');
   let album = $state<Album | null>(null);
   let albums = $state.raw<Album[]>([]); // the artist's
-  const around = $derived(neighbours(visible(albums), albumId, 'album', (a) => a.title, (a) => `/lidarr/${id}/${artistId}/${a.id}`)); // LIB-83
+  const around = $derived(neighbours(sortAlbums(visible(albums), savedAlbumOrder(albumOrderKey, 'oldest')), albumId, 'album', (a) => a.title, (a) => `/lidarr/${id}/${artistId}/${a.id}`)); // LIB-83
   let tracks = $state<Track[] | null>(null);
   let error = $state('');
   let picking = $state<ReleaseSearch | null>(null);

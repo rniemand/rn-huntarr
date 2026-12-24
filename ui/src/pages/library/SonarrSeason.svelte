@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import LoadError from '../../components/LoadError.svelte';
-  import { api, post, message } from '../../lib/api';
+  import { api, post, put, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -180,6 +180,9 @@
     if (!(await post<{ queued: number }>(`${fileUrl(e)}/encode`)).queued) throw new Error(`${code(e)} is already encoded or queued.`);
     untick((x) => x.episode_file_id === e.episode_file_id);
   });
+  // LIB-100: they stay ticked, as on the artist page
+  const monitorPicked = (monitored: boolean) => runPicked('Changing', picked.filter((e) => e.monitored !== monitored), 'episode', monitored ? 'monitored' : 'unmonitored',
+    (e) => put(`/api/instances/${id}/episodes/${e.id}/monitored`, { monitored }));
   function deletePicked(event: SubmitEvent) {
     event.preventDefault();
     deletingPicked = false;
@@ -236,6 +239,8 @@
         {#if encoding.sonarr && toEncode.length}
           <IconButton labelled icon={icons.encodeVideo} text="Encode" label="Encode the selected episodes that have no encoded copy yet" onclick={encodePicked} />
         {/if}
+        <IconButton labelled icon={icons.monitored} text="Monitor" label="Monitor the selected episodes" disabled={picked.every((e) => e.monitored)} onclick={() => monitorPicked(true)} />
+        <IconButton labelled icon={icons.unmonitored} text="Unmonitor" label="Stop monitoring the selected episodes" disabled={!picked.some((e) => e.monitored)} onclick={() => monitorPicked(false)} />
         {#if files.length}
           <IconButton labelled icon={icons.trash} tone="danger" text="Delete" label="Delete the files of the selected episodes" onclick={() => (deletingPicked = true)} />
         {/if}
