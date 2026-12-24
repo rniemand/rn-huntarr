@@ -1,14 +1,17 @@
 <script module lang="ts">
-  const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-  const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
-  const statuses: Record<string, string> = {}; // LIB-54, the same
+  export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
+  export const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
+  export const statuses: Record<string, string> = {}; // LIB-54, the same
   type Sortable = { year: number; statistics: { episode_file_count: number; episode_count: number } | null };
   const gaps = (s: Sortable) => Math.max(0, (s.statistics?.episode_count ?? 0) - (s.statistics?.episode_file_count ?? 0));
   // UI-43: the gallery's sorts
-  const sorts: Record<string, [string, (s: Sortable) => number]> = {
+  export const sorts: Record<string, [string, (s: Sortable) => number]> = {
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
     missing: ['Most missing', gaps],
   };
+  /** Whether the gallery's filters keep a show (the show page's Prev and Next go by it too). */
+  export const keep = (s: Sortable & { title: string; status: string | null }, filter = '', missing = false, status = '') =>
+    matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status);
   type Tab = 'browser' | 'monitored' | 'encoded' | 'subtitles' | 'non-english' | 'non-english-audio';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
@@ -84,7 +87,7 @@
   let foreign = $state<NonEnglishTracks>(); // SUBS-07/11: of the one open
   let gallery = $state<HTMLDivElement>();
   const picker = new Picker(); // LIB-68
-  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => matches(s.title, filter) && (!missing || gaps(s) > 0) && (!status || s.status === status)), sorts[sort]?.[1], (s) => s.title));
+  const shown = $derived(sortGallery(visible(series ?? []).filter((s) => keep(s, filter, missing, status)), sorts[sort]?.[1], (s) => s.title));
 
   // LIB-53: the Browser tab (the gallery), and a table of the monitored seasons of monitored shows.
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));

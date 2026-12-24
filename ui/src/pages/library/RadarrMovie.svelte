@@ -6,7 +6,7 @@
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { navigate } from '../../lib/router.svelte';
-  import { cover, gb, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
+  import { cover, gb, neighbours, savedGallerySort, setFavorite, sortGallery, versionQuery, type ArrImage, type MovieFile, type Tone } from '../../lib/library';
   import * as icons from '../../lib/icons';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import Overview from '../../components/Overview.svelte';
@@ -58,9 +58,7 @@
   });
   const around = $derived.by(() => {
     const shown = sortGallery(visible(movies ?? []).filter((m) => keep(m, filters[id]) || String(m.id) === movieId), sorts[savedGallerySort('radarr', sorts)]?.[1], (m) => m.title);
-    const at = shown.findIndex((m) => String(m.id) === movieId);
-    const link = (m: Listed | undefined, what: string) => (at >= 0 && m ? { href: `/radarr/${id}/${m.id}`, label: `${what} movie: ${m.title}` } : null);
-    return { prev: link(shown[at - 1], 'Previous'), next: link(shown[at + 1], 'Next') };
+    return neighbours(shown, movieId, 'movie', (m) => m.title, (m) => `/radarr/${id}/${m.id}`);
   });
 
   let progress = $state<Record<number, Progress | undefined>>({}); // WATCH-08

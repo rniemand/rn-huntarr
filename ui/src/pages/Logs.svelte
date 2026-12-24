@@ -202,7 +202,7 @@
 
 <div class="log-box">
 <pre class="log-view card" bind:this={view} onscroll={scrolled} aria-live="off">{#each shown as line (line.id)}<span class="lvl-{line.level}">{#each parts(line.text) as [text, hit], i (i)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}
-</span>{:else}<span class="muted">{connection === 'live' ? 'No lines yet.' : 'Waiting for the log stream…'}</span>{/each}</pre>
+</span>{:else}<span class="muted">{#if lines.length}No lines match the {needle ? 'search' : 'level'}. <button type="button" class="link" onclick={() => { search = ''; minLevel = 0; }}>Show all lines</button>{:else}{connection === 'live' ? 'No lines yet.' : 'Waiting for the log stream…'}{/if}</span>{/each}</pre>
 {#if autoScroll && !following}<button type="button" class="primary small latest" onclick={() => (following = true)}>Jump to latest</button>{/if}
 </div>
 

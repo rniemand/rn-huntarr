@@ -5,7 +5,7 @@
   import { Cached } from '../../lib/cache.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import { encoding } from '../../lib/encoding.svelte';
-  import { bySeason, cover, gb, type ArrImage, showStatus } from '../../lib/library';
+  import { bySeason, cover, gb, neighbours, savedGallerySort, sortGallery, type ArrImage, showStatus } from '../../lib/library';
   import { loadContinue, type Next } from '../../lib/watch';
   import { navigate } from '../../lib/router.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -19,6 +19,7 @@
   import Overview from '../../components/Overview.svelte';
   import MonitorToggle from '../../components/MonitorToggle.svelte';
   import QualityProfile from '../../components/QualityProfile.svelte';
+  import { filters, keep, missingOnly, sorts, statuses } from './SonarrShows.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
 
@@ -47,10 +48,19 @@
     loadContinue(id, seriesId).then((n) => (goOn = n)).catch(() => {}); // only its button depends on it
   });
 
-  // LIB-64: the library's shows, to switch to another from the breadcrumb; read when it's first opened.
-  let shows = $state<Choice[] | null>(null);
-  const library = new Cached<{ id: number; title: string; year: number; images: ArrImage[] | null }[]>(() => `/api/instances/${id}/series`,
-    (all) => (shows = all.map((s) => ({ id: s.id, title: s.title, year: s.year, image: cover(id, s.images, 'poster'), href: `/sonarr/${id}/${s.id}` }))));
+  // LIB-64: the library's shows, to switch to another from the breadcrumb.
+  type Listed = Pick<Series, 'id' | 'title' | 'year' | 'status' | 'monitored' | 'statistics' | 'images'>;
+  let listed = $state.raw<Listed[] | null>(null);
+  const library = new Cached<Listed[]>(() => `/api/instances/${id}/series`, (all) => (listed = all));
+  $effect(() => {
+    library.load().catch(() => {}); // only the switcher (which asks again) and the buttons depend on it
+  });
+  const shows = $derived<Choice[] | null>(listed && listed.map((s) => ({ id: s.id, title: s.title, year: s.year, image: cover(id, s.images, 'poster'), href: `/sonarr/${id}/${s.id}` })));
+  // LIB-83: Prev and Next, through the library gallery's shows in its order, keeping its filters and the show-unmonitored choice.
+  const around = $derived.by(() => {
+    const shown = sortGallery(visible(listed ?? []).filter((s) => keep(s, filters[id], missingOnly[id], statuses[id]) || String(s.id) === seriesId), sorts[savedGallerySort('sonarr', sorts)]?.[1], (s) => s.title);
+    return neighbours(shown, seriesId, 'show', (s) => s.title, (s) => `/sonarr/${id}/${s.id}`);
+  });
 
   // LIB-61
   let profileOpen = $state(false);
@@ -131,7 +141,7 @@
 {:else}
   {@const poster = cover(id, series.images, 'poster')}
   <CacheNotice meta={data.meta} app="Sonarr" />
-  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster} link={['Sonarr', series.link]}
+  <LibraryHead crumbs={[['Sonarr library', `/sonarr/${id}`]]} title={series.title} src={poster} link={['Sonarr', series.link]} prev={around.prev} next={around.next}
     reload={{ run: () => data.load(true).catch((e) => toast(message(e), false)), busy: data.reloading }}>
     <div class="facts">
       <span class="muted">{[series.year, series.network].filter(Boolean).join(' · ')}</span>

@@ -2,7 +2,8 @@
   import LoadError from '../../components/LoadError.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { api, get, post, message } from '../../lib/api';
-  import { cover, date, albumState, type Album } from '../../lib/library';
+  import { cover, date, albumState, neighbours, type Album } from '../../lib/library';
+  import { visible } from '../../lib/libraryPrefs.svelte';
   import * as icons from '../../lib/icons';
   import { openSongMenu, type SongAction } from '../../lib/songMenu.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
@@ -38,6 +39,8 @@
   let { id, artistId, albumId }: { id: string; artistId: string; albumId: string } = $props();
   let artistName = $state('');
   let album = $state<Album | null>(null);
+  let albums = $state.raw<Album[]>([]); // the artist's
+  const around = $derived(neighbours(visible(albums), albumId, 'album', (a) => a.title, (a) => `/lidarr/${id}/${artistId}/${a.id}`)); // LIB-83
   let tracks = $state<Track[] | null>(null);
   let error = $state('');
   let picking = $state<ReleaseSearch | null>(null);
@@ -47,6 +50,7 @@
   const reads = [
     new Cached<{ artist_name: string }>(() => `/api/instances/${id}/artists/${artistId}`, (a) => (artistName = a.artist_name)),
     new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (list) => {
+      albums = list;
       album = list.find((x) => x.id === Number(albumId)) ?? null;
       error = album ? '' : 'This album is not in Lidarr.';
     }),
@@ -206,7 +210,7 @@
   {@const [label, tone] = albumState(album)}
   <CacheNotice meta={worst(...reads.map((r) => r.meta))} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`], [artistName, `/lidarr/${id}/${artistId}`]]} title={album.title}
-    src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]}
+    src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]} prev={around.prev} next={around.next}
     reload={{ run: () => load(true).catch((e) => toast(message(e), false)), busy: reads.some((r) => r.reloading) }}>
     <div class="facts">
       <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>

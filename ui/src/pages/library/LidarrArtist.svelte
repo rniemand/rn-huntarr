@@ -3,7 +3,7 @@
   import { get, post, message } from '../../lib/api';
   import { toast } from '../../lib/toast.svelte';
   import { encoding } from '../../lib/encoding.svelte';
-  import { cover, albumState, showStatus, matches, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
+  import { cover, albumState, showStatus, matches, neighbours, savedGallerySort, sortGallery, type Album, type ArrImage, type LidarrStats } from '../../lib/library';
   import { bytes } from '../../lib/sabnzbd';
   import PosterTile from '../../components/PosterTile.svelte';
   import UnmonitoredToggle from '../../components/UnmonitoredToggle.svelte';
@@ -39,16 +39,15 @@
   const one = new Cached<Artist>(() => `/api/instances/${id}/artists/${artistId}`, (a) => (artist = a));
   const list = new Cached<Album[]>(() => `/api/instances/${id}/artists/${artistId}/albums`, (a) => (albums = a));
   const loadAll = (refresh = false) => Promise.all([one.load(refresh), list.load(refresh)]);
-  // LIB-36: Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
+  // LIB-36, LIB-83: Prev and Next artist, in the library gallery's order, keeping its filter and the show-unmonitored choice.
   let artists = $state<{ id: number; artist_name: string; monitored: boolean; statistics?: LidarrStats | null }[] | null>(null);
   const all = new Cached<NonNullable<typeof artists>>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
   $effect(() => {
-    all.load().catch(() => {}); // only the button depends on it
+    all.load().catch(() => {}); // only the buttons depend on it
   });
-  const nextArtist = $derived.by(() => {
+  const around = $derived.by(() => {
     const shown = sortGallery(visible(artists ?? []).filter((a) => (matches(a.artist_name, filters[id] ?? '') && (!missingOnly[id] || gaps(a) > 0)) || String(a.id) === artistId), sorts[savedGallerySort('lidarr', sorts)]?.[1], (a) => a.artist_name);
-    const at = shown.findIndex((a) => String(a.id) === artistId);
-    return at >= 0 ? shown[at + 1] ?? null : null;
+    return neighbours(shown, artistId, 'artist', (a) => a.artist_name, (a) => `/lidarr/${id}/${a.id}`);
   });
   // PLAY-03: Play all / Queue all: the artist's downloaded tracks, oldest album first (the album list's order), each album
   // by disc and number. Fetched on click, so a big artist doesn't slow the page down.
@@ -171,7 +170,7 @@
 {:else}
   <CacheNotice meta={worst(one.meta, list.meta)} app="Lidarr" />
   <LibraryHead crumbs={[['Lidarr library', `/lidarr/${id}`]]} title={artist.artist_name} src={cover(id, artist.images, 'poster')} square link={['Lidarr', artist.link]}
-    next={nextArtist && { href: `/lidarr/${id}/${nextArtist.id}`, label: `Next artist: ${nextArtist.artist_name}` }}
+    prev={around.prev} next={around.next}
     reload={{ run: () => loadAll(true).catch((e) => toast(message(e), false)), busy: one.reloading || list.reloading }}>
     <div class="facts">
       {#if artist.status}<span class="badge {showStatus(artist.status)[1]}">{showStatus(artist.status)[0]}</span>{/if}

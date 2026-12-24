@@ -91,6 +91,24 @@
     ['bad', 'Missing'], ['muted', libraryPrefs.showUnmonitored ? 'Not out yet or unmonitored' : 'Not out yet']]);
 
   const today = new Date().toDateString();
+
+  // LIB-84: the narrow screens' agenda opens at today (or the next day with a release, or else the last), once it's all there. Not when
+  // it has been scrolled meanwhile, as Back does (UI-36). In the month grid today is in view as it is.
+  let grid: HTMLDivElement;
+  let toToday = true;
+  $effect(() => {
+    if (!sources || waiting || !toToday) return;
+    toToday = false;
+    if (scrollY || !matchMedia('(max-width: 760px)').matches || month.getTime() !== firstOf(new Date()).getTime()) return;
+    const filled = days.filter((d) => d.getMonth() === month.getMonth() && listed.has(d.toDateString()));
+    const day = filled.find((d) => d.toDateString() === today || d > new Date()) ?? filled.at(-1);
+    if (day && day !== filled[0]) grid.children[weekdays.length + days.indexOf(day)].scrollIntoView();
+  });
+  function goToday() {
+    scrollTo(0, 0);
+    toToday = true;
+    month = firstOf(new Date());
+  }
   const weekdays = $derived(days.slice(0, 7).map((d) => d.toLocaleDateString(undefined, { weekday: 'short' })));
 </script>
 
@@ -112,7 +130,7 @@
     <UnmonitoredToggle />
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />
-      <button type="button" onclick={() => (month = firstOf(new Date()))}>Today</button>
+      <button type="button" onclick={goToday}>Today</button>
       <IconButton icon={icons.next} label="Next month" onclick={() => shift(1)} />
     </div>
   </div>
@@ -130,7 +148,7 @@
 {#each errors as text (text)}<LoadError {text} />{/each}
 {#if sources && !sources.length}<p class="muted">Connect <a href="/apps/sonarr">Sonarr</a>, <a href="/apps/radarr">Radarr</a> or <a href="/apps/lidarr">Lidarr</a> to see what's coming out.</p>{/if}
 
-<div class="grid" role="list" aria-label={`${what} in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}>
+<div class="grid" bind:this={grid} role="list" aria-label={`${what} in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}>
   {#each weekdays as w (w)}<div class="weekday muted small" aria-hidden="true">{w}</div>{/each}
   {#each days as d (d.getTime())}
     {@const list = listed.get(d.toDateString()) ?? []}
@@ -191,7 +209,7 @@
     /* an agenda: only the days that have something, each with its weekday */
     .grid { display: block; background: none; border: none; }
     .weekday, .day.empty, .day.out { display: none; }
-    .day { min-height: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    .day { scroll-margin-top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.5rem); min-height: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
     .wd { display: inline; }
     .ep { flex-direction: row; justify-content: space-between; align-items: center; gap: 0.75rem; font-size: 0.85rem; padding: 0.3rem 0.5rem; }
     .meta { font-size: inherit; flex: none; }

@@ -66,6 +66,13 @@ export function findTitles<T extends { title: string }>(all: T[], query: string)
   return [...first, ...rest].map((h) => h.item);
 }
 
+/** LIB-83: the Prev and Next links of a page's item, from the list it's in; null at an end, or when it isn't in the list. */
+export function neighbours<T extends { id: number }>(list: T[], id: string, noun: string, name: (x: T) => string, href: (x: T) => string) {
+  const at = list.findIndex((x) => String(x.id) === id);
+  const link = (x: T | undefined, what: string) => (at >= 0 && x ? { href: href(x), label: `${what} ${noun}: ${name(x)}` } : null);
+  return { prev: link(list[at - 1], 'Previous'), next: link(list[at + 1], 'Next') };
+}
+
 export interface LidarrStats { album_count: number; track_file_count: number; track_count: number; size_on_disk: number }
 export interface Album {
   id: number; title: string; album_type: string | null; release_date: string | null; monitored: boolean; link?: string | null;
