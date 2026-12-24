@@ -28,13 +28,16 @@
 
   $effect(() => {
     localStorage.setItem(minKey, String(min));
-    songs = null;
+    [songs, errors, error] = [null, [], ''];
+    let stale = false; // other stars were picked before this answer came
     get<{ tracks: Song[]; errors: string[] }>(`/api/ratings/tracks?min=${min}`)
       .then((r) => {
+        if (stale) return;
         errors = r.errors;
         songs = r.tracks.map((s) => ({ song: s, item: toItem(s) }));
       })
-      .catch((e) => (error = message(e)));
+      .catch((e) => { if (!stale) error = message(e); });
+    return () => (stale = true);
   });
 
   // UI-45: a search box, as playlists have
