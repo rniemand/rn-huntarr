@@ -1,12 +1,9 @@
-<script module lang="ts">
-  const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
-</script>
-
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { get, getCached, message, post } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
-  import { matches } from '../lib/library';
+  import { gallerySortKey, matches, savedGallerySort, sortGallery } from '../lib/library';
+  import { listView } from '../lib/paged.svelte';
   import { pickPage, pickRows } from '../lib/pick';
   import { poller } from '../lib/poll';
   import { label, languageName, type MissingFile, type MissingReport } from '../lib/subtitles.svelte';
@@ -31,12 +28,13 @@
   let removals = $state.raw<Record<number, Removal>>({});
   let error = $state('');
   let loading = $state(false);
-  let filter = $state(untrack(() => filters[`${id} ${kind}`] ?? '')); // the page is re-created for each id
-  $effect(() => {
-    filters[`${id} ${kind}`] = filter;
-  });
-  let page = $state(1);
+  const view = untrack(() => listView(`non-english ${kind} ${id}`)); // UI-71; the page is re-created for each id
+  let filter = $state(view.query);
+  let page = $state(view.page);
+  $effect(() => void ([view.query, view.page] = [filter, page]));
   const pageSize = 50;
+  let sort = $state(savedGallerySort('non-english', { size: true })); // SUBS-15
+  $effect(() => localStorage.setItem(gallerySortKey('non-english'), sort));
 
   export async function load(refresh = false) {
     loading = true;
@@ -80,7 +78,7 @@
   });
 
   const files = $derived((report?.files ?? []).filter((f) => removals[f.file_id]?.status !== 'done')); // off the list at once
-  const shown = $derived(files.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter)));
+  const shown = $derived(sortGallery(files.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter)), sort ? (f) => f.size : undefined, label));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
 
@@ -128,7 +126,13 @@
 {:else if !report}
   <div class="skeleton" role="status" aria-label={`Checking ${kind}`}></div>
 {:else}
-  <input class="filter" type="search" placeholder={app === 'sonarr' ? 'Filter shows and episodes' : 'Filter movies'} aria-label="Filter the list" bind:value={filter} oninput={() => (page = 1)} />
+  <div class="library-filters">
+    <input type="search" placeholder={app === 'sonarr' ? 'Filter shows and episodes' : 'Filter movies'} aria-label="Filter the list" bind:value={filter} oninput={() => (page = 1)} />
+    <select aria-label="Sort the list" bind:value={sort} onchange={() => (page = 1)}>
+      <option value="">A–Z</option>
+      <option value="size">Largest first</option>
+    </select>
+  </div>
   {#if report.unseen}
     <p class="warning small">RnHuntarr can't see the folders of {plural(report.unseen, noun)}, so it can't remove anything there. {report.unseen_help} Removing {kind} needs it read-write.</p>
   {/if}
@@ -200,7 +204,6 @@
 </Modal>
 
 <style>
-  .filter { width: 100%; max-width: 24rem; margin-bottom: 1rem; }
   td.primary { overflow-wrap: anywhere; }
   td .error { display: block; }
   .num, .act { white-space: nowrap; }

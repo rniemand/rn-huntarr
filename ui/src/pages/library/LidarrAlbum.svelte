@@ -4,6 +4,7 @@
   import { api, get, post, message } from '../../lib/api';
   import { cover, date, albumState, neighbours, type Album } from '../../lib/library';
   import { visible } from '../../lib/libraryPrefs.svelte';
+  import { lasts } from '../../lib/media';
   import * as icons from '../../lib/icons';
   import { openSongMenu, type SongAction } from '../../lib/songMenu.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
@@ -18,7 +19,7 @@
   import { isAlbumSkipped, loadSkipped, toggleAlbum } from '../../lib/skipped.svelte';
   import { summary } from '../../lib/ratings.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
-  import { toSaved } from '../../lib/savedTracks';
+  import { shuffled, toSaved } from '../../lib/savedTracks';
   import LyricsEditor from '../../components/LyricsEditor.svelte';
   import ProwlarrSearch from '../../components/ProwlarrSearch.svelte';
   import { bytes, type SabInstance } from '../../lib/sabnzbd';
@@ -218,7 +219,7 @@
     src={cover(id, album.images, 'cover')} square link={['Lidarr', album.link]} prev={around.prev} next={around.next}
     reload={{ run: () => load(true).catch((e) => toast(message(e), false)), busy: reads.some((r) => r.reloading) }}>
     <div class="facts">
-      <span class="muted">{[album.album_type, date(album.release_date)].filter(Boolean).join(' · ')}</span>
+      <span class="muted">{[album.album_type, date(album.release_date), lasts(Math.round(tracks.reduce((n, t) => n + t.duration, 0) / 60_000))].filter(Boolean).join(' · ')}</span>
       {#if !download || label === 'Downloaded' || label === 'Partial'}<span class="badge {tone}">{label}</span>{/if}
       {#if download}<span class="badge {download.tone}" title={download.title || undefined}>{download.label}</span>{/if}
       {#if skipping}<span class="badge muted">Skipped in shuffle</span>{/if}
@@ -232,6 +233,7 @@
       {#if album && tracks}
         {#if playable.length}
           <IconButton labelled icon={icons.play} text="Play" label={`Play ${album.title}`} onclick={() => playNow(playable.map(toItem))} />
+          <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle ${album.title}`} onclick={() => playNow(shuffled(playable.map(toItem)))} />
         {/if}
         <IconButton labelled icon={icons.search} tone="primary" text="Search" label={`Search for ${album.title}`} busy={searching} onclick={search} />
         <IconButton labelled icon={icons.releases} text="Pick release" label={`Interactive search for ${album.title}: pick the release`}

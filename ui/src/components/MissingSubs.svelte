@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { getCached, message } from '../lib/api';
   import { bytes } from '../lib/sabnzbd';
-  import { matches } from '../lib/library';
+  import { gallerySortKey, matches, savedGallerySort, sortGallery } from '../lib/library';
   import { listView } from '../lib/paged.svelte';
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
@@ -30,6 +30,8 @@
   let page = $state(view.page);
   $effect(() => void ([view.query, view.page] = [filter, page]));
   const pageSize = 50;
+  let sort = $state(savedGallerySort('missing-subs', { size: true })); // SUBS-15
+  $effect(() => localStorage.setItem(gallerySortKey('missing-subs'), sort));
 
   // SUBS-14: ticked files, on any page, to fetch together
   const picker = new Picker();
@@ -67,7 +69,7 @@
   const here = $derived(job.instance === id && job.language === language);
   const got = $derived(new Set(here ? job.outcomes.filter((o) => o.saved).map((o) => o.file.file_id) : [])); // off the list at once
   const files = $derived((report?.files ?? []).filter((f) => !got.has(f.file_id)));
-  const shown = $derived(files.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter)));
+  const shown = $derived(sortGallery(files.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter)), sort ? (f) => f.size : undefined, label));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
   const picked = $derived(files.filter((f) => picker.ids.has(f.file_id)));
@@ -102,6 +104,10 @@
   </label>
   {#if report}
     <input type="search" placeholder={app === 'sonarr' ? 'Filter shows and episodes' : 'Filter movies'} aria-label="Filter the list" bind:value={filter} oninput={() => (page = 1)} />
+    <select aria-label="Sort the list" bind:value={sort} onchange={() => (page = 1)}>
+      <option value="">A–Z</option>
+      <option value="size">Largest first</option>
+    </select>
     <span class="actions">
       {#if job.running && job.total > 1}
         <button type="button" onclick={() => (job.cancelled = true)} disabled={job.cancelled}>{job.cancelled ? 'Stopping…' : 'Stop'}</button>

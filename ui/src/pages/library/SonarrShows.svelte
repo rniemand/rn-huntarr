@@ -2,12 +2,12 @@
   export const filters: Record<string, string> = {}; // kept while the app is open, so coming back from an item keeps the search
   export const missingOnly: Record<string, boolean> = {}; // LIB-48, the same
   export const statuses: Record<string, string> = {}; // LIB-54, the same
-  type Sortable = { year: number; statistics: { episode_file_count: number; episode_count: number } | null };
+  type Sortable = { year: number; statistics: { episode_file_count: number; episode_count: number; size_on_disk?: number } | null };
   const gaps = (s: Sortable) => Math.max(0, (s.statistics?.episode_count ?? 0) - (s.statistics?.episode_file_count ?? 0));
   // UI-43: the gallery's sorts
   export const sorts: Record<string, [string, (s: Sortable) => number]> = {
     year: ['Newest', (s) => s.year], episodes: ['Most episodes', (s) => s.statistics?.episode_file_count ?? 0],
-    missing: ['Most missing', gaps],
+    missing: ['Most missing', gaps], size: ['Largest', (s) => s.statistics?.size_on_disk ?? 0],
   };
   /** Whether the gallery's filters keep a show (the show page's Prev and Next go by it too). */
   export const keep = (s: Sortable & { title: string; status: string | null }, filter = '', missing = false, status = '') =>
@@ -46,7 +46,7 @@
   interface Series {
     id: number; title: string; year: number; network: string | null; status: string | null; overview: string | null; monitored: boolean; quality_profile_id: number; images: ArrImage[] | null;
     seasons: Season[] | null;
-    statistics: { episode_file_count: number; episode_count: number } | null;
+    statistics: { episode_file_count: number; episode_count: number; size_on_disk: number } | null;
   }
 
   function seasonCount(s: Series) {
@@ -159,8 +159,11 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if tab === 'monitored'}
   <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored">
-    <MonitoredTable {id} app="Sonarr" rows={monitored} {columns} what="monitored " noun="season" placeholder="Filter shows" sizeKey="rn-huntarr.library.sonarr-monitored-size"
-      sort="show" unmonitored={(r) => (r.season.monitored = false)}
+    <MonitoredTable {id} app="Sonarr" selectable rows={monitored} {columns} what="monitored " noun="season" placeholder="Filter shows" sizeKey="rn-huntarr.library.sonarr-monitored-size"
+      sort="show" setMonitored={(r, on) => {
+        const season = series?.find((s) => s.id === r.show.id)?.seasons?.find((s) => s.season_number === r.season.season_number);
+        if (season) season.monitored = on;
+      }}
       item={(r) => ({ url: `/api/instances/${id}/series/${r.show.id}/seasons/${r.season.season_number}`, name: `${r.show.title} ${seasonName(r)}`,
         parts: [r.show.title, seasonName(r)], monitored: true })} />
   </div>
@@ -189,7 +192,7 @@
     {#each shown as s (s.id)}
       <PosterTile href={`/sonarr/${id}/${s.id}`} src={cover(id, s.images, 'poster')} title={s.title}
         subtitle={[s.year, s.network].filter(Boolean).join(' · ')} badge={s.monitored ? null : ['Unmonitored', 'warn']}
-        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)}
+        have={s.statistics?.episode_file_count} total={s.statistics?.episode_count} corner={seasonCount(s)} size={s.statistics?.size_on_disk ? bytes(s.statistics.size_on_disk) : ''}
         status={s.status ? showStatus(s.status) : null} text={s.overview ?? ''}
         onpick={picker.on ? (e) => picker.pick(shown.map((x) => x.id), s.id, e.shiftKey) : undefined} picked={picker.on && picker.ids.has(s.id)} />
     {/each}

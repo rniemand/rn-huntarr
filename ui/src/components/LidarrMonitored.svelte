@@ -22,9 +22,10 @@
   const name = (a: Row) => a.artist_name ?? '';
   // ties keep artist, then album order
   const data = new Cached<Row[]>(() => `/api/instances/${id}/albums`, (a) => {
-    albums = a.filter((x) => recent || x.monitored).sort((x, y) => byTitle(name(x), name(y)) || byTitle(x.title, y.title));
+    albums = [...a].sort((x, y) => byTitle(name(x), name(y)) || byTitle(x.title, y.title));
     error = '';
   });
+  const rows = $derived((albums ?? []).filter((x) => recent || x.monitored));
   export const reloading = () => data.reloading; // for the page's Reload button (UI-65)
   const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
   $effect(() => {
@@ -60,8 +61,8 @@
 {:else if albums === null}
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
-  <MonitoredTable {id} app="Lidarr" selectable={!recent} rows={albums} {columns} what={recent ? '' : 'monitored '} noun="album" placeholder="Filter albums or artists"
+  <MonitoredTable {id} app="Lidarr" selectable={!recent} {rows} {columns} what={recent ? '' : 'monitored '} noun="album" placeholder="Filter albums or artists"
     sizeKey={`rn-huntarr.library.lidarr-${recent ? 'recent' : 'monitored'}-size`} sort={recent ? 'added' : 'artist'} desc={recent}
     item={(a) => ({ url: `/api/instances/${id}/albums/${a.id}`, name: a.title, parts: [name(a), a.title], monitored: a.monitored })}
-    unmonitored={(a) => (albums = (albums ?? []).map((x) => (x.id === a.id ? { ...x, monitored: false } : x)).filter((x) => recent || x.monitored))} />
+    setMonitored={(a, on) => (albums = (albums ?? []).map((x) => (x.id === a.id ? { ...x, monitored: on } : x)))} />
 {/if}

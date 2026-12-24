@@ -28,10 +28,10 @@
   // LIB-37/46/53: the table of the library pages' Monitored tabs, to filter, sort, search for, open or unmonitor. `rows` come in the
   // order that ties keep. `item` names a row and gives its address in RnHuntarr's API, which its search, releases and monitored hang off; the filter looks in its `parts`.
   // LIB-63: `selectable` adds tick boxes, to search for several rows.
-  let { id, app, rows, columns, item, what, noun, placeholder, sizeKey, sort: first, desc: firstDesc = false, unmonitored, selectable = false }: {
+  let { id, app, rows, columns, item, what, noun, placeholder, sizeKey, sort: first, desc: firstDesc = false, setMonitored, selectable = false }: {
     id: string; app: 'Sonarr' | 'Radarr' | 'Lidarr'; rows: T[]; columns: Column<T>[];
     item: (row: T) => { url: string; name: string; parts: string[]; monitored: boolean };
-    what: string; noun: string; placeholder: string; sizeKey: string; sort: string; desc?: boolean; unmonitored: (row: T) => void; selectable?: boolean } = $props();
+    what: string; noun: string; placeholder: string; sizeKey: string; sort: string; desc?: boolean; setMonitored: (row: T, on: boolean) => void; selectable?: boolean } = $props();
 
   // LIB-46: sortable columns (ascending first, a second click reverses) and a page size, kept in this browser.
   const sizes = [25, 50, 100];
@@ -71,12 +71,22 @@
     working[url] = kind;
     try {
       const answer = (await run()) as SearchAnswer;
-      if (kind === 'unmonitor') unmonitored(row);
-      toast(typeof done === 'string' ? done : done(answer));
+      if (kind === 'unmonitor') setMonitored(row, false);
+      toast(typeof done === 'string' ? done : done(answer), true, kind === 'unmonitor' ? { label: 'Undo', run: () => monitor(row) } : undefined);
     } catch (e) {
       toast(message(e), false);
     } finally {
       delete working[url];
+    }
+  }
+
+  // LIB-93: Undo of Unmonitor
+  async function monitor(row: T) {
+    try {
+      await put(`${item(row).url}/monitored`, { monitored: true });
+      setMonitored(row, true);
+    } catch (e) {
+      toast(message(e), false);
     }
   }
 

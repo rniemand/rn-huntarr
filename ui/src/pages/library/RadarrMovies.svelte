@@ -332,8 +332,8 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else if tab === 'monitored'}
   <div role="tabpanel" id="lib-panel-monitored" aria-labelledby="lib-tab-monitored">
-    <MonitoredTable {id} app="Radarr" rows={monitored} {columns} what="monitored " noun="movie" placeholder="Filter movies" sizeKey="rn-huntarr.library.radarr-monitored-size"
-      sort="title" unmonitored={(m) => (m.monitored = false)}
+    <MonitoredTable {id} app="Radarr" selectable rows={monitored} {columns} what="monitored " noun="movie" placeholder="Filter movies" sizeKey="rn-huntarr.library.radarr-monitored-size"
+      sort="title" setMonitored={({ id: of }, on) => { const m = movies?.find((x) => x.id === of); if (m) m.monitored = on; }}
       item={(m) => ({ url: `/api/instances/${id}/movies/${m.id}`, name: m.title, parts: [m.title], monitored: true })} />
   </div>
 {:else if tab === 'collections'}

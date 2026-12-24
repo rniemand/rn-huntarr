@@ -1,5 +1,5 @@
 <script module lang="ts">
-  const kept = { source: 'all', instance: '', minLevel: 0 }; // LOG-10: kept while the app is open, as the library galleries' filters are
+  const kept = { source: 'all', instance: '', minLevel: 0, search: '' }; // LOG-10: kept while the app is open, as the library galleries' filters are
 </script>
 
 <script lang="ts">
@@ -23,8 +23,8 @@
   let source = $state(kept.source);
   let instance = $state(kept.instance);
   let minLevel = $state(kept.minLevel);
-  $effect(() => void Object.assign(kept, { source, instance, minLevel }));
-  let search = $state('');
+  let search = $state(kept.search);
+  $effect(() => void Object.assign(kept, { source, instance, minLevel, search }));
   let autoScroll = $state(true);
   // LOG-07: Pause holds new lines back (still capped) until Resume, so the view stays still to read
   let paused = $state(false);
