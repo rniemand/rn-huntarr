@@ -8,7 +8,7 @@
     size: ['Largest', (a) => a.statistics?.size_on_disk ?? 0], albums: ['Most albums', (a) => a.statistics?.album_count ?? 0],
     missing: ['Most missing', gaps],
   };
-  type Tab = 'browser' | 'recent' | 'monitored' | 'missing' | 'encode';
+  type Tab = 'browser' | 'recent' | 'monitored' | 'missing' | 'encode' | 'backups';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
 </script>
 
@@ -35,6 +35,7 @@
   import ArrWanted from '../../components/ArrWanted.svelte';
   import LidarrMonitored from '../../components/LidarrMonitored.svelte';
   import LidarrEncodeCandidates from '../../components/LidarrEncodeCandidates.svelte';
+  import LidarrBackups from '../../components/LidarrBackups.svelte';
   import SongPicker from '../../components/SongPicker.svelte';
   import type { InstanceStatus } from '../../lib/settings';
   import Count from '../../components/Count.svelte';
@@ -65,13 +66,13 @@
   // CACHE-02: painted from RnHuntarr's cache, then from Lidarr when that was stale.
   const data = new Cached<Artist[]>(() => `/api/instances/${id}/artists`, (a) => (artists = a));
   const fmt = new Cached<Record<string, boolean>>(() => `/api/instances/${id}/artists/formats`, (f) => (formats = f), true);
-  // LIB-37: the Browser tab (the gallery), then tables of the monitored albums, the missing ones and (ENC-18) the files to encode.
+  // LIB-37: the Browser tab (the gallery), then tables of the monitored albums, the missing ones and (ENC-18) the files to encode, and (ENC-30) the backed up originals.
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
   $effect(() => {
     openTabs[id] = tab;
   });
   const tabs = $derived<[Tab, string][]>([['browser', 'Browser'], ['recent', 'Recently added'], ['monitored', 'Monitored'], ['missing', 'Missing'],
-    ...(encoding.enabled ? [['encode', 'Encode candidates'] as [Tab, string]] : [])]);
+    ...(encoding.enabled ? [['encode', 'Encode candidates'] as [Tab, string]] : []), ['backups', 'Backups']]);
   $effect(() => {
     if (tab === 'encode' && !encoding.enabled) tab = 'browser';
   });
@@ -80,7 +81,7 @@
   // a gallery already shown stays when a reload fails (UI-48)
   const failed = (e: unknown) => (artists ? toast(message(e), false) : (error = message(e)));
   const reload = () => {
-    if (tab === 'recent' || tab === 'monitored' || tab === 'encode') return void refreshed++;
+    if (tab === 'recent' || tab === 'monitored' || tab === 'encode' || tab === 'backups') return void refreshed++;
     if (tab === 'missing') return void missingKey++;
     Promise.all([data.load(true), encoding.enabled ? fmt.load(true) : null]).catch(failed);
   };
@@ -176,6 +177,8 @@
   </div>
 {:else if tab === 'encode'}
   <div role="tabpanel" id="lib-panel-encode" aria-labelledby="lib-tab-encode"><LidarrEncodeCandidates {id} refresh={refreshed} /></div>
+{:else if tab === 'backups'}
+  <div role="tabpanel" id="lib-panel-backups" aria-labelledby="lib-tab-backups"><LidarrBackups {id} refresh={refreshed} /></div>
 {:else}
 <div id="lib-panel-browser" aria-labelledby="lib-tab-browser">
 <CacheNotice meta={worst(data.meta, fmt.meta)} app="Lidarr" />

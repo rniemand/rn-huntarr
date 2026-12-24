@@ -42,6 +42,8 @@ Both are included in the Docker image.
 - **Lossy files count too.** Encode also re-encodes an MP3 or AAC that isn't in your chosen format and quality, which loses
   some quality again. When its original is in the backup folder, that is used instead. Lossy files are never turned into FLAC or ALAC.
 - **Restore** puts an original back, for one song or the album. You can also download it.
+- The library's **Backups** tab lists every original kept, by artist and album, with its size. Tick the ones you no longer need
+  and delete them to free the space. The encoded files stay, but those originals can't be restored any more.
 - A new file is made beside the original first, and only replaces it once that worked. Lidarr then rescans the folder.
 - Opus and Ogg files lose embedded cover art. AAC files lose MusicBrainz tags, so Lidarr matches them by name and number.
 

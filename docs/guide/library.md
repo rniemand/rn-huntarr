@@ -28,6 +28,7 @@ Each library also has tabs:
 | Non-EN Audio | Sonarr, Radarr | See [non-English audio](#non-english-audio). |
 | Encoded | Sonarr, Radarr | Your [encoded copies](encoding.md#video), to download or delete. |
 | Encode candidates | Lidarr | With music encoding on: music that isn't in your chosen [format](encoding.md#music) yet. |
+| Backups | Lidarr | The [originals kept](encoding.md#music) of encoded music, to delete. |
 
 ## Managing
 

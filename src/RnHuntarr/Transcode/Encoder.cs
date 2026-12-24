@@ -142,9 +142,12 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
     }
 
     /// <summary>Removes <paramref name="dir"/> and its parents while they're empty, up to (not including) the app's folder.</summary>
-    public void PruneEmpty(ArrApp app, string? dir)
+    public void PruneEmpty(ArrApp app, string? dir) => PruneEmpty(VideoRoot(app), dir);
+
+    /// <summary>ENC-30: the same, up to (not including) <paramref name="root"/>.</summary>
+    public static void PruneEmpty(string root, string? dir)
     {
-        var root = Path.GetFullPath(VideoRoot(app));
+        root = Path.GetFullPath(root);
         try
         {
             for (var d = dir is null ? null : Path.GetFullPath(dir);

@@ -93,13 +93,14 @@ public static class EncodeFormats
     public static string TempFor(string source, EncodeFormat format) =>
         Path.Combine(Path.GetDirectoryName(source)!, $".{Path.GetFileNameWithoutExtension(source)}.rnh-encoding{format.Extension}");
 
-    /// <summary>ENC-09: a job's command line, quoted for a POSIX shell; null when its format or quality is unknown, or it removes tracks and hasn't run one.</summary>
+    /// <summary>ENC-09: a job's command line, quoted for a POSIX shell; null when its format or quality is unknown, the backup it read is deleted, or it removes tracks and hasn't run one.</summary>
     public static string? Command(Data.EncodeJob job) =>
         Data.EncodeJob.Removals.Contains(job.Format) ? job.Options
         : job.App != Data.ArrApp.Lidarr
             ? job.OutputPath is { } o ? CommandLine("HandBrakeCLI", HandBrake.Args(job.SourcePath, o, job.Quality, job.Format, job.Options)) : null
         : All.TryGetValue(job.Format, out var f) && f.Qualities.TryGetValue(job.Quality, out var q)
-            ? CommandLine("ffmpeg", FfmpegArgs(job.Message == Encoder.FromBackup ? job.BackupPath! : job.SourcePath, TempFor(job.SourcePath, f), f, q, job.Options))
+            && (job.Message == Encoder.FromBackup ? job.BackupPath : job.SourcePath) is { } input // ENC-30: no backup path once it's deleted
+            ? CommandLine("ffmpeg", FfmpegArgs(input, TempFor(job.SourcePath, f), f, q, job.Options))
             : null;
 
     public static string CommandLine(string tool, IEnumerable<string> args) => $"{tool} {string.Join(' ', args.Select(Quote))}";

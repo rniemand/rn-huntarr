@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using RnHuntarr.Data;
 using RnHuntarr.Transcode;
 using static RnHuntarr.Tests.FakeArr;
 
@@ -69,6 +70,7 @@ public sealed class EncodingTests : IAsyncLifetime
         {
             "trackfile?albumId=20" or "trackfile?artistId=2" => Json(_trackFiles),
             "artist" => Json($"[{Band}]"),
+            "album" => Json("""[{"id": 20, "title": "Record", "artistId": 2, "monitored": true}]"""),
             "artist/2" => Json(Band), // asked when the history says the artist changed; a 404 would mean it was deleted
             _ when path.StartsWith("trackfile/", StringComparison.Ordinal) =>
                 Json(JsonNode.Parse(_trackFiles)!.AsArray().First(f => $"trackfile/{f!["id"]}" == path)!.ToJsonString()),
@@ -353,6 +355,59 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal("earlier", File.ReadAllText(Backup("01 One.flac"))); // not overwritten
         Assert.False(File.Exists(Music("01 One.flac")));
         Assert.True(File.Exists(Music("01 One.mp3")));
+    }
+
+    [Fact]
+    public async Task Backups_are_listed_by_artist_and_album_and_deleting_one_keeps_the_encoded_file()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = true, encoding_format = "mp3", encoding_quality = "320" });
+        _trackFiles = TrackFiles(["01 One.flac", "02 Two.flac"]);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+        _trackFiles = TrackFiles(["01 One.mp3", "02 Two.mp3"]);
+        await Quality("mp3", "v0"); // re-encoded from the backups: two jobs each, still one original
+        await Post($"/api/instances/{id}/albums/20/encode");
+        await Idle();
+
+        async Task<JsonArray> Artists() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/backups"))!.AsArray();
+        var artist = Assert.Single(await Artists())!;
+        Assert.Equal("Band", artist["name"]!.GetValue<string>());
+        var album = Assert.Single(artist["albums"]!.AsArray())!;
+        Assert.Equal((20, "Record"), (album["id"]!.GetValue<int>(), album["title"]!.GetValue<string>()));
+        var files = album["files"]!.AsArray();
+        Assert.Equal([("01 One.flac", 4L), ("02 Two.flac", 4L)], files.Select(f => (f!["name"]!.GetValue<string>(), f["size"]!.GetValue<long>())));
+
+        async Task<HttpStatusCode> Delete(int file)
+        {
+            using var res = await _http.DeleteAsync($"/api/encoding/jobs/{files[file]!["job_id"]!.GetValue<long>()}/backup");
+            return res.StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, await Delete(0));
+        Assert.False(File.Exists(Backup("01 One.flac")));
+        Assert.Equal("encoded", File.ReadAllText(Music("01 One.mp3")));
+        Assert.Equal("flac", File.ReadAllText(Backup("02 Two.flac")));
+        Assert.Single((await Artists())[0]!["albums"]![0]!["files"]!.AsArray());
+        Assert.Equal(1, JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/albums/20/encoding"))!["restorable"]!.GetValue<int>());
+        Assert.Contains((await Queue())["recent"]!.AsArray(), j => j!["message"]?.GetValue<string>() == Encoder.FromBackup && j["command"] is null); // its input is gone
+        Assert.Equal(HttpStatusCode.NotFound, await Delete(0));
+
+        // While the album is being encoded: not now.
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            var running = new EncodeJob { InstanceId = Guid.Parse(id), ArtistId = 2, AlbumId = 20, SourcePath = "x", Status = EncodeStatus.Running };
+            db.EncodeJobs.Add(running);
+            await db.SaveChangesAsync();
+            Assert.Equal(HttpStatusCode.Conflict, await Delete(1));
+            Assert.True(File.Exists(Backup("02 Two.flac")));
+            db.EncodeJobs.Remove(running);
+            await db.SaveChangesAsync();
+        }
+
+        // The last one takes its empty folders with it, but not the backup folder.
+        Assert.Equal(HttpStatusCode.NoContent, await Delete(1));
+        Assert.Empty(await Artists());
+        Assert.Empty(Directory.GetFileSystemEntries(_backup));
     }
 
     // ENC-26

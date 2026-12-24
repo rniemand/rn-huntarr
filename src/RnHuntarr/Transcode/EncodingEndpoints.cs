@@ -171,6 +171,55 @@ public static class EncodingEndpoints
                 : !File.Exists(path) ? Results.Json(new { error = $"The backup is gone: {path}." }, statusCode: StatusCodes.Status404NotFound)
                 : TypedResults.PhysicalFile(path, "application/octet-stream", Path.GetFileName(path), enableRangeProcessing: true));
 
+        // ENC-30: delete an original from the backup folder; the encoded file in the library stays. The UI asks first.
+        app.MapDelete("/api/encoding/jobs/{jobId:long}/backup", async (long jobId, HuntarrDb db, EncodePaths paths, CancellationToken ct) =>
+        {
+            if (await db.EncodeJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId, ct) is not { Status: EncodeStatus.Done, BackupPath: { } path } job)
+                return Results.Json(new { error = "This file has no backup." }, statusCode: StatusCodes.Status404NotFound);
+            if (!File.Exists(path)) // the job keeps its path: the backup folder may just not be mounted
+                return Results.Json(new { error = $"The backup is gone: {path}." }, statusCode: StatusCodes.Status404NotFound);
+            // an encode may be reading this backup, or about to move another original into its folder
+            if (await db.EncodeJobs.AnyAsync(j => j.Status == EncodeStatus.Running && j.InstanceId == job.InstanceId && j.App == ArrApp.Lidarr && j.AlbumId == job.AlbumId, ct))
+                return Results.Json(new { error = "This album is being encoded. Try again when that's done." }, statusCode: StatusCodes.Status409Conflict);
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Results.Json(new { error = $"Can't delete {Path.GetFileName(path)}: {e.Message} Is the backup folder mounted read-write?" }, statusCode: StatusCodes.Status409Conflict);
+            }
+            EncodePaths.PruneEmpty(paths.BackupDir, Path.GetDirectoryName(path));
+            // ENC-26: every encode made from it. The file is gone, so this is saved even if the browser has left.
+            await db.EncodeJobs.Where(j => j.BackupPath == path).ExecuteUpdateAsync(s => s.SetProperty(j => j.BackupPath, (string?)null), CancellationToken.None);
+            return Results.NoContent();
+        });
+
+        // ENC-30: every original in the backup folder, by artist and album. What Lidarr no longer has goes by its folders' names.
+        app.MapGet("/api/instances/{id:guid}/backups", (Guid id, bool? refresh, HttpResponse response, HuntarrDb db, ArrClientFactory arr, ArrCache cache,
+                CancellationToken ct) =>
+            LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
+            {
+                var artists = await LibraryEndpoints.Artists(cache, instance, client, refresh == true, ct);
+                var albums = await LibraryEndpoints.AllAlbums(cache, instance, client, refresh == true, ct);
+                ArrCache.Describe(response, artists, albums);
+                var artistNames = artists.Value.ToDictionary(a => a.Id, a => a.ArtistName);
+                var albumTitles = albums.Value.ToDictionary(a => a.Id, a => a.Title);
+                var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.App == ArrApp.Lidarr && j.Status == EncodeStatus.Done && j.BackupPath != null)
+                    .OrderByDescending(j => j.Id).Select(j => new { j.Id, j.ArtistId, j.AlbumId, Path = j.BackupPath! }).ToListAsync(ct);
+                return Results.Ok(jobs.DistinctBy(j => j.Path) // ENC-26: a re-encoded file has several jobs, one original
+                    .Select(j => (Job: j, File: new FileInfo(j.Path))).Where(b => b.File.Exists)
+                    .GroupBy(b => b.Job.ArtistId).Select(artist => new
+                    {
+                        Id = artist.Key, Name = artistNames.GetValueOrDefault(artist.Key) ?? artist.First().File.Directory?.Parent?.Name ?? "Unknown artist",
+                        Albums = artist.GroupBy(b => b.Job.AlbumId).Select(album => new
+                        {
+                            Id = album.Key, Title = albumTitles.GetValueOrDefault(album.Key) ?? album.First().File.Directory?.Name ?? "Unknown album",
+                            Files = album.OrderBy(b => b.Job.Path, StringComparer.OrdinalIgnoreCase).Select(b => new { JobId = b.Job.Id, b.File.Name, Size = b.File.Length }),
+                        }).OrderByTitle(a => a.Title),
+                    }).OrderByTitle(a => a.Name));
+            }));
+
         // ENC-02: queue an album's files with the current default format and quality.
         app.MapPost("/api/instances/{id:guid}/albums/{albumId:int}/encode", (Guid id, int albumId, HuntarrDb db, ArrClientFactory arr,
                 Encoder encoder, CancellationToken ct) =>

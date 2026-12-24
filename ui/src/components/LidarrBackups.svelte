@@ -1,0 +1,190 @@
+<script module lang="ts">
+  // Kept while the app is open, so coming back from an album finds the tree as it was. Keys: `instance/artist` and `instance/artist/album`.
+  const open = $state<Record<string, boolean>>({});
+</script>
+
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { ApiError, api, message } from '../lib/api';
+  import { toast } from '../lib/toast.svelte';
+  import { Cached } from '../lib/cache.svelte';
+  import { bytes } from '../lib/sabnzbd';
+  import { pickPage } from '../lib/pick';
+  import { Picker } from '../lib/pick.svelte';
+  import * as icons from '../lib/icons';
+  import CacheNotice from './CacheNotice.svelte';
+  import IconButton from './IconButton.svelte';
+  import LoadError from './LoadError.svelte';
+  import Modal from './Modal.svelte';
+  import Scrubber from './Scrubber.svelte';
+  import Count from './Count.svelte';
+  import { formatCount } from '../lib/count';
+
+  // ENC-30: the originals in the backup folder as a file tree (artist, album, file), to tick and delete.
+  let { id, refresh = 0 }: { id: string; refresh?: number } = $props();
+  interface Backup { job_id: number; name: string; size: number }
+  interface Artist { id: number; name: string; albums: { id: number; title: string; files: Backup[] }[] }
+
+  let artists = $state.raw<Artist[] | null>(null);
+  let error = $state('');
+  const data = new Cached<Artist[]>(() => `/api/instances/${id}/backups`, (a) => { artists = a; error = ''; });
+  const failed = (e: unknown) => (artists ? toast(message(e), false) : (error = message(e)));
+  const opened = untrack(() => refresh); // a Reload before this tab was opened isn't one of it
+  $effect(() => {
+    data.load(refresh > opened).catch(failed);
+  });
+
+  const all = (a: Artist) => a.albums.flatMap((x) => x.files);
+  const count = (n: number) => `${formatCount(n)} ${n === 1 ? 'file' : 'files'}`;
+  const size = (list: Backup[]) => bytes(list.reduce((n, f) => n + f.size, 0));
+  const facts = (list: Backup[]) => `${count(list.length)} · ${size(list)}`;
+  const total = $derived((artists ?? []).flatMap(all));
+
+  function setAll(on: boolean) {
+    for (const a of artists ?? []) {
+      open[`${id}/${a.id}`] = on;
+      for (const x of a.albums) open[`${id}/${a.id}/${x.id}`] = on;
+    }
+  }
+
+  const picker = new Picker();
+  const picked = $derived(total.filter((f) => picker.ids.has(f.job_id))); // only what is still listed counts
+  const toggle = (list: Backup[]) => (picker.ids = pickPage(picker.ids, list.map((f) => f.job_id)));
+  let items = $state<HTMLElement>();
+  let height = $state(0);
+  $effect(() => { // so a jump by letter stops below the bar (Scrubber)
+    document.documentElement.style.setProperty('--bulk-height', `${height}px`);
+    return () => document.documentElement.style.removeProperty('--bulk-height');
+  });
+
+  // `files` are the ones still to delete, so a retry carries on.
+  let removing = $state.raw<{ files: Backup[]; total: number; facts: string } | null>(null);
+  let left = $state(0);
+  let removeError = $state('');
+  let busy = $state(false);
+  function ask() {
+    removeError = '';
+    left = picked.length;
+    removing = { files: [...picked], total: picked.length, facts: facts(picked) };
+  }
+  async function remove(event: SubmitEvent) {
+    event.preventDefault();
+    const job = removing;
+    if (!job || busy) return;
+    busy = true;
+    removeError = '';
+    let problem = '';
+    try {
+      // one at a time; closing the dialog stops it after the current file
+      while (job.files.length && removing === job) {
+        try {
+          await api('DELETE', `/api/encoding/jobs/${job.files[0].job_id}/backup`);
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 404)) throw err; // one that's already gone is fine
+        }
+        job.files.shift();
+        left = job.files.length;
+      }
+    } catch (err) {
+      problem = message(err);
+    }
+    const done = job.total - job.files.length;
+    const some = `Deleted ${formatCount(done)} of ${count(job.total)}.`;
+    if (!job.files.length) toast(`Deleted ${count(job.total)} from the backup folder.`);
+    else if (removing !== job) toast(`${some} ${problem}`.trim(), !problem);
+    else removeError = `${some} ${problem}`;
+    if (!job.files.length && removing === job) removing = null;
+    if (done) await data.load().catch(failed);
+    busy = false;
+  }
+</script>
+
+<!-- beside the row, not in its <summary>, where a tick box would be nested in another control -->
+{#snippet tick(what: string, list: Backup[])}
+  {@const n = list.filter((f) => picker.ids.has(f.job_id)).length}
+  <input type="checkbox" checked={n === list.length} indeterminate={n > 0 && n < list.length} onchange={() => toggle(list)} aria-label={`Select every backup of ${what}`} />
+{/snippet}
+
+<CacheNotice meta={data.meta} app="Lidarr" />
+{#if error}
+  <LoadError text={error} />
+{:else if artists === null}
+  <div class="skeleton" role="status" aria-label="Loading"></div>
+{:else if artists.length}
+  <div class="head">
+    <p class="muted small"><Count n={artists.length} /> {artists.length === 1 ? 'artist' : 'artists'} · {facts(total)}</p>
+    <IconButton icon={icons.expand} label="Expand all" onclick={() => setAll(true)} />
+    <IconButton icon={icons.collapse} label="Collapse all" onclick={() => setAll(false)} />
+  </div>
+  <div class="bulk pick" bind:offsetHeight={height} role="toolbar" aria-label="Selected backups">
+    <strong class="small" role="status"><Count n={picked.length} /> selected{picked.length ? ` · ${size(picked)}` : ''}</strong>
+    <button type="button" class="link small" disabled={busy} onclick={() => toggle(total)}>{picked.length === total.length ? 'Select none' : 'Select all'}</button>
+    <IconButton labelled icon={icons.trash} text="Delete" label="Delete the selected backups" tone="danger" disabled={busy || !picked.length} onclick={ask} />
+  </div>
+  <Scrubber names={artists.map((a) => a.name)} {items} label="Jump to artists by letter">
+    <div bind:this={items}>
+      {#each artists as a (a.id)}
+        {@const key = `${id}/${a.id}`}
+        <div class="node">{@render tick(a.name, all(a))}<details bind:open={() => open[key] ?? false, (v) => (open[key] = v)}>
+          <summary><strong>{a.name}</strong> <span class="muted small">{facts(all(a))}</span></summary>
+          {#if open[key]}
+            {#each a.albums as x (x.id)}
+              {@const albumKey = `${key}/${x.id}`}
+              <div class="node">{@render tick(`${a.name} – ${x.title}`, x.files)}<details bind:open={() => open[albumKey] ?? false, (v) => (open[albumKey] = v)}>
+                <summary>{x.title} <span class="muted small">{facts(x.files)}</span></summary>
+                {#if open[albumKey]}
+                  <ul>
+                    {#each x.files as f (f.job_id)}
+                      <li>
+                        <input type="checkbox" checked={picker.ids.has(f.job_id)} onclick={(e) => picker.pick(x.files.map((o) => o.job_id), f.job_id, e.shiftKey)} aria-label={`Select ${f.name}`} />
+                        <a href={`/lidarr/${id}/${a.id}/${x.id}`}>{f.name}</a>
+                        <span class="muted small">{bytes(f.size)}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </details></div>
+            {/each}
+          {/if}
+        </details></div>
+      {/each}
+    </div>
+  </Scrubber>
+{:else}
+  <p class="muted">No backed up music. Originals are kept here when “Back up originals” is on in <a href="/settings#encoding">Settings → Encoding</a>.</p>
+{/if}
+
+<Modal bind:open={() => removing !== null, (v) => { if (!v) removing = null; }} title="Delete backed up files">
+  <form onsubmit={remove}>
+    <p>Delete <strong>{removing?.facts}</strong> from the backup folder?</p>
+    <p class="muted small">These are the original source files. The encoded files in your library stay, but can't be restored to the originals any more. This can't be undone.</p>
+    {#if busy && removing}<p class="muted small" role="status"><Count n={removing.total - left} /> of <Count n={removing.total} /> deleted. Cancel stops after the current file.</p>{/if}
+    {#if removeError}<p class="error small" role="alert">{removeError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (removing = null)}>Cancel</button>
+      <button class="danger" disabled={busy}>Delete {count(left)}</button>
+    </div>
+  </form>
+</Modal>
+
+<style>
+  .head { display: flex; align-items: center; gap: 0.35rem; }
+  .head p { margin: 0 auto 0 0; }
+  /* in view while the tree scrolls: under the player, over the rows and the letter bar */
+  .pick { position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.25rem); z-index: 6; }
+  .node { display: flex; align-items: flex-start; gap: 0.4rem; }
+  .node > input { margin-top: 0.6rem; }
+  input:indeterminate { background: var(--accent); border-color: var(--accent); } /* some ticked: a dash */
+  input:indeterminate::before { transform: none; clip-path: inset(40% 5%); }
+  details { flex: 1; min-width: 0; }
+  summary { cursor: pointer; padding: 0.35rem 0.25rem; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+  summary > span { margin-left: 0.4rem; }
+  /* the tree's guide lines: each level hangs off its parent's arrow */
+  details .node, ul { margin: 0 0 0 0.6rem; padding-left: 0.9rem; border-left: 1px solid var(--border); }
+  ul { list-style: none; }
+  li { display: flex; align-items: center; gap: 0.75rem; padding: 0.2rem 0.25rem; border-radius: var(--radius-sm); }
+  li a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  li > span { flex: none; }
+  @media not ((hover: none) and (pointer: coarse)) { summary:hover, li:hover { background: var(--hover); } } /* MOB-12 */
+  @media (pointer: coarse) { summary { padding-block: 0.7rem; } .node > input { margin-top: 0.95rem; } li { padding-block: 0.6rem; } } /* MOB-25: tap size */
+</style>
