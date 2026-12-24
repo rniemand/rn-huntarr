@@ -921,6 +921,7 @@ Every option is off until the user turns it on.
 - **ENC-38** (at the user's request) The headings of Encode candidates (ENC-18) sort it: file, album folder, artist, quality, encoded from and size, ascending first (size largest first), and a second click reverses. Names go without a leading The, A or An (LIB-71). Until a heading is clicked, and for ties, the order is by artist, then path. It changes only what is shown: Encode all queues in its own order.
 - **ENC-39** (at the user's request) Restore on one track of the album page (ENC-17) asks first, as the album's own Restore does (ENC-05).
 - **ENC-40** (at the user's request) Waiting jobs in the Jobs page's queue have tick boxes (Shift for a range, the heading for the page), kept from page to page until the filter changes, with a bar to **Hold**, **Resume**, or move them to the **Top** or **Bottom** of the whole queue, together and in the order they had. `POST /api/encoding/hold`, `/release` and `/move` take `job_ids` (and `index` for move, as VENC-08) and answer `{jobs}`, how many it was done to. A job that started meanwhile is left alone, not stopped, and the message says how many were. Dragging still moves one job.
+- **ENC-41** (at the user's request) The bar for ticked jobs (ENC-40) has **Cancel**, which asks first. `POST /api/encoding/cancel` takes `job_ids` for just those (a body without them is a 400, never all); one that started meanwhile goes on, and the message says how many were left alone.
 
 ### Video encoding — `VENC` (at the user's request)
 

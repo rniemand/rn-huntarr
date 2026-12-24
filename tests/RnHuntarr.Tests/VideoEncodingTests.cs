@@ -524,6 +524,14 @@ public sealed class VideoEncodingTests : IAsyncLifetime
 
         await Post("/api/encoding/hold", HttpStatusCode.BadRequest, new { });
         await Post("/api/encoding/move", HttpStatusCode.BadRequest, new { job_ids = ids });
+
+        // ENC-41: cancelled, but for the one encoding; a body without ids never means all
+        await Post("/api/encoding/hold", HttpStatusCode.OK, new { job_ids = ids });
+        await Post("/api/encoding/cancel", HttpStatusCode.BadRequest, new { });
+        Assert.Equal(1, (await Post("/api/encoding/cancel", HttpStatusCode.OK, new { job_ids = new[] { ids[1], ids[2] } }))["cancelled"]!.GetValue<int>());
+        q = await Queue();
+        Assert.Equal(1, q["running"]!.GetValue<int>());
+        Assert.DoesNotContain("Show - S01E02.mkv", Files(q, "active"));
         await Post("/api/encoding/cancel");
     }
 

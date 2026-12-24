@@ -77,9 +77,14 @@ public static class EncodingEndpoints
 
         app.MapPost("/api/encoding/pause", (Encoder encoder) => { encoder.Pause(); return Results.NoContent(); });
         app.MapPost("/api/encoding/resume", (Encoder encoder) => { encoder.Resume(); return Results.NoContent(); });
-        app.MapPost("/api/encoding/cancel", async (string? q, string? kind, string? status, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
-            Active(db, q, kind, status) is not { } matching ? BadFilter()
-                : Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct, string.IsNullOrWhiteSpace(q + kind + status) ? null : matching) }));
+        app.MapPost("/api/encoding/cancel", async (string? q, string? kind, string? status, HttpRequest request, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        {
+            var (only, bad) = await Only(request, "job_ids", b => b.JobIds, ct); // ENC-41: just these, if waiting
+            if (bad is not null) return bad;
+            if (only is not null) return Results.Ok(new { Cancelled = await encoder.CancelWaiting(db, only, ct) });
+            return Active(db, q, kind, status) is not { } matching ? BadFilter()
+                : Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct, string.IsNullOrWhiteSpace(q + kind + status) ? null : matching) });
+        });
 
         // ENC-33: cancel one job.
         app.MapPost("/api/encoding/jobs/{jobId:long}/cancel", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>

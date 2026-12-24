@@ -89,7 +89,7 @@ much faster than the others. An NVENC preset also reads the original on the grap
 
 It lists encodes and [subtitle and audio removals](library.md#non-english-subtitles).
 
-- **Queue:** progress and time left. Search it, or filter it by type and status; Cancel all then cancels only what matches. Pause, cancel one job or all, hold a file or drag it to another place. Tick several to hold, resume or move them together. Holding a running job stops
+- **Queue:** progress and time left. Search it, or filter it by type and status; Cancel all then cancels only what matches. Pause, cancel one job or all, hold a file or drag it to another place. Tick several to hold, resume, move or cancel them together. Holding a running job stops
   it; it starts over when resumed. Music, video and removals run side by side.
 - **Command:** fold out the exact command under a file's name, to see or copy it. A removal shows it once it has started.
 - **History:** every finished job, with its size before and after. **Retry** queues a failed one again; **Retry all failed** does them all.

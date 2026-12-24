@@ -301,6 +301,16 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         return n;
     }
 
+    /// <summary>ENC-41: cancels the waiting files among these. As <see cref="HoldWaiting"/>, one that has started meanwhile goes on.</summary>
+    public async Task<int> CancelWaiting(HuntarrDb db, IEnumerable<long> jobIds, CancellationToken ct)
+    {
+        var (n, now) = (0, clock.GetUtcNow().UtcDateTime);
+        foreach (var ids in jobIds.Distinct().Chunk(500))
+            n += await db.EncodeJobs.Where(j => ids.Contains(j.Id) && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held)).ExecuteUpdateAsync(s => s
+                .SetProperty(j => j.Status, EncodeStatus.Cancelled).SetProperty(j => j.Message, "Cancelled.").SetProperty(j => j.FinishedAt, now), ct);
+        return n;
+    }
+
     /// <summary>ENC-33: cancels one waiting file, or stops the one encoding now. False when it's neither.</summary>
     public async Task<bool> Cancel(HuntarrDb db, long jobId, CancellationToken ct)
     {

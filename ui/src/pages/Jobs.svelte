@@ -142,13 +142,22 @@
   // ENC-40: hold, resume or move the ticked jobs together. They stay ticked, so they can be held and moved.
   const waitingIds = $derived((queue?.active ?? []).filter((j) => j.status !== 'running').map((j) => j.id));
   const elsewhere = $derived(picker.ids.size - waitingIds.filter((id) => picker.ids.has(id)).length);
-  function actPicked(what: 'hold' | 'release' | 'move', done: string, index?: number) {
+  function actPicked(what: 'hold' | 'release' | 'move' | 'cancel', done: string, index?: number) {
     const ids = [...picker.ids];
-    act(() => post<{ jobs: number }>(`/api/encoding/${what}`, { job_ids: ids, index }), ({ jobs: n }) => {
+    act(() => post<{ jobs?: number; cancelled?: number }>(`/api/encoding/${what}`, { job_ids: ids, index }), ({ jobs, cancelled }) => {
+      const n = jobs ?? cancelled ?? 0;
+      if (what === 'cancel') picker.clear();
       const rest = ids.length - n;
       const why = what === 'hold' ? 'held already, or started or finished meanwhile' : what === 'release' ? 'not held' : 'started or finished meanwhile';
       return `${done.replace('#', `${formatCount(n)} ${n === 1 ? 'job' : 'jobs'}`)}${rest ? ` ${formatCount(rest)} left alone: ${why}.` : ''}`;
     });
+  }
+  // ENC-41
+  function cancelPicked() {
+    const n = picker.ids.size;
+    asking = { title: 'Cancel selected jobs', text: `Take the ${formatCount(n)} selected ${n === 1 ? 'job' : 'jobs'} off the queue?`,
+      note: `${elsewhere > 0 ? `${formatCount(elsewhere)} of them ${elsewhere === 1 ? "isn't" : "aren't"} on this page. ` : ''}Any that has started by now goes on. Originals are left as they are, and you can queue them again later.`,
+      button: n === 1 ? 'Cancel job' : `Cancel ${formatCount(n)} jobs`, run: () => actPicked('cancel', 'Cancelled #.') };
   }
   let dragging = $state<EncodeJob | null>(null);
   let over = $state<number | null>(null);
@@ -267,6 +276,7 @@
           <IconButton labelled icon={icons.play} text="Resume" label="Resume the selected jobs that are held" disabled={busy} onclick={() => actPicked('release', 'Resumed #.')} />
           <IconButton labelled icon={icons.moveTop} text="Top" label="Move the selected jobs to the top of the queue" disabled={busy} onclick={() => actPicked('move', 'Moved # to the top of the queue.', 0)} />
           <IconButton labelled icon={icons.moveBottom} text="Bottom" label="Move the selected jobs to the bottom of the queue" disabled={busy} onclick={() => actPicked('move', 'Moved # to the bottom of the queue.', total)} />
+          <IconButton labelled icon={icons.clear} tone="danger" text="Cancel" label="Cancel the selected jobs" disabled={busy} onclick={cancelPicked} />
           <button type="button" class="link small" onclick={() => picker.clear()}>Clear selection</button>
         </div>
       {/if}
