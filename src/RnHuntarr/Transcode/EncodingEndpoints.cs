@@ -39,13 +39,14 @@ public static class EncodingEndpoints
 
         // ENC-07: the queue: counts, then queued and running files first, then the latest finished ones.
         // ENC-12: active_page / recent_page page each list by limit.
-        app.MapGet("/api/encoding/queue", async (int? limit, [FromQuery(Name = "active_page")] int? activePage, [FromQuery(Name = "recent_page")] int? recentPage, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+        app.MapGet("/api/encoding/queue", async (int? limit, [FromQuery(Name = "active_page")] int? activePage, [FromQuery(Name = "recent_page")] int? recentPage,
+            string? q, string? kind, string? status, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
         {
+            if (Active(db, q, kind, status) is not { } matching) return BadFilter(); // ENC-36
             var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
             var counts = await db.EncodeJobs.Where(j => j.ClearedAt == null).GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
             var take = Math.Clamp(limit ?? 200, 0, 1000);
-            var active = await db.EncodeJobs.AsNoTracking()
-                .Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held)
+            var active = await matching.AsNoTracking()
                 .OrderByDescending(j => j.Status == EncodeStatus.Running).ThenBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).Skip(Skip(activePage, take)).Take(take).ToListAsync(ct);
             var done = await db.EncodeJobs.AsNoTracking().Where(j => Finished.Contains(j.Status) && j.ClearedAt == null)
                 .OrderByDescending(j => j.FinishedAt).ThenByDescending(j => j.Id).Skip(Skip(recentPage, take)).Take(take).ToListAsync(ct);
@@ -54,7 +55,7 @@ public static class EncodingEndpoints
                 (j.Progress, j.EtaSeconds) = (encoder.ProgressOf(j.Id), encoder.EtaOf(j.Id)); // VENC-10, ENC-13
             foreach (var j in active.Where(j => j.SizeBefore is null)) // ENC-19: the size of a file still waiting, read from disk
                 j.SizeBefore = new FileInfo(j.SourcePath) is { Exists: true } file ? file.Length : null; // one look: the encoder may replace the file meanwhile
-            return new
+            return Results.Ok(new
             {
                 Enabled = settings.EncodingEnabled,
                 Sonarr = settings.VideoEncodingSonarr, // VENC-01
@@ -68,15 +69,17 @@ public static class EncodingEndpoints
                 Held = counts.GetValueOrDefault(EncodeStatus.Held), // VENC-07
                 Failed = counts.GetValueOrDefault(EncodeStatus.Failed), // ENC-31
                 Finished = Finished.Sum(s => counts.GetValueOrDefault(s)),
+                Matching = await matching.CountAsync(ct),
                 Active = active,
                 Recent = done,
-            };
+            });
         });
 
         app.MapPost("/api/encoding/pause", (Encoder encoder) => { encoder.Pause(); return Results.NoContent(); });
         app.MapPost("/api/encoding/resume", (Encoder encoder) => { encoder.Resume(); return Results.NoContent(); });
-        app.MapPost("/api/encoding/cancel", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
-            Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct) }));
+        app.MapPost("/api/encoding/cancel", async (string? q, string? kind, string? status, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+            Active(db, q, kind, status) is not { } matching ? BadFilter()
+                : Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct, string.IsNullOrWhiteSpace(q + kind + status) ? null : matching) }));
 
         // ENC-33: cancel one job.
         app.MapPost("/api/encoding/jobs/{jobId:long}/cancel", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
@@ -334,6 +337,31 @@ public static class EncodingEndpoints
                 : Results.Json(new { error = string.Join(" ", errors), restored = jobs.Count - errors.Count }, statusCode: StatusCodes.Status409Conflict);
         });
     }
+
+    /// <summary>ENC-36: the waiting and running jobs, by file or folder name, kind (as in the report) and status; null when one of those is unknown.</summary>
+    private static IQueryable<EncodeJob>? Active(HuntarrDb db, string? q, string? kind, string? status)
+    {
+        var jobs = db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running || j.Status == EncodeStatus.Held);
+        if (!string.IsNullOrEmpty(status))
+        {
+            if (!Enum.TryParse<EncodeStatus>(status, true, out var s) || s is not (EncodeStatus.Queued or EncodeStatus.Running or EncodeStatus.Held)) return null;
+            jobs = jobs.Where(j => j.Status == s);
+        }
+        if (!string.IsNullOrEmpty(kind))
+        {
+            if (!ReportKinds.Contains(kind)) return null;
+            if (EncodeJob.Removals.Contains(kind)) jobs = jobs.Where(j => j.Format == kind);
+            else
+            {
+                var app = kind switch { "music" => ArrApp.Lidarr, "episodes" => ArrApp.Sonarr, _ => ArrApp.Radarr };
+                jobs = jobs.Where(j => j.App == app && !EncodeJob.Removals.Contains(j.Format));
+            }
+        }
+        return q?.Trim().ToLowerInvariant() is { Length: > 0 } text ? jobs.Where(j => j.SourcePath.ToLower().Contains(text)) : jobs;
+    }
+
+    private static IResult BadFilter() => Results.ValidationProblem(new Dictionary<string, string[]>
+        { ["filter"] = [$"kind must be {string.Join(", ", ReportKinds)}; status queued, running or held."] });
 
     private static async Task<GeneralSettings?> EncodingOn(HuntarrDb db, CancellationToken ct) =>
         await db.GeneralSettings.AsNoTracking().SingleAsync(ct) is { EncodingEnabled: true } s ? s : null;

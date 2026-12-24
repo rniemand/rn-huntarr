@@ -286,12 +286,17 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         Wake();
     }
 
-    /// <summary>Cancels every queued file and stops the one encoding now (its original is left untouched).</summary>
-    public async Task<int> CancelAll(HuntarrDb db, CancellationToken ct)
+    /// <summary>
+    /// Cancels every queued file and stops the one encoding now (its original is left untouched). ENC-36: or only those of
+    /// <paramref name="only"/>, and then the count has the stopped ones too.
+    /// </summary>
+    public async Task<int> CancelAll(HuntarrDb db, CancellationToken ct, IQueryable<EncodeJob>? only = null)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var n = await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held).ExecuteUpdateAsync(s => s
+        var n = await (only ?? db.EncodeJobs).Where(j => j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.Status, EncodeStatus.Cancelled).SetProperty(j => j.Message, "Cancelled.").SetProperty(j => j.FinishedAt, now), ct);
+        if (only is not null) // after the update, so one a lane has just claimed is stopped too
+            return n + (await only.Where(j => j.Status == EncodeStatus.Running).Select(j => j.Id).ToListAsync(ct)).Count(id => Lanes.Any(l => l.CancelIf(id)));
         foreach (var lane in Lanes) lane.Cancel();
         return n;
     }

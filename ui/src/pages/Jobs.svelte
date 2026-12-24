@@ -36,13 +36,27 @@
   let activePage = $state(1);
   let recentPage = $state(1);
   const pagesOf = (n: number) => Math.max(1, Math.ceil(n / queueSize));
-  const load = () => loadEncoding(queueSize, activePage, recentPage).then((q) => {
-    queue = q;
-    error = '';
-    activePage = Math.min(activePage, pagesOf(q.queued + q.running + q.held));
-    recentPage = Math.min(recentPage, pagesOf(q.finished));
-  }).catch((e) => (error = message(e)));
-  $effect(() => { activePage; recentPage; queueSize; load(); }); // a page change loads at once
+  // ENC-36: the queue's search and filters, on the server too. `applied` is the one the rows on screen were read with.
+  let qText = $state('');
+  let qKind = $state('');
+  let qStatus = $state('');
+  const kinds = [['music', 'Music'], ['episodes', 'Episodes'], ['movies', 'Movies'], ['subtitles', 'Subtitles'], ['audio', 'Audio']] as const;
+  const wanted = $derived(qText.trim() || qKind || qStatus ? `&q=${encodeURIComponent(qText.trim())}&kind=${qKind}&status=${qStatus}` : '');
+  let applied = $state('');
+  const clearFilters = () => { qText = qKind = qStatus = ''; activePage = 1; };
+  let seq = 0; // a slow answer to an older filter doesn't overwrite a newer one
+  const load = () => {
+    const [mine, filter] = [++seq, wanted];
+    return loadEncoding(queueSize, activePage, recentPage, filter).then((q) => {
+      if (mine !== seq) return;
+      queue = q;
+      applied = filter;
+      error = '';
+      activePage = Math.min(activePage, pagesOf(q.matching));
+      recentPage = Math.min(recentPage, pagesOf(q.finished));
+    }).catch((e) => { if (mine === seq) error = message(e); });
+  };
+  $effect(() => { activePage; recentPage; queueSize; wanted; load(); }); // a page or filter change loads at once
   const poll = poller(load, () => (queue?.running ? 1000 : 3000)); // ENC-10: quicker while a file encodes, for its progress bar
 
   onDestroy(poll.start());
@@ -69,7 +83,8 @@
   function cancelAll(e: SubmitEvent) {
     e.preventDefault();
     cancelling = false;
-    act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${formatCount(r.cancelled)} waiting ${r.cancelled === 1 ? 'job' : 'jobs'}.`);
+    const filter = applied;
+    act(() => post<{ cancelled: number }>(`/api/encoding/cancel${filter && `?${filter.slice(1)}`}`), (r) => `Cancelled ${formatCount(r.cancelled)} ${filter ? '' : 'waiting '}${r.cancelled === 1 ? 'job' : 'jobs'}.`);
   }
 
   // ENC-33/35: what is asked before a running job is stopped, an original is restored or the history is cleared.
@@ -114,7 +129,9 @@
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
   const total = $derived(queue ? queue.queued + queue.running + queue.held : 0);
   const waitingIndex = (j: EncodeJob) => (activePage - 1) * queueSize + (queue?.active.indexOf(j) ?? 0) - (queue?.running ?? 0);
-  const move = (j: EncodeJob, index: number) => act(() => post(`/api/encoding/jobs/${j.id}/move`, { index }));
+  const move = (j: EncodeJob, index: number, done?: string) => act(() => post(`/api/encoding/jobs/${j.id}/move`, { index }), done ? () => done : undefined);
+  // while filtered a row's place in the whole queue isn't known, so no dragging; a move to the top or bottom isn't seen, so it's said
+  const filtered = $derived(!!(wanted || applied));
   let dragging = $state<EncodeJob | null>(null);
   let over = $state<number | null>(null);
   function drop(target: EncodeJob) {
@@ -201,30 +218,45 @@
         {:else}
           <button type="button" disabled={busy} onclick={() => act(() => post('/api/encoding/pause'))}>Pause</button>
         {/if}
-        <button type="button" class="danger" disabled={busy || total === 0} onclick={() => (cancelling = true)}>Cancel all</button>
+        <button type="button" class="danger" disabled={busy || queue.matching === 0} onclick={() => (cancelling = true)}>{applied ? `Cancel the ${formatCount(queue.matching)} matching` : 'Cancel all'}</button>
       </div>
     </div>
     {#if queue.paused}<p class="muted small">Paused: what runs now finishes, the rest wait until you resume.</p>
     {:else if queue.low_memory}<p class="muted small">There isn't enough free memory, or there are too few threads left, to encode another file at the same time. The next one waits.</p>{/if}
-    {#if queue.active.length === 0}
+    {#if total === 0}
       <p class="muted small">No jobs. Encode an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}, or remove subtitles or audio on Sonarr's or Radarr's Non-EN tabs.</p>
     {:else}
+      <div class="section-head">
+        <input type="search" class="filter" placeholder="Filter files or folders" aria-label="Filter the queue" bind:value={qText} oninput={() => (activePage = 1)} />
+        <select aria-label="Type" bind:value={qKind} onchange={() => (activePage = 1)}>
+          <option value="">All types</option>
+          {#each kinds as [k, name] (k)}<option value={k}>{name}</option>{/each}
+        </select>
+        <select aria-label="Status" bind:value={qStatus} onchange={() => (activePage = 1)}>
+          <option value="">Any status</option>
+          <option value="running">Running</option>
+          <option value="queued">Queued</option>
+          <option value="held">Held</option>
+        </select>
+        {#if applied}<span class="muted small" role="status"><Count n={queue.matching} /> of <Count n={total} /></span>{/if}
+      </div>
+      {#if error}<p class="error small" role="alert">{error}</p>{/if}
       <div class="table-wrap">
         <table class="small stack">
           <thead><tr><th class="act" aria-label="Drag to reorder"></th><th>Type</th><th>File</th><th>Folder</th><th>Job</th><th class="num">Size</th><th>Status</th><th class="act" aria-label="Actions"></th></tr></thead>
           <tbody>
             {#each queue.active as j (j.id)}
               {@const waiting = j.status !== 'running'}
-              {@const index = waiting ? waitingIndex(j) : -1}
+              {@const index = waiting && !filtered ? waitingIndex(j) : -1}
               {@const [typeIcon, type] = typeOf(j)}
               <!-- VENC-08: waiting rows drag to a new place; the buttons do the same from the keyboard and on phones. -->
-              <tr draggable={waiting && !busy} class:drop-target={over === j.id && dragging?.id !== j.id} class:dragged={dragging?.id === j.id}
+              <tr draggable={waiting && !busy && !filtered} class:drop-target={over === j.id && dragging?.id !== j.id} class:dragged={dragging?.id === j.id}
                 ondragstart={(e) => { dragging = j; e.dataTransfer?.setData('text/plain', String(j.id)); }}
                 ondragover={(e) => { if (dragging && waiting) { e.preventDefault(); over = j.id; } }}
                 ondragleave={() => { if (over === j.id) over = null; }}
                 ondrop={(e) => { e.preventDefault(); if (waiting) drop(j); }}
                 ondragend={() => { dragging = null; over = null; }}>
-                <td class="act grip" aria-hidden="true">{#if waiting}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
+                <td class="act grip" aria-hidden="true">{#if waiting && !filtered}<span class="icon" style:mask-image={`url("${icons.grip}")`}></span>{/if}</td>
                 <td><span class="badge type"><span class="icon" aria-hidden="true" style:mask-image={`url("${typeIcon}")`}></span>{type}</span></td>
                 <td class="primary"><a href={pageOf(j)} title="Open it in the library">{file(j.source_path)}</a>{@render command(j)}</td>
                 <td data-label="Folder" class="muted"><a class="muted" href={pageOf(j)}>{folder(j.source_path)}</a></td>
@@ -253,21 +285,23 @@
                         disabled={busy} onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/hold`))} />
                     {/if}
                     {#if waiting}
-                      <IconButton plain icon={icons.moveTop} text="Top" label={`Move ${file(j.source_path)} to the top`} disabled={busy || index === 0} onclick={() => move(j, 0)} />
+                      <IconButton plain icon={icons.moveTop} text="Top" label={`Move ${file(j.source_path)} to the top`} disabled={busy || index === 0} onclick={() => move(j, 0, filtered ? `Moved ${file(j.source_path)} to the top of the queue.` : undefined)} />
                       <IconButton plain icon={icons.moveBottom} text="Bottom" label={`Move ${file(j.source_path)} to the bottom`}
-                        disabled={busy || index === queue.queued + queue.held - 1} onclick={() => move(j, queue!.queued + queue!.held - 1)} />
+                        disabled={busy || index === queue.queued + queue.held - 1} onclick={() => move(j, queue!.queued + queue!.held - 1, filtered ? `Moved ${file(j.source_path)} to the bottom of the queue.` : undefined)} />
                     {/if}
                     <IconButton plain icon={icons.clear} tone="danger" text="Cancel" label={`Cancel ${file(j.source_path)}`} disabled={busy} onclick={() => cancel(j)} />
                   </div>
                 </td>
               </tr>
+            {:else}
+              <tr><td colspan="8" class="muted">No job matches. <button type="button" class="link" onclick={clearFilters}>Clear the filters</button></td></tr>
             {/each}
           </tbody>
         </table>
       </div>
       {#if total > queueSizes[0]}
         <div class="foot">
-          <Pager bind:page={activePage} pages={pagesOf(total)} />
+          <Pager bind:page={activePage} pages={pagesOf(queue.matching)} />
           <label class="inline small">Per page
             <select bind:value={queueSize} onchange={() => { activePage = 1; localStorage.setItem(queueSizeKey, String(queueSize)); }}>
               {#each queueSizes as n (n)}<option value={n}>{formatCount(n)}</option>{/each}
@@ -369,13 +403,17 @@
   </form>
 </Modal>
 
-<Modal bind:open={cancelling} title="Cancel all jobs">
+<Modal bind:open={cancelling} title={applied ? 'Cancel matching jobs' : 'Cancel all jobs'}>
   <form onsubmit={cancelAll}>
-    <p>Cancel every waiting job{queue?.running ? ', and stop what runs now' : ''}?</p>
+    {#if applied}
+      <p>Cancel the <Count n={queue?.matching ?? 0} /> {queue?.matching === 1 ? 'job that matches' : 'jobs that match'} the filters? Any of them running now is stopped. The rest of the queue stays.</p>
+    {:else}
+      <p>Cancel every waiting job{queue?.running ? ', and stop what runs now' : ''}?</p>
+    {/if}
     <p class="muted small">Originals are left as they are. You can queue them again later.</p>
     <div class="actions">
       <button type="button" onclick={() => (cancelling = false)}>Keep them</button>
-      <button class="danger">Cancel all</button>
+      <button class="danger" disabled={!queue?.matching}>{applied ? `Cancel ${formatCount(queue?.matching ?? 0)}` : 'Cancel all'}</button>
     </div>
   </form>
 </Modal>

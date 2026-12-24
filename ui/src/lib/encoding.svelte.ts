@@ -14,7 +14,7 @@ export interface EncodeJob {
   eta_seconds: number | null; // ENC-13: time left while it encodes, once it can be estimated
 }
 export interface EncodeQueue {
-  enabled: boolean; sonarr: boolean; radarr: boolean; held: number; format: string; paused: boolean; queued: number; running: number; failed: number; finished: number; active: EncodeJob[]; recent: EncodeJob[];
+  enabled: boolean; sonarr: boolean; radarr: boolean; held: number; format: string; paused: boolean; queued: number; running: number; failed: number; finished: number; matching: number; active: EncodeJob[]; recent: EncodeJob[];
   progress: number | null; // ENC-10: the file encoding now, 0–1
   low_memory: boolean; // VENC-21/22: the next file waits for free memory or threads
 }
@@ -25,9 +25,9 @@ export const isRemoval = (j: EncodeJob) => j.format === 'subtitles' || j.format 
 export const pageOf = (j: EncodeJob) => (j.app === 'radarr' ? `/radarr/${j.instance_id}/${j.artist_id}` : `/${j.app}/${j.instance_id}/${j.artist_id}/${j.album_id}`);
 export const jobLabel = (j: EncodeJob) => (isRemoval(j) ? `Remove non-English ${j.format}` : j.app === 'lidarr' ? `Encode to ${j.format.toUpperCase()} ${j.quality}` : `Encode to ${j.quality} (${j.format.toUpperCase()})`);
 
-/** Reads the queue (limit 0: counts only) and keeps the sidebar's copy current. */
-export async function loadEncoding(limit = 0, activePage = 1, recentPage = 1) {
-  const q = await get<EncodeQueue>(`/api/encoding/queue?limit=${limit}&active_page=${activePage}&recent_page=${recentPage}`);
+/** Reads the queue (limit 0: counts only; `filter`: ENC-36, `&q=` and so on) and keeps the sidebar's copy current. */
+export async function loadEncoding(limit = 0, activePage = 1, recentPage = 1, filter = '') {
+  const q = await get<EncodeQueue>(`/api/encoding/queue?limit=${limit}&active_page=${activePage}&recent_page=${recentPage}${filter}`);
   Object.assign(encoding, { enabled: q.enabled, sonarr: q.sonarr, radarr: q.radarr, format: q.format, paused: q.paused, queued: q.queued, running: q.running });
   return q;
 }

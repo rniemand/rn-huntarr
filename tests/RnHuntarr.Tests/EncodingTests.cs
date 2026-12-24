@@ -603,6 +603,52 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(5, JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
     }
 
+    [Fact] // ENC-36
+    public async Task The_queue_is_filtered_by_name_kind_and_status_and_cancel_goes_by_the_same_filter()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = false });
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            EncodeJob Job(ArrApp app, string path, string format) => new() { InstanceId = Guid.Parse(id), App = app, SourcePath = path, Format = format, Quality = "", Status = EncodeStatus.Held, CreatedAt = DateTime.UtcNow };
+            db.EncodeJobs.AddRange(Job(ArrApp.Sonarr, "/tv/Show/a.mkv", "mp4"), Job(ArrApp.Sonarr, "/tv/Show/b.mkv", "subtitles"), Job(ArrApp.Radarr, "/movies/Film/c.mkv", "audio"));
+            await db.SaveChangesAsync();
+        }
+        async Task<(int Matching, string Files)> Find(string query)
+        {
+            var q = JsonNode.Parse(await _http.GetStringAsync("/api/encoding/queue?" + query))!;
+            Assert.Equal((5, 3), (q["queued"]!.GetValue<int>(), q["held"]!.GetValue<int>())); // the counts are of the whole queue
+            return (q["matching"]!.GetValue<int>(), string.Join(" ", q["active"]!.AsArray().Select(j => Path.GetFileNameWithoutExtension(j!["source_path"]!.GetValue<string>()).Split(' ')[0])));
+        }
+        Assert.Equal((8, "01 02"), await Find("limit=2"));
+        Assert.Equal((2, "05"), await Find("q=.M4A&limit=1&active_page=2"));
+        Assert.Equal((2, "a b"), await Find("q=show"));
+        Assert.Equal((5, "01 02 04 05 06"), await Find("kind=music"));
+        Assert.Equal((1, "a"), await Find("kind=episodes")); // not the removal
+        Assert.Equal((0, ""), await Find("kind=movies"));
+        Assert.Equal((1, "c"), await Find("kind=audio&status=held"));
+        foreach (var bad in new[] { "kind=nope", "status=done" })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/encoding/queue?" + bad)).StatusCode);
+            await Post("/api/encoding/cancel?" + bad, HttpStatusCode.BadRequest);
+        }
+
+        Assert.Equal(1, (await Post("/api/encoding/cancel?q=show&kind=subtitles"))["cancelled"]!.GetValue<int>());
+        Assert.Equal(7, (await Queue())["matching"]!.GetValue<int>());
+
+        // the running one too, and only it
+        _ffmpeg.DelayMs = 60_000;
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+        for (var i = 0; i < 100 && _ffmpeg.Calls == 0; i++) await Task.Delay(50);
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        Assert.Equal(1, (await Post("/api/encoding/cancel?status=running"))["cancelled"]!.GetValue<int>());
+        for (var i = 0; i < 100 && (await Queue())["running"]!.GetValue<int>() > 0; i++) await Task.Delay(50);
+        Assert.Equal(6, (await Queue())["matching"]!.GetValue<int>());
+        Assert.Equal("cancelled", Outcomes(await Queue())["01 One.flac"]);
+    }
+
     [Fact] // ENC-33
     public async Task One_job_can_be_cancelled_waiting_held_or_running()
     {
