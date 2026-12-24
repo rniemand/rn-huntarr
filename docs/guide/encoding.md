@@ -38,7 +38,7 @@ Both are included in the Docker image.
 ### Using it
 
 - Queue a song, an album or an artist with its **Encode** button, or see everything that isn't in your format yet in the
-  library's **Encode candidates** tab. A green tick marks albums that are done.
+  library's **Encode candidates** tab. Filter that list to encode only what it shows. A green tick marks albums that are done.
 - **Lossy files count too.** Encode also re-encodes an MP3 or AAC that isn't in your chosen format and quality, which loses
   some quality again. When its original is in the backup folder, that is used instead. Lossy files are never turned into FLAC or ALAC.
 - **Restore** puts an original back, for one song or the album. You can also download it.
@@ -89,7 +89,7 @@ much faster than the others. An NVENC preset also reads the original on the grap
 
 It lists encodes and [subtitle and audio removals](library.md#non-english-subtitles).
 
-- **Queue:** progress and time left. Pause, cancel, hold a file or drag it to another place. Holding a running job stops
+- **Queue:** progress and time left. Pause, cancel one job or all, hold a file or drag it to another place. Holding a running job stops
   it; it starts over when resumed. Music, video and removals run side by side.
 - **Command:** fold out the exact command under a file's name, to see or copy it. A removal shows it once it has started.
 - **History:** every finished job, with its size before and after. **Retry** queues a failed one again; **Retry all failed** does them all.

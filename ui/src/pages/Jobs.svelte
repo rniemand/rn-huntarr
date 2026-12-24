@@ -72,6 +72,32 @@
     act(() => post<{ cancelled: number }>('/api/encoding/cancel'), (r) => `Cancelled ${formatCount(r.cancelled)} waiting ${r.cancelled === 1 ? 'job' : 'jobs'}.`);
   }
 
+  // ENC-33/35: what is asked before a running job is stopped, an original is restored or the history is cleared.
+  let asking = $state.raw<{ title: string; text: string; note: string; button: string; run: () => void } | null>(null);
+  function confirmed(e: SubmitEvent) {
+    e.preventDefault();
+    const run = asking?.run;
+    asking = null;
+    run?.();
+  }
+  function cancel(j: EncodeJob) {
+    const name = file(j.source_path);
+    const run = () => act(() => post(`/api/encoding/jobs/${j.id}/cancel`), () => `Cancelled ${name}.`);
+    if (j.status !== 'running') run();
+    else asking = { title: 'Cancel job', text: `Stop ${name} and take it off the queue?`, note: 'Its progress is lost. The original is left as it is, and you can queue it again later.', button: 'Cancel job', run };
+  }
+  function restore(j: EncodeJob) {
+    const name = file(j.source_path);
+    asking = { title: 'Restore original file', text: `Put the original of ${name} back from the backup folder?`, note: 'The encoded file is deleted.', button: 'Restore',
+      run: () => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${name}.`) };
+  }
+  function clear() {
+    const failed = queue?.failed ?? 0;
+    asking = { title: 'Clear history', text: 'Clear the finished jobs from the list, whatever the filter shows?',
+      note: `${failed ? `This includes ${formatCount(failed)} failed ${failed === 1 ? 'job' : 'jobs'}, which can't be retried from here afterwards. ` : ''}Files with a backup stay, so they can be restored. This can't be undone.`, button: 'Clear',
+      run: () => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${formatCount(r.deleted)} from the list. Files with a backup stay, so they can be restored.`) };
+  }
+
   // ENC-13: "1 h 5 min", "12 min", "40 s"
   const eta = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`);
   const folder = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? '';
@@ -231,6 +257,7 @@
                       <IconButton plain icon={icons.moveBottom} text="Bottom" label={`Move ${file(j.source_path)} to the bottom`}
                         disabled={busy || index === queue.queued + queue.held - 1} onclick={() => move(j, queue!.queued + queue!.held - 1)} />
                     {/if}
+                    <IconButton plain icon={icons.clear} tone="danger" text="Cancel" label={`Cancel ${file(j.source_path)}`} disabled={busy} onclick={() => cancel(j)} />
                   </div>
                 </td>
               </tr>
@@ -258,8 +285,7 @@
       <span class="muted small"><Count n={queue.finished} /> finished</span>
       <div class="actions">
         {#if queue.failed}<button type="button" disabled={busy} onclick={retryAll}>Retry all failed (<Count n={queue.failed} />)</button>{/if}
-        <button type="button" disabled={busy || queue.finished === 0}
-          onclick={() => act(() => api<{ deleted: number }>('DELETE', '/api/encoding/finished'), (r) => `Cleared ${formatCount(r.deleted)} from the list. Files with a backup stay, so they can be restored.`)}>Clear</button>
+        <button type="button" disabled={busy || queue.finished === 0} onclick={clear}>Clear</button>
       </div>
     </div>
     {#if queue.finished === 0}
@@ -300,8 +326,7 @@
                   <td class="muted">{when(j.finished_at)}</td>
                   <td class="act">
                     {#if j.status === 'done' && j.backup_path}
-                      <IconButton plain icon={icons.restore} text="Restore" label={`Restore the original ${file(j.source_path)}`} disabled={busy}
-                        onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${file(j.source_path)}.`)} />
+                      <IconButton plain icon={icons.restore} text="Restore" label={`Restore the original ${file(j.source_path)}`} disabled={busy} onclick={() => restore(j)} />
                     {:else if j.status === 'failed'}
                       <IconButton plain icon={icons.refresh} text="Retry" label={`Try ${file(j.source_path)} again`} disabled={busy}
                         onclick={() => act(() => post(`/api/encoding/jobs/${j.id}/retry`), () => `Queued ${file(j.source_path)} again.`)} />
@@ -332,6 +357,17 @@
   {/if}
   </div>
 {/if}
+
+<Modal bind:open={() => asking !== null, (v) => { if (!v) asking = null; }} title={asking?.title ?? ''}>
+  <form onsubmit={confirmed}>
+    <p>{asking?.text}</p>
+    <p class="muted small">{asking?.note}</p>
+    <div class="actions">
+      <button type="button" onclick={() => (asking = null)}>Keep as it is</button>
+      <button class="danger">{asking?.button}</button>
+    </div>
+  </form>
+</Modal>
 
 <Modal bind:open={cancelling} title="Cancel all jobs">
   <form onsubmit={cancelAll}>

@@ -219,6 +219,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         public bool Finish() { lock (Gate) { var hold = _hold; (_current, _jobId, _hold, _progress, _first) = (null, 0, false, null, null); return hold; } }
         public void Cancel() { lock (Gate) _current?.Cancel(); }
         public bool HoldIf(long jobId) { lock (Gate) { if (_jobId != jobId || _current is null) return false; _hold = true; _current.Cancel(); return true; } }
+        public bool CancelIf(long jobId) { lock (Gate) { if (_jobId != jobId || _current is null) return false; _hold = false; _current.Cancel(); return true; } }
         public bool Busy { get { lock (Gate) return _current is not null; } }
         public double? Progress
         {
@@ -293,6 +294,16 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             .SetProperty(j => j.Status, EncodeStatus.Cancelled).SetProperty(j => j.Message, "Cancelled.").SetProperty(j => j.FinishedAt, now), ct);
         foreach (var lane in Lanes) lane.Cancel();
         return n;
+    }
+
+    /// <summary>ENC-33: cancels one waiting file, or stops the one encoding now. False when it's neither.</summary>
+    public async Task<bool> Cancel(HuntarrDb db, long jobId, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        // one conditional update, as a lane may be claiming it
+        return await db.EncodeJobs.Where(j => j.Id == jobId && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Held)).ExecuteUpdateAsync(s => s
+                .SetProperty(j => j.Status, EncodeStatus.Cancelled).SetProperty(j => j.Message, "Cancelled.").SetProperty(j => j.FinishedAt, now), ct) > 0
+            || Lanes.Any(l => l.CancelIf(jobId));
     }
 
     /// <summary>

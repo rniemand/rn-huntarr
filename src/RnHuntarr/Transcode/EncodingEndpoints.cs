@@ -8,6 +8,8 @@ namespace RnHuntarr.Transcode;
 /// <summary>ENC-01..07: encoder status, the queue (pause, resume, cancel), queuing an album and restoring originals.</summary>
 public static class EncodingEndpoints
 {
+    public sealed record CandidatesBody(List<int>? FileIds);
+
     private static readonly EncodeStatus[] Finished = [EncodeStatus.Done, EncodeStatus.Skipped, EncodeStatus.Failed, EncodeStatus.Cancelled, EncodeStatus.Restored];
     private static readonly string[] ReportKinds = ["music", "episodes", "movies", EncodeJob.Subtitles, EncodeJob.Audio];
 
@@ -75,6 +77,12 @@ public static class EncodingEndpoints
         app.MapPost("/api/encoding/resume", (Encoder encoder) => { encoder.Resume(); return Results.NoContent(); });
         app.MapPost("/api/encoding/cancel", async (HuntarrDb db, Encoder encoder, CancellationToken ct) =>
             Results.Ok(new { Cancelled = await encoder.CancelAll(db, ct) }));
+
+        // ENC-33: cancel one job.
+        app.MapPost("/api/encoding/jobs/{jobId:long}/cancel", async (long jobId, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
+            await encoder.Cancel(db, jobId, ct) ? Results.NoContent()
+                : !await db.EncodeJobs.AnyAsync(j => j.Id == jobId, ct) ? Results.NotFound()
+                : Results.Json(new { error = "Only a waiting or running job can be cancelled." }, statusCode: StatusCodes.Status409Conflict));
 
         // Clears finished files from the list, except encoded ones whose original can still be restored. ENC-16: jobs that
         // went well are only hidden, for the report.
@@ -282,14 +290,21 @@ public static class EncodingEndpoints
                 }));
             }));
 
-        // ENC-18: queue every candidate at once.
-        app.MapPost("/api/instances/{id:guid}/encoding/candidates/encode", (Guid id, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
+        // ENC-18: queue every candidate at once, or (ENC-34) only those of file_ids.
+        app.MapPost("/api/instances/{id:guid}/encoding/candidates/encode", (Guid id, HttpRequest request, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
                 ArrCache cache, Encoder encoder, CancellationToken ct) =>
             LibraryEndpoints.With(ArrApp.Lidarr, id, db, arr, ct, async (client, instance) =>
             {
                 if (await EncodingOn(db, ct) is not { } settings) return EncodingOff();
+                HashSet<int>? only = null; // read here, as a body parameter would refuse a request without one
+                if (request.HasJsonContentType())
+                {
+                    try { only = (await request.ReadFromJsonAsync<CandidatesBody>(ct))?.FileIds?.ToHashSet(); }
+                    catch (System.Text.Json.JsonException) { }
+                    if (only is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file_ids"] = ["Required."] }); // never taken for "all"
+                }
                 var (files, _) = await Candidates(db, encoder, cache, instance, client, settings, false, false, response, ct);
-                return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files.Select(c => c.File), settings, ct) });
+                return Results.Ok(new { Queued = await encoder.Enqueue(db, id, files.Select(c => c.File).Where(f => only?.Contains(f.Id) != false), settings, ct) });
             }));
 
         // What the album page needs: how many of its files are queued, and how many originals can be restored.

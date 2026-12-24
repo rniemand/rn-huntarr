@@ -37,14 +37,14 @@
   const shown = $derived((files ?? []).filter((f) => matches(`${f.artist_name ?? ''} ${f.folder ?? ''} ${name(f)}`, filter)));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const rows = $derived(shown.slice((Math.min(page, pages) - 1) * PAGE_SIZE, Math.min(page, pages) * PAGE_SIZE));
-  const size = $derived((files ?? []).reduce((n, f) => n + f.size, 0));
+  const size = $derived(shown.reduce((n, f) => n + f.size, 0));
 
   let busy = $state<string | null>(null); // 'all', 'album:{id}' or 'file:{id}' while queuing
 
-  async function queue(key: string, url: string, gone: (f: File) => boolean) {
+  async function queue(key: string, url: string, gone: (f: File) => boolean, body?: unknown) {
     busy = key;
     try {
-      const r = await post<{ queued: number }>(url);
+      const r = await post<{ queued: number }>(url, body);
       files = files?.filter((f) => !gone(f)) ?? null;
       toast(r.queued ? `Queued ${formatCount(r.queued)} ${r.queued === 1 ? 'file' : 'files'} to encode.` : 'Nothing to queue: already queued or encoded.');
       loadEncoding().catch(() => {});
@@ -54,10 +54,14 @@
       busy = null;
     }
   }
-  // ENC-26: Encode all asks first when it would re-encode lossy files that have no better original.
+  // ENC-34: with a filter, only the files it shows. ENC-26: Encode all asks first when it would re-encode lossy files that have no better original.
   let asking = $state(false);
-  const lossy = $derived((files ?? []).filter((f) => f.lossy && !f.from_backup).length);
-  const encodeAll = () => { asking = false; queue('all', `/api/instances/${id}/encoding/candidates/encode`, () => true); };
+  const lossy = $derived(shown.filter((f) => f.lossy && !f.from_backup).length);
+  function encodeAll() {
+    asking = false;
+    const ids = filter.trim() ? new Set(shown.map((f) => f.id)) : null;
+    queue('all', `/api/instances/${id}/encoding/candidates/encode`, (f) => ids?.has(f.id) ?? true, ids ? { file_ids: [...ids] } : undefined);
+  }
   const fmt = $derived(encoding.format.toUpperCase());
 </script>
 
@@ -73,8 +77,8 @@
     <input type="search" class="filter" placeholder="Filter files, albums or artists" aria-label="Filter encode candidates" bind:value={filter} oninput={() => (page = 1)} />
     <span class="row">
       <span class="muted small" role="status">{filter.trim() ? `${formatCount(shown.length)} of ${formatCount(files.length)}` : formatCount(files.length)} files · {bytes(size)}</span>
-      <button type="button" class="primary" disabled={busy !== null} onclick={() => (lossy ? (asking = true) : encodeAll())}>
-        {busy === 'all' ? 'Queuing…' : `Encode all to ${fmt}`}
+      <button type="button" class="primary" disabled={busy !== null || !shown.length} onclick={() => (lossy ? (asking = true) : encodeAll())}>
+        {busy === 'all' ? 'Queuing…' : filter.trim() ? `Encode the ${formatCount(shown.length)} shown to ${fmt}` : `Encode all to ${fmt}`}
       </button>
     </span>
   </div>
@@ -107,11 +111,11 @@
 {/if}
 
 <Modal bind:open={asking} title="Encode lossy files too?">
-  <p><Count n={lossy} /> of the <Count n={files?.length ?? 0} /> files {lossy === 1 ? 'is' : 'are'} lossy with no better original in the backup folder. Re-encoding {lossy === 1 ? 'it' : 'them'} loses a little quality, whatever the new setting.</p>
+  <p><Count n={lossy} /> of the <Count n={shown.length} /> files {lossy === 1 ? 'is' : 'are'} lossy with no better original in the backup folder. Re-encoding {lossy === 1 ? 'it' : 'them'} loses a little quality, whatever the new setting.</p>
   <p class="muted small">The files as they are now are backed up first only if <a href="/settings#encoding">Back up originals</a> is on; otherwise they are replaced. To leave them out, encode the other files one by one or by album.</p>
   <div class="actions">
     <button type="button" onclick={() => (asking = false)}>Cancel</button>
-    <button type="button" class="primary" onclick={encodeAll}>Encode all <Count n={files?.length ?? 0} /></button>
+    <button type="button" class="primary" onclick={encodeAll}>Encode {filter.trim() ? 'the' : 'all'} <Count n={shown.length} /></button>
   </div>
 </Modal>
 

@@ -205,7 +205,18 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal(1, (await Post($"/api/instances/{id}/trackfiles/2/encode"))["queued"]!.GetValue<int>());
         await Idle();
         Assert.Equal("encoded", File.ReadAllText(Music("02 Two.mp3")));
-        Assert.Equal(3, (await Post($"/api/instances/{id}/encoding/candidates/encode"))["queued"]!.GetValue<int>()); // not 02 again
+        // ENC-34: only the files asked for; one that is no candidate stays out, and none asked for is none.
+        async Task<int> Encode(params int[] ids)
+        {
+            using var res = await _http.PostAsJsonAsync($"/api/instances/{id}/encoding/candidates/encode", new { file_ids = ids });
+            return JsonNode.Parse(await res.EnsureSuccessStatusCode().Content.ReadAsStringAsync())!["queued"]!.GetValue<int>();
+        }
+        Assert.Equal(0, await Encode());
+        using (var bad = await _http.PostAsJsonAsync($"/api/instances/{id}/encoding/candidates/encode", new { ids = new[] { 4 } }))
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode); // not taken for all
+        Assert.Equal(1, await Encode(1, 4));
+        Assert.Equal(["02 Two.flac", "04 Four.m4a"], Outcomes(await Idle()).Keys.Order());
+        Assert.Equal(2, (await Post($"/api/instances/{id}/encoding/candidates/encode"))["queued"]!.GetValue<int>()); // not 02 again
         var outcomes = Outcomes(await Idle());
         Assert.False(outcomes.ContainsKey("01 One.flac"));
         Assert.Equal("mp3", File.ReadAllText(Music("01 One.mp3")));
@@ -590,6 +601,30 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
         using var clear = await _http.DeleteAsync("/api/encoding/finished");
         Assert.Equal(5, JsonNode.Parse(await clear.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>());
+    }
+
+    [Fact] // ENC-33
+    public async Task One_job_can_be_cancelled_waiting_held_or_running()
+    {
+        var id = await Lidarr(new { encoding_enabled = true, encoding_backup = false });
+        await Post("/api/encoding/pause", HttpStatusCode.NoContent);
+        await Post($"/api/instances/{id}/albums/20/encode");
+        var jobs = (await Queue())["active"]!.AsArray().ToDictionary(j => Path.GetFileName(j!["source_path"]!.GetValue<string>()), j => j!["id"]!.GetValue<long>());
+        await Post($"/api/encoding/jobs/{jobs["02 Two.flac"]}/cancel", HttpStatusCode.NoContent);
+        await Post($"/api/encoding/jobs/{jobs["04 Four.m4a"]}/hold", HttpStatusCode.NoContent);
+        await Post($"/api/encoding/jobs/{jobs["04 Four.m4a"]}/cancel", HttpStatusCode.NoContent);
+        Assert.Equal((3, 0), ((await Queue())["queued"]!.GetValue<int>(), (await Queue())["held"]!.GetValue<int>()));
+        await Post($"/api/encoding/jobs/{jobs["02 Two.flac"]}/cancel", HttpStatusCode.Conflict); // already is
+        await Post("/api/encoding/jobs/99999/cancel", HttpStatusCode.NotFound);
+
+        _ffmpeg.DelayMs = 60_000; // 01 is stopped while it runs, and the rest go on
+        await Post("/api/encoding/resume", HttpStatusCode.NoContent);
+        for (var i = 0; i < 100 && _ffmpeg.Calls == 0; i++) await Task.Delay(50);
+        _ffmpeg.DelayMs = 0;
+        await Post($"/api/encoding/jobs/{jobs["01 One.flac"]}/cancel", HttpStatusCode.NoContent);
+        var outcomes = Outcomes(await Idle());
+        Assert.Equal(["cancelled", "cancelled", "cancelled", "done"], new[] { "01 One.flac", "02 Two.flac", "04 Four.m4a", "05 Five.m4a" }.Select(f => outcomes[f]));
+        Assert.Equal("flac", File.ReadAllText(Music("01 One.flac")));
     }
 
     [Fact]
