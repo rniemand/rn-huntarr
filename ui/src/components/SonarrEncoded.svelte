@@ -170,7 +170,7 @@
                       {@const what = code(x.season_number, e)}
                       <li>
                         <input type="checkbox" checked={isPicked(e)} onclick={(ev) => picker.pick(fileIds(x.episodes), e.episode_file_id, ev.shiftKey)} aria-label={`Select ${s.title} ${what}`} />
-                        <a href={`/sonarr/${id}/${s.id}`} title={e.name}>{what}{e.title ? ` – ${e.title}` : ''}</a>
+                        <a href={`/sonarr/${id}/${s.id}/${x.season_number}`} title={e.name}>{what}{e.title ? ` – ${e.title}` : ''}</a>
                         <span class="muted small">{bytes(e.size)}</span>
                         <span class="icon-row tight">
                           <IconButton plain icon={icons.saveFile} label={`Download the encoded copy of ${s.title} ${what}`} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download?encoded=true`} />
