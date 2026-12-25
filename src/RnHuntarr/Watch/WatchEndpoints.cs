@@ -31,7 +31,7 @@ public static class WatchEndpoints
     public sealed record FilmOut(int ItemId, string Title, int Year);
     private sealed record SeriesIn(string? Title, List<ArrImage>? Images);
     public sealed record ProgressBody(double Position, double Duration);
-    public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt);
+    public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt, List<DateTime> Before); // Before: WATCH-56, the last first
 
     public static void MapWatchEndpoints(this IEndpointRouteBuilder app)
     {
@@ -93,7 +93,7 @@ public static class WatchEndpoints
                     List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
                     var subtitles = Look();
                     var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
-                    var quality = Array.Find(WatchPlan.Qualities, q => q.Height == body.Height);
+                    var quality = Array.Find(WatchPlan.Qualities, q => q.Height == body.Height && WatchPlan.Heights(original.Video).Contains(q.Height)); // WATCH-55: kept from another video, which may have been larger
                     var convert = body.Convert || quality is not null;
                     if (!convert && burn is null)
                     {
@@ -171,8 +171,10 @@ public static class WatchEndpoints
                         var row = rows.Find(p => p.ItemId == item);
                         if (row is null) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item });
                         var watched = body.Position >= WatchPlan.WatchedAt * body.Duration;
+                        if (watched && Media.Rewatch.Over(row) && now - row.UpdatedAt > Media.Rewatch.Gap) continue; // only its end was looked at again
+                        Media.Rewatch.Keep(db, row, now); // WATCH-56
                         (row.SeriesId, row.Position, row.Duration, row.Watched, row.UpdatedAt, row.Hidden) =
-                            (items.Series, watched ? 0 : body.Position, body.Duration, row.Watched || watched, now, false);
+                            (items.Series, watched ? 0 : row.Watched ? Math.Max(body.Position, Media.Rewatch.Begun) : body.Position, body.Duration, row.Watched || watched, now, false);
                     }
                     await db.SaveChangesAsync(ct);
                 }
@@ -184,8 +186,11 @@ public static class WatchEndpoints
         app.MapGet("/api/instances/{id:guid}/watch", (Guid id, [FromQuery(Name = "series_id")] int? seriesId, HttpContext ctx, HuntarrDb db) =>
         {
             var user = LikeEndpoints.UserId(ctx);
+            var before = db.PastViewings.AsNoTracking().Where(v => v.UserId == user && v.InstanceId == id && (seriesId == null || v.SeriesId == seriesId)).Select(v => new { v.ItemId, v.At }).AsEnumerable()
+                .OrderByDescending(v => v.At).ToLookup(v => v.ItemId, v => v.At);
             return db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == id && (seriesId == null || p.SeriesId == seriesId))
-                .Select(p => new ProgressOut(p.ItemId, p.SeriesId, p.Position, p.Duration, p.Watched, p.UpdatedAt)).ToList();
+                .AsEnumerable()
+                .Select(p => new ProgressOut(p.ItemId, p.SeriesId, p.Position, p.Duration, p.Watched, p.UpdatedAt, [.. before[p.ItemId]])).ToList();
         });
 
         // WATCH-08: the episode a show goes on with: the last watched one if unfinished, else the next. 204: nothing watched, or nothing left.

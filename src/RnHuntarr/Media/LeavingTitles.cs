@@ -24,7 +24,8 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
         && !db.MediaList.Any(m => m.InstanceId == l.InstanceId && m.ItemId == l.ItemId)
         && !db.NamedListItems.Any(m => m.InstanceId == l.InstanceId && m.ItemId == l.ItemId)
         && !db.FavoriteMovies.Any(f => f.InstanceId == l.InstanceId && f.MovieId == l.ItemId)
-        && !db.WatchProgress.Any(p => p.InstanceId == l.InstanceId && (l.App == ArrApp.Radarr ? p.ItemId : p.SeriesId) == l.ItemId && p.UpdatedAt > l.CreatedAt));
+        && !db.WatchProgress.Any(p => p.InstanceId == l.InstanceId && (l.App == ArrApp.Radarr ? p.ItemId : p.SeriesId) == l.ItemId && p.UpdatedAt > l.CreatedAt)
+        && !db.PastViewings.Any(v => v.InstanceId == l.InstanceId && (l.App == ArrApp.Radarr ? v.ItemId : v.SeriesId) == l.ItemId && v.At > l.CreatedAt)); // WATCH-56: started over since
 
     public static void MapLeavingEndpoints(IEndpointRouteBuilder app)
     {

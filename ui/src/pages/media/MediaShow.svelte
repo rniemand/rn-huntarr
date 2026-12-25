@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { message, put } from '../../lib/api';
+  import { message, post, put } from '../../lib/api';
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
@@ -24,6 +24,7 @@
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
+  import ShareTitle from '../../components/media/ShareTitle.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
   import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -163,6 +164,29 @@
       marking = null;
     } });
   }
+  /** WATCH-56: from the first episode again; when they were watched stays in the history. */
+  let again = $state(false);
+  async function startOver() {
+    marking = 'again';
+    try {
+      const places = await loadProgress(id, seriesId);
+      const was = episodes.filter((e) => places[e.id]).map((e): [number, Progress | undefined] => [e.id, places[e.id]]);
+      await post(`/api/media/${id}/again/${seriesId}`);
+      await reread();
+      if (up) pick(up.season_number);
+      toast(`${show!.title} starts over${up ? ` with ${code(up)}` : ''}.`, true, { label: 'Undo', run: async () => {
+        marking = 'again';
+        await restorePlaces(id, { series_id: Number(seriesId) }, was).catch(failed);
+        await reread().catch(failed);
+        marking = null;
+      } });
+    } catch (e) {
+      failed(e);
+    } finally {
+      marking = null;
+      again = false;
+    }
+  }
   async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number; up_to?: boolean } = {}) {
     marking = what;
     try {
@@ -205,7 +229,9 @@
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
         {#if !up}<ListButton {id} itemId={seriesId} title={show.title} />{/if}
+        {#if here.some(isWatched)}<IconButton labelled icon={icons.again} busy={marking === 'again'} onclick={() => (again = true)} text="Watch again" label={`Watch ${show.title} again from the first episode`} />{/if}
         {#if up}<Recommend {id} itemId={seriesId} title={show.title} />{/if}
+        <ShareTitle path={`/media/show/${id}/${seriesId}`} title={show.title} />
         <FollowButton {id} itemId={seriesId} title={show.title} />
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
@@ -285,6 +311,14 @@
   <div class="buttons">
     <button type="button" onclick={() => (asking = '')}>Cancel</button>
     <button type="button" class="primary" disabled={marking !== null} onclick={markAll}>{unmark ? 'Mark as not watched' : 'Mark as watched'}</button>
+  </div>
+</Modal>
+
+<Modal bind:open={again} title={`Watch ${show?.title ?? 'it'} again`}>
+  <p>Every episode is marked as not watched, so you start with the first one. When you watched them stays in your <a href="/media/history">history</a>. Where you were in an episode you hadn't finished is forgotten.</p>
+  <div class="buttons">
+    <button type="button" onclick={() => (again = false)}>Cancel</button>
+    <button type="button" class="primary" disabled={marking !== null} onclick={startOver}>Watch again</button>
   </div>
 </Modal>
 

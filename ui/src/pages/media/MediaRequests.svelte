@@ -6,6 +6,8 @@
   import { spaced } from '../../lib/library';
   import { onDay } from '../../lib/media';
   import { urlParam } from '../../lib/url';
+  import { isTitleLink, sharedTerm } from '../../lib/titleLink';
+  import { navigate } from '../../lib/router.svelte';
   import { filterRequests, statuses, together, askFor, loadRequests, news, releaseText, requests, sawAnswers, seasonText, state as stateOf, waits, type Hit, type HitKind, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { poller } from '../../lib/poll';
@@ -41,7 +43,7 @@
   const kinds = $derived((groups[chosen] ?? groups[0])?.[1] ?? []);
   const kindNames = { movie: 'Movie', show: 'Show', artist: 'Artist', album: 'Album' };
   const looking = $derived(`Find ${kinds.length === 2 ? 'a movie or show' : `${kinds[0] === 'artist' || kinds[0] === 'album' ? 'an' : 'a'} ${kinds[0] ?? 'movie'}`} by name`);
-  let term = $state(urlParam('term') ?? ''); // REQ-12: what a search here didn't find
+  let term = $state(urlParam('term') ?? sharedTerm(new URLSearchParams(location.search))); // REQ-12: what a search here didn't find; REQ-28: shared from another app
   let found = $state<Hit[] | null>(null);
   let searched = $state('');
   let searching = $state(false);
@@ -53,16 +55,19 @@
     const q = term.trim();
     if (!q || searching) return;
     searching = true;
+    const link = isTitleLink(q);
+    if (link && videos.length) chosen = 0; // REQ-28: whatever was being looked for
     try {
       const read = await Promise.allSettled(kinds.map((kind) => get<{ instance_id: string; results: RequestHit[] }>(`/api/media/requests/search?kind=${kind}&term=${encodeURIComponent(q)}`)
         .then(({ instance_id, results }) => results.map((hit, at) => ({ ...hit, kind, instance_id, at })))));
       const lost = read.filter((r) => r.status === 'rejected');
       if (lost.length === read.length) throw lost[0]?.reason;
-      if (lost.length) failed(lost[0].reason); // the other app's still show
+      if (lost.length && !link) failed(lost[0].reason); // the other app's still show; a link is only one app's
       const exact = (h: Hit) => Number(spaced(h.title) === spaced(q));
       // those with just that name, then in turns, each app's best first
-      found = read.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).sort((a, b) => exact(b) - exact(a) || a.at - b.at);
-      searched = q;
+      const hits = read.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).sort((a, b) => exact(b) - exact(a) || a.at - b.at);
+      [found, searched] = [hits, link ? 'this link' : `“${q}”`];
+      if (link && !hits.length && lost.length) failed(lost[0].reason);
     } catch (err) {
       failed(err);
     } finally {
@@ -70,6 +75,18 @@
     }
   }
   if (!admin && untrack(() => term).trim()) void Promise.resolve(sources.list ?? loadSources().catch(() => {})).then(() => find()); // which kinds there are is asked first
+  // REQ-28: an admin adds it at once: to the title's page when it is here, else to the search that adds it
+  let looked = $state('');
+  if (admin && untrack(() => term).trim() && location.search) void (async () => {
+    looked = 'Looking up what you shared…';
+    await Promise.resolve(sources.list ?? loadSources().catch(() => {}));
+    await find();
+    const hit = found?.[0];
+    if (hit?.here && hit.item_id) return navigate(page(hit), true);
+    const app = (hit?.kind ?? videos[0]) === 'show' ? 'sonarr' : 'radarr';
+    if (hit || !isTitleLink(term)) return navigate(`/?app=${app}&${app}=search&${app}-find=${encodeURIComponent(hit && isTitleLink(term) ? `${app === 'radarr' ? 'tmdb' : 'tvdb'}:${hit.key}` : term.trim())}`, true);
+    looked = "Radarr and Sonarr don't know what you shared.";
+  })();
   // REQ-10: a show with several seasons asks which; of one that is here, those that aren't
   let picking = $state<Hit | null>(null);
   let picked = $state<number[]>([]);
@@ -161,8 +178,9 @@
     const r = approving!;
     if (await change(r, () => post(`/api/media/requests/${r.id}/approve`, { quality_profile_id: profile, root_folder: folder || null, ...(r.kind === 'show' && !r.seasons && { monitor: episodes }) }), `Approved ${named(r)}: it is being searched for.`)) approving = null;
   }
-  const page = (r: { kind: HitKind; instance_id: string; item_id: number | null; mbid: string | null; album_id: number | null }) =>
-    `/media/${r.mbid ? 'music' : r.kind}/${r.instance_id}/${r.item_id}${r.album_id ? `/${r.album_id}` : ''}`;
+  function page(r: { kind: HitKind; instance_id: string; item_id: number | null; mbid: string | null; album_id: number | null }) {
+    return `/media/${r.mbid ? 'music' : r.kind}/${r.instance_id}/${r.item_id}${r.album_id ? `/${r.album_id}` : ''}`;
+  }
   const list = $derived([...(requests.list ?? [])].sort((a, b) => Number(waits(b)) - Number(waits(a)))); // else the newest first, as they come
   // REQ-25, 26
   let search = $state('');
@@ -192,18 +210,19 @@
 
 <MediaHeader>
   <h1>Requests</h1>
+  {#if looked}<p role="status">{looked}</p>{/if}
   {#if !admin}
     <p class="muted">Ask for {has('lidarr') ? (videos.length ? 'a movie, show, artist or album' : 'an artist or album') : 'a movie or show'} that isn't here yet. {rules?.auto_movies && rules.auto_shows ? 'It is added at once.' : rules?.auto_movies ? 'Movies are added at once, shows once an admin approves.'
-      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{has('lidarr') && (rules?.auto_movies || rules?.auto_shows) ? ' Music is added once an admin approves.' : ''}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
+      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{videos.length ? ' You can also paste a link from IMDb or TMDB.' : ''}{has('lidarr') && (rules?.auto_movies || rules?.auto_shows) ? ' Music is added once an admin approves.' : ''}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
     <form onsubmit={find}>
       {#if groups.length > 1}
         <select aria-label="What to look for" bind:value={chosen} onchange={() => { found = null; if (term.trim()) void find(); }}>{#each groups as [name], i (name)}<option value={i}>{name}</option>{/each}</select>
       {/if}
-      <input type="search" bind:value={term} maxlength="200" placeholder={looking} aria-label={looking} />
+      <input type="search" bind:value={term} maxlength="500" placeholder={looking} aria-label={looking} />
       <button class="primary" disabled={searching || !term.trim()}>{searching ? 'Searching…' : 'Search'}</button>
     </form>
     {#if found}
-      <p class="muted small" role="status">{found.length ? `Found for “${searched}”:` : `Nothing found for “${searched}”.`}</p>
+      <p class="muted small" role="status">{found.length ? `Found for ${searched}:` : `Nothing found for ${searched}.`}</p>
       {#if found.some((h) => !h.requested && (!h.here || missing(h).length))}<label class="note">A note with what you ask for (you can leave it out)<input bind:value={note} maxlength="300" placeholder="The one from 1982, please" /></label>{/if}
       <ul>
         {#each found as hit (hitKey(hit))}

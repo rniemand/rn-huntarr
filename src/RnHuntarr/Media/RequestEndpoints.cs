@@ -35,9 +35,15 @@ public static class RequestEndpoints
         {
             term = term?.Trim();
             if (kind is not ("movie" or "show" or "artist" or "album")) return Invalid("kind", "Use movie, show, artist or album.");
+            // REQ-28
+            var link = term is { Length: <= 2000 } ? TitleLink.Of(term) : null;
+            var other = link is not null && (kind is "artist" or "album" || link.Kind is { } what && what != kind); // a movie's link says nothing to Sonarr
+            if (link is null && term is not null && TitleLink.IsLink(term)) return Invalid("term", "Only a link to a movie or show on IMDb or TMDB can be looked up. Search by name instead.");
+            var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            if (link is { Kind: "show" } && !other && general.HasTmdbApiKey) tmdb = link.Tmdb;
+            else if (link is not null) term = link.Imdb is { } imdb ? $"imdb:{imdb}" : $"tmdb:{link.Tmdb}";
             if (kind == "show" && tmdb is > 0) // REQ-21
             {
-                var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 try { term = general.HasTmdbApiKey && await Tmdb.GetTvdbId(http, general.TmdbApiKey, tmdb.Value, general, clock, ct) is { } tvdb ? $"tvdb:{tvdb}" : null; }
                 catch (Exception e) when (!ct.IsCancellationRequested) { return Error(StatusCodes.Status502BadGateway, Tmdb.Describe(e)); }
                 if (term is null) return Error(StatusCodes.Status404NotFound, "Sonarr doesn't know this show.");
@@ -45,10 +51,13 @@ public static class RequestEndpoints
             if (term is not { Length: > 0 and <= 200 }) return Invalid("term", "Enter a name of up to 200 characters.");
             var which = kind switch { "movie" => ArrApp.Radarr, "show" => ArrApp.Sonarr, _ => ArrApp.Lidarr };
             if (await First(db, which, ct) is not { } id) return Error(StatusCodes.Status404NotFound, $"There is no {which} to ask.");
+            if (other) return Results.Ok(new RequestHits(id, []));
             return await LibraryEndpoints.With(which, id, db, arr, ct, async (client, instance) =>
             {
                 if (which == ArrApp.Lidarr) return await MusicRequests.Search(kind == "album", term, LikeEndpoints.UserId(ctx), db, instance, client, cache, ct);
-                var results = await client.Get<List<LookupIn>>($"{(kind == "movie" ? "movie" : "series")}/lookup?term={Uri.EscapeDataString(term)}", ct);
+                List<LookupIn> results;
+                try { results = await client.Get<List<LookupIn>>($"{(kind == "movie" ? "movie" : "series")}/lookup?term={Uri.EscapeDataString(term)}", ct); }
+                catch (HttpRequestException e) when (link?.Imdb is not null && e.StatusCode is not (null or System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)) { results = []; } // REQ-28: the other app's: it answers with an error
                 var user = LikeEndpoints.UserId(ctx);
                 var asked = (await db.MediaRequests.Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false && !r.Removed).Select(r => r.Key).ToListAsync(ct)).ToHashSet();
                 // REQ-10: a show's seasons, with what is here of one that is in the library

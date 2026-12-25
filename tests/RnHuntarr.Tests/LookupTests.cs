@@ -76,6 +76,18 @@ public sealed class LookupTests : IAsyncLifetime
     public async Task An_empty_name_is_refused(string term) =>
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/lookup?term={term}")).StatusCode);
 
+    [Fact] // REQ-28
+    public async Task Finds_by_a_link_and_refuses_one_the_app_has_nothing_for()
+    {
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => respond(path is "movie/lookup?term=imdb%3Att0113277" or "movie/lookup?term=tmdb%3A949" ? "movie/lookup?term=heat" : path, ct);
+        var radarr = await Create("radarr");
+        foreach (var link in new[] { "https://www.imdb.com/title/tt0113277/?ref_=x", "Heat https://www.themoviedb.org/movie/949-heat" })
+            Assert.Equal("Heat", (string)(await Find(radarr, link))["results"]![0]!["title"]!);
+        foreach (var (id, link) in new[] { (radarr, "https://www.themoviedb.org/tv/1437"), (await Create("sonarr"), "https://www.themoviedb.org/movie/949"), (await Create("lidarr"), "https://www.imdb.com/title/tt0113277/") })
+            Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/instances/{id}/lookup?term={Uri.EscapeDataString(link)}")).StatusCode);
+    }
+
     [Fact] // FIND-02
     public async Task A_show_is_added_by_its_tvdb_id_without_a_tmdb_key()
     {

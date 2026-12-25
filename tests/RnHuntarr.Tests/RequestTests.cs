@@ -64,6 +64,36 @@ public sealed class RequestTests : IAsyncLifetime
     }
     private static async Task<List<JsonNode>> List(HttpClient who) => [.. (await who.GetFromJsonAsync<JsonArray>("/api/media/requests"))!.Select(r => r!)];
 
+    [Theory] // REQ-28
+    [InlineData("https://www.imdb.com/title/tt0113277/?ref_=nv_sr", null, "tt0113277", 0)]
+    [InlineData("Heat (1995) https://m.imdb.com/de/title/tt0113277", null, "tt0113277", 0)]
+    [InlineData("tt0113277", null, "tt0113277", 0)]
+    [InlineData("https://www.themoviedb.org/movie/949-heat?language=en", "movie", null, 949)]
+    [InlineData("themoviedb.org/tv/1437/season/1", "show", null, 1437)]
+    [InlineData("https://www.imdb.com/name/nm0000199/", "none", null, 0)]
+    [InlineData("https://evil.test/title/tt0113277", "none", null, 0)]
+    [InlineData("Heat", "none", null, 0)]
+    public void Finds_the_title_in_a_link(string text, string? kind, string? imdb, int tmdb) =>
+        Assert.Equal(kind == "none" ? null : new(kind, imdb, tmdb), RnHuntarr.Media.TitleLink.Of(text));
+
+    [Fact] // REQ-28
+    public async Task A_link_finds_its_title()
+    {
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, m) => path.StartsWith("series/lookup?term=imdb", StringComparison.Ordinal) ? Task.FromResult(Status(HttpStatusCode.ServiceUnavailable))
+            : respond(path.Replace("term=imdb%3Att0113277", "term=heat").Replace("term=tmdb%3A949", "term=tmdb:949"), m);
+        async Task<string> Titles(string kind, string link)
+        {
+            using var res = await _user.GetAsync($"/api/media/requests/search?kind={kind}&term={Uri.EscapeDataString(link)}");
+            return res.IsSuccessStatusCode ? string.Join(", ", (await res.Content.ReadFromJsonAsync<JsonNode>())!["results"]!.AsArray().Select(r => (string)r!["title"]!)) : res.StatusCode.ToString();
+        }
+        Assert.Equal("Heat, Heat 2", await Titles("movie", "https://www.imdb.com/title/tt0113277/"));
+        Assert.Equal("", await Titles("show", "https://www.imdb.com/title/tt0113277/")); // Sonarr answers a movie's id with an error
+        Assert.StartsWith("Heat", await Titles("movie", "https://www.themoviedb.org/movie/949-heat"));
+        Assert.Equal("", await Titles("show", "https://www.themoviedb.org/movie/949-heat"));
+        Assert.Equal("BadRequest", await Titles("movie", "https://example.com/heat"));
+    }
+
     [Fact] // REQ-27
     public async Task A_request_is_approved_as_this_admin_added_last()
     {

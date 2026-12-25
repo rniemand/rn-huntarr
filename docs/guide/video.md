@@ -16,13 +16,16 @@
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
 - **Lists:** make your own beside My List, from a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
-- **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
+- **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched.
+- **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
+- **Share** on a title's page sends its link; whoever opens it needs an account here.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.
 - **Recommend** a title to someone else with an account, from its page, with a note.
 - **The bell** keeps the messages of the last 90 days, also when no device gets them.
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
+  The search also takes a link from IMDb or TMDB. With RnHuntarr added to an Android Home Screen, share the title from those apps straight to it (needs an HTTPS address).
 - **On a title's page:** the languages it has, who made it, the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover). Click someone in the cast to see everything here with them.
 - **A show's page** says when the next episode airs, and which ones aren't out yet. **Follow** sends a message to your device when a new episode is ready; that needs an https address.
@@ -80,7 +83,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
   **Make them for every video beforehand** has them ready at once. It reads each file whole, once, in the background: a big library takes days, and about 3 MB a film.
 - **Watch together:** press the button at the top and send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
   Pausing, seeking and the next episode then go for everyone, and players wait for one that has to load. Subtitles, sound and quality stay your own.
-- **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection.
+- **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection. Kept on this device.
 
 | Key | Does |
 |---|---|

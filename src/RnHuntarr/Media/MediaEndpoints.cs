@@ -57,6 +57,9 @@ public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, str
 
 /// <summary>MEDIA-13: a movie, or of a show an episode, a season or, without either, all of it.</summary>
 /// <summary>Position, Duration and UpdatedAt: MEDIA-24's Undo, for one movie or episode: exactly as it was before it was marked.</summary>
+/// <summary>WATCH-56: what was watched at a moment before the last time; SeriesId: 0 for a movie.</summary>
+public sealed record PastBody(int SeriesId, DateTimeOffset At, List<PastItem> Items);
+public sealed record PastItem(int ItemId, double Duration);
 public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched, double? Position, double? Duration, DateTimeOffset? UpdatedAt,
     bool UpTo = false); // MEDIA-27: watched, with every downloaded episode before it
 
@@ -213,7 +216,8 @@ public static class MediaEndpoints
         {
             const int size = 50;
             var search = string.IsNullOrWhiteSpace(q) ? null : new SearchQuery(q); // MEDIA-57
-            var progress = await Progress(db, ctx, ct);
+            var user = LikeEndpoints.UserId(ctx);
+            var progress = Rewatch.All((await Progress(db, ctx, ct)).SelectMany(g => g), await db.PastViewings.AsNoTracking().Where(v => v.UserId == user).ToListAsync(ct)).ToLookup(p => p.InstanceId); // WATCH-56
             // each entry with what makes its card, which only this page's need: a show's episodes are a call the first time
             var read = await Every<List<(DateTime At, string Title, Func<Task<MediaCard>> Card)>>(db, arr, ct, async (i, name, client) =>
             {
@@ -244,22 +248,64 @@ public static class MediaEndpoints
             return new MediaHistory(items, all.Count, Unreachable(ctx.Response, read));
         });
 
-        // MEDIA-35: out of the history, which is what the places are, so it's no longer watched either. An entry is all with its moment.
+        // MEDIA-35: out of the history. An entry is all with its moment. When it was the last time, the title goes back to the time before (WATCH-56), or without one is no longer watched.
         app.MapDelete("/api/media/{id:guid}/history", async (Guid id, [FromQuery(Name = "series_id")] int? seriesId, [FromQuery(Name = "movie_id")] int? movieId, DateTimeOffset at,
-            HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+            HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
             if (seriesId is > 0 == movieId is > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["series_id"] = ["Either series_id or movie_id is required."] });
             var (user, moment) = (LikeEndpoints.UserId(ctx), at.UtcDateTime);
             var entry = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.UpdatedAt == moment && (seriesId > 0 ? p.SeriesId == seriesId : p.SeriesId == 0 && p.ItemId == movieId));
-            var items = await entry.Select(p => p.ItemId).ToListAsync(ct);
-            await db.WatchedTimes.Where(t => t.UserId == user && t.InstanceId == id && items.Contains(t.ItemId)).ExecuteDeleteAsync(ct); // MEDIA-41
-            await entry.ExecuteDeleteAsync(ct);
+            var rows = await entry.ToListAsync(ct);
+            var mine = db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id);
+            var past = await mine.Where(v => v.At == moment && (seriesId > 0 ? v.SeriesId == seriesId : v.SeriesId == 0 && v.ItemId == movieId)).ToListAsync(ct);
+            var items = rows.Select(p => p.ItemId).Union(past.Select(v => v.ItemId)).ToList();
+            var others = (await mine.Where(v => items.Contains(v.ItemId) && v.At != moment).ToListAsync(ct)).ToLookup(v => v.ItemId);
+            DateOnly Day(DateTime when) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(when, DateTimeKind.Utc), clock.LocalTimeZone));
+            foreach (var item in items) // MEDIA-41: the time spent on it, but not on another viewing
+            {
+                var (from, to) = (others[item].Where(v => v.At < moment).Select(v => (DateOnly?)Day(v.At)).Max() ?? DateOnly.MinValue, rows.Exists(p => p.ItemId == item) ? DateOnly.MaxValue : Day(moment));
+                await db.WatchedTimes.Where(t => t.UserId == user && t.InstanceId == id && t.ItemId == item && t.Day > from && t.Day <= to).ExecuteDeleteAsync(ct);
+            }
+            foreach (var row in rows)
+                if (others[row.ItemId].MaxBy(v => v.At) is { } last)
+                {
+                    (row.Watched, row.Position, row.Duration, row.UpdatedAt, row.PlexAt) = (true, 0, last.Duration, last.At, last.At); // Plex isn't told: it was, then
+                    db.Remove(last);
+                }
+                else db.Remove(row);
+            db.RemoveRange(past);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new PastBody(seriesId ?? 0, at, [.. past.Select(v => new PastItem(v.ItemId, v.Duration))]));
+        });
+        // Takes back removing a time before the last one.
+        app.MapPut("/api/media/{id:guid}/history", async (Guid id, PastBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (user, moment) = (LikeEndpoints.UserId(ctx), body.At.UtcDateTime);
+            if (await App(db, id, ct) is not { } kind) return Results.NotFound();
+            if (body.Items is not { Count: > 0 and <= 5000 } || kind == ArrApp.Sonarr != body.SeriesId > 0 || moment > clock.GetUtcNow().UtcDateTime || body.Items.Exists(i => i.ItemId <= 0 || i.Duration is not >= 0))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["items"] = ["What was watched, and when."] });
+            var there = (await db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id && v.At == moment).Select(v => v.ItemId).ToListAsync(ct)).ToHashSet();
+            db.PastViewings.AddRange(body.Items.Where(i => there.Add(i.ItemId)).Select(i => new PastViewing { UserId = user, InstanceId = id, ItemId = i.ItemId, SeriesId = body.SeriesId, Duration = i.Duration, At = moment }));
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+        // WATCH-56: a show from its first episode again: nothing of it is watched any more, but when it was stays in the history.
+        app.MapPost("/api/media/{id:guid}/again/{seriesId:int}", async (Guid id, int seriesId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (seriesId <= 0 || await App(db, id, ct) != ArrApp.Sonarr) return Results.NotFound();
+            var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.SeriesId == seriesId).ToListAsync(ct);
+            var kept = (await db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id && v.SeriesId == seriesId).Select(v => v.ItemId).ToListAsync(ct)).ToHashSet();
+            db.PastViewings.AddRange(rows.Where(p => Rewatch.Over(p) || p.Watched && !kept.Contains(p.ItemId)).Select(Rewatch.Of));
+            db.RemoveRange(rows);
+            await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
         app.MapDelete("/api/media/history", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
             await db.WatchedTimes.Where(t => t.UserId == user).ExecuteDeleteAsync(ct); // MEDIA-41
+            await db.PastViewings.Where(v => v.UserId == user).ExecuteDeleteAsync(ct); // WATCH-56
             await db.WatchProgress.Where(p => p.UserId == user).ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
@@ -703,9 +749,12 @@ public static class MediaEndpoints
                     async Task Save()
                     {
                         var found = await rows.ToDictionaryAsync(p => p.ItemId, ct);
+                        // WATCH-56: what taking something back puts at its old moment isn't also a time before it
+                        if (body.UpdatedAt is not null) db.RemoveRange(await db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id && ids.Contains(v.ItemId) && v.At == at).ToListAsync(ct));
                         foreach (var item in ids)
                         {
                             if (!found.TryGetValue(item, out var row)) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item, Hidden = hidden });
+                            else if (body.UpdatedAt is null ? Rewatch.Keep(db, row, now) : row.UpdatedAt < at && Rewatch.Over(row) && db.Add(Rewatch.Of(row)) is not null) row.Duration = 0; // marked by hand: no time was spent on it (MEDIA-41)
                             (row.SeriesId, row.Watched, row.Position, row.Duration, row.UpdatedAt) =
                                 body.UpdatedAt is null ? (series, true, 0, row.Duration, at) : (series, watched, body.Position!.Value, body.Duration!.Value, at);
                         }

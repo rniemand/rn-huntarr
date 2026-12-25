@@ -20,6 +20,7 @@
   import PlayCount from '../../components/PlayCount.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import ShareTitle from '../../components/media/ShareTitle.svelte';
   import Overview from '../../components/Overview.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
   import Count from '../../components/Count.svelte';
@@ -97,6 +98,7 @@
           <AddToPlaylist labelled text="Add to playlist" label={`Add all of ${name}'s songs to a playlist`} songs={async () => (await allSongs()).map((s) => toSaved(s)!)} />
         {/if}
         <FollowButton music {id} itemId={artistId} title={name} />
+        <ShareTitle path={`/media/music/${id}/${artistId}`} title={name} />
         <IconButton labelled tone="warn" icon={icons.skipArtist} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleArtist(id, Number(artistId), name)}
           label={skipping ? `Shuffle and continuous play skip ${name}. Stop skipping` : `Skip ${name} in Shuffle and continuous play`} />
       {/snippet}

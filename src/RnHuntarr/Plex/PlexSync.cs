@@ -171,14 +171,21 @@ public sealed class PlexSync(IServiceScopeFactory scopes, PlexApi api, ArrClient
         async Task Write()
         {
             var rows = await db.WatchProgress.Where(p => p.UserId == account.UserId).ToDictionaryAsync(p => (p.InstanceId, p.ItemId), ct);
+            var past = (await db.PastViewings.Where(v => v.UserId == account.UserId).Select(v => new { v.InstanceId, v.ItemId, v.At }).ToListAsync(ct)).Select(v => (v.InstanceId, v.ItemId, v.At)).ToHashSet();
             foreach (var (play, instance, series, item) in found.OrderBy(f => f.Play.At))
             {
                 var at = DateTimeOffset.FromUnixTimeSeconds(play.At).UtcDateTime;
                 if (!rows.TryGetValue((instance, item), out var row))
                     db.WatchProgress.Add(rows[(instance, item)] = row = new() { UserId = account.UserId, InstanceId = instance, ItemId = item, SeriesId = series });
+                if (row.UpdatedAt < at && Rewatch.Keep(db, row, at)) past.Add((instance, item, row.UpdatedAt)); // WATCH-56
                 row.Watched |= play.Watched;
-                if (row.UpdatedAt >= at) continue; // PLEX-04: played here since
-                (row.Position, row.Duration, row.UpdatedAt, row.PlexAt, row.Hidden) = (play.Position, play.Duration, at, at, false);
+                if (row.UpdatedAt >= at) // PLEX-04: played here since
+                {
+                    if (play.Watched && row.UpdatedAt - at > Rewatch.Gap && past.Add((instance, item, at)))
+                        db.PastViewings.Add(new() { UserId = account.UserId, InstanceId = instance, ItemId = item, SeriesId = series, Duration = play.Duration, At = at });
+                    continue;
+                }
+                (row.Position, row.Duration, row.UpdatedAt, row.PlexAt, row.Hidden) = (row.Watched && !play.Watched ? Math.Max(play.Position, Rewatch.Begun) : play.Position, play.Duration, at, at, false);
             }
             await db.SaveChangesAsync(ct);
         }

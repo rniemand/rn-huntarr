@@ -18,6 +18,17 @@ public sealed class TrackStreamTests : IAsyncLifetime
     {
         public Func<string, double> Says = _ => -9.6;
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> Measured = new();
+        public TimeSpan? Length;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<IReadOnlyList<string>> Encoded = new();
+        public override Task<TimeSpan?> Duration(string path, CancellationToken ct) => Task.FromResult(Length);
+        public override Task<(int Rate, int Channels)> AudioShape(string path, CancellationToken ct) => Task.FromResult((96000, 2));
+        public override async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
+        {
+            Encoded.Enqueue(args);
+            await Task.Yield();
+            await File.WriteAllTextAsync(args[^1]["file:".Length..], "smaller", CancellationToken.None);
+            if (Path.GetFileName(args[5]).Contains("Other")) throw new Transcode.EncodeException("broken");
+        }
         public override async Task<double> Loudness(string path, CancellationToken ct)
         {
             Measured.Enqueue(Path.GetFileName(path));
@@ -115,6 +126,63 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Contains("same path Lidarr uses", await missing.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/trackfiles/1/stream")).StatusCode);
+    }
+
+    [Fact] // PLAY-43
+    public async Task A_lighter_song_is_made_once_and_one_that_is_small_plays_as_it_is()
+    {
+        var id = await Create("lidarr");
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, m) => path == "trackfile/4" ? Task.FromResult(Json(JsonSerializer.Serialize(new { id = 4, path = Path.Combine(_dir, "CD2", "01 Other.mp3") }))) : respond(path, m);
+        async Task<(string?, string)> Song(int file, string query = "?light=true")
+        {
+            using var res = await _http.GetAsync($"/api/instances/{id}/trackfiles/{file}/stream{query}");
+            return (res.Content.Headers.ContentType?.MediaType, await res.Content.ReadAsStringAsync());
+        }
+        Assert.Equal([("audio/mp4", "smaller"), ("audio/mp4", "smaller")], await Task.WhenAll(Song(1), Song(1)));
+        Assert.Equal(("audio/mp4", "smaller"), await Song(1));
+        Assert.Equal(("audio/flac", "fLaC-audio-bytes"), await Song(1, ""));
+        Assert.Equal("fLaC-audio-bytes", (await Song(1, "?light=true&download=true")).Item2);
+        var args = Assert.Single(_ffmpeg.Encoded);
+        Assert.Contains("48000", args); // a 96 kHz file
+        using var part = new HttpRequestMessage(HttpMethod.Get, $"/api/instances/{id}/trackfiles/1/stream?light=true") { Headers = { Range = new RangeHeaderValue(2, 4) } };
+        using (var res = await _http.SendAsync(part)) Assert.Equal((HttpStatusCode.PartialContent, "all"), (res.StatusCode, await res.Content.ReadAsStringAsync()));
+
+        Assert.Equal("ID3-other", (await Song(4)).Item2); // ffmpeg can't read it
+        Assert.Equal("ID3-other", (await Song(4)).Item2);
+        Assert.Equal(2, _ffmpeg.Encoded.Count); // nor is it tried again
+        File.AppendAllText(Path.Combine(_dir, "01 Song.flac"), "+"); // another file at that path, and a small one
+        _ffmpeg.Length = TimeSpan.FromMinutes(3);
+        Assert.Equal("fLaC-audio-bytes+", (await Song(1)).Item2);
+        Assert.Equal(2, _ffmpeg.Encoded.Count);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await _http.GetAsync($"/api/instances/{id}/trackfiles/2/stream?light=true")).StatusCode);
+    }
+
+    [Fact] // PLAY-43
+    public void The_lighter_songs_not_played_longest_go_first()
+    {
+        var day = new DateTime(2026, 1, 1);
+        List<(string, long, DateTime)> files = [("new", 5, day.AddDays(3)), ("old", 5, day), ("older than new", 5, day.AddDays(1))];
+        Assert.Equal(["old", "older than new"], Arr.LightSongs.Gone(files, 6));
+        Assert.Empty(Arr.LightSongs.Gone(files, 0));
+    }
+
+    [Fact] // PLAY-44
+    public async Task A_play_can_be_told_later()
+    {
+        var id = await Create("lidarr");
+        Task<HttpResponseMessage> Play(DateTime at) => _http.PostAsync($"/api/instances/{id}/plays/1?at={Uri.EscapeDataString(at.ToString("O"))}", null);
+        var now = DateTime.UtcNow;
+        await _http.PostAsync($"/api/instances/{id}/plays/1", null);
+        (await Play(now.AddDays(-2))).EnsureSuccessStatusCode();
+        (await Play(now.AddDays(5))).EnsureSuccessStatusCode(); // a device whose clock is ahead: now
+        Assert.Equal(HttpStatusCode.BadRequest, (await Play(now.AddDays(-400))).StatusCode);
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var play = db.TrackPlays.Single();
+        Assert.Equal(3, play.Count);
+        Assert.InRange(play.LastPlayedAt, now.AddSeconds(-1), now.AddMinutes(1)); // not back to the earlier one
+        Assert.Equal([1, 2], db.ListenedDays.OrderBy(d => d.Day).Select(d => d.Count));
     }
 
     [Fact] // PLAY-40

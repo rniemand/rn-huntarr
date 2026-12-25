@@ -122,7 +122,7 @@
         label="Continuous play: random liked songs, non-stop, until you turn it off in the player" disabled={!playable.length} onclick={continuous} />
       <IconButton plain icon={icons.queue} text="Queue" label="Add the liked songs to the queue" disabled={!playable.length}
         onclick={() => { enqueue(fresh(playable)); toast(`Added ${formatCount(playable.length)} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
-      <SaveOffline plain songs={() => playable} name="the liked songs" />
+      <SaveOffline plain songs={() => playable} name="the liked songs" list={filter === 'all' && !query.trim() ? 0 : undefined} />
     </div>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">

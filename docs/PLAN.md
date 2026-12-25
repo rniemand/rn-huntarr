@@ -708,6 +708,9 @@ Also in S28:
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **WATCH-56:** `watch_progress` keeps meaning "the last time", so everything that reads it (watched marks, Plex, cleanup, suggestions) is unchanged; only History and Your viewing add `past_viewings`. A row that is watched with position 0 is a finished viewing; a new one starts at 0.1 s so the two differ. Undo puts a place back at its old moment, which also removes the entry kept for it.
+- **PLAY-43:** a whole file is made before anything is sent: an MP4 needs its index in front, and iPhones only play audio that answers ranges. The copy's last access time says when it was played, not its write time: that is the ETag, and changing it between two ranges would start the song again.
+- **REQ-28:** Sonarr answers an IMDb number of a movie with an error or nothing, so an error there counts as nothing found. Tried with made-up answers, not with a real Sonarr or Radarr.
 - **PLAY-42:** `sw.js` answers only addresses with `?saved`, so nothing else goes through it, and slices the cached file itself: `<audio>` asks for ranges and the Cache API keeps whole files only. The app's own files are kept from the first saved song on (list: `offline.json`, written by the build), and read from the cache only when the server doesn't answer. Tried on localhost by stopping the server; not on a phone.
 - **PLAY-41:** the next song becomes the current one when the overlap starts, and the old `<audio>` stays in the page until it is over. The elements must keep their order there: one that is moved stops.
 - **UI-82:** listens in the capture phase, as both players use the arrow keys. Tried with a keyboard, not on a TV.

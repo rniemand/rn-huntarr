@@ -6,7 +6,9 @@
   import { session, refreshSession, startAfresh, returnKey } from './lib/session.svelte';
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
-  import { keepApp, rememberUser, savedSongs } from './lib/offline.svelte';
+  import { catchUp, keepApp, rememberUser, savedSongs } from './lib/offline.svelte';
+  import { catchUpPlays } from './lib/plays.svelte';
+  import { connection } from './lib/connection.svelte';
   import Remote from './components/Remote.svelte';
   import Login from './pages/Login.svelte';
   import NewPassword from './pages/NewPassword.svelte';
@@ -78,6 +80,14 @@
   });
 
   refreshSession().then(() => { rememberUser(session.username); if (session.username) keepApp().catch(() => {}); }).catch((e) => (loadError = message(e))); // PLAY-42
+  // PLAY-44: what was missed while RnHuntarr was out of reach, or this app closed
+  $effect(() => {
+    if (!session.ready || !session.authenticated || !session.username || session.mustChangePassword || connection.lost) return;
+    const run = () => { if (!document.hidden) void catchUpPlays().then(() => catchUp()).catch(() => {}); };
+    const t = setTimeout(run, 5000); // the page first
+    document.addEventListener('visibilitychange', run);
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', run); };
+  });
   // UI-24: signed in on this page (not when it loaded): bring in the user's prefs, reloading if they differ from this browser's.
   $effect(() => {
     if (!session.ready) return;

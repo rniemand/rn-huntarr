@@ -278,7 +278,7 @@
       onclick={() => shufflePlay(playable.map(toItem))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
       onclick={() => { enqueue(fresh(playable.map(toItem))); toast(`Added ${songCount(playable.length)} to the queue.`); }} />
-    <SaveOffline plain songs={() => playable.map(toItem)} name={`“${savedName}”`} />
+    <!-- PLAY-44: one that fills itself at random is another each time it's read, so it is saved as it is now --><SaveOffline plain songs={() => playable.map(toItem)} name={`“${savedName}”`} list={rules && (rules.order ?? 'random') === 'random' ? undefined : id} />
     {#if rules}
       <IconButton plain icon={icons.refresh} text="Fill again" label={`Look up the songs of “${savedName}” again`} disabled={busy} onclick={() => { load(); onchange(); }} />
     {:else}

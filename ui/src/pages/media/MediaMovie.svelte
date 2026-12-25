@@ -20,6 +20,7 @@
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
+  import ShareTitle from '../../components/media/ShareTitle.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
   import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -48,6 +49,10 @@
   const play = $derived(`/watch/radarr/${id}/${movieId}`);
   const facts = $derived(movie ? [movie.year || null, lasts(movie.runtime), movie.certification, movie.rating && `★ ${movie.rating}`, genreLinks('movies', movie.genres),
     movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(isFact) : []);
+
+  // WATCH-56: every time, the last first; the last one is only over once it was watched to the end
+  const times = $derived(!progress?.before?.length ? [] : [...(progress.watched && !progress.position ? [progress.updated_at!] : []), ...progress.before]);
+  const dayOf = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
   let trailer = $state<string | null>(null); // MEDIA-32
   let makers = $state<MediaMore['makers']>([]); // MEDIA-65
@@ -81,6 +86,7 @@
   {:else}
     <MediaHero title={movie.title} art={cover(id, movie.images, 'fanart')} poster={cover(id, movie.images, 'poster')} {facts}>
       <WatchMark {progress} />
+      {#if times.length}<p class="muted small">You watched it {times.length === 1 ? 'before, on' : `${times.length} times:`} {times.slice(0, 5).map(dayOf).join(' · ')}{times.length > 5 ? ' and earlier' : ''}.</p>{/if}
       {#if movie.overview}<Overview text={movie.overview} />{/if}
       <Makers by="Directed by" {makers} />
       {#if movie.has_file}<Languages of={movie} />{/if}
@@ -102,6 +108,7 @@
           <ListButton {id} itemId={movieId} title={movie.title} />
         {/if}
         {#if movie.has_file && !session.screenTime}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
+        <ShareTitle path={`/media/movie/${id}/${movieId}`} title={movie.title} />
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
         {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}

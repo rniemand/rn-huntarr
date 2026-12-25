@@ -38,6 +38,7 @@ public class HuntarrDb : DbContext
     public DbSet<TrackRating> TrackRatings => Set<TrackRating>();
     public DbSet<TrackPlay> TrackPlays => Set<TrackPlay>();
     public DbSet<WatchProgress> WatchProgress => Set<WatchProgress>();
+    public DbSet<PastViewing> PastViewings => Set<PastViewing>();
     public DbSet<MediaListItem> MediaList => Set<MediaListItem>();
     public DbSet<TitleRating> TitleRatings => Set<TitleRating>();
     public DbSet<WatchedTime> WatchedTimes => Set<WatchedTime>();
@@ -105,6 +106,7 @@ public class HuntarrDb : DbContext
         b.Entity<TrackPlay>().ToTable("track_plays").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId }).IsUnique();
         b.Entity<ListenedDay>().ToTable("listened_days").HasIndex(p => new { p.UserId, p.InstanceId, p.TrackId, p.Day }).IsUnique();
         b.Entity<WatchProgress>().ToTable("watch_progress").HasIndex(p => new { p.UserId, p.InstanceId, p.ItemId }).IsUnique();
+        b.Entity<PastViewing>().ToTable("past_viewings").HasIndex(v => new { v.UserId, v.InstanceId, v.ItemId, v.At }).IsUnique();
         b.Entity<MediaListItem>().ToTable("media_list").HasIndex(l => new { l.UserId, l.InstanceId, l.ItemId }).IsUnique();
         b.Entity<TitleRating>().ToTable("title_ratings").HasIndex(r => new { r.UserId, r.InstanceId, r.ItemId }).IsUnique();
         b.Entity<WatchedTime>().ToTable("watched_time").HasIndex(t => new { t.UserId, t.InstanceId, t.ItemId, t.Day }).IsUnique();

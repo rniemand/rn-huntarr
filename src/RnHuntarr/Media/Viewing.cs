@@ -22,15 +22,22 @@ public static class Viewing
         (now - at).TotalSeconds is > 0 and <= Silence and var passed && after > before ? Math.Min(passed, after - before) : 0;
 
     /// <summary>What was timed, and of what never was (from before MEDIA-41, or watched in Plex) its length or place, on the day it was last watched. Marked by hand: neither.</summary>
-    public static List<WatchedTime> All(IEnumerable<WatchedTime> timed, IEnumerable<WatchProgress> progress, TimeZoneInfo zone)
+    public static List<WatchedTime> All(IEnumerable<WatchedTime> timed, IEnumerable<WatchProgress> progress, IEnumerable<PastViewing> past, TimeZoneInfo zone)
     {
         var all = timed.ToList();
-        var known = all.Select(t => (t.InstanceId, t.ItemId)).ToHashSet();
-        all.AddRange(progress.Where(p => p.Duration > 0 && (p.Watched || MediaPlan.HasPlace(p)) && !known.Contains((p.InstanceId, p.ItemId))).Select(p => new WatchedTime
+        var known = all.ToLookup(t => (t.InstanceId, t.ItemId), t => t.Day);
+        // WATCH-56: each viewing by itself; timed are the days after the one before it, until its own (the last one: without end)
+        foreach (var item in Rewatch.All(progress, past).Where(p => p.Watched || MediaPlan.HasPlace(p)).GroupBy(p => (p.InstanceId, p.ItemId)))
         {
-            InstanceId = p.InstanceId, ItemId = p.ItemId, SeriesId = p.SeriesId, Seconds = p.Watched ? p.Duration : p.Position,
-            Day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(p.UpdatedAt, DateTimeKind.Utc), zone)),
-        }));
+            var (viewings, before) = (item.OrderBy(p => p.UpdatedAt).ToList(), DateOnly.MinValue);
+            foreach (var p in viewings)
+            {
+                var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(p.UpdatedAt, DateTimeKind.Utc), zone));
+                if (p.Duration > 0 && day != before && !known[item.Key].Any(d => d > before && (d <= day || p == viewings[^1])))
+                    all.Add(new() { InstanceId = p.InstanceId, ItemId = p.ItemId, SeriesId = p.SeriesId, Seconds = p.Watched ? p.Duration : p.Position, Day = day });
+                before = day;
+            }
+        }
         return all;
     }
 
@@ -38,7 +45,8 @@ public static class Viewing
         app.MapGet("/api/media/viewing", async (int? year, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            var all = All(await db.WatchedTimes.AsNoTracking().Where(t => t.UserId == user).ToListAsync(ct), await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct), clock.LocalTimeZone);
+            var all = All(await db.WatchedTimes.AsNoTracking().Where(t => t.UserId == user).ToListAsync(ct), await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct),
+                await db.PastViewings.AsNoTracking().Where(v => v.UserId == user).ToListAsync(ct), clock.LocalTimeZone);
             var years = all.Select(t => t.Day.Year).Distinct().OrderDescending().ToList();
             var shown = year ?? years.FirstOrDefault(clock.GetLocalNow().Year);
             var rows = all.Where(t => t.Day.Year == shown).ToLookup(t => t.InstanceId);

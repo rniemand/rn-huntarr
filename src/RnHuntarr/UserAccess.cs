@@ -20,6 +20,7 @@ public static partial class UserAccess
         "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/ratings",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "GET /api/media/screen-time", // USERS-38
+        "PUT /api/media/{id}/history", "POST /api/media/{id}/again/{seriesId}", // WATCH-56
         "PUT /api/media/lists/{listId}/order", "GET /api/media/lists/{listId}/next", // MEDIA-68
         "GET /api/media/{id}/artists/{artistId}/more", "GET /api/media/mixes", "GET /api/media/mixes/{key}", // MEDIA-69, 70
         "GET /api/media/lists", "POST /api/media/lists", "PUT /api/media/lists/{listId}", "DELETE /api/media/lists/{listId}", "PUT /api/media/{id}/lists/{listId}/{itemId}", "DELETE /api/media/{id}/lists/{listId}/{itemId}", // MEDIA-47

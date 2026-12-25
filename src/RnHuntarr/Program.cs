@@ -93,6 +93,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Notify.M
 builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
 builder.Services.AddHostedService<RnHuntarr.Arr.SongIndexer>(); // SONG-02
 builder.Services.AddSingleton<RnHuntarr.Arr.Loudness>(); // PLAY-40
+builder.Services.AddSingleton<RnHuntarr.Arr.LightSongs>(); // PLAY-43
 builder.Services.AddSingleton<RnHuntarr.Arr.LyricsFinder>(); // LYR-05
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Arr.LyricsFinder>());
 builder.Services.AddHostedService<RnHuntarr.Arr.LibraryWarmer>(); // CACHE-15

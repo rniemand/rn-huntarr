@@ -127,6 +127,8 @@ export { default as crossfade } from 'bootstrap-icons/icons/intersect.svg?url'; 
 export { default as toDevice } from 'bootstrap-icons/icons/phone.svg?url'; // PLAY-42
 export { default as onDevice } from 'bootstrap-icons/icons/phone-fill.svg?url';
 export { default as recommend } from 'bootstrap-icons/icons/send.svg?url'; // MEDIA-67
+export { default as share } from 'bootstrap-icons/icons/share.svg?url'; // MEDIA-72
+export { default as again } from 'bootstrap-icons/icons/arrow-repeat.svg?url'; // WATCH-56
 export { default as switchUser } from 'bootstrap-icons/icons/people.svg?url'; // AUTH-11
 export { default as up } from 'bootstrap-icons/icons/arrow-up.svg?url';
 export { default as down } from 'bootstrap-icons/icons/arrow-down.svg?url';

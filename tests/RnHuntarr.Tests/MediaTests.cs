@@ -234,12 +234,103 @@ public sealed class MediaTests : IAsyncLifetime
         // MEDIA-35
         var at = Uri.EscapeDataString((string)(await History())["items"]![0]!["at"]!);
         await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?at={at}", HttpStatusCode.BadRequest);
-        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?series_id=1&at={at}");
+        await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?series_id=1&at={at}", HttpStatusCode.OK);
         Assert.Equal(["movie Dune  0 false"], (await History())["items"]!.AsArray().Select(Line));
         await Change(async db => { db.WatchProgress.Add(new() { UserId = 999, InstanceId = radarr, ItemId = 1, Watched = true, UpdatedAt = DateTime.UtcNow }); await db.SaveChangesAsync(); });
         await Send(HttpMethod.Delete, "/api/media/history");
         Assert.Equal(0, (int)(await History())["total"]!);
         await Change(async db => Assert.Equal(999, (await db.WatchProgress.SingleAsync()).UserId)); // someone else's stays
+    }
+
+    [Fact] // WATCH-56
+    public async Task Each_viewing_stays_in_the_history_and_a_show_starts_over()
+    {
+        var (radarr, sonarr) = (await Create("radarr", "movies"), await Create("sonarr", "shows"));
+        await Watched(radarr, 0, 1);
+        await Watched(sonarr, 1, 1);
+        await Watched(sonarr, 1, 2);
+        Task Age(double days) => Change(async db =>
+        {
+            foreach (var p in await db.WatchProgress.ToListAsync()) p.UpdatedAt = p.UpdatedAt.AddDays(-days);
+            foreach (var v in await db.PastViewings.ToListAsync()) v.At = v.At.AddDays(-days);
+            await db.SaveChangesAsync();
+        });
+        async Task<JsonArray> History() => JsonNode.Parse(await _http.GetStringAsync("/api/media/history"))!["items"]!.AsArray();
+        async Task<string> Lines() => string.Join(", ", (await History()).Select(c => $"{c!["title"]}{c["code"]} {c["watched"]}"));
+        Task Play(double position) => Send(HttpMethod.Put, $"/api/instances/{radarr}/watch/1/progress", body: new { position, duration = 100 });
+        async Task<int> Before() => JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{radarr}/watch"))![0]!["before"]!.AsArray().Count;
+        async Task<int> Seconds() => (int)JsonNode.Parse(await _http.GetStringAsync("/api/media/viewing"))!["seconds"]!;
+
+        await Play(50); // back into it right after its end: still the same viewing
+        await Play(99);
+        Assert.Equal("Dune true, FireflyS01E02 true, FireflyS01E01 true", await Lines());
+        await Age(3);
+        await Play(99); // only its credits
+        Assert.Equal(0, await Before());
+        await Play(0);
+        Assert.Equal(("Dune true, FireflyS01E02 true, FireflyS01E01 true", 1), (await Lines(), await Before())); // opened isn't begun
+        await Play(50);
+        Assert.Equal("Dune false, Dune true, FireflyS01E02 true, FireflyS01E01 true", await Lines());
+        await Play(97);
+        Assert.Equal(("Dune true, Dune true, FireflyS01E02 true, FireflyS01E01 true", 1), (await Lines(), await Before()));
+
+        // the last time goes: watched the time before; Undo puts both back
+        async Task<JsonNode> Remove(Guid instance, string of, int entry)
+        {
+            var at = Uri.EscapeDataString((string)(await History())[entry]!["at"]!);
+            using var res = await _http.DeleteAsync($"/api/media/{instance}/history?{of}&at={at}");
+            return (await res.Content.ReadFromJsonAsync<JsonNode>())!;
+        }
+        var last = (string)(await History())[0]!["at"]!;
+        Assert.Empty((await Remove(radarr, "movie_id=1", 0))["items"]!.AsArray());
+        Assert.Equal(("Dune true, FireflyS01E02 true, FireflyS01E01 true", 0), (await Lines(), await Before()));
+        Assert.True((bool)One(await Titles(), "Dune")["watched"]!);
+        using (var res = await Mark(radarr, new { movie_id = 1, watched = true, position = 0, duration = 100, updated_at = last })) Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal(("Dune true, Dune true, FireflyS01E02 true, FireflyS01E01 true", 1), (await Lines(), await Before()));
+        // the time before goes, and comes back
+        var gone = await Remove(radarr, "movie_id=1", 1);
+        Assert.Equal(1, (int)Assert.Single(gone["items"]!.AsArray())!["item_id"]!);
+        Assert.Equal(0, await Before());
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/history", body: gone);
+        await Send(HttpMethod.Put, $"/api/media/{radarr}/history", body: gone);
+        Assert.Equal(1, await Before());
+        await Send(HttpMethod.Put, $"/api/media/{sonarr}/history", HttpStatusCode.BadRequest, gone); // a show without its number
+
+        // marked by hand: its Undo leaves no second viewing
+        var was = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{sonarr}/watch?series_id=1"))!.AsArray().Single(p => (int)p!["item_id"]! == 1)!;
+        await Mark(sonarr, new { series_id = 1, episode_id = 1, watched = true });
+        Assert.Equal("FireflyS01E01 true, Dune true, Dune true, FireflyS01E02 true, FireflyS01E01 true", await Lines());
+        await Mark(sonarr, new { series_id = 1, episode_id = 1, watched = true, position = 0, duration = 100, updated_at = (string)was["updated_at"]! });
+        Assert.Equal("Dune true, Dune true, FireflyS01E02 true, FireflyS01E01 true", await Lines());
+
+        var spent = await Seconds();
+        await Send(HttpMethod.Post, $"/api/media/{sonarr}/again/1");
+        Assert.Equal("Dune true, Dune true, FireflyS01E02 true, FireflyS01E01 true", await Lines());
+        Assert.Equal("[]", await _http.GetStringAsync($"/api/instances/{sonarr}/watch?series_id=1"));
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.GetAsync($"/api/instances/{sonarr}/watch/continue?series_id=1")).StatusCode);
+        Assert.Equal(spent, await Seconds());
+        await Send(HttpMethod.Post, $"/api/media/{radarr}/again/1", HttpStatusCode.NotFound);
+
+        await Send(HttpMethod.Delete, "/api/media/history");
+        Assert.Equal("", await Lines());
+    }
+
+    [Fact] // MEDIA-41, WATCH-56
+    public void Each_viewing_counts_once()
+    {
+        var id = Guid.NewGuid();
+        DateTime On(int day) => new(2026, 1, day, 12, 0, 0, DateTimeKind.Utc);
+        WatchedTime Timed(int day) => new() { InstanceId = id, ItemId = 1, Day = new(2026, 1, day), Seconds = 7 };
+        PastViewing Past(int day) => new() { InstanceId = id, ItemId = 1, Duration = 100, At = On(day) };
+        string All(WatchedTime[] timed, WatchProgress last, params PastViewing[] past) => string.Join(" ", RnHuntarr.Media.Viewing.All(timed, [last], past, TimeZoneInfo.Utc)
+            .OrderBy(t => t.Day).Select(t => $"{t.Day.Day}:{t.Seconds}"));
+        WatchProgress Last(int day, double position = 0) => new() { InstanceId = id, ItemId = 1, Watched = true, Position = position, Duration = 100, UpdatedAt = On(day) };
+        Assert.Equal("3:100 9:100", All([], Last(9), Past(3))); // both in Plex
+        Assert.Equal("3:100 9:7", All([Timed(9)], Last(9), Past(3)));
+        Assert.Equal("2:7 3:7 9:100", All([Timed(2), Timed(3)], Last(9), Past(3)));
+        Assert.Equal("3:100 9:40", All([], Last(9, 40), Past(3))); // being watched again
+        Assert.Equal("3:7", All([Timed(3)], Last(3), Past(3)));
+        Assert.Equal("5:7", All([Timed(5)], Last(3)));
     }
 
     [Fact] // MEDIA-34

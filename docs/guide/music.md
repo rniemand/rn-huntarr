@@ -36,7 +36,14 @@ These are your own: every [account](accounts.md) has its own likes, ratings and 
 **Save on this device** on an album, a playlist, your liked songs or in a song's menu keeps the songs in this browser. **My Songs → On this device** lists
 them. When RnHuntarr can't be reached, open it as always: you get those songs and the player. This needs an HTTPS address, and
 the device's own free space. On an iPhone or iPad, add RnHuntarr to the Home Screen first, or Safari may remove the songs after a week without use.
-What you play without a connection isn't counted.
+
+- A playlist, or your liked songs, stays up to date there: what is added or removed later follows when RnHuntarr opens. Not by itself on mobile data (iPhones don't tell); **Check now** does it at once.
+- What you play without a connection is counted once RnHuntarr is back.
+
+## Less data
+
+**Music quality…** in the player's ⋮ menu (also under **On this device**) has **Smaller**: about a fifth of a FLAC, for this device only. It also holds for songs you save there
+from then on. On Android you can choose it for mobile data alone. The first time a song is played smaller it takes a few seconds to start; the server keeps up to 2 GB of them in its config folder.
 
 ## Lyrics
 

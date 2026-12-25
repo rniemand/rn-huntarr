@@ -35,6 +35,7 @@
   import { savePrefs } from '../lib/prefs';
   import { swipe, type Swipe } from '../lib/swipe';
   import { streamOf } from '../lib/offline.svelte';
+  import { music, qualities, qualityName, setMusicQuality, type MusicQuality } from '../lib/quality.svelte';
   import { blends, crossfades, levels, savedCrossfade, saveCrossfade } from '../lib/crossfade';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
@@ -310,8 +311,8 @@
   const sleepTime = () => new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const sleepName = () => (sleep === null ? 'Sleep timer is off' : sleep === 'end' ? 'The music stops after this song' : `The music stops at ${sleepTime()}`);
   // PLAY-35: both are picked from a list
-  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade'>('');
-  function choose(what: 'sleep' | 'speed' | 'crossfade') {
+  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade' | 'quality'>('');
+  function choose(what: 'sleep' | 'speed' | 'crossfade' | 'quality') {
     more?.hidePopover();
     choosing = what;
   }
@@ -321,6 +322,12 @@
     sleep = to;
     sleepAt = typeof sleep === 'number' ? Date.now() + sleep * 60_000 : 0;
     toast(typeof sleep === 'number' ? `The music stops in ${sleep} minutes, at ${sleepTime()}.` : `${sleepName()}.`);
+  }
+  // PLAY-43
+  function pickQuality(to: MusicQuality) {
+    choosing = '';
+    setMusicQuality(to);
+    toast(`Music quality: ${qualityName().toLowerCase()}, from the next song on.`);
   }
   function slept() {
     sleep = cutOff = null;
@@ -605,6 +612,7 @@
     {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
     {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
+    {@render moreItem(icons.quality, 'Music quality…', () => choose('quality'), qualityName(), music.quality !== 'original')}
     {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}
       {@render moreItem(icons.crossfade, 'Crossfade…', () => choose('crossfade'), crossfade ? `${crossfade} s` : 'Off', crossfade > 0)}{/if}
     <hr />
@@ -733,10 +741,13 @@
 
 <Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
 
-<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
+<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'quality' ? 'Music quality' : choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
   {#if choosing === 'crossfade'}<p class="muted small">How long the end of a song and the start of the next one overlap. Songs of one album after another don't.</p>{/if}
+  {#if choosing === 'quality'}<p class="muted small">Original plays the file as it is. Smaller uses about a fifth of the data of a FLAC; the first time, a song takes a few seconds to start. For this device only.</p>{/if}
   <div class="choices">
-    {#if choosing === 'speed'}
+    {#if choosing === 'quality'}
+      {#each qualities() as [q, name] (q)}<button type="button" class:primary={q === music.quality} aria-pressed={q === music.quality} onclick={() => pickQuality(q)}>{name}</button>{/each}
+    {:else if choosing === 'speed'}
       {#each rates as r (r)}<button type="button" class:primary={r === rate} aria-pressed={r === rate} onclick={() => setRate(r)}>{r}×</button>{/each}
     {:else if choosing === 'crossfade'}
       {#each crossfades as s (s)}<button type="button" class:primary={s === crossfade} aria-pressed={s === crossfade} onclick={() => setCrossfade(s)}>{s ? `${s} seconds` : 'Off'}</button>{/each}

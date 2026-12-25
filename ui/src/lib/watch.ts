@@ -63,6 +63,11 @@ const skipKey = 'rn-huntarr.watch.auto-skip'; // kept in this browser
 export const autoSkip = () => localStorage.getItem(skipKey) === 'on';
 export const saveAutoSkip = (on: boolean) => localStorage.setItem(skipKey, on ? 'on' : 'off');
 
+/** WATCH-55: the quality chosen last, on this device: a phone on mobile data and a TV differ. null: as each video plays best. */
+const heightKey = 'rn-huntarr.watch-height';
+export const savedHeight = () => { const was = Number(localStorage.getItem(heightKey)); return was > 0 ? was : null; };
+export const saveHeight = (height: number | null) => (height ? localStorage.setItem(heightKey, String(height)) : localStorage.removeItem(heightKey));
+
 /** WATCH-21: a sound track of the file; audio_track is the key of the one playing. */
 export interface AudioTrack { key: number; language: string | null; label: string }
 
@@ -158,7 +163,7 @@ export async function whyNot(url: string): Promise<{ status: number; error: stri
 }
 
 /** WATCH-06/08: how far an episode or movie is; position 0 when watched to the end. */
-export interface Progress { item_id: number; position: number; duration: number; watched: boolean; updated_at?: string }
+export interface Progress { item_id: number; position: number; duration: number; watched: boolean; updated_at?: string; before?: string[] } // before: WATCH-56: when it was watched before that, the last first
 
 /** WATCH-07: where the player will carry on, as the server decides it (WatchPlan.StartAt); 0: from the start. */
 export const resumeAt = (p: Pick<Progress, 'position' | 'duration'> | undefined) => (p && p.position > 30 && p.position < p.duration ? p.position - 5 : 0);

@@ -441,9 +441,10 @@
             <div class="menu" role="group" aria-label="Quality">
               {#each [null, ...heights] as h (h)}
                 <button type="button" aria-pressed={h === height} onclick={() => { if (h !== height) onheight(h); menu = ''; }} {@attach (b) => { if (untrack(() => h === height)) b.focus(); }}>
-                  {h ? `${h}p` : 'Automatic'}<span class="muted">{h ? `Converted, up to ${mbits[h]} Mbit/s` : height ? 'The file’s own picture if this browser can play it' : kept ? 'Now: the file’s own picture' : 'Now: converted, up to 1080p'}</span>
+                  {h ? `${h}p` : 'Automatic'}<!-- WATCH-55 --><span class="muted">{h ? `Converted, up to ${mbits[h]} Mbit/s` : height ? 'The file’s own picture if this browser can play it' : kept ? 'Now: the file’s own picture' : 'Now: converted, up to 1080p'}</span>
                 </button>
               {/each}
+              <p class="muted note">Kept for every video on this device.</p>
             </div>
           {/if}
         </div>
@@ -501,6 +502,7 @@
   .menu :global(button) { display: block; min-height: 2.5rem; padding: 0.4rem 0.75rem 0.4rem 2rem; border: none; background: none; color: inherit; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
   .menu :global(button[aria-pressed='true']) { color: var(--accent); font-weight: 600; }
   .menu :global(button[aria-pressed='true']::before) { content: '✓'; margin-left: -1.35rem; margin-right: 0.5rem; }
+  .note { margin: 0; padding: 0.4rem 0.75rem 0.4rem 2rem; font-size: 0.8rem; }
   .menu :global(button .muted) { display: block; font-size: 0.8rem; font-weight: 400; }
   .timing { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid rgb(255 255 255 / 0.2); }
   .timing span { font-size: 0.85rem; font-variant-numeric: tabular-nums; }

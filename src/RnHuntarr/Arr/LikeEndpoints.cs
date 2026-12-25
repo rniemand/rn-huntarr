@@ -24,6 +24,9 @@ public sealed record RatedSongs(List<RatedSong> Tracks, List<string> Errors);
 /// <summary>LIKE-01: liked Lidarr tracks, saved in RnHuntarr (not Lidarr), so an account sees its likes in every browser (USERS-16).</summary>
 public static class LikeEndpoints
 {
+    /// <summary>PLAY-44: how long a device can have been away.</summary>
+    public static readonly TimeSpan LatePlay = TimeSpan.FromDays(365);
+
     public static void MapLikeEndpoints(this WebApplication app)
     {
         // Every like on a Lidarr instance that still exists, newest first.
@@ -151,13 +154,19 @@ public static class LikeEndpoints
             return db.TrackPlays.AsNoTracking().Where(p => p.UserId == user).Select(p => new PlaysOut(p.InstanceId, p.TrackId, p.Count)).ToList();
         });
 
-        app.MapPost("/api/instances/{id:guid}/plays/{trackId:int}", (Guid id, int trackId, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        app.MapPost("/api/instances/{id:guid}/plays/{trackId:int}", (Guid id, int trackId, DateTimeOffset? at, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
             if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
             var (user, now) = (UserId(ctx), clock.GetUtcNow().UtcDateTime);
+            // PLAY-44: played without the server, and told when it was back. A device's clock can be ahead.
+            if (at?.UtcDateTime is { } heard && heard < now)
+            {
+                if (now - heard > LatePlay) return Results.ValidationProblem(new Dictionary<string, string[]> { ["at"] = ["That is too long ago."] });
+                now = heard;
+            }
             var mine = db.TrackPlays.Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId);
             // Added to in the database, so plays from two browsers at once both count.
-            bool Bump() => mine.ExecuteUpdate(s => s.SetProperty(p => p.Count, p => p.Count + 1).SetProperty(p => p.LastPlayedAt, now)) > 0;
+            bool Bump() => mine.ExecuteUpdate(s => s.SetProperty(p => p.Count, p => p.Count + 1).SetProperty(p => p.LastPlayedAt, p => p.LastPlayedAt > now ? p.LastPlayedAt : now)) > 0;
             var before = mine.AsNoTracking().Select(p => new { p.Count, p.LastPlayedAt }).SingleOrDefault();
             if (!Bump())
             {

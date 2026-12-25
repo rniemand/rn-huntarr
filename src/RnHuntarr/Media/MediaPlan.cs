@@ -104,7 +104,7 @@ public static partial class MediaPlan
         }
     }
 
-    /// <summary>MEDIA-31: what was watched or begun of the titles that are still here (ids of movies, or of shows), newest first. Episodes with the same moment, a file
+    /// <summary>MEDIA-31: what was watched (each time: <see cref="Rewatch.All"/>) or begun of the titles that are still here (ids of movies, or of shows), newest first. Episodes with the same moment, a file
     /// of several or a season marked as watched, are one entry.</summary>
     public static List<List<WatchProgress>> Watched(IEnumerable<WatchProgress> progress, IReadOnlySet<int> here) =>
         [.. progress.Where(p => (p.Watched || HasPlace(p)) && here.Contains(p.SeriesId > 0 ? p.SeriesId : p.ItemId))

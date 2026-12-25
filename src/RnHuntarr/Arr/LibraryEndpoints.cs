@@ -594,8 +594,8 @@ public static partial class LibraryEndpoints
         // PLAY-01: a Lidarr track file, streamed to the browser's audio player (with ranges, for seeking). The path comes from
         // Lidarr, never the request, and only audio files are served. RnHuntarr must see the music folder at the path Lidarr does.
         // DL-01: ?download=true sends the same file as an attachment under its own name, to save it.
-        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, bool? download, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
-                CancellationToken ct) =>
+        app.MapGet("/api/instances/{id:guid}/trackfiles/{fileId:int}/stream", (Guid id, int fileId, bool? download, bool? light, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
+                LightSongs songs, CancellationToken ct) =>
             With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
             {
                 var path = (await client.Get<LidarrTrackFile>($"trackfile/{fileId}", ct)).Path;
@@ -605,6 +605,7 @@ public static partial class LibraryEndpoints
                 if (!File.Exists(path))
                     return Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. Mount your music folder in RnHuntarr at the same path Lidarr uses.", UserAccess.FileGone) },
                         statusCode: StatusCodes.Status404NotFound);
+                if (light == true && download != true && await songs.Of(path, ct) is { } copy) return TypedResults.PhysicalFile(copy, "audio/mp4", enableRangeProcessing: true); // PLAY-43
                 return TypedResults.PhysicalFile(path, type, download == true ? System.IO.Path.GetFileName(path) : null, enableRangeProcessing: true);
             }));
 
@@ -1055,10 +1056,13 @@ public static partial class LibraryEndpoints
             term = term?.Trim();
             if (term is not { Length: > 0 and <= 200 })
                 return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["term"] = ["Enter a name of up to 200 characters."] }));
+            var link = Media.TitleLink.Of(term); // REQ-28
             return With(null, id, db, arr, ct, async (client, instance) =>
             {
                 var kind = instance.App switch { ArrApp.Sonarr => "series", ArrApp.Radarr => "movie", _ => "artist" };
-                var found = client.Get<List<LookupIn>>($"{kind}/lookup?term={Uri.EscapeDataString(term)}", ct);
+                if (link is not null && (kind == "artist" || link.Kind == (kind == "movie" ? "show" : "movie")))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["term"] = [$"This link is to a {link.Kind ?? "movie or show"}, which {instance.App} doesn't have."] });
+                var found = client.Get<List<LookupIn>>($"{kind}/lookup?term={Uri.EscapeDataString(link is null ? term : link.Imdb is { } imdb ? $"imdb:{imdb}" : $"tmdb:{link.Tmdb}")}", ct);
                 var profiles = client.Get<List<RadarrProfile>>("qualityprofile", ct);
                 var folders = client.Get<List<RadarrRootFolder>>("rootfolder", ct);
                 await Task.WhenAll(found, profiles, folders);

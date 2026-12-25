@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { chapterAt, cueLookOf, isOwn, languageOf, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle } from './watch';
+import { chapterAt, cueLookOf, isOwn, languageOf, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -64,5 +64,16 @@ test("a show keeps its own languages, until one is used for everything (WATCH-53
   rememberLanguage('subtitles', 'fr', 'i/8');
   useEverywhere('audio', 'i/8');
   expect([languageOf('audio', null), languageOf('audio', 'i/7'), languageOf('subtitles', 'i/8'), languageOf('subtitles', null)]).toEqual(['ja', 'ja', 'fr', 'off']);
+  vi.unstubAllGlobals();
+});
+
+test('the quality chosen last stays on this device (WATCH-55)', () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+  expect(savedHeight()).toBeNull();
+  saveHeight(720);
+  expect(savedHeight()).toBe(720);
+  saveHeight(null);
+  expect([savedHeight(), store.size]).toEqual([null, 0]);
   vi.unstubAllGlobals();
 });

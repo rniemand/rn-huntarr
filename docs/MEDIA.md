@@ -67,7 +67,9 @@ In `docs/SPEC.md`, §30.
 | `GET /api/media/{instance}/coming/{item_id}` | `{release, progress, seconds_left, wanted}`, MEDIA-66. |
 | `PUT /api/media/{instance}/watched` `{movie_id \| series_id, season?, episode_id?, watched, position?, duration?, updated_at?}` | MEDIA-13; the last three are MEDIA-24's Undo. |
 | `PUT`, `DELETE /api/media/{instance}/list/{item_id}` | MEDIA-14. The instance says whether it is a movie or a show. |
-| `DELETE /api/media/history`, `/api/media/{instance}/history?series_id=\|movie_id=&at=` | MEDIA-35. |
+| `DELETE /api/media/history`, `/api/media/{instance}/history?series_id=\|movie_id=&at=` | MEDIA-35. The second gives `{series_id, at, items: [{item_id, duration}]}`: what of it was before the last time. |
+| `PUT /api/media/{instance}/history` | WATCH-56. Takes that back: the same body. |
+| `POST /api/media/{instance}/again/{series_id}` | WATCH-56. |
 | `GET /api/media/albums` | `{added: [], recent: [], most: []}`, MEDIA-36. |
 | `GET /api/media/because` | `[{title, titles: [], liked}]`, MEDIA-37. |
 | `GET`, `PUT`, `DELETE /api/media/{instance}/rating/{item_id}` `{up}` | MEDIA-40. |

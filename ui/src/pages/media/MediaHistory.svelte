@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, get, message } from '../../lib/api';
+  import { api, get, message, put } from '../../lib/api';
   import { formatCount } from '../../lib/count';
   import { about, playing, type MediaCard, type MediaHistory } from '../../lib/media';
   import * as icons from '../../lib/icons';
@@ -15,7 +15,7 @@
   import Pager from '../../components/Pager.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
-  // MEDIA-31: what this account watched, or marked as watched, the newest first.
+  // MEDIA-31: what this account watched, or marked as watched, the newest first; each time it was (WATCH-56).
   const size = 50; // the server's
   const view = listView('media-history');
   let data = $state.raw<MediaHistory | null>(null);
@@ -61,15 +61,20 @@
     try {
       const places = await loadProgress(c.instance_id, c.series_id ? String(c.series_id) : undefined);
       const was = Object.values(places).filter((p) => Date.parse(p!.updated_at!) === Date.parse(c.at) && (c.series_id || p!.item_id === c.id)).map((p): [number, typeof p] => [p!.item_id, p]);
-      await api('DELETE', `/api/media/${c.instance_id}/history?${c.series_id ? `series_id=${c.series_id}` : `movie_id=${c.id}`}&at=${encodeURIComponent(c.at)}`);
+      const gone = await api<{ items: unknown[] }>('DELETE', `/api/media/${c.instance_id}/history?${c.series_id ? `series_id=${c.series_id}` : `movie_id=${c.id}`}&at=${encodeURIComponent(c.at)}`);
       toast(`Removed ${[c.title, c.code].filter(Boolean).join(' ')} from the history.`, true, { label: 'Undo', run: () =>
-        (c.series_id ? restorePlaces(c.instance_id, { series_id: c.series_id }, was) : restorePlace(c.instance_id, { movie_id: c.id }, was[0]?.[1])).then(() => load(page)).catch(failed) });
+        undo(c, was, gone).then(() => load(page)).catch(failed) });
       await load(page);
     } catch (e) {
       failed(e);
     } finally {
       removing = '';
     }
+  }
+  /** What was the last time, and what was before one. */
+  async function undo(c: MediaCard, was: Parameters<typeof restorePlaces>[2], gone: { items: unknown[] }) {
+    if (was.length) await (c.series_id ? restorePlaces(c.instance_id, { series_id: c.series_id }, was) : restorePlace(c.instance_id, { movie_id: c.id }, was[0][1]));
+    if (gone.items.length) await put(`/api/media/${c.instance_id}/history`, gone);
   }
   async function clear() {
     removing = 'all';
@@ -125,12 +130,12 @@
             </a>
             <time class="muted small" datetime={c.at}>{time(c)}</time>
             {#if c.kind !== 'show'}<IconButton plain sameTab icon={icons.play} href={playing(c)} label={`${resumeAt(c) ? 'Resume' : 'Play'} ${[c.title, c.code].filter(Boolean).join(' ')}`} />{/if}
-            <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history: not watched any more`} onclick={() => remove(c)} />
+            <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history`} onclick={() => remove(c)} />
           </li>
         {/each}
       </ul>
     {/each}
-    <p class="muted small"><Count n={data.total} /> {data.total === 1 ? 'entry' : 'entries'}. Each title shows once, when you last watched it; what was marked together is one entry.</p>
+    <p class="muted small"><Count n={data.total} /> {data.total === 1 ? 'entry' : 'entries'}. Each time you watched something is an entry; what was marked together is one. Removing the only one of a title marks it as not watched.</p>
     {#if data.total > size}<Pager {page} pages={Math.ceil(data.total / size)} onpage={load} disabled={loading} />{/if}
   {/if}
 </MediaHeader>

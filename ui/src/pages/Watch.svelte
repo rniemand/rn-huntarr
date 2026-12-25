@@ -12,7 +12,7 @@
   import { toast } from '../lib/toast.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -38,7 +38,7 @@
     video?.play().catch(() => {});
   });
   let convert = false; // direct play failed: converted from now on
-  let height = $state<number | null>(null); // WATCH-27: the size picked to convert to, until the player closes; null: as it plays best
+  let height = $state(savedHeight()); // WATCH-27: the size picked to convert to, kept on this device (WATCH-55); null: as it plays best
   let place = 0; // seconds; where a new stream carries on
   let saved: number | null = null; // WATCH-06: the place the server has; null before the first stream
   let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
@@ -260,6 +260,7 @@
   /** WATCH-27: from the same place. */
   function resize(to: number | null) {
     height = to;
+    saveHeight(to);
     void open();
   }
 
@@ -502,7 +503,7 @@
       next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
-      heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
+      heights={shown.heights} height={height && shown.heights.includes(height) ? height : null} kept={shown.mode !== 'converted'} onheight={resize}
       {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}
       {party} onstart={together} onleave={apart}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
