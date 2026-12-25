@@ -74,8 +74,10 @@ The next episode, or the next title on the list you started, plays by itself, al
 - **"Nothing answered at …":** the TV is off, or RnHuntarr's computer can't reach it, such as from another network or behind a firewall.
 - **"Can't reach RnHuntarr":** the TV gets the address you have RnHuntarr open at. If that only works on your computer, enter one your TV can use, such as
   `http://192.168.1.10:9705`, under **Address for TVs**. A Chromecast also refuses `https` with a certificate it doesn't know.
-- **One remote for everyone:** an admin can choose **Share a TV's remote** under **Settings → General → Video player**. Everybody then sees what plays on that TV and can pause, change or
-  stop it. A title above someone's age limit isn't shown to them.
+- **One remote for everyone:** an admin can choose **Who may use each TV** under **Settings → General → Video player** and tick **Share its remote**. Everybody then sees what plays on that TV
+  and can pause, change or stop it. A title above someone's age limit isn't shown to them.
+- **Not to disturb anyone:** in the same place, **Always ask first** makes RnHuntarr ask before anything starts on that TV. It can't see everything that is on, such as live TV or a game.
+  **Leave it alone at set hours** keeps everyone, admins too, from starting anything there between two times. What plays already goes on.
 - **AirPlay** is in the same menu in Safari. Get the video ready, then choose the TV, and keep the page open.
 
 ## Finding a scene
@@ -106,6 +108,8 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Keep the next ones here**, under **More** on a show's page, keeps the next few episodes on your phone. Watched ones make room for new ones. RnHuntarr has to be open to save them, at an https address.
 - **Your thumbs**, from History, lists what you liked and what wasn't for you.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered, and a show's own if you pick another there.
+- **Subtitles too early or too late?** Move them in the subtitles menu. RnHuntarr keeps the timing for that video, for everyone and on a TV too.
+- **Share this moment** (or **Copy a link to this moment**, key `L`; under **More** on a phone) gives a link that opens the video right there, for someone with an account here.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access. **Add a file** saves an SRT file of your own beside the video, for everyone.
 - **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size, colour, background and height there too, for this device.

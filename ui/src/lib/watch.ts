@@ -129,12 +129,12 @@ const hevcSegments = () => {
 // WATCH-26: this screen shows HDR; another browser window may be on one that doesn't
 const hdr = () => matchMedia('(dynamic-range: high)').matches || matchMedia('(video-dynamic-range: high)').matches;
 
-export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null, height: number | null, tv: { late: number; subtitles?: string | null } | null = null) =>
+export const startStream = (instance: string, item: string, convert: boolean, burn: string | null, audio: number | null, height: number | null, tv: { late?: number; subtitles?: string | null } | null = null) =>
   post<Stream>(`/api/instances/${instance}/watch/${item}`, { ...(tv ? { video: ['h264'], audio: ['aac'], tv: true, late: tv.late, burn_language: tv.subtitles /* CAST-12 */ } /* WATCH-58: what every TV plays */ : { video: playable(VIDEO), audio: playable(AUDIO), hevc_segments: hevcSegments(), hdr: hdr() }), convert, height, burn, audio_track: audio, audio_language: languageOf('audio', null),
     show_audio: Object.fromEntries(Object.entries(readShows()).filter(([k, v]) => v.audio && k.startsWith(`${instance}/`)).map(([k, v]) => [k.split('/')[1], v.audio])) }); // which show it is, the server knows
 
 /** WATCH-15/16: picture: drawn into the video, so picking it starts the stream again. */
-export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean }
+export interface Subtitle { key: string; language: string | null; label: string; forced: boolean; sdh: boolean; picture: boolean; late?: number } // late: the timing kept for it (WATCH-61)
 
 /** WATCH-25: the subtitles as they are now, once one was fetched. */
 export const readSubtitles = (session: string) => get<Subtitle[]>(`/api/watch/${session}/subtitles`);

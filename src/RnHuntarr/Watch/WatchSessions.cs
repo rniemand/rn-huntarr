@@ -168,6 +168,9 @@ public sealed class WatchSessions : IDisposable
         }
     }
 
+    /// <summary>One of its text subtitles; null: it has none by that key, or the stream has ended.</summary>
+    public WatchSubtitle? Written(Guid id, string key) => Use(id)?.Subtitles.FirstOrDefault(t => t.Key == key && !t.Picture);
+
     /// <summary>WATCH-15/18: one text subtitle as WebVTT, read once per stream: from inside a big file that can take a minute.</summary>
     public async Task<(SegmentState State, string? TextOrError)> Subtitle(Guid id, string key, CancellationToken ct)
     {

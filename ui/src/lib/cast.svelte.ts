@@ -1,10 +1,11 @@
-// CAST-01..13: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
+// CAST-01..14: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
 import { ApiError, get, message, post, put } from './api';
 import { current, finished, playAt, player, type QueueItem } from './player.svelte';
 import { toast } from './toast.svelte';
 import { autoNext, autoSkip, endStream, languageOf, rememberAudio, rememberSubtitle, savedHeight, startStream, type AudioTrack, type Skip, type Subtitle } from './watch';
 
-export interface Device { id: string; name: string; model: string | null; shared: boolean }
+export interface Device { id: string; name: string; model: string | null; shared: boolean;
+  ask: boolean; from: string | null; until: string | null; closed: string | null } // CAST-14; closed: until when nothing can be started there now
 /** Of a list, the title is in `code` (CAST-10). */
 interface Following { item_id: number; code: string; title: string | null; instance_id: string | null; app: string | null }
 export interface CastVideo { instance_id: string; item_id: number; app: 'sonarr' | 'radarr'; title: string; detail: string | null; poster: string | null; series_id: number; subtitles: Subtitle[]; subtitle: string | null;
@@ -14,7 +15,7 @@ export interface Cast { id: string; device_id: string; device: string; state: 'o
   position: number; duration: number; volume: number | null; muted: boolean; video: CastVideo | null; song: CastSong | null; songs_left: number;
   by: string | null; asking: boolean; sleep_at: string | null; sleep_end: boolean } // by: someone else's (CAST-13); asking: "Still watching?" (CAST-10)
 
-/** The TV plays something of someone else's: ask first. */
+/** The TV plays something of someone else's, or somebody may be watching it (CAST-14): ask first. */
 export class Busy extends Error {}
 
 /** got: when `list` was right; now: moves on while something plays. follow: the music that this page's player steers. */
@@ -160,7 +161,7 @@ async function start(body: Record<string, unknown>): Promise<Cast> {
     localStorage.setItem(lastKey, c.device_id);
     return c;
   } catch (e) {
-    throw e instanceof ApiError && e.status === 409 ? new Busy(e.message) : e;
+    throw e instanceof ApiError && e.status === 409 && 'busy' in e.data ? new Busy(e.message) : e;
   }
 }
 
@@ -184,7 +185,7 @@ export function queueChanged() {
 }
 
 /** CAST-10: how it goes on when this page is closed, as this browser would. show: `instance/series`, null for a movie. */
-const wants = (show: string | null, list: number | null, late: number) => ({ auto_next: autoNext(), auto_skip: autoSkip(), subtitles: languageOf('subtitles', show), audio: languageOf('audio', show),
+const wants = (show: string | null, list: number | null, late?: number) => ({ auto_next: autoNext(), auto_skip: autoSkip(), subtitles: languageOf('subtitles', show), audio: languageOf('audio', show),
   any_subtitles: languageOf('subtitles', null), any_audio: languageOf('audio', null), height: savedHeight(), list, late });
 
 async function send(device: string, session: string, over: boolean, position: number | null, how: ReturnType<typeof wants>) {
@@ -206,8 +207,8 @@ export async function castVideo(device: string, v: ToCast, over: boolean) {
 /** CAST-12: from anywhere: where this account was in it, or `position`, in its languages. */
 export async function castTitle(device: string, instance: string, item: number, series: number | null, over: boolean, position: number | null = null) {
   const show = series ? `${instance}/${series}` : null;
-  const s = await startStream(instance, String(item), false, null, null, savedHeight(), { late: 0, subtitles: languageOf('subtitles', show) });
-  return send(device, s.session, over, position, wants(show, null, 0));
+  const s = await startStream(instance, String(item), false, null, null, savedHeight(), { subtitles: languageOf('subtitles', show) });
+  return send(device, s.session, over, position, wants(show, null));
 }
 
 /** CAST-11: by their keys; null: no subtitles. */

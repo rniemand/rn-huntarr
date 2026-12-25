@@ -130,6 +130,8 @@ public sealed class GeneralSettings : IValidatableObject
     [JsonIgnore, StringLength(4000)] public string CastIds { get; set; } = "";
     /// <summary>CAST-13: the ids of the devices whose remote everyone has, with commas between them.</summary>
     [JsonIgnore, StringLength(4000)] public string CastShared { get; set; } = "";
+    /// <summary>CAST-14: when each device is left alone, as JSON by its id. No length: another wide column is more than a row of MariaDB holds.</summary>
+    [JsonIgnore] public string CastRules { get; set; } = "";
     /// <summary>CAST-05: where a TV reaches RnHuntarr; empty: at the address the browser has it open at.</summary>
     [StringLength(500)] public string CastUrl { get; set; } = "";
     /// <summary>REQ-11: the key RnHuntarr signs its messages to browsers with, made when it is first needed.</summary>

@@ -5,6 +5,7 @@
   import IconButton from './IconButton.svelte';
   import Shortcuts from './Shortcuts.svelte';
   import { clock, Scrub } from '../lib/scrub.svelte';
+  import { canShare, shareLink } from '../lib/share';
   import { message } from '../lib/api';
   import { session } from '../lib/session.svelte';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
@@ -217,11 +218,14 @@
     scrub.commit();
   }
 
+  // WATCH-62
+  const moment = () => { if (ready) void shareLink(`${location.pathname}?at=${Math.floor(at)}`, `${[title, detail].filter(Boolean).join(' ')} at ${clock(at)}`); };
+
   // WATCH-31
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['B', 'What did they say? Back 10 seconds, with subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['W', 'Watch together'], ['T', 'Sleep timer'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['B', 'What did they say? Back 10 seconds, with subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['W', 'Watch together'], ['T', 'Sleep timer'], ['L', canShare ? 'Share this moment' : 'Copy a link to this moment'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -236,7 +240,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), b: () => ready && onsaid?.(), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), w: () => open('together', ready || !!party), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, l: moment, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), b: () => ready && onsaid?.(), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), w: () => open('together', ready || !!party), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -313,6 +317,7 @@
                 {#if canNight}<button type="button" aria-pressed={night} onclick={() => { setNight(); menu = ''; }}>Night mode<span class="muted">Quiet speech louder, loud scenes quieter</span></button>{/if}
                 <button type="button" aria-pressed={filled} onclick={() => { onfilled(!filled); menu = ''; }}>Fill the screen<span class="muted">Cuts off the edges</span></button>
                 <button type="button" aria-pressed={sleep !== null} onclick={() => (menu = 'sleep')}>Sleep timer{#if sleep !== null}<span class="muted">{sleepName.replace('Sleep timer: p', 'P')}</span>{/if}</button>
+                <button type="button" disabled={!ready} onclick={() => { menu = ''; moment(); }}>{canShare ? 'Share this moment' : 'Copy a link to this moment'}<span class="muted">{clock(at)}</span></button>
                 <button type="button" onclick={() => { menu = ''; onreport(); }}>Report a problem</button>
               </div>
             {/if}
@@ -369,6 +374,7 @@
             </div>
           {/if}
         </div>
+        {#if !phone.current}<IconButton icon={icons.share} label={canShare ? 'Share this moment (L)' : 'Copy a link to this moment (L)'} disabled={!ready} onclick={moment} />{/if}
         {#if !phone.current}<IconButton icon={icons.report} label="Report a problem" onclick={onreport} />{/if}
       </div>
     {/if}
@@ -430,6 +436,7 @@
                   <span role="status">{late ? `${Math.abs(late)} s ${late > 0 ? 'later' : 'earlier'}` : 'Timing: as in the file'}</span>
                   <button type="button" aria-label="Show subtitles later" onclick={() => onlate(late + 0.25)}>+</button>
                 </div>
+                {#if late}<span class="muted small">Kept for this video, for everyone</span>{/if}
                 <label class="timing"><span>Size</span><!-- WATCH-34 -->
                   <select value={cues} onchange={(e) => oncues(e.currentTarget.value as CueSize)}>{#each cueSizes as [size, name] (size)}<option value={size}>{name}</option>{/each}</select>
                 </label>

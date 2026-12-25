@@ -42,7 +42,7 @@ public static partial class UserAccess
         // video
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
-        "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
+        "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "PUT /api/watch/{session}/subtitles/{key}/late", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
         "GET /api/phone-videos", "DELETE /api/phone-videos/{videoId}", $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}/subtitles", // MEDIA-74
         "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",

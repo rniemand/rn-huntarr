@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, message } from '../lib/api';
-  import { Busy, lastDevice, type Device } from '../lib/cast.svelte';
+  import { Busy, lastDevice, running, type Device } from '../lib/cast.svelte';
   import FindDevices from './FindDevices.svelte';
   import { session } from '../lib/session.svelte';
 
@@ -47,7 +47,7 @@
   <p class="muted" role="status">Looking for a {what}…</p>
 {:else}
   {#each devices as d (d.id)}
-    <button type="button" class="device" disabled={starting !== null} onclick={() => pick(d)}>{d.name}<span class="muted">{starting === d.id ? 'Starting…' : d.model ?? ''}</span></button>
+    <button type="button" class="device" disabled={starting !== null || (!!d.closed && !running().some((c) => c.device_id === d.id && !c.by))} onclick={() => pick(d)}>{d.name}<span class="muted">{starting === d.id ? 'Starting…' : d.closed ? `Not before ${d.closed}` : d.model ?? ''}</span></button>
   {:else}
     {#if !problem && !silent.length}
       <p>No Chromecast was found. {session.role === 'admin' ? 'RnHuntarr can look for them on your home network.' : 'The person who runs RnHuntarr can add it.'}</p>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type Hls from 'hls.js';
-  import { ApiError, message, post } from '../lib/api';
+  import { ApiError, message, post, put } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { fetchSubtitle, languageName, sendSubtitle } from '../lib/subtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -96,9 +96,23 @@
   let shifting: ReturnType<typeof setTimeout> | undefined;
   function shift(seconds: number) {
     late = seconds;
+    const track = shown.subtitles.find((t) => t.key === subtitle);
+    if (track) track.late = seconds;
+    unkept = true;
+    clearTimeout(keeping);
+    keeping = setTimeout(() => void keepTiming(), 800);
     clearTimeout(shifting);
     if (burned) shifting = setTimeout(() => void open(), 1500); // drawn in: after the last press
     else retime();
+  }
+  // WATCH-61: for everyone, and the next time
+  let keeping: ReturnType<typeof setTimeout> | undefined;
+  let unkept = false;
+  async function keepTiming() {
+    if (!unkept || !stream || !subtitle) return;
+    unkept = false;
+    clearTimeout(keeping);
+    await put(`/api/watch/${stream.session}/subtitles/${subtitle}/late`, { seconds: late }).catch((e) => toast(`The timing isn't kept: ${message(e)}`, false));
   }
   let begin: number | null = null; // MEDIA-11: opened with ?start=0: from the start, whatever place was saved; MEDIA-78: ?at=: from a scene
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
@@ -255,7 +269,8 @@
 
   function choose(track: Subtitle | null) {
     const was = burned;
-    late = 0; // the next one has its own timing
+    void keepTiming();
+    late = track?.late ?? 0; // each has its own timing
     rememberSubtitle(track, show);
     readOwn();
     subtitle = track?.key ?? null;
@@ -335,9 +350,11 @@
     const { track } = el as HTMLTrackElement;
     track.mode = 'showing';
   }
+  const lag = () => (said ? shown.subtitles.find((t) => t.key === said!.key)?.late ?? 0 : late);
   function retime() {
     const cues = video?.querySelector('track')?.track.cues;
     if (!cues) return; // not loaded yet: onload does it
+    const late = lag();
     for (const cue of [...cues]) { // a copy: moving one can put it elsewhere in the list
       cue.startTime += late - moved;
       cue.endTime += late - moved;
@@ -370,7 +387,8 @@
     for (const track of video?.textTracks ?? []) track.mode = 'disabled';
     hls?.destroy();
     hls = null;
-    if (stream) endStream(stream.session);
+    const ended = stream?.session;
+    void keepTiming().finally(() => { if (ended) endStream(ended); });
     stream = null;
   }
 
@@ -387,7 +405,8 @@
       screen = started.seconds_left;
       readOwn();
       if (subtitle === undefined) {
-        subtitle = preferred(started.subtitles, languageOf('subtitles', show))?.key ?? null;
+        const first = preferred(started.subtitles, languageOf('subtitles', show));
+        [subtitle, late] = [first?.key ?? null, first?.late ?? 0];
         if (burned) return void open(); // the same again, with it in the picture
       }
       if (party) {
@@ -397,6 +416,10 @@
       if (saved === null) {
         saved = place = begin === null ? started.position : Math.min(begin, Math.max(0, started.duration - 1));
         resumed = begin === null ? place : 0;
+        if (begin && Math.abs(started.position - place) > 60 && started.position > 0) { // WATCH-62
+          const was = started.position;
+          toast(`You were at ${clock(was)} in this.`, true, { label: 'Go there', run: () => { if (stream && video && playing === item) video.currentTime = was; } });
+        }
       }
       if (party) [place, resumed] = [Math.min(party.position(), Math.max(0, started.duration - 1)), 0];
       if (started.mode !== 'direct' && !tv && lib.default.isSupported()) {

@@ -39,6 +39,7 @@ public static class SettingsEndpoints
                     m.PushKey = current.PushKey; // REQ-11: nor this; without it no browser that subscribed gets another message
                     m.CastIds = current.CastIds; // CAST-09: nor this
                     m.CastShared = current.CastShared; // CAST-13: nor this
+                    m.CastRules = current.CastRules; // CAST-14: nor this
                     m.TmdbApiKey = Secret("tmdb_api_key", current.TmdbApiKey).Trim();
                     m.OpenSubtitlesApiKey = Secret("open_subtitles_api_key", current.OpenSubtitlesApiKey).Trim();
                     m.OpenSubtitlesPassword = Secret("open_subtitles_password", current.OpenSubtitlesPassword);

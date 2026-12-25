@@ -457,6 +457,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("cast_ids");
 
+                    b.Property<string>("CastRules")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cast_rules");
+
                     b.Property<string>("CastShared")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -2515,6 +2520,22 @@ namespace RnHuntarr.Data.Migrations
                     b.HasKey("InstanceId", "FileId");
 
                     b.ToTable("song_loudness", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.SubtitleTiming", b =>
+                {
+                    b.Property<string>("Mark")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("mark");
+
+                    b.Property<double>("Late")
+                        .HasColumnType("REAL")
+                        .HasColumnName("late");
+
+                    b.HasKey("Mark");
+
+                    b.ToTable("subtitle_timings", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TitleAge", b =>

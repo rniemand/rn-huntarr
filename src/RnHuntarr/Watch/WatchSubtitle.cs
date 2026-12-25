@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using RnHuntarr.Subtitles;
 
@@ -30,6 +32,17 @@ public sealed partial record WatchSubtitle(string Key, string File, int? Stream,
     /// <summary>What to show in a language: the full one first, and one that isn't pictures; as `preferred` in the player.</summary>
     public static WatchSubtitle? Preferred(IEnumerable<WatchSubtitle> all, string? language) => all.Where(t => t.Language is not null && t.Language == language)
         .MinBy(t => (t.Forced ? 4 : 0) + (t.Picture ? 2 : 0) + (t.Sdh ? 1 : 0));
+
+    /// <summary>WATCH-61: this very subtitle, wherever its file is moved to; another once the file is replaced. Null: it can't be looked at.</summary>
+    public string? Mark()
+    {
+        try
+        {
+            var file = new FileInfo(File);
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{file.Length} {file.LastWriteTimeUtc.Ticks} {Stream}")))[..32];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     internal static string Name(string? code) => code is null ? "Unknown language" : CultureInfo.GetCultureInfo(code).EnglishName;
 

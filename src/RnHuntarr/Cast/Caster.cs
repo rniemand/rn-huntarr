@@ -20,8 +20,8 @@ public sealed record CastVideo([property: JsonIgnore] Guid Session, Guid Instanc
     List<WatchAudio> AudioTracks, int? AudioTrack, List<SkipPart> Skips, CastNext? Next, [property: JsonIgnore] double Position, [property: JsonIgnore] int MediaId, [property: JsonIgnore] string? Certification);
 /// <summary>CAST-10: what comes after it: an episode, or with an instance of its own a list's next title, whose name is then in Code.</summary>
 public sealed record CastNext(int ItemId, string Code, string? Title, Guid? InstanceId = null, string? App = null);
-/// <summary>CAST-10/11: how it goes on: Subtitles and Audio are languages ("off": none) for this show, the Any ones for everything else; Late moves this video's subtitles.</summary>
-public sealed record CastWants(bool AutoNext = true, bool AutoSkip = false, string? Subtitles = null, string? Audio = null, string? AnySubtitles = null, string? AnyAudio = null, int? Height = null, long? List = null, double Late = 0);
+/// <summary>CAST-10/11: how it goes on: Subtitles and Audio are languages ("off": none) for this show, the Any ones for everything else; Late moves this video's subtitles; null: as kept (WATCH-61).</summary>
+public sealed record CastWants(bool AutoNext = true, bool AutoSkip = false, string? Subtitles = null, string? Audio = null, string? AnySubtitles = null, string? AnyAudio = null, int? Height = null, long? List = null, double? Late = null);
 /// <summary>CAST-13: who asks: they see their own, and what plays on the shared devices within their age limit.</summary>
 public sealed record CastViewer(int Id, int? MaxAge = null, string Shared = "");
 
@@ -103,6 +103,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         var at = c.Position + (c is { State: "playing", Over: null } ? (clock.GetUtcNow() - c.At).TotalSeconds : 0);
         return c.Duration > 0 ? Math.Min(at, c.Duration) : at;
     }
+
+    /// <summary>CAST-14: they play something there already, so nobody is disturbed.</summary>
+    public bool Has(int user, string device) => _casts.Values.Any(c => c.User == user && c.Device.Id == device && c.Over is null);
 
     /// <summary>What came of starting: Busy is what the TV plays for someone else.</summary>
     public sealed record Started(CastOut? Cast, string? Error = null, string? Busy = null);
@@ -217,7 +220,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             c.Alone = 0;
             wants = c.Wants;
             // one whose language isn't known says nothing about the next video
-            if (subtitle != v.Subtitle) wants = wants with { Late = 0, Subtitles = drawn is null ? "off" : drawn.Language ?? wants.Subtitles };
+            if (subtitle != v.Subtitle) wants = wants with { Late = null, Subtitles = drawn is null ? "off" : drawn.Language ?? wants.Subtitles };
             if (audio != v.AudioTrack) wants = wants with { Audio = sound?.Language ?? wants.Audio };
         }
         var error = await Move(c, v, new(v.ItemId, "", null), Asked(wants) with { Burn = subtitle, BurnLanguage = null, AudioTrack = audio, Late = wants.Late }, wants, same: true, ask: false);
@@ -230,7 +233,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     private Task<string?> Next(Cast c, CastVideo v, CastNext next, bool ask)
     {
         CastWants wants;
-        lock (c.Gate) wants = c.Wants with { Late = 0 };
+        lock (c.Gate) wants = c.Wants with { Late = null };
         if (next.InstanceId is not null) wants = wants with { Subtitles = wants.AnySubtitles, Audio = wants.AnyAudio };
         return Move(c, v, next, Asked(wants), wants, same: false, ask);
     }

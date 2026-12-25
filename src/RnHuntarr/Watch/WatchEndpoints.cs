@@ -14,17 +14,26 @@ public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
     /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21); ShowAudio: that of the shows with their own, by the show's id (WATCH-53);
-    /// Tv: for a TV that fetches it by itself, with every subtitle drawn in, Late seconds later (WATCH-58); BurnLanguage: the language to draw in when no Burn was picked (CAST-10).</summary>
+    /// Tv: for a TV that fetches it by itself, with every subtitle drawn in, Late seconds later, or as kept (WATCH-58, 61); BurnLanguage: the language to draw in when no Burn was picked (CAST-10).</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
-        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null, bool Tv = false, double Late = 0, string? BurnLanguage = null);
-    public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture)
+        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null, bool Tv = false, double? Late = null, string? BurnLanguage = null);
+    public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture, double Late)
     {
-        public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
+        /// <summary>With the timing kept for each (WATCH-61).</summary>
+        public static async Task<List<SubtitleOut>> Of(IReadOnlyList<WatchSubtitle> all, HuntarrDb db, CancellationToken ct)
+        {
+            var marks = all.Where(t => !t.Picture).Select(t => (t.Key, Mark: t.Mark())).Where(t => t.Mark is not null).ToDictionary(t => t.Key, t => t.Mark!);
+            var asked = marks.Values.Distinct().ToList();
+            var kept = asked.Count == 0 ? [] : await db.SubtitleTimings.AsNoTracking().Where(t => asked.Contains(t.Mark)).ToDictionaryAsync(t => t.Mark, t => t.Late, ct);
+            return [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture, marks.TryGetValue(t.Key, out var mark) ? kept.GetValueOrDefault(mark) : 0))];
+        }
     }
     /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35); Pictures: the seek bar has them (WATCH-38).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
         List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters, FilmOut? NextFilm, string? Poster,
         int? SecondsLeft = null); // USERS-38
+    public sealed record LateBody(double Seconds);
+    private const double MostLate = 600;
     /// <summary>WATCH-40: From: seconds into the video.</summary>
     public sealed record ChapterOut(double From, string? Title);
     /// <summary>An episode to play: Code is S01E02.</summary>
@@ -176,8 +185,27 @@ public static class WatchEndpoints
         }
 
         // WATCH-25: read again, once one was fetched.
-        app.MapGet("/api/watch/{session:guid}/subtitles", (Guid session, WatchSessions sessions) =>
-            sessions.LookAgain(session) is { } all ? Results.Ok(SubtitleOut.Of(all)) : Ended());
+        app.MapGet("/api/watch/{session:guid}/subtitles", async (Guid session, WatchSessions sessions, HuntarrDb db, CancellationToken ct) =>
+            sessions.LookAgain(session) is { } all ? Results.Ok(await SubtitleOut.Of(all, db, ct)) : Ended());
+
+        // WATCH-61: for everyone
+        app.MapPut("/api/watch/{session:guid}/subtitles/{key}/late", async (Guid session, string key, LateBody body, WatchSessions sessions, HuntarrDb db, CancellationToken ct) =>
+        {
+            if (!double.IsFinite(body.Seconds) || Math.Abs(body.Seconds) > MostLate) return Error(StatusCodes.Status400BadRequest, "At most 10 minutes.");
+            if (sessions.Written(session, key) is not { } track) return Ended();
+            if (track.Mark() is not { } mark) return Error(StatusCodes.Status409Conflict, "The subtitle's file isn't there any more.");
+            for (var again = false; ; again = true)
+                try
+                {
+                    var kept = await db.SubtitleTimings.FindAsync([mark], ct);
+                    if (body.Seconds == 0) { if (kept is not null) db.Remove(kept); }
+                    else if (kept is null) db.Add(new SubtitleTiming { Mark = mark, Late = body.Seconds });
+                    else kept.Late = body.Seconds;
+                    await db.SaveChangesAsync(ct);
+                    return Results.NoContent();
+                }
+                catch (DbUpdateException) when (!again) { db.ChangeTracker.Clear(); } // someone else set it at the same moment
+        });
 
         app.MapGet("/api/watch/{session:guid}/subtitles/{key}", async (Guid session, string key, WatchSessions sessions, HttpContext ctx, CancellationToken ct) =>
             await sessions.Subtitle(session, key, ct) switch
@@ -259,11 +287,12 @@ public static class WatchEndpoints
                 var (play, probe, direct) = (path, original, false);
                 List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
                 var subtitles = Look();
+                var offered = await SubtitleOut.Of(subtitles, db, ct);
                 var drawn = body.Burn is null ? body.Tv ? WatchSubtitle.Preferred(subtitles, body.BurnLanguage) : null : subtitles.Find(t => t.Key == body.Burn && (t.Picture || body.Tv)); // one that isn't there any more: without
                 var burn = drawn is { Picture: true } ? drawn.Stream : null;
                 var written = drawn is { Picture: false } ? drawn : null;
                 (string, double)? words = null;
-                try { if (written is not null) words = (await sessions.Words(written, ct), double.IsFinite(body.Late) ? Math.Clamp(body.Late, -600, 600) : 0); }
+                try { if (written is not null) words = (await sessions.Words(written, ct), Math.Clamp(body.Late is { } late && double.IsFinite(late) ? late : offered.Find(t => t.Key == written.Key)?.Late ?? 0, -MostLate, MostLate)); }
                 catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
                 {
                     if (body.Burn is null) drawn = null; // nobody picked it: the video goes first
@@ -301,7 +330,7 @@ public static class WatchEndpoints
                 var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality, tv, words);
                 if (added is not null) sessions.Opened(user, id, itemId, detail is null ? title : $"{title} {detail}");
                 if (added is not { } session) return Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.");
-                var (offered, sounds, from, poster) = (SubtitleOut.Of(subtitles), WatchAudio.Of(original), WatchPlan.StartAt(place, probe.Duration), SearchIndex.Cover(id, images, "poster"));
+                var (sounds, from, poster) = (WatchAudio.Of(original), WatchPlan.StartAt(place, probe.Duration), SearchIndex.Cover(id, images, "poster"));
                 if (tv is not null) sessions.Shows(new(session, id, itemId, instance.App.ToString().ToLowerInvariant(), title, detail, poster, seriesId, offered, drawn?.Key, sounds, track, skips,
                     next is null ? null : new(next.ItemId, next.Code, next.Title), from, seriesId > 0 ? seriesId : itemId, certification));
                 return Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/{(tv is null ? $"watch/{session}" : $"tv/{tv}")}/{(direct ? tv is null ? "file" : "video.mp4" : "index.m3u8")}", title, detail, probe.Duration,

@@ -54,6 +54,7 @@ public class HuntarrDb : DbContext
     public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
     public DbSet<EpisodeIntro> EpisodeIntros => Set<EpisodeIntro>();
     public DbSet<TitleAge> TitleAges => Set<TitleAge>();
+    public DbSet<SubtitleTiming> SubtitleTimings => Set<SubtitleTiming>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<HeldPush> HeldPushes => Set<HeldPush>();
     public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
@@ -156,6 +157,11 @@ public class HuntarrDb : DbContext
             e.HasIndex(f => new { f.InstanceId, f.MediaId });
         });
         b.Entity<EpisodeIntro>().ToTable("episode_intros").HasKey(i => new { i.InstanceId, i.FileId });
+        b.Entity<SubtitleTiming>(e =>
+        {
+            e.ToTable("subtitle_timings").HasKey(t => t.Mark);
+            e.Property(t => t.Mark).HasMaxLength(32);
+        });
         b.Entity<TitleAge>().ToTable("title_ages").HasKey(t => new { t.InstanceId, t.ItemId });
         b.Entity<PushSubscription>(e =>
         {

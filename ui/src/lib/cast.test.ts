@@ -7,7 +7,7 @@ import type { Cast } from './cast.svelte';
 const page = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
 Object.defineProperty(globalThis, 'localStorage', { value: page.localStorage, configurable: true });
 
-const { apply, cast, castMusic, control, FarAudio, look, music, placeOf, queueChanged, slide, tracks, castTitle, lastDevice } = await import('./cast.svelte');
+const { apply, Busy, cast, castMusic, control, FarAudio, look, music, placeOf, queueChanged, slide, tracks, castTitle, lastDevice } = await import('./cast.svelte');
 const { entry, next, player } = await import('./player.svelte');
 const { toasts } = await import('./toast.svelte');
 
@@ -85,7 +85,7 @@ test('its place moves on between two looks, and a command shows at once', async 
 });
 
 const film = (): Cast => there({ song: null, video: { instance_id: 'i', item_id: 7, app: 'sonarr', title: 'Bluey', detail: null, poster: null, series_id: 3, subtitle: null, audio_track: 1, skips: [], next: null,
-  subtitles: [{ key: 's2', language: 'en', label: 'English', forced: false, sdh: false, picture: false }], audio_tracks: [{ key: 1, language: 'en', label: 'English' }, { key: 2, language: 'fr', label: 'French' }] } });
+  subtitles: [{ key: 's2', language: 'en', label: 'English', forced: false, sdh: false, picture: false, late: 0 }], audio_tracks: [{ key: 1, language: 'en', label: 'English' }, { key: 2, language: 'fr', label: 'French' }] } });
 
 test('a title goes to a TV from anywhere, in this account\'s languages (CAST-10, 12)', async () => {
   localStorage.setItem('rn-huntarr.subtitles', 'en');
@@ -119,6 +119,15 @@ test('what is chosen on the remote is remembered, unless it is someone else\'s (
 test('someone else\'s music is not this player\'s (CAST-13)', () => {
   apply([there({ by: 'anna' })]);
   expect(music()).toBeNull();
+});
+
+test('only a TV that may be in use can be insisted on (CAST-14)', async () => {
+  const refuse = (body: object) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status: 409, headers: { 'Content-Type': 'application/json' } }));
+  refuse({ error: 'Somebody may be watching.', busy: '' });
+  await expect(castMusic('d', 0, false)).rejects.toBeInstanceOf(Busy);
+  refuse({ error: 'Nothing can be started before 23:00.' });
+  const no = await castMusic('d', 0, true).catch((e) => e);
+  expect([no instanceof Busy, no.message]).toEqual([false, 'Nothing can be started before 23:00.']);
 });
 
 test('one that failed says why, once', async () => {

@@ -480,6 +480,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(4000)")
                         .HasColumnName("cast_ids");
 
+                    b.Property<string>("CastRules")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("cast_rules");
+
                     b.Property<string>("CastShared")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -2625,6 +2630,24 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasKey("InstanceId", "FileId");
 
                     b.ToTable("song_loudness", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.SubtitleTiming", b =>
+                {
+                    b.Property<string>("Mark")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("mark");
+
+                    b.Property<double>("Late")
+                        .HasColumnType("double")
+                        .HasColumnName("late");
+
+                    b.HasKey("Mark");
+
+                    b.ToTable("subtitle_timings", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

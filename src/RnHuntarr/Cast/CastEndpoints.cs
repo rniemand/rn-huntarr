@@ -8,11 +8,13 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Cast;
 
-/// <summary>CAST-01..13: Chromecasts. Everyone sees and controls what they started themselves, and what plays on a shared one.</summary>
+/// <summary>CAST-01..14: Chromecasts. Everyone sees and controls what they started themselves, and what plays on a shared one.</summary>
 public static class CastEndpoints
 {
     /// <param name="Shared">CAST-13: everyone has its remote.</param>
-    public sealed record DeviceOut(string Id, string Name, string? Model, bool Shared);
+    /// <param name="Closed">CAST-14: until when nothing can be started there; null: it can now.</param>
+    public sealed record DeviceOut(string Id, string Name, string? Model, bool Shared, bool Ask, TimeOnly? From, TimeOnly? Until, string? Closed);
+    public sealed record RuleBody(string Id, bool Ask, TimeOnly? From, TimeOnly? Until);
     /// <param name="Silent">Saved addresses where nothing answers; for admins.</param>
     public sealed record DevicesOut(IEnumerable<DeviceOut> Devices, List<string> Silent);
     /// <param name="Near">An address on the network to look in; null: those RnHuntarr knows.</param>
@@ -36,11 +38,13 @@ public static class CastEndpoints
         var cast = app.MapGroup("/api/cast");
         cast.MapGet("", async (HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) => caster.Of(await Who(ctx, db, ct)));
 
-        cast.MapGet("/devices", async ([FromQuery] bool? again, HttpContext ctx, HuntarrDb db, CastDevices devices, CancellationToken ct) =>
+        cast.MapGet("/devices", async ([FromQuery] bool? again, HttpContext ctx, HuntarrDb db, CastDevices devices, TimeProvider clock, CancellationToken ct) =>
         {
             var there = await Look(db, devices, again == true, ct);
             var shared = (await Who(ctx, db, ct)).Shared.Split(',');
-            return new DevicesOut(there.Devices.Select(d => new DeviceOut(d.Id, d.Name, d.Model, shared.Contains(d.Id))), Auth.IsAdmin(ctx) ? there.Silent : []);
+            var rules = await Rules(db, ct);
+            var now = clock.GetLocalNow().DateTime;
+            return new DevicesOut(there.Devices.Select(d => rules.GetValueOrDefault(d.Id, new()) is var r ? new DeviceOut(d.Id, d.Name, d.Model, shared.Contains(d.Id), r.Ask, r.From, r.Until, r.Closed(now)) : null!), Auth.IsAdmin(ctx) ? there.Silent : []);
         });
 
         // CAST-08; admins only, as they aren't in UserAccess
@@ -80,7 +84,23 @@ public static class CastEndpoints
             return Results.NoContent();
         });
 
-        cast.MapPost("", async (StartBody body, HttpContext ctx, HuntarrDb db, CastDevices devices, Caster caster, WatchSessions sessions, CancellationToken ct) =>
+        // CAST-14; likewise
+        cast.MapPut("/rule", async (RuleBody body, HuntarrDb db, CancellationToken ct) =>
+        {
+            if (body.Id.Length is 0 or > 100) return Error(400, "That isn't a device.");
+            var rule = new CastRule(body.Ask, body.From, body.Until);
+            if (!rule.Fine) return Error(400, "Give both times, and not the same one twice.");
+            var settings = await db.GeneralSettings.SingleAsync(ct);
+            var rules = CastRule.Read(settings.CastRules);
+            if (rule == new CastRule()) rules.Remove(body.Id);
+            else rules[body.Id] = rule;
+            if (CastRule.Write(rules) is var all && all.Length > 4000) return Error(400, "Those are too many devices.");
+            settings.CastRules = all;
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        cast.MapPost("", async (StartBody body, HttpContext ctx, HuntarrDb db, CastDevices devices, Caster caster, WatchSessions sessions, TimeProvider clock, CancellationToken ct) =>
         {
             if (body.Session is null == body.Songs is null || body.Songs is { } s && !Fine(s) || body.Position is { } at && !double.IsFinite(at)) return Error(400, "Either a video or songs.");
             // only one that was found: the address of something else is never the request's to give
@@ -88,6 +108,11 @@ public static class CastEndpoints
             CastVideo? video = null;
             if (body.Session is { } session && (video = sessions.Shown(session)) is null) return Error(404, "The video isn't there any more. Start it again.");
             var id = LikeEndpoints.UserId(ctx);
+            if (!caster.Has(id, device.Id) && (await Rules(db, ct)).GetValueOrDefault(device.Id) is { } rule) // CAST-14
+            {
+                if (rule.Closed(clock.GetLocalNow().DateTime) is { } until) return Error(409, $"Nothing can be started on {device.Name} before {until}.");
+                if (rule.Ask && !body.Over) return Results.Json(new { error = $"Somebody may be watching {device.Name}. Start this there anyway?", busy = "" }, statusCode: StatusCodes.Status409Conflict);
+            }
             var user = Auth.Account(ctx) ?? await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, ct);
             var url = await db.GeneralSettings.Select(g => g.CastUrl).SingleAsync(ct);
             var started = await caster.Start(user, device, video, body.Wants ?? new(), body.Songs ?? [], body.Repeat, Math.Max(0, body.Position ?? video?.Position ?? 0), body.Over, here => Reach(url, ctx, here), ct);
@@ -108,6 +133,8 @@ public static class CastEndpoints
 
     private static IResult Said((CastOut? Cast, string? Error) said) => said.Cast is null ? Gone() : said.Error is { } error ? Error(409, error) : Results.Ok(said.Cast);
     private static async Task<CastViewer> Who(HttpContext ctx, HuntarrDb db, CancellationToken ct) => new(LikeEndpoints.UserId(ctx), AgeLimit.Of(ctx), await db.GeneralSettings.Select(g => g.CastShared).SingleAsync(ct));
+
+    private static async Task<Dictionary<string, CastRule>> Rules(HuntarrDb db, CancellationToken ct) => CastRule.Read(await db.GeneralSettings.Select(g => g.CastRules).SingleAsync(ct));
 
     private static bool Fine(List<CastSong> songs) => songs.Count is > 0 and <= Caster.MostSongs && !songs.Contains(null!);
     private static Task<CastDevices.Saved> Saved(HuntarrDb db, CancellationToken ct) => db.GeneralSettings.Select(g => new CastDevices.Saved(g.CastDevices, g.CastIds)).SingleAsync(ct);
