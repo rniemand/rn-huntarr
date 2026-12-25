@@ -7,7 +7,7 @@ namespace RnHuntarr.Tests;
 /// <summary>A fake *arr server: records requests and answers with <see cref="Respond"/>.</summary>
 public sealed class FakeArr(TimeProvider? clock = null) : HttpMessageHandler
 {
-    public sealed record Request(HttpMethod Method, string Url, string? ApiKey, string? UserAgent, string? Body, DateTimeOffset At)
+    public sealed record Request(HttpMethod Method, string Url, string? ApiKey, string? UserAgent, string? Body, DateTimeOffset At, byte[]? Raw = null)
     {
         /// <summary>Every request header, values joined by ", ".</summary>
         public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
@@ -28,7 +28,8 @@ public sealed class FakeArr(TimeProvider? clock = null) : HttpMessageHandler
             request.Headers.TryGetValues("X-Api-Key", out var k) ? k.Single() : null,
             request.Headers.UserAgent.ToString(),
             request.Content is null ? null : await request.Content.ReadAsStringAsync(ct),
-            (clock ?? TimeProvider.System).GetUtcNow())
+            (clock ?? TimeProvider.System).GetUtcNow(),
+            request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(ct))
         { Headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(", ", h.Value), StringComparer.OrdinalIgnoreCase) };
         lock (_requests) _requests.Add(entry);
         var path = request.RequestUri.PathAndQuery;

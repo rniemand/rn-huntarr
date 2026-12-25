@@ -87,9 +87,10 @@ public sealed class HouseholdTests : IAsyncLifetime
         Assert.Equal(("anna recommends Up (2009)", "“You will like the dog”", $"/media/movie/{_radarr}/2", "recommended", false), ((string)message["title"]!, (string)message["body"]!, (string)message["url"]!, (string)message["kind"]!, (bool)message["read"]!));
 
         await Send(_anna, "POST", "/api/messages/read", new { id = (long)message["id"]! }); // not hers
+        await Send(_kid, "POST", "/api/messages/read", new { url = "/media/requests" }); // NOTIFY-24: about another page
         await Send(_anna, "DELETE", $"/api/messages/{message["id"]}");
         Assert.Equal(1, (int)(await Send(_kid, "GET", "/api/messages/count")).Body!["unread"]!);
-        await Send(_kid, "POST", "/api/messages/read");
+        await Send(_kid, "POST", "/api/messages/read", new { url = (string)message["url"]! });
         Assert.Equal(0, (int)(await Send(_kid, "GET", "/api/messages/count")).Body!["unread"]!);
         Assert.Equal(HttpStatusCode.OK, (await Send(_anna, "POST", url, new { users = new[] { kid } })).Status);
         await Send(_kid, "DELETE", "/api/messages");

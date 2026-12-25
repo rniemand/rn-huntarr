@@ -6,7 +6,9 @@ addEventListener('install', () => skipWaiting()); // else a new version waits un
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 
 addEventListener('push', (e) => {
-  const { title, body, url, request } = e.data.json();
+  const { title, body, url, request, unread } = e.data.json();
+  // NOTIFY-24: the number on the installed app's icon; not every system has one
+  if (unread !== undefined) e.waitUntil(Promise.resolve(navigator.setAppBadge?.(unread)).catch(() => {}));
   // REQ-27: an admin answers a request from the message; an iPhone shows no buttons, there a tap opens the page
   e.waitUntil(registration.showNotification(title, { body, icon: '/icon-192.png', data: request ? { url, request } : url,
     ...(request && { actions: [{ action: 'approve', title: 'Approve' }, { action: 'decline', title: 'Decline' }] }) }));

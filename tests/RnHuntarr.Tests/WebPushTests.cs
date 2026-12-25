@@ -64,12 +64,16 @@ public sealed class WebPushTests
         push.Send(PushKinds.Follows, me, "Not wanted", "", "/media");
         push.Send(PushKinds.Requests, me, "Dune is ready", "", "/media");
         await Until(async () => await Held() == 1);
+        async Task<int> Unread() => (int)(await http.GetFromJsonAsync<JsonNode>("/api/messages/count"))!["unread"]!;
+        await Until(async () => await Unread() == 2);
         await push.SendHeld(default);
         Assert.Equal((0, 1), (Sent(), await Held())); // still quiet
         clock.Advance(TimeSpan.FromHours(9));
         await push.SendHeld(default);
         await Until(() => Task.FromResult(Sent() == 1));
         Assert.Equal(0, await Held());
+        var message = Read(app.Arr.Requests[0].Raw!);
+        Assert.Equal(("Dune is ready", 2), ((string)message["title"]!, (int)message["unread"]!)); // NOTIFY-24: as the bell says
 
         clock.Advance(TimeSpan.FromHours(16)); // the next night: more than a few come as one
         for (var i = 1; i <= WebPush.HeldEach + 1; i++)
@@ -82,6 +86,20 @@ public sealed class WebPushTests
         await Until(() => Task.FromResult(Sent() >= 2));
         await Task.Delay(100);
         Assert.Equal(2, Sent());
+    }
+
+    /// <summary>What the browser of the RFC's example reads.</summary>
+    private static JsonNode Read(byte[] sent)
+    {
+        var mine = B("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4");
+        using var own = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = B("q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"), Q = new() { X = mine[1..33], Y = mine[33..] } });
+        var (salt, theirs, text) = (sent[..16], sent[21..86], sent[86..]);
+        using var other = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new() { X = theirs[1..33], Y = theirs[33..] } });
+        var shared = HKDF.DeriveKey(HashAlgorithmName.SHA256, own.DeriveRawSecretAgreement(other.PublicKey), 32, B("BTBZMqHH6r4Tts7J_aSIgg"), [.. "WebPush: info\0"u8, .. mine, .. theirs]);
+        var plain = new byte[text.Length - 16];
+        using var aes = new AesGcm(HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, 16, salt, "Content-Encoding: aes128gcm\0"u8.ToArray()), 16);
+        aes.Decrypt(HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, 12, salt, "Content-Encoding: nonce\0"u8.ToArray()), text[..^16], text[^16..], plain);
+        return JsonNode.Parse(plain[..^1])!;
     }
 
     [Fact]

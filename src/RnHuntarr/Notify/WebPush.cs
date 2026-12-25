@@ -80,7 +80,7 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
             var (user, hash) = (LikeEndpoints.UserId(ctx), Hash(body.Endpoint ?? ""));
             if (await db.PushSubscriptions.AsNoTracking().SingleOrDefaultAsync(p => p.UserId == user && p.EndpointHash == hash, ct) is not { } to)
                 return Results.Json(new { error = "This device isn't on the list. Turn messages off and on again." }, statusCode: StatusCodes.Status404NotFound);
-            return await push.Post(to, Payload("It works", "RnHuntarr's messages arrive on this device.", "/media/requests"), ct) is { } error
+            return await push.Post(to, Payload("It works", "RnHuntarr's messages arrive on this device.", "/media/requests", await db.InboxMessages.CountAsync(m => m.UserId == user && !m.Read, ct)), ct) is { } error
                 ? Results.Json(new { error = $"The message couldn't be sent: {error}" }, statusCode: StatusCodes.Status502BadGateway) : Results.NoContent();
         });
     }
@@ -93,7 +93,8 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     }
     private static string Hash(string endpoint) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)));
     /// <param name="request">REQ-27: what an admin can answer from the message.</param>
-    private static byte[] Payload(string title, string body, string url, long? request = null) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url, request });
+    /// <param name="unread">NOTIFY-24: the number on the app's icon.</param>
+    private static byte[] Payload(string title, string body, string url, int unread, long? request = null) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url, request, unread });
 
     /// <summary>Puts it on the account's list of messages (NOTIFY-23), and sends it to every browser of an account that wants this kind of message, in the background; it never throws. In its quiet hours the message waits (NOTIFY-22).</summary>
     /// <param name="kind">One of <see cref="PushKinds"/>.</param>
@@ -174,11 +175,16 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
         }
     }
 
-    private Task Deliver(List<PushSubscription> all, string title, string body, string url, long? request = null)
+    private async Task Deliver(List<PushSubscription> all, string title, string body, string url, long? request = null)
     {
-        var payload = Payload(title, body.Length > 300 ? body[..300] : body, url, request);
-        return Task.WhenAll(all.Select(async one =>
+        if (all.Count == 0) return;
+        var users = all.Select(p => p.UserId).Distinct().ToList();
+        Dictionary<int, int> unread;
+        using (var scope = scopes.CreateScope())
+            unread = await scope.ServiceProvider.GetRequiredService<HuntarrDb>().InboxMessages.Where(m => users.Contains(m.UserId) && !m.Read).GroupBy(m => m.UserId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count);
+        await Task.WhenAll(all.Select(async one =>
         {
+            var payload = Payload(title, body.Length > 300 ? body[..300] : body, url, unread.GetValueOrDefault(one.UserId), request);
             for (var attempt = 0; await Post(one, payload, CancellationToken.None) is { } error; attempt++)
             {
                 if (attempt == RetryDelays.Length || error == Gone)

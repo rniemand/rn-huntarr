@@ -22,7 +22,7 @@
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.
 - **Recommend** a title to someone else with an account, from **More** on its page, with a note.
-- **The bell** keeps the messages of the last 90 days, also when no device gets them.
+- **The bell** keeps the messages of the last 90 days, also when no device gets them. On the installed app's icon you see how many you haven't read (iPhone, iPad, Windows and Mac; Android shows a dot).
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
   The search also takes a link from IMDb or TMDB. With RnHuntarr added to an Android Home Screen, share the title from those apps straight to it (needs an HTTPS address).

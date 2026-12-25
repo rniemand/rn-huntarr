@@ -22,7 +22,7 @@
   import IconButton from './components/IconButton.svelte';
   import Bell from './components/Bell.svelte';
   import SwitchAccount from './components/SwitchAccount.svelte';
-  import { loadUnread } from './lib/inbox.svelte';
+  import { inbox, loadUnread, readAbout } from './lib/inbox.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
   import ConnectionBanner from './components/ConnectionBanner.svelte';
@@ -122,6 +122,13 @@
   const messagesPoll = poller(() => loadUnread(), 60000);
   messagesPoll.run();
   $effect(() => messagesPoll.start());
+  let [seenOn, seenOf] = ['', 0];
+  $effect(() => { // NOTIFY-24: once for each page, and again when one comes in
+    const [path, unread] = [route.path, inbox.unread];
+    const again = unread > (path === seenOn ? seenOf : 0);
+    [seenOn, seenOf] = [path, unread];
+    if (again) readAbout(path).catch(() => {});
+  });
   // PROB-02/04: open problems for an admin, solved ones for whoever reported them
   const problemsPoll = poller(() => loadProblems(), 60000);
   problemsPoll.run();

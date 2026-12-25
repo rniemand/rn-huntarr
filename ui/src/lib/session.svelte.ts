@@ -1,5 +1,6 @@
 import { get, post } from './api';
 import { clearAll } from './dirty.svelte';
+import { setBadge } from './inbox.svelte';
 import { pushOff } from './push';
 import { forgetPrefs, savePrefs } from './prefs';
 
@@ -43,6 +44,7 @@ export async function refreshSession() {
   session.otherAccounts = m.other_accounts;
   session.screenTime = m.screen_time;
   session.ready = true;
+  if (!m.authenticated) setBadge(0); // NOTIFY-24: not the last account's
 }
 
 export const returnKey = 'rn-huntarr.return-to'; // UI-49: the page to go back to after signing in (sessionStorage)

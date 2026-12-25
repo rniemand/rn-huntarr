@@ -7,8 +7,8 @@ namespace RnHuntarr.Notify;
 
 public sealed record InboxCount(int Unread);
 public sealed record InboxOut(long Id, string Kind, string Title, string Body, string Url, DateTimeOffset CreatedAt, bool Read);
-/// <summary>Id: null for all of them.</summary>
-public sealed record InboxRead(long? Id);
+/// <summary>One by its Id, those about a page by its Url (NOTIFY-24), or without either all of them.</summary>
+public sealed record InboxRead(long? Id, string? Url = null);
 public sealed record AccountName(int Id, string Username);
 /// <summary>Users: the accounts it is for.</summary>
 public sealed record RecommendBody(List<int>? Users, string? Note);
@@ -36,7 +36,7 @@ public static class Inbox
         app.MapPost("/api/messages/read", async (InboxRead body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            await db.InboxMessages.Where(m => m.UserId == user && !m.Read && (body.Id == null || m.Id == body.Id)).ExecuteUpdateAsync(u => u.SetProperty(m => m.Read, true), ct);
+            await db.InboxMessages.Where(m => m.UserId == user && !m.Read && (body.Id == null || m.Id == body.Id) && (body.Url == null || m.Url == body.Url)).ExecuteUpdateAsync(u => u.SetProperty(m => m.Read, true), ct);
             return Results.NoContent();
         });
         app.MapDelete("/api/messages/{messageId:long}", async (long messageId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>

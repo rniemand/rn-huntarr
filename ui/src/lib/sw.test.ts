@@ -63,6 +63,26 @@ test('the app opens without the server, and only then from the device', async ()
   expect(await ask('/api/media/home', { online: false })).toBe('left alone');
 });
 
+test('a message puts the number of unread ones on the icon, where there is one (NOTIFY-24)', async () => {
+  const run = async (navigator: object, unread?: number) => {
+    const did: string[] = [];
+    const on: Record<string, (e: unknown) => void> = {};
+    const all: Promise<unknown>[] = [];
+    new Function('addEventListener', 'registration', 'navigator', script)((name: string, r: (e: unknown) => void) => (on[name] = r), { showNotification: async (t: string) => void did.push(t) }, navigator);
+    on.push({ data: { json: () => ({ title: 'Heat', body: '', url: '/media', unread }) }, waitUntil: (p: Promise<unknown>) => all.push(p) });
+    await Promise.all(all);
+    return did;
+  };
+  const badges: number[] = [];
+  const phone = { setAppBadge: async (n: number) => void badges.push(n) };
+  expect(await run(phone, 3)).toEqual(['Heat']);
+  expect(await run(phone, 0)).toEqual(['Heat']);
+  expect(await run(phone)).toEqual(['Heat']); // from an older server
+  expect(badges).toEqual([3, 0]);
+  expect(await run({}, 3)).toEqual(['Heat']);
+  expect(await run({ setAppBadge: async () => { throw new Error('not allowed'); } }, 3)).toEqual(['Heat']);
+});
+
 test('an admin answers a request from the message, and the page opens when that fails (REQ-27)', async () => {
   const run = async (status: number, action: string) => {
     const did: string[] = [];
