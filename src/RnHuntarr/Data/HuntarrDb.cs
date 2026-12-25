@@ -68,6 +68,7 @@ public class HuntarrDb : DbContext
     public DbSet<NamedList> NamedLists => Set<NamedList>();
     public DbSet<NamedListItem> NamedListItems => Set<NamedListItem>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<Passkey> Passkeys => Set<Passkey>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
     public DbSet<HealthHidden> HealthHidden => Set<HealthHidden>();
@@ -134,6 +135,11 @@ public class HuntarrDb : DbContext
         b.Entity<NamedListItem>().ToTable("named_list_items").HasIndex(l => new { l.ListId, l.InstanceId, l.ItemId }).IsUnique();
         b.Entity<UserSession>().ToTable("user_sessions").HasIndex(s => s.UserId);
         b.Entity<UserSession>().Property(s => s.Id).ValueGeneratedNever();
+        b.Entity<Invitation>(e =>
+        {
+            e.ToTable("invitations").HasIndex(i => i.TokenHash).IsUnique();
+            e.Property(i => i.TokenHash).HasMaxLength(64);
+        });
         b.Entity<Passkey>(e =>
         {
             e.ToTable("passkeys").HasIndex(p => p.CredentialHash).IsUnique();

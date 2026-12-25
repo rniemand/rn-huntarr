@@ -33,6 +33,8 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
         var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
         var (seen, issued) = (clock.GetUtcNow().UtcDateTime - Auth.Sliding, clock.GetUtcNow().UtcDateTime - Auth.Absolute);
         await db.UserSessions.Where(s => s.LastSeenAt < seen || s.CreatedAt < issued || !db.Users.Any(u => u.Id == s.UserId && u.SecurityStamp == s.Stamp)).ExecuteDeleteAsync(ct); // AUTH-08
+        var now = clock.GetUtcNow().UtcDateTime;
+        await db.Invitations.Where(i => i.ExpiresAt <= now).ExecuteDeleteAsync(ct); // USERS-39
         var told = clock.GetUtcNow().UtcDateTime.AddDays(-Notify.Inbox.KeepDays);
         await db.InboxMessages.Where(m => m.CreatedAt < told).ExecuteDeleteAsync(ct); // NOTIFY-23
         var days = ScreenTime.Day(clock).AddDays(-7);

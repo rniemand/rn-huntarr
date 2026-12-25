@@ -563,7 +563,7 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 | `POST /api/instances/{id}/upgrades/{item_id}/ignore` | Unmonitor one candidate (UPG-02) | — |
 | `PUT` / `DELETE /api/instances/{id}/hunt-skips/{item_id}` | Leave one item out of the hunts, or undo it (STATE-11) | — |
 | `POST /api/instances/{id}/primary` | Make the instance its app's primary (HOME-01) | — |
-| `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode` | §14 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
+| `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/setup`, `GET /api/auth/mode`, `POST /api/auth/invitation`, `POST /api/auth/invitation/accept` | §14, USERS-39 | `/login`, `/logout`, `/setup`, `/api/get_local_access_bypass_status` |
 | `/api/users…`, `/api/media/…` for music; who may call what | `docs/USERS.md` §4 | — |
 | `GET /api/user`, `PUT /api/user/username`, `PUT /api/user/password`, `POST /api/user/2fa/setup`, `POST /api/user/2fa/verify`, `POST /api/user/2fa/disable` | §14 | `/api/user/*` |
 
@@ -1398,7 +1398,7 @@ Admin and user roles, so others can play your media with an account of their own
 - **USERS-15** Removing an account deletes everything kept for it. The confirmation says so.
 - **USERS-16** Likes, dislikes and playlists belong to an account. The existing ones go to the first account. Shuffle, continuous play and
   radio leave out only your own dislikes. Someone else's playlist answers 404.
-- **USERS-17** Adding, removing, role changes, password resets and turning off two-factor are written to the log with both names, never with a
+- **USERS-17** Adding, inviting, removing, role changes, password resets and turning off two-factor are written to the log with both names, never with a
   password.
 
 ### First sign-in
@@ -1441,6 +1441,7 @@ Admin and user roles, so others can play your media with an account of their own
 - **USERS-36** (at the user's request) An admin can give a user an **age limit** (0–17, `max_age`; `PUT /api/users/{id}/max-age`), when adding the account or later; it applies at the next request. Movies and shows rated above it, and those without a rating that RnHuntarr knows, aren't listed, found, suggested, played, downloaded, or open to requests: every endpoint that takes one title answers 404. The rating is Sonarr's or Radarr's `certification`. A video that is already playing goes on. Music isn't limited, and admins never are.
 - **USERS-37** (at the user's request) An admin can say **from what age one movie or show is** on its page in My Media, before its rating and also when it has none, or that accounts with an age limit never see it (`GET, PUT /api/media/{id}/age/{item}`, 0–18 or null). The button shows once an account has an age limit. It holds everywhere USERS-36 does.
 - **USERS-38** (at the user's request) **Screen time** for an account, set by an admin under Users: minutes of video a day, and a bedtime from and to, in the server's time. The player says how long is left and stops when it is over, and nothing starts until the next day or the end of bedtime. The server counts the time played, on all devices together. Such an account can't download videos, which would play without it. Music isn't limited. `GET /api/media/screen-time`, `PUT /api/users/{id}/screen-time`.
+- **USERS-39** (at the user's request) **Invite** on the Users page makes a link with which one person makes their own account: they choose the user name and password, and are signed in at once, without USERS-18. The admin may give a name (proposed, not fixed), an age limit (USERS-36) and how long it works (1 to 30 days, 7 unless changed). It always makes a `user`. The link works once, and stops when it runs out, is withdrawn, or the admin who made it is removed or no longer one. At most 20 are open at a time; the page lists them and can withdraw each. The link is shown only when it is made: only a hash of its 256-bit random token is kept. The token is behind the `#` of `/invite`, which browsers don't send, and is posted from there, so it is in no log. Trying links counts towards the sign-in limit (SEC-08). The address is the Public URL when set, otherwise the one the admin is on. Login mode only (USERS-06). `GET, POST /api/users/invitations`, `DELETE /api/users/invitations/{id}`; without a session `POST /api/auth/invitation`, `POST /api/auth/invitation/accept`.
 
 ## 32. Clean up — `CLEAN` (at the user's request)
 

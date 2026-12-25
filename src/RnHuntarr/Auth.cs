@@ -245,6 +245,7 @@ public static partial class Auth
         db.Users.Where(u => u.Id == User.FirstId).ExecuteDelete();
         db.Passkeys.Where(p => p.UserId == User.FirstId).ExecuteDelete(); // else they would sign in to the next first account
         db.UserSessions.Where(s => s.UserId == User.FirstId).ExecuteDelete();
+        db.Invitations.Where(i => i.UserId == User.FirstId).ExecuteDelete(); // nor would their links be the next one's
         db.GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.AuthMode, "login"));
         log.LogWarning("RESET_AUTH=true: the first admin account was deleted and auth_mode set to login; open the UI to run setup again. "
             + "Remove RESET_AUTH from the container now, or every restart resets it.");
@@ -254,6 +255,7 @@ public static partial class Auth
     {
         var auth = app.MapGroup("/api/auth").AllowAnonymous();
         Accounts.MapAccountEndpoints(auth);
+        Invitations.MapInvited(auth);
 
         auth.MapGet("/mode", async (HttpContext ctx, HuntarrDb db) =>
         {
@@ -388,7 +390,7 @@ public static partial class Auth
     }
 
     /// <summary>
-    /// Pages: <c>/login</c> and <c>/setup</c> are open, everything else needs a session (unauthenticated → /login).
+    /// Pages: <c>/login</c>, <c>/setup</c> and <c>/invite</c> are open, everything else needs a session (unauthenticated → /login).
     /// Unknown <c>/api</c> paths stay 404.
     /// </summary>
     public static void MapPages(this WebApplication app)
@@ -403,6 +405,7 @@ public static partial class Auth
         }
         app.MapGet("/login", Page).AllowAnonymous();
         app.MapGet("/setup", Page).AllowAnonymous();
+        app.MapGet("/invite", Page).AllowAnonymous(); // USERS-39
         app.MapFallback(Page);
     }
 }

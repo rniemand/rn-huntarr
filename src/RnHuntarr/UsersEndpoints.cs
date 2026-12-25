@@ -34,6 +34,7 @@ public static class UsersEndpoints
     public static void MapUsersEndpoints(this WebApplication app)
     {
         var users = app.MapGroup("/api/users").AddEndpointFilter(UserEndpoints.NeedsSession);
+        Invitations.MapInvitations(users);
 
         users.MapGet("", async (HuntarrDb db, Watch.WatchSessions sessions, TimeProvider clock) =>
         {
@@ -55,7 +56,7 @@ public static class UsersEndpoints
         users.MapPost("", async (NewAccount body, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs) =>
         {
             if (await db.GeneralSettings.Select(g => g.AuthMode).SingleAsync() != "login") // USERS-06
-                return Results.Conflict(new { error = "Set Sign-in to Login first (Settings, Security): otherwise people get in without an account." });
+                return Results.Conflict(new { error = NeedsLogin });
             var errors = new Dictionary<string, string[]>();
             var username = body.Username?.Trim() ?? "";
             var role = body.Role ?? UserRole.User;
@@ -154,7 +155,8 @@ public static class UsersEndpoints
         }));
     }
 
-    private static readonly string AgeRule = $"An age from 0 to {AgeLimit.Highest}, or none.";
+    internal const string NeedsLogin = "Set Sign-in to Login first (Settings, Security): otherwise people get in without an account.";
+    internal static readonly string AgeRule = $"An age from 0 to {AgeLimit.Highest}, or none.";
     private const string RoleRule = "Choose admin or user.";
     private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt,
         u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge, AutoMovieProfile: u.AutoMovieProfile, AutoShowProfile: u.AutoShowProfile, RequestsPerMonth: u.RequestsPerMonth,

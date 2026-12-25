@@ -21,8 +21,13 @@ your user name and password.
 
 ## Accounts for other people
 
-Give family or friends their own sign-in, to play your music, shows and movies and nothing else. An admin adds them
-under **Configuration → Users**, with a name, a role and a first password that they must change when they first sign in.
+Give family or friends their own sign-in, to play your music, shows and movies and nothing else. An admin does that
+under **Configuration → Users**, in one of two ways:
+
+- **Invite** makes a link to send. The person who opens it chooses their own name and password and is signed in. It works once, for 7 days unless
+  you choose otherwise, and you can withdraw it until then. Send it only to the person it is for: whoever opens it first gets the account.
+  If you use RnHuntarr at another address than they do, set **Settings → Notifications → Public URL** first.
+- **Add user** makes the account at once, with a name, a role and a first password that they must change when they first sign in. Use this for another admin.
 
 | Role | Can |
 |---|---|

@@ -30,7 +30,7 @@ Let other people watch and listen to your media with an account of their own, wi
 |----------|----------------------------|
 | Limiting a user to some libraries | Not wanted now. An age limit came later: USERS-36. |
 | Asking for a movie or show that isn't there | Not asked for. |
-| Signing up, invitations and "forgot password" by email | An admin adds people and resets passwords. |
+| Signing up and "forgot password" by email | An admin adds people and resets passwords. Invitation links came later (USERS-39); RnHuntarr doesn't send them itself. |
 | Switching an account off for a while | Reset its password and keep the new one to yourself, or remove it. |
 | Seeing what others watch, or who is signed in | Not asked for. |
 | A limit on conversions or bandwidth per user | All share the three conversions at once (§7). |

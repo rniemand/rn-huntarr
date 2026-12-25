@@ -1,8 +1,9 @@
 <script lang="ts">
   import { loadSources, sources } from '../lib/titles.svelte';
-  import { ages } from '../lib/ages';
   import LoadError from '../components/LoadError.svelte';
   import Modal from '../components/Modal.svelte';
+  import AgeField from '../components/AgeField.svelte';
+  import Invitations from '../components/Invitations.svelte';
   import { toast, copyText } from '../lib/toast.svelte';
   import { date } from '../lib/library';
   import { ago } from '../lib/cache.svelte';
@@ -34,7 +35,9 @@
 
   const otherRole = $derived<Role>(who?.role === 'admin' ? 'user' : 'admin');
 
+  let invitations = $state<Invitations>();
   async function load() {
+    void invitations?.load(); // USERS-39: one that was used is an account now
     try {
       accounts = await get<Account[]>('/api/users');
       loadError = '';
@@ -123,7 +126,12 @@
 
 <div class="page-head">
   <h1>Users</h1>
-  {#if accounts}<button class="primary" onclick={() => open('add')}>Add user</button>{/if}
+  {#if accounts}
+    <div class="tools">
+      <button onclick={() => open('add')}>Add user</button>
+      <button class="primary" onclick={() => invitations?.invite()}>Invite</button>
+    </div>
+  {/if}
 </div>
 
 {#if loadError}
@@ -175,18 +183,7 @@
     </div>
   </section>
 {/if}
-
-{#snippet ageLimit()}
-  <label>Movies and shows for
-    <select bind:value={maxAge}>
-      <option value={null}>Every age: no limit</option>
-      {#each ages as [age, label] (age)}<option value={age}>{label}</option>{/each}
-      {#if maxAge !== null && !ages.some(([age]) => age === maxAge)}<option value={maxAge}>{maxAge}</option>{/if}
-    </select>
-  </label>
-  {#if fields.max_age}<p class="error small" role="alert">{fields.max_age[0]}</p>{/if}
-  {#if maxAge !== null}<p class="small muted">Others can't be found, played, downloaded or asked for. That goes too for a title without an age rating in Sonarr or Radarr. Music has no ratings, so it isn't limited.</p>{/if}
-{/snippet}
+<Invitations bind:this={invitations} />
 
 {#snippet firstPassword()}
   <label>First password <input type={shown ? 'text' : 'password'} bind:value={password} autocomplete="new-password" minlength="8" required /></label>
@@ -210,11 +207,11 @@
           <option value="admin">Admin: everything, like you</option>
         </select>
       </label>
-      {#if role === 'user'}{@render ageLimit()}{/if}
+      {#if role === 'user'}<AgeField bind:value={maxAge} problem={fields.max_age?.[0]} />{/if}
       {@render firstPassword()}
     {:else if act === 'age'}
       <p>What <strong>{who?.username}</strong> may see:</p>
-      {@render ageLimit()}
+      <AgeField bind:value={maxAge} problem={fields.max_age?.[0]} />
     {:else if act === 'screen'}
       <p>How long <strong>{who?.username}</strong> may watch movies and shows. Music doesn't count, and nothing else changes.</p>
       <label class="check"><input type="checkbox" bind:checked={time.limited} /> At most a certain time each day</label>
