@@ -56,7 +56,7 @@ public static partial class UserAccess
         "GET /api/skipped-artists", $"PUT {I}/skipped-artists/{{artistId}}", $"DELETE {I}/skipped-artists/{{artistId}}",
         "GET /api/skipped-albums", $"PUT {I}/skipped-albums/{{albumId}}", $"DELETE {I}/skipped-albums/{{albumId}}",
         "GET /api/saved-queues", "GET /api/saved-queues/{id}", "POST /api/saved-queues", "PUT /api/saved-queues/{id}",
-        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}",
+        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}", "GET /api/saved-queues/{id}/m3u", "POST /api/saved-queues/m3u",
     };
 
     /// <summary>USERS-18: the one endpoint for an account that must change its password.</summary>

@@ -18,6 +18,7 @@ public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> 
 public static class SavedQueueEndpoints
 {
     public const int MaxTracks = 2000;
+    private const int MaxM3u = 4 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static void MapSavedQueueEndpoints(this WebApplication app)
@@ -81,6 +82,70 @@ public static class SavedQueueEndpoints
             return Results.Ok(new { added = added.Count, skipped = body.Count - added.Count });
         });
 
+        // QUEUE-27: as an M3U file. The paths are from the music folder on, so the file works from there, and says nothing of the server's disks.
+        app.MapGet("/api/saved-queues/{id:long}/m3u", async (long id, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (await Open(ctx, db).AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return Results.NotFound();
+            var refs = queue.RulesJson is { } json ? await AutoPlaylist.Songs(db, queue.UserId, AutoPlaylist.Read(json), clock.GetUtcNow().UtcDateTime, ct) : Read(queue);
+            var (found, errors) = await TrackLookup.Resolve(refs, db, arr, ct);
+            var tracks = found.OfType<ResolvedTrack>().Where(t => t.TrackFileId > 0).ToList();
+            var ids = tracks.Select(t => t.InstanceId).ToHashSet();
+            var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            var paths = new Dictionary<(Guid, int), string>();
+            foreach (var instance in await db.Instances.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(ct))
+                try
+                {
+                    var client = arr.Create(instance, settings);
+                    var roots = (await client.Get<List<RadarrRootFolder>>("rootfolder", ct)).Select(r => r.Path).ToList();
+                    foreach (var batch in tracks.Where(t => t.InstanceId == instance.Id).Select(t => t.TrackFileId).Distinct().Chunk(100))
+                        foreach (var f in await client.Get<List<LidarrTrackFile>>("trackfile?" + string.Join('&', batch.Select(f => $"trackFileIds={f}")), ct))
+                            if (f.Path is { Length: > 0 }) paths[(instance.Id, f.Id)] = FromMusicFolder(f.Path, roots);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested) { errors.Add($"{instance.Name}: {ArrErrors.Describe(e, ArrApp.Lidarr)}"); }
+            if (errors.Count > 0) return Results.Json(new { error = string.Join(" ", errors) }, statusCode: StatusCodes.Status502BadGateway); // not a file with songs missing
+            var lengths = new Dictionary<(Guid, int), int>();
+            foreach (var batch in tracks.Select(t => t.TrackId).Distinct().Chunk(500))
+            {
+                var some = batch.ToList();
+                foreach (var s in await db.Songs.AsNoTracking().Where(s => ids.Contains(s.InstanceId) && some.Contains(s.TrackId)).Select(s => new { s.InstanceId, s.TrackId, s.DurationMs }).ToListAsync(ct))
+                    lengths[(s.InstanceId, s.TrackId)] = s.DurationMs / 1000;
+            }
+            var songs = tracks.Where(t => paths.ContainsKey((t.InstanceId, t.TrackFileId)))
+                .Select(t => new M3uEntry(paths[(t.InstanceId, t.TrackFileId)], t.Title, t.Artist, t.Album, lengths.GetValueOrDefault((t.InstanceId, t.TrackId)))).ToList();
+            return Results.Ok(new { Songs = songs.Count, Missing = refs.Count - songs.Count, Text = M3u.Write(queue.Name, songs) });
+        });
+
+        // QUEUE-27: a new playlist from an M3U file, of the songs the library has; the others are named.
+        app.MapPost("/api/saved-queues/m3u", async (string? name, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            using var sent = new MemoryStream();
+            var buffer = new byte[64 * 1024];
+            for (int n; (n = await ctx.Request.Body.ReadAsync(buffer, ct)) > 0; sent.Write(buffer, 0, n))
+                if (sent.Length + n > MaxM3u) return Results.BadRequest(new { error = $"This file is too large for a playlist: at most {MaxM3u / 1024 / 1024} MB." });
+            var (called, entries) = M3u.Read(Subtitles.SubtitleFiles.Decode(sent.ToArray(), "en"));
+            if (entries.Count == 0 || entries.Any(e => e.Path.Contains('\0'))) return Results.BadRequest(new { error = "There are no songs in this file. It should be an M3U playlist (.m3u or .m3u8)." });
+            if (entries.Count > MaxTracks) return Results.BadRequest(new { error = $"This file has {entries.Count} songs. A playlist can hold at most {MaxTracks}." });
+            var lidarrs = await db.Instances.Where(i => i.App == ArrApp.Lidarr && i.DeletedAt == null).Select(i => i.Id).ToListAsync(ct);
+            var library = await db.Songs.AsNoTracking().Where(s => lidarrs.Contains(s.InstanceId)).ToListAsync(ct);
+            if (library.Count == 0) return Results.Conflict(new { error = "RnHuntarr hasn't read your music from Lidarr yet. Try again in a few minutes." });
+            var matcher = new SongMatcher(library);
+            var (songs, missing) = (new List<Song>(), new List<string>());
+            foreach (var e in entries)
+                if (matcher.Find(e) is { } song) songs.Add(song);
+                else missing.Add(Clip(e.Shown));
+            if (songs.Count == 0) return Results.Conflict(new { error = "None of the songs in this file are in your library, so no playlist was made." });
+            var tracks = songs.DistinctBy(s => (s.InstanceId, s.TrackId)).Select(s => new SavedQueueTrackIn(s.InstanceId, s.TrackId, s.ArtistId, s.AlbumId, s.Title, s.Artist, s.Album)).ToList();
+            var queue = new SavedQueue { UserId = LikeEndpoints.UserId(ctx), CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var mine = (await Mine(ctx, db).Select(q => q.Name).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var wanted = new string([.. (string.IsNullOrWhiteSpace(called) ? name ?? "" : called).Where(c => !char.IsControl(c)).Take(90)]).Trim() is { Length: > 0 } w ? w : "Imported playlist";
+            var free = wanted;
+            for (var n = 2; mine.Contains(free); n++) free = $"{wanted} ({n})";
+            if (Apply(queue, new SavedQueueIn(free, tracks), db, clock) is { } problem) return problem;
+            db.SavedQueues.Add(queue);
+            await db.SaveChangesAsync(ct);
+            return Results.Created($"/api/saved-queues/{queue.Id}", new { queue.Id, queue.Name, queue.TrackCount, Missing = missing });
+        });
+
         app.MapDelete("/api/saved-queues/{id:long}", (long id, HttpContext ctx, HuntarrDb db) =>
             Mine(ctx, db).Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
     }
@@ -136,6 +201,13 @@ public static class SavedQueueEndpoints
         now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
         queue.UpdatedAt = now > queue.UpdatedAt ? now : queue.UpdatedAt.AddMilliseconds(1);
         return null;
+    }
+
+    private static string FromMusicFolder(string path, List<string> roots)
+    {
+        var root = roots.Where(r => path.StartsWith(r.TrimEnd('/', '\\') + (path.Contains('/') ? '/' : '\\'), StringComparison.OrdinalIgnoreCase)).MaxBy(r => r.Length);
+        var rest = path.Contains('/') ? path : path.Replace('\\', '/');
+        return root is null ? string.Join('/', rest.Split('/').TakeLast(3)) : rest[root.TrimEnd('/', '\\').Length..].TrimStart('/');
     }
 
     private static string Clip(string? s) => (s ?? "").Trim() is var t && t.Length > 300 ? t[..300] : t;

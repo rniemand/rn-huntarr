@@ -5,7 +5,7 @@
   import { navigate } from '../lib/router.svelte';
   import { player, playNow, enqueue } from '../lib/player.svelte';
   import { toItem, toSaved, fresh, type SavedTrack } from '../lib/savedTracks';
-  import { playlists, loadPlaylists, addToPlaylist, songCount, sharing, findPlaylists, manyPlaylists, rememberMySongs, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
+  import { playlists, loadPlaylists, addToPlaylist, songCount, sharing, findPlaylists, manyPlaylists, rememberMySongs, importPlaylist, type Imported, SONG_DRAG, type Playlist, type SongIn } from '../lib/playlists.svelte';
   import IconButton from '../components/IconButton.svelte';
   import Modal from '../components/Modal.svelte';
   import LikedSongs from './LikedSongs.svelte';
@@ -77,6 +77,29 @@
       [creating, newName] = [false, ''];
       await loadPlaylists();
       navigate(`/queues/${p.id}`);
+    } catch (err) {
+      createError = message(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // QUEUE-27: a playlist from an M3U file; the songs that aren't here are listed
+  let fileInput = $state<HTMLInputElement>();
+  let imported = $state<Imported | null>(null);
+  async function importFile(e: Event & { currentTarget: HTMLInputElement }) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = ''; // the same file can be picked again
+    if (!file) return;
+    busy = true;
+    createError = '';
+    try {
+      const made = await importPlaylist(file);
+      creating = false;
+      await loadPlaylists();
+      navigate(`/queues/${made.id}`);
+      if (made.missing.length) imported = made;
+      else toast(`Made “${made.name}” with ${songCount(made.track_count)}.`);
     } catch (err) {
       createError = message(err);
     } finally {
@@ -212,10 +235,20 @@
     {/if}
     {#if createError}<p class="error small" role="alert">{createError}</p>{/if}
     <div class="actions">
+      <button type="button" class="from-file" disabled={busy} title="An M3U playlist (.m3u or .m3u8) from another music player" onclick={() => fileInput?.click()}>Import a file</button>
+      <input type="file" accept=".m3u,.m3u8" hidden aria-label="Playlist file to import" bind:this={fileInput} onchange={importFile} />
       <button type="button" onclick={() => (creating = false)}>Cancel</button>
       <button type="submit" class="primary" disabled={busy || !newName.trim()}>Create</button>
     </div>
   </form>
+</Modal>
+
+<Modal bind:open={() => imported !== null, (open) => { if (!open) imported = null; }} title="Some songs aren't in your library">
+  {#if imported}
+    <p>“{imported.name}” has the {songCount(imported.track_count)} you have. {imported.missing.length === 1 ? 'This one wasn’t' : `These ${songCount(imported.missing.length)} weren’t`} found:</p>
+    <ul class="missing">{#each imported.missing as name, n (n)}<li>{name}</li>{/each}</ul>
+    <div class="actions"><button type="button" class="primary" onclick={() => (imported = null)}>Close</button></div>
+  {/if}
 </Modal>
 
 <style>
@@ -245,6 +278,9 @@
   .main { padding: 1rem; min-width: 0; }
   .main :global(h2:first-of-type) { margin-top: 0; }
   .main :global(.card) { border: 0; padding: 0; background: none; }
+  .from-file { margin-right: auto; }
+  .missing { display: block; max-height: 50vh; overflow: auto; margin: 0.5rem 0; }
+  .missing li { display: block; margin: 0; padding: 0.2rem 0; border: 0; overflow-wrap: anywhere; }
   .save { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
   .save input { flex: 0 1 16rem; min-width: 8rem; }
 </style>

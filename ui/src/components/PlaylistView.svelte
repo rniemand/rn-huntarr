@@ -13,7 +13,7 @@
   import { copyName } from '../lib/copyName';
   import { player, current, playNow, enqueue, playNext } from '../lib/player.svelte';
   import { toItem, toSaved, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
-  import { loadPlaylists, playlists, songCount, dragSongs, type Playlist } from '../lib/playlists.svelte';
+  import { loadPlaylists, playlists, songCount, dragSongs, type Playlist, exportPlaylist } from '../lib/playlists.svelte';
   import AutoRulesFields from './AutoRulesFields.svelte';
   import { rulesText, type AutoRules } from '../lib/autoPlaylist';
   import IconButton from './IconButton.svelte';
@@ -152,6 +152,17 @@
     }
   }
 
+  async function exportFile() { // QUEUE-27
+    busy = true;
+    try {
+      toast(await exportPlaylist({ id, name: savedName }));
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      busy = false;
+    }
+  }
+
   let deleting = $state(false);
   async function deletePlaylist() {
     busy = true;
@@ -265,6 +276,7 @@
     {/if}
     <span class="spacer"></span>
     <button type="button" disabled={busy} onclick={duplicate}>Duplicate</button>
+    <button type="button" disabled={busy || !playable.length} title="Save it as an M3U file, for another music player" onclick={exportFile}>Export</button>
     {#if !owner}
       <button type="button" aria-pressed={shared} disabled={busy} title="Everyone with an account sees it, and can change its songs" onclick={toggleShared}>{shared ? 'Shared' : 'Share'}</button>
       <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>

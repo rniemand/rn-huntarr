@@ -28,6 +28,7 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - **Playlists that fill themselves:** give rules, such as rock you rated 4 and up and haven't played for a month, and the songs are picked each time you open it.
 - **Share** a playlist, and everyone with an account can play it and change its songs. Only you can rename or delete it.
 - Save the current queue as a playlist.
+- **Export** a playlist as an M3U file for another music player, or bring one along: **New playlist → Import a file**. It finds the songs you have and lists the ones you don't.
 
 These are your own: every [account](accounts.md) has its own likes, ratings and playlists, apart from those that are shared.
 

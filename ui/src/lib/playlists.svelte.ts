@@ -40,6 +40,20 @@ export async function addToPlaylist(p: Pick<Playlist, 'id' | 'name'>, songs: Son
   return `Added ${songCount(r.added)} to “${p.name}”${r.skipped ? ` (${songCount(r.skipped)} already in it)` : ''}.`;
 }
 
+/** QUEUE-27: the playlist as an M3U file, saved by the browser; says what happened. */
+export async function exportPlaylist(p: Pick<Playlist, 'id' | 'name'>): Promise<string> {
+  const r = await get<{ songs: number; missing: number; text: string }>(`/api/saved-queues/${p.id}/m3u`);
+  if (!r.songs) throw new Error(`None of the songs in “${p.name}” have a file, so there is nothing to export.`);
+  const url = URL.createObjectURL(new Blob([r.text], { type: 'audio/x-mpegurl' }));
+  Object.assign(document.createElement('a'), { href: url, download: `${p.name.replace(/[\\/:*?"<>|]/g, '_')}.m3u8` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return `Exported ${songCount(r.songs)}${r.missing ? `; ${songCount(r.missing)} without a file left out` : ''}.`;
+}
+export interface Imported { id: number; name: string; track_count: number; missing: string[] }
+/** QUEUE-27: a new playlist from an M3U file; it is named after the file unless the file has a name in it. */
+export const importPlaylist = (file: File) =>
+  post<Imported>(`/api/saved-queues/m3u?name=${encodeURIComponent(file.name.replace(/\.[^.]*$/, ''))}`, file);
+
 /** QUEUE-04/15: the drag data of song rows, so a playlist in the side panel can take them. */
 export const SONG_DRAG = 'application/x-rn-huntarr-songs';
 export function dragSongs(e: DragEvent, songs: SongIn[]) {
