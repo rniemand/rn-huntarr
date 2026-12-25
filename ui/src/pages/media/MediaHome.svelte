@@ -76,7 +76,7 @@
       if (home.data) home.data = { ...home.data, continue: home.data.continue.filter((x) => key(x) !== key(c)) };
       await tick();
       // the button is gone: the keyboard goes on with the card that took its place
-      const links = document.querySelectorAll<HTMLElement>('.remove button');
+      const links = document.querySelectorAll<HTMLElement>('.remove > .icon-btn:last-child');
       links[Math.min(at, links.length - 1)]?.focus();
       await home.read.load(); // a 21st may take its place
     } catch (e) {

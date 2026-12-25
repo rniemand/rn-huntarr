@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, message } from '../lib/api';
-  import { Busy, type Device } from '../lib/cast.svelte';
+  import { Busy, lastDevice, type Device } from '../lib/cast.svelte';
   import FindDevices from './FindDevices.svelte';
   import { session } from '../lib/session.svelte';
 
@@ -17,6 +17,8 @@
     [devices, silent, problem, busy] = [null, [], '', null];
     try {
       ({ devices, silent } = await get<{ devices: Device[]; silent: string[] }>(`/api/cast/devices${again ? '?again=true' : ''}`));
+      const last = lastDevice(); // CAST-12
+      devices = [...devices!].sort((a, b) => Number(b.id === last) - Number(a.id === last));
     } catch (e) {
       [devices, problem] = [[], message(e)];
     }

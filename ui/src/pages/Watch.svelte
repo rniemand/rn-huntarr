@@ -68,7 +68,7 @@
   // WATCH-58: a Chromecast gets a stream of its own, and this page is done: every page has the remote for it
   async function toTv(device: string, over: boolean) {
     save();
-    await castVideo(device, { instance: id, item, app, burn: subtitle ?? null, audio, height, late, position: place }, over);
+    await castVideo(device, { instance: id, item, show, burn: subtitle ?? null, audio, height, late, position: place, list }, over);
     if (closed) return;
     video?.pause();
     close();
@@ -100,7 +100,7 @@
     if (burned) shifting = setTimeout(() => void open(), 1500); // drawn in: after the last press
     else retime();
   }
-  let fromStart = false; // MEDIA-11: opened with ?start=0: from the start, whatever place was saved
+  let begin: number | null = null; // MEDIA-11: opened with ?start=0: from the start, whatever place was saved; MEDIA-78: ?at=: from a scene
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
   function save() {
@@ -394,7 +394,10 @@
         const there = await party.arrive(playing);
         if (closed || mine !== attempt || !there) return; // `stream` ends with the next one
       }
-      if (saved === null) saved = place = resumed = fromStart ? 0 : started.position;
+      if (saved === null) {
+        saved = place = begin === null ? started.position : Math.min(begin, Math.max(0, started.duration - 1));
+        resumed = begin === null ? place : 0;
+      }
       if (party) [place, resumed] = [Math.min(party.position(), Math.max(0, started.duration - 1)), 0];
       if (started.mode !== 'direct' && !tv && lib.default.isSupported()) {
         const Lib = lib.default;
@@ -510,10 +513,11 @@
       [skipped, passed] = [null, []];
       still = false;
       [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
-      fromStart = new URLSearchParams(location.search).get('start') === '0';
+      const from = new URLSearchParams(location.search).get(new URLSearchParams(location.search).get('start') === '0' ? 'start' : 'at');
+      begin = from && Number(from) >= 0 ? Number(from) : null;
       const asked = new URLSearchParams(location.search).get('list');
       list = asked && /^\d+$/.test(asked) ? Number(asked) : null;
-      if (fromStart) history.replaceState(history.state, '', location.pathname + (list === null ? '' : `?list=${list}`)); // once: a reload carries on
+      if (begin !== null) history.replaceState(history.state, '', location.pathname + (list === null ? '' : `?list=${list}`)); // once: a reload carries on
       const code = new URLSearchParams(location.search).get('together');
       if (code && !party && video) join(code);
       void open();

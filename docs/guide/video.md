@@ -59,9 +59,14 @@ named in the logs.
 
 ## Playing on a TV
 
-Choose the subtitles first, then **Play on a TV** in the player and pick your Chromecast, or a TV with Google Cast. RnHuntarr tells the TV what to play, so it works from
-every browser and goes on when you close it. A bar on every page is the remote: pause, seek, next episode, **Play here** to go on on your own screen, and Stop.
-The next episode starts by itself only while RnHuntarr is open somewhere.
+Press **On a TV** on a movie's or show's page, the TV button on a card in Continue watching, or **Play on a TV** in the player, and pick your Chromecast, or a TV with Google Cast.
+RnHuntarr tells the TV what to play, so it works from every browser and goes on when you close it. The TV you used last comes first.
+
+A bar on every page is the remote: pause, seek, skip the intro, next episode, **Play here** to go on on your own screen, and Stop. Its subtitles button also has the sound and a
+**sleep timer**, which stops the TV and keeps your place. Another subtitle or sound makes the TV load the video again, from the same place.
+
+The next episode, or the next title on the list you started, plays by itself, also with RnHuntarr closed. After three that nobody touched anything during, the TV asks
+**Still watching?** and waits. Press play, on the TV's remote or in RnHuntarr, to go on. Turn off the next episode by itself in the player before you start, or choose "At the end of this one" in the sleep timer, if you want only one.
 
 - **Your TV isn't in the list:** RnHuntarr in Docker usually can't see it by itself. An admin presses **Find devices** in the same menu, or under **Settings → General**, ticks
   the ones to use, and presses **Use these**. When none is found, enter the address of any device on your home network there. RnHuntarr follows a TV that gets another address later.
@@ -69,8 +74,17 @@ The next episode starts by itself only while RnHuntarr is open somewhere.
 - **"Nothing answered at …":** the TV is off, or RnHuntarr's computer can't reach it, such as from another network or behind a firewall.
 - **"Can't reach RnHuntarr":** the TV gets the address you have RnHuntarr open at. If that only works on your computer, enter one your TV can use, such as
   `http://192.168.1.10:9705`, under **Address for TVs**. A Chromecast also refuses `https` with a certificate it doesn't know.
-- **To change subtitles or sound:** Play here, choose, and send it to the TV again. Subtitles are drawn into the picture.
+- **One remote for everyone:** an admin can choose **Share a TV's remote** under **Settings → General → Video player**. Everybody then sees what plays on that TV and can pause, change or
+  stop it. A title above someone's age limit isn't shown to them.
 - **AirPlay** is in the same menu in Safari. Get the video ready, then choose the TV, and keep the page open.
+
+## Finding a scene
+
+Type a line you remember in My Media's search, two words or more. **Said in** lists the movies and episodes where it is said; pick one to play it from there, here or on a TV.
+
+An admin turns this on first: **Find scenes by what is said**, under **Settings → General → Video player**. RnHuntarr then reads the subtitles of every file once, in the background. A subtitle file
+beside the video takes no time, but for one inside it the whole video is read, so a big library takes days. **Jobs** shows how far it is. It uses the languages you keep, and
+can't search subtitles that are pictures, or videos without any.
 
 ## With a TV remote
 

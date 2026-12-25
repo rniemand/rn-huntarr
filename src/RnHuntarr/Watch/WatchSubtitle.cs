@@ -27,6 +27,10 @@ public sealed partial record WatchSubtitle(string Key, string File, int? Stream,
         return [.. found.OrderBy(t => t.Language is null).ThenBy(t => Name(t.Language), StringComparer.Ordinal)];
     }
 
+    /// <summary>What to show in a language: the full one first, and one that isn't pictures; as `preferred` in the player.</summary>
+    public static WatchSubtitle? Preferred(IEnumerable<WatchSubtitle> all, string? language) => all.Where(t => t.Language is not null && t.Language == language)
+        .MinBy(t => (t.Forced ? 4 : 0) + (t.Picture ? 2 : 0) + (t.Sdh ? 1 : 0));
+
     internal static string Name(string? code) => code is null ? "Unknown language" : CultureInfo.GetCultureInfo(code).EnglishName;
 
     private static string Describe(string name, bool forced, bool sdh, string? more)

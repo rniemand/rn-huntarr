@@ -48,6 +48,7 @@ export interface General {
   removal_auto_subtitles: boolean;
   removal_auto_dub: boolean;
   find_intros: boolean;
+  find_lines: boolean;
   cast_devices: string;
   cast_url: string;
   video_seek_pictures: boolean;
@@ -123,6 +124,9 @@ export const playing: Field<Key>[] = [
   // WATCH-43, 60
   { key: 'find_intros', label: 'Find intros and credits by their sound', type: 'bool',
     help: 'For episodes whose file doesn\'t name them: compares the sound of a season\'s episodes, so the player can offer to skip the intro, and the next episode at the credits. Reads the first and last minutes of each episode once, in the background. A big library takes hours or days.' },
+  // MEDIA-78
+  { key: 'find_lines', label: 'Find scenes by what is said', type: 'bool',
+    help: 'My Media\'s search then also finds a movie or episode by a line that is said in it, and plays it from there. For this RnHuntarr reads the subtitles of every file once, in the background, in the languages to keep. Subtitles inside a video need the whole file read, so a big library takes days. Subtitles that are pictures can\'t be searched.' },
   // CAST-02, 05
   { key: 'cast_devices', label: 'Chromecast addresses', type: 'text', placeholder: '192.168.1.20, 192.168.1.21',
     help: 'IP addresses of Chromecasts, TVs with Google Cast and speakers, with commas between them. Find devices fills this in. Only needed for those that aren\'t found by themselves, which in Docker is usually all of them. RnHuntarr follows a device that gets another address later.' },

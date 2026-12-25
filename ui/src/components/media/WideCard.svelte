@@ -5,6 +5,7 @@
   import { resumeAt } from '../../lib/watch';
   import IconButton from '../IconButton.svelte';
   import EpisodePicture from './EpisodePicture.svelte';
+  import TvButton from '../TvButton.svelte';
   import WatchMark from '../WatchMark.svelte';
 
   // MEDIA-06: something to go on with: pressing it plays it. onremove: takes it out of the row.
@@ -25,13 +26,13 @@
   <span class="name">{card.title}</span>
   <span class="muted small">{line}</span>
 </a>
-<span class="remove"><IconButton icon={icons.clear} label={`Remove ${card.title} from Continue watching`} {busy} onclick={onremove} /></span>
+<span class="remove"><TvButton id={card.instance_id} item={card.id} series={card.kind === 'movie' ? null : card.series_id} title={[card.title, card.code].filter(Boolean).join(' ')} /><IconButton icon={icons.clear} label={`Remove ${card.title} from Continue watching`} {busy} onclick={onremove} /></span>
 </div>
 
 <style>
   .wide { position: relative; }
-  .remove { position: absolute; top: 0.4rem; right: 0.4rem; }
-  .remove :global(.icon-btn) { border-color: transparent; background: rgb(0 0 0 / 0.6); color: #fff; }
+  .remove { position: absolute; top: 0.4rem; right: 0.4rem; display: flex; gap: 0.35rem; }
+  .remove > :global(.icon-btn) { border-color: transparent; background: rgb(0 0 0 / 0.6); color: #fff; }
   a { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; color: var(--text); text-decoration: none; }
   .art { position: relative; aspect-ratio: 16 / 9; margin-bottom: 0.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--panel-2);
     transition: transform 0.15s ease, border-color 0.15s ease; }

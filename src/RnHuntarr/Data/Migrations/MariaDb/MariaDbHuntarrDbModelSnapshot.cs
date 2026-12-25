@@ -480,6 +480,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(4000)")
                         .HasColumnName("cast_ids");
 
+                    b.Property<string>("CastShared")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("varchar(4000)")
+                        .HasColumnName("cast_shared");
+
                     b.Property<string>("CastUrl")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -551,6 +557,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("FindIntros")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("find_intros");
+
+                    b.Property<bool>("FindLines")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("find_lines");
 
                     b.Property<bool>("HealthNotices")
                         .HasColumnType("tinyint(1)")

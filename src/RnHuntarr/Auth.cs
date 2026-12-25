@@ -47,6 +47,14 @@ public static partial class Auth
     /// <summary>USERS-01: an admin's session, or a request a bypass mode let in.</summary>
     public static bool IsAdmin(HttpContext ctx) => Account(ctx) is { Role: UserRole.Admin } || ReferenceEquals(ctx.User, BypassUser);
 
+    /// <summary>CAST-10: stands for an account where nobody asks: what plays on a TV goes on by itself, within that account's limits.</summary>
+    public static HttpContext For(User user, IServiceProvider services) => new DefaultHttpContext
+    {
+        RequestServices = services,
+        User = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))], "tv")),
+        Items = { [typeof(User)] = user },
+    };
+
     /// <summary>bcrypt's work factor (~250 ms a hash at 12). Only the tests lower it, to bcrypt's minimum.</summary>
     public static int HashCost { get; set; } = 12;
 

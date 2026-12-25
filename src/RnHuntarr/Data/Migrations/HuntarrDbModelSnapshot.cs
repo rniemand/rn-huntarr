@@ -457,6 +457,12 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("cast_ids");
 
+                    b.Property<string>("CastShared")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cast_shared");
+
                     b.Property<string>("CastUrl")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -528,6 +534,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("FindIntros")
                         .HasColumnType("INTEGER")
                         .HasColumnName("find_intros");
+
+                    b.Property<bool>("FindLines")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("find_lines");
 
                     b.Property<bool>("HealthNotices")
                         .HasColumnType("INTEGER")

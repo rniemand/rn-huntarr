@@ -1,15 +1,18 @@
-// CAST-01..07: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
+// CAST-01..13: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
 import { ApiError, get, message, post, put } from './api';
 import { current, finished, playAt, player, type QueueItem } from './player.svelte';
 import { toast } from './toast.svelte';
-import { autoNext, endStream, languageOf, preferred, savedHeight, startStream, type Next, type Stream } from './watch';
+import { autoNext, autoSkip, endStream, languageOf, rememberAudio, rememberSubtitle, savedHeight, startStream, type AudioTrack, type Skip, type Subtitle } from './watch';
 
-export interface Device { id: string; name: string; model: string | null }
-interface Following extends Next { series_id: number }
-export interface CastVideo { session: string; instance_id: string; item_id: number; app: 'sonarr' | 'radarr'; title: string; detail: string | null; poster: string | null; next: Following | null }
+export interface Device { id: string; name: string; model: string | null; shared: boolean }
+/** Of a list, the title is in `code` (CAST-10). */
+interface Following { item_id: number; code: string; title: string | null; instance_id: string | null; app: string | null }
+export interface CastVideo { instance_id: string; item_id: number; app: 'sonarr' | 'radarr'; title: string; detail: string | null; poster: string | null; series_id: number; subtitles: Subtitle[]; subtitle: string | null;
+  audio_tracks: AudioTrack[]; audio_track: number | null; skips: Skip[]; next: Following | null }
 interface CastSong { key: string; instance_id: string; track_file_id: number; track_id: number | null; title: string; artist: string; album: string; cover: string | null }
 export interface Cast { id: string; device_id: string; device: string; state: 'opening' | 'playing' | 'paused' | 'waiting' | 'ended'; over: 'finished' | 'stopped' | 'failed' | null; error: string | null;
-  position: number; duration: number; volume: number | null; muted: boolean; video: CastVideo | null; song: CastSong | null; songs_left: number }
+  position: number; duration: number; volume: number | null; muted: boolean; video: CastVideo | null; song: CastSong | null; songs_left: number;
+  by: string | null; asking: boolean; sleep_at: string | null; sleep_end: boolean } // by: someone else's (CAST-13); asking: "Still watching?" (CAST-10)
 
 /** The TV plays something of someone else's: ask first. */
 export class Busy extends Error {}
@@ -36,7 +39,7 @@ export function apply(list: Cast[]) {
   [cast.list, cast.got, cast.now] = [list, Date.now(), Date.now()];
   // music that was started before this page was loaded, or on another device with the same queue
   if (!cast.follow) {
-    const mine = list.find((c) => c.song && c.state !== 'ended' && player.queue.some((q) => q.key === c.song!.key));
+    const mine = list.find((c) => c.song && !c.by && c.state !== 'ended' && player.queue.some((q) => q.key === c.song!.key));
     if (mine) [cast.follow, told] = [mine.id, sign()];
   }
   for (const c of list) if (c.state === 'ended' && !seen.has(c.id)) {
@@ -47,8 +50,7 @@ export function apply(list: Cast[]) {
 }
 
 function over(c: Cast) {
-  if (c.over === 'failed') toast(c.error ?? `${c.device} stopped.`, false);
-  if (c.over === 'finished' && c.video?.next && autoNext()) void castNext(c).catch((e) => { if (!(e instanceof Busy)) toast(message(e), false); });
+  if (c.over === 'failed' && !c.by) toast(c.error ?? `${c.device} stopped.`, false);
 }
 
 /** The player bar goes along with the TV: its song, and whether it is paused. */
@@ -88,7 +90,9 @@ export async function look() {
 /** Follows what plays while a page is open. */
 export function watchCasts() {
   void look();
-  const t = setInterval(() => { if (cast.list.length && document.visibilityState === 'visible') void look(); }, 2000);
+  let idle = 0;
+  // now and then without any too: someone else may have started one on a shared TV
+  const t = setInterval(() => { if (document.visibilityState === 'visible' && (cast.list.length || ++idle % 10 === 0)) void look(); }, 2000);
   const tick = setInterval(() => { if (cast.list.some((c) => c.state === 'playing')) cast.now = Date.now(); }, 500);
   const back = () => { if (document.visibilityState === 'visible') void look(); };
   document.addEventListener('visibilitychange', back);
@@ -127,7 +131,7 @@ function foresee(id: string, what: string, value: number) {
 }
 
 /** Shows it at once; what the TV makes of it follows. */
-export function control(id: string, what: 'play' | 'pause' | 'stop' | 'seek' | 'volume' | 'mute', value = 0) {
+export function control(id: string, what: 'play' | 'pause' | 'stop' | 'seek' | 'volume' | 'mute' | 'next' | 'sleep', value = 0) {
   foresee(id, what, value);
   return tell(() => post<Cast>(`/api/cast/${id}/${what}`, { value })).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) toast(message(e), false); });
 }
@@ -146,9 +150,15 @@ export async function slide(id: string, what: 'seek' | 'volume', value: number) 
   await control(id, what, mine.value);
 }
 
+/** CAST-12: the one used last here comes first in the list. */
+const lastKey = 'rn-huntarr.cast.last';
+export const lastDevice = () => localStorage.getItem(lastKey);
+
 async function start(body: Record<string, unknown>): Promise<Cast> {
   try {
-    return await tell(() => post<Cast>('/api/cast', body));
+    const c = await tell(() => post<Cast>('/api/cast', body));
+    localStorage.setItem(lastKey, c.device_id);
+    return c;
   } catch (e) {
     throw e instanceof ApiError && e.status === 409 ? new Busy(e.message) : e;
   }
@@ -173,32 +183,42 @@ export function queueChanged() {
   void tell(() => put<Cast>(`/api/cast/${c.id}`, { songs: waiting().map(song), repeat: player.repeat })).catch((e) => toast(message(e), false));
 }
 
-export interface ToCast { instance: string; item: string; app: 'sonarr' | 'radarr'; burn: string | null; audio: number | null; height: number | null; late: number; position: number }
-const openForTv = (v: Omit<ToCast, 'position' | 'app'>) => startStream(v.instance, v.item, false, v.burn, v.audio, v.height, { late: v.late });
+/** CAST-10: how it goes on when this page is closed, as this browser would. show: `instance/series`, null for a movie. */
+const wants = (show: string | null, list: number | null, late: number) => ({ auto_next: autoNext(), auto_skip: autoSkip(), subtitles: languageOf('subtitles', show), audio: languageOf('audio', show),
+  any_subtitles: languageOf('subtitles', null), any_audio: languageOf('audio', null), height: savedHeight(), list, late });
 
-/** WATCH-58 */
-export async function castVideo(device: string, v: ToCast, overIt: boolean, after: string | null = null, opened?: Stream) {
-  const s = opened ?? (await openForTv(v));
+async function send(device: string, session: string, over: boolean, position: number | null, how: ReturnType<typeof wants>) {
   try {
-    return await start({ device, position: v.position, over: overIt, after, video: { session: s.session, instance_id: v.instance, item_id: Number(v.item), app: v.app, title: s.title, detail: s.detail, poster: s.poster,
-      next: s.next && { ...s.next, series_id: s.series_id } } });
+    return await start({ device, session, over, position, wants: how });
   } catch (e) {
-    endStream(s.session);
+    endStream(session);
     throw e;
   }
 }
 
-/** The next episode, on the same TV, in the same languages. */
-export async function castNext(c: Cast) {
-  const { next, instance_id: instance, app } = c.video!;
-  const v = { instance, item: String(next!.item_id), app, burn: null as string | null, audio: null, height: savedHeight(), late: 0 };
-  let s = await openForTv(v);
-  v.burn = preferred(s.subtitles, languageOf('subtitles', `${instance}/${next!.series_id}`))?.key ?? null;
-  if (v.burn) { // it is drawn into the picture
-    endStream(s.session);
-    s = await openForTv(v);
-  }
-  return castVideo(c.device_id, { ...v, position: s.position }, false, c.state === 'ended' ? c.id : null, s);
+export interface ToCast { instance: string; item: string; show: string | null; burn: string | null; audio: number | null; height: number | null; late: number; position: number; list: number | null }
+/** WATCH-58: what the player shows, as it shows it. */
+export async function castVideo(device: string, v: ToCast, over: boolean) {
+  const s = await startStream(v.instance, v.item, false, v.burn, v.audio, v.height, { late: v.late });
+  return send(device, s.session, over, v.position, wants(v.show, v.list, v.late));
+}
+
+/** CAST-12: from anywhere: where this account was in it, or `position`, in its languages. */
+export async function castTitle(device: string, instance: string, item: number, series: number | null, over: boolean, position: number | null = null) {
+  const show = series ? `${instance}/${series}` : null;
+  const s = await startStream(instance, String(item), false, null, null, savedHeight(), { late: 0, subtitles: languageOf('subtitles', show) });
+  return send(device, s.session, over, position, wants(show, null, 0));
+}
+
+/** CAST-11: by their keys; null: no subtitles. */
+export async function tracks(c: Cast, subtitle: string | null, audio: number | null) {
+  const v = c.video!;
+  await tell(() => put<Cast>(`/api/cast/${c.id}/tracks`, { subtitle, audio_track: audio }));
+  if (c.by) return; // their languages, not this account's
+  const show = v.series_id ? `${v.instance_id}/${v.series_id}` : null;
+  if (subtitle !== v.subtitle) rememberSubtitle(v.subtitles.find((t) => t.key === subtitle) ?? null, show);
+  const sound = v.audio_tracks.find((t) => t.key === audio);
+  if (sound && audio !== v.audio_track) rememberAudio(sound, show);
 }
 
 /** PLAY-45: stands in for the player's <audio> element: the player bar steers it the same way. */

@@ -11,6 +11,7 @@
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
   import FindDevices from '../components/FindDevices.svelte';
+  import SharedTvs from '../components/SharedTvs.svelte';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -396,6 +397,7 @@
       <SearchFields fields={playing} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <!-- CAST-08: it saves them itself -->
       <FindDevices onsaved={(to) => { draft!.cast_devices = to; if (saved) saved = { ...saved, cast_devices: to }; toast('Saved.'); }} />
+      <SharedTvs />
     </fieldset>
 
     <fieldset class="card">

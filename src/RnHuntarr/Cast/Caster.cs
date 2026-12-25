@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
@@ -14,18 +15,30 @@ namespace RnHuntarr.Cast;
 
 /// <summary>A song to play: Key is the player's own name for it in its queue; Cover the address the player shows.</summary>
 public sealed record CastSong(string Key, Guid InstanceId, int TrackFileId, int? TrackId, string Title, string Artist, string Album, string? Cover);
-/// <summary>A video to play: Session is the stream made for a TV; Next is the player's, handed back as it is.</summary>
-public sealed record CastVideo(Guid Session, Guid InstanceId, int ItemId, string App, string Title, string? Detail, string? Poster, JsonElement? Next = null);
+/// <summary>A video for a TV, as the server opened it: Session is its stream; Subtitle and AudioTrack are the keys of those in it; MediaId is its show or movie; Position where the account was.</summary>
+public sealed record CastVideo([property: JsonIgnore] Guid Session, Guid InstanceId, int ItemId, string App, string Title, string? Detail, string? Poster, int SeriesId, List<WatchEndpoints.SubtitleOut> Subtitles, string? Subtitle,
+    List<WatchAudio> AudioTracks, int? AudioTrack, List<SkipPart> Skips, CastNext? Next, [property: JsonIgnore] double Position, [property: JsonIgnore] int MediaId, [property: JsonIgnore] string? Certification);
+/// <summary>CAST-10: what comes after it: an episode, or with an instance of its own a list's next title, whose name is then in Code.</summary>
+public sealed record CastNext(int ItemId, string Code, string? Title, Guid? InstanceId = null, string? App = null);
+/// <summary>CAST-10/11: how it goes on: Subtitles and Audio are languages ("off": none) for this show, the Any ones for everything else; Late moves this video's subtitles.</summary>
+public sealed record CastWants(bool AutoNext = true, bool AutoSkip = false, string? Subtitles = null, string? Audio = null, string? AnySubtitles = null, string? AnyAudio = null, int? Height = null, long? List = null, double Late = 0);
+/// <summary>CAST-13: who asks: they see their own, and what plays on the shared devices within their age limit.</summary>
+public sealed record CastViewer(int Id, int? MaxAge = null, string Shared = "");
 
-/// <summary>What plays on a TV or speaker. State: opening, playing, paused, waiting or ended; Over: once it ended, finished, stopped or failed.</summary>
-public sealed record CastOut(Guid Id, string DeviceId, string Device, string State, string? Over, string? Error, double Position, double Duration, double? Volume, bool Muted, CastVideo? Video, CastSong? Song, int SongsLeft);
+/// <summary>What plays on a TV or speaker. State: opening, playing, paused, waiting or ended; Over: once it ended, finished, stopped or failed.
+/// By: whose it is, when it is someone else's; Asking: it waits for an answer to "Still watching?"; SleepAt, SleepEnd: when it stops by itself.</summary>
+public sealed record CastOut(Guid Id, string DeviceId, string Device, string State, string? Over, string? Error, double Position, double Duration, double? Volume, bool Muted, CastVideo? Video, CastSong? Song, int SongsLeft,
+    string? By = null, bool Asking = false, DateTimeOffset? SleepAt = null, bool SleepEnd = false);
 
-/// <summary>CAST-03..07: tells TVs and speakers what to play, and follows it, so it goes on without the page it was started from.</summary>
-public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker, IServiceScopeFactory scopes, TimeProvider clock, ILogger<Caster> log) : IAsyncDisposable
+/// <summary>CAST-03..13: tells TVs and speakers what to play, and follows it, so it goes on without the page it was started from.</summary>
+public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker, TitleAges ages, IServiceScopeFactory scopes, TimeProvider clock, ILogger<Caster> log) : IAsyncDisposable
 {
     /// <summary>Google's own player, which every Chromecast has.</summary>
     public const string Player = "CC1AD845";
     public const int MaxFailures = 3, MostSongs = 1000;
+    /// <summary>CAST-10: so many start by themselves before it asks whether anyone is there, as in the player (WATCH-37).</summary>
+    public const int Unattended = 3;
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan Look = TimeSpan.FromSeconds(5), Wait = TimeSpan.FromSeconds(8), Starting = TimeSpan.FromSeconds(20),
         Loading = TimeSpan.FromSeconds(60), // a video that is converted needs a moment
         Remembered = TimeSpan.FromSeconds(30); // so that every page hears how it ended
@@ -33,16 +46,24 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     private readonly ConcurrentDictionary<Guid, Cast> _casts = new();
     private readonly ConcurrentDictionary<string, bool> _fetched = new(); // the keys of addresses a TV did ask for; those of running casts only
 
-    private sealed class Cast(int user, CastDevice device, CastVideo? video, List<CastSong> songs, string repeat, DateTimeOffset now)
+    private sealed class Cast(int user, string name, CastDevice device, CastVideo? video, CastWants wants, List<CastSong> songs, string repeat, DateTimeOffset now)
     {
         public readonly Guid Id = Guid.NewGuid();
         public readonly DateTimeOffset Began = now;
         public readonly int User = user;
+        public readonly string Name = name;
         public readonly CastDevice Device = device;
-        public readonly CastVideo? Video = video;
         public readonly SemaphoreSlim Doing = new(1, 1); // one command at a time; taken before Gate
         public readonly CancellationTokenSource Gone = new();
         public readonly Lock Gate = new(); // guards everything below
+        public CastVideo? Video = video; // null: music, for good
+        public CastWants Wants = wants;
+        public bool Asking;
+        public DateTimeOffset AskedAt;
+        public int Alone; // videos started by themselves since anyone did anything
+        public DateTimeOffset? SleepAt;
+        public bool SleepEnd;
+        public readonly HashSet<double> Passed = []; // WATCH-42: parts skipped by themselves, each once
         public List<CastSong> Songs = songs; // the first is the one that plays
         public string Repeat = repeat;
         public CastLink? Link;
@@ -59,19 +80,22 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         public double Heard, HeardTo; // PLAY-29
         public bool Counted;
         public double Saved = -1;
-        public bool Followed;
     }
 
-    public List<CastOut> Of(int user)
+    public List<CastOut> Of(CastViewer who)
     {
         foreach (var (id, c) in _casts) lock (c.Gate) if (c.Over is not null && clock.GetUtcNow() - c.OverAt > Remembered) _casts.TryRemove(id, out _);
-        return [.. _casts.Values.Where(c => c.User == user).OrderBy(c => c.Began).Select(Out)];
+        return [.. _casts.Values.Where(c => Sees(who, c)).OrderBy(c => c.Began).Select(c => Out(c, who))];
     }
 
-    private CastOut Out(Cast c)
+    private bool Sees(CastViewer who, Cast c) => c.User == who.Id
+        || who.Shared.Split(',').Contains(c.Device.Id) && (c.Video is not { } v || AgeLimit.Allows(who.MaxAge, v.Certification, ages.Of(v.InstanceId, v.MediaId)));
+
+    private CastOut Out(Cast c, CastViewer who)
     {
         lock (c.Gate)
-            return new(c.Id, c.Device.Id, c.Device.Name, c.Over is null ? c.State : "ended", c.Over, c.Error, PositionOf(c), c.Duration, c.Volume, c.Muted, c.Video, c.Songs.FirstOrDefault(), c.Songs.Count);
+            return new(c.Id, c.Device.Id, c.Device.Name, c.Over is null ? c.State : "ended", c.Over, c.Error, PositionOf(c), c.Duration, c.Volume, c.Muted, c.Video, c.Songs.FirstOrDefault(), c.Songs.Count,
+                c.User == who.Id ? null : c.Name, c.Asking, c.SleepAt, c.SleepEnd);
     }
 
     private double PositionOf(Cast c)
@@ -85,17 +109,17 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
 
     /// <param name="reach">The address the TV can reach RnHuntarr at, given this server's own one on its network; an error when there is none.</param>
     /// <param name="over">Though the TV plays something else.</param>
-    public async Task<Started> Start(int user, CastDevice device, CastVideo? video, List<CastSong> songs, string repeat, double position, bool over,
+    public async Task<Started> Start(User user, CastDevice device, CastVideo? video, CastWants wants, List<CastSong> songs, string repeat, double position, bool over,
         Func<IPAddress, Task<(string? Url, string? Error)>> reach, CancellationToken ct)
     {
-        var c = new Cast(user, device, video, songs, repeat, clock.GetUtcNow()) { Position = position, At = clock.GetUtcNow() };
+        var c = new Cast(user.Id, user.Username, device, video, wants, songs, repeat, clock.GetUtcNow()) { Position = position, At = clock.GetUtcNow() };
         try
         {
             var link = c.Link = await CastLink.Open(device.At, (channel, said) => Heard(c, channel, said), ct);
             if (await reach(link.Here) is var (url, error) && url is null) return await Not(error!);
             c.Base = url.TrimEnd('/');
             var status = await link.Ask(CastLink.Receiver, CastLink.Tv, new() { ["type"] = "GET_STATUS" }, Wait, ct);
-            var mine = _casts.Values.Where(o => o.User == user && o.Over is null && (o.Device.Id == device.Id || o.Video is null == video is null)).ToList();
+            var mine = _casts.Values.Where(o => o.User == user.Id && o.Over is null && (o.Device.Id == device.Id || o.Video is null == video is null)).ToList();
             if (!over && Running(status) is { } app && !mine.Exists(o => o.Device.Id == device.Id && o.Session == CastLink.Text(app, "sessionId")))
             {
                 await Not("");
@@ -123,7 +147,8 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         log.LogInformation("Playing {What} on {Device}.", video?.Title ?? $"{songs.Count} songs", device.Name);
         _ = Follow(c);
         _ = Do(c, () => Load(c, position));
-        return new(Out(c));
+        _ = LookAhead(c);
+        return new(Out(c, new(user.Id)));
 
         async Task<Started> Not(string error)
         {
@@ -144,21 +169,22 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         return true;
     }
 
-    /// <summary>One of the user's own that hasn't ended.</summary>
-    private Cast? Find(int user, Guid id) => _casts.TryGetValue(id, out var c) && c.User == user && c.Over is null ? c : null;
+    /// <summary>One that they may steer and that hasn't ended.</summary>
+    private Cast? Find(CastViewer who, Guid id) => _casts.TryGetValue(id, out var c) && c.Over is null && Sees(who, c) ? c : null;
 
-    /// <summary>Whether to play what follows a video that ended: yes once, as every page hears that it did.</summary>
-    public bool GoesOn(int user, Guid id)
+    /// <summary>play, pause, stop, seek (seconds), volume (0 to 1), mute (0 or 1), next, or sleep (minutes; 0: off, below 0: at the end of this one). Null: there is no such cast any more.</summary>
+    public async Task<(CastOut? Cast, string? Error)> Control(CastViewer who, Guid id, string what, double value)
     {
-        if (!_casts.TryGetValue(id, out var c) || c.User != user) return false;
-        lock (c.Gate) return c.Over == "finished" && !c.Followed && (c.Followed = true);
-    }
-
-    /// <summary>play, pause, stop, seek (seconds), volume (0 to 1) or mute (0 or 1). Null: there is no such cast any more.</summary>
-    public async Task<CastOut?> Control(int user, Guid id, string what, double value)
-    {
-        if (Find(user, id) is not { } c) return null;
+        if (Find(who, id) is not { } c) return default;
+        string? error = null;
+        lock (c.Gate) c.Alone = 0;
         if (what == "stop") await End(c, "stopped", null);
+        else if (what == "sleep") lock (c.Gate) (c.SleepAt, c.SleepEnd) = (value > 0 ? clock.GetUtcNow().AddMinutes(Math.Min(value, 24 * 60)) : null, value < 0);
+        else if (what == "next")
+        {
+            if (c.Video is not { } video || (video.Next ?? await OnList(c, video)) is not { } next) error = "Nothing comes after this one.";
+            else error = await Next(c, video, next, ask: false);
+        }
         else await Do(c, async () =>
         {
             CastLink link;
@@ -176,13 +202,107 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
                 await link.Ask(CastLink.Media, app, ask, Loading); // to a place that isn't converted yet
             }
         });
-        return Out(c);
+        return (Out(c, who), error);
+    }
+
+    /// <summary>CAST-11: with another subtitle (null: none) or sound track, by their keys, from the same place.</summary>
+    public async Task<(CastOut? Cast, string? Error)> Tracks(CastViewer who, Guid id, string? subtitle, int? audio)
+    {
+        if (Find(who, id) is not { } c || c.Video is not { } v) return default;
+        var (drawn, sound) = (v.Subtitles.Find(t => t.Key == subtitle), v.AudioTracks.Find(t => t.Key == audio));
+        if (drawn is null && subtitle is not null || sound is null && audio is not null) return (Out(c, who), "The video doesn't have that.");
+        CastWants wants;
+        lock (c.Gate)
+        {
+            c.Alone = 0;
+            wants = c.Wants;
+            // one whose language isn't known says nothing about the next video
+            if (subtitle != v.Subtitle) wants = wants with { Late = 0, Subtitles = drawn is null ? "off" : drawn.Language ?? wants.Subtitles };
+            if (audio != v.AudioTrack) wants = wants with { Audio = sound?.Language ?? wants.Audio };
+        }
+        var error = await Move(c, v, new(v.ItemId, "", null), Asked(wants) with { Burn = subtitle, BurnLanguage = null, AudioTrack = audio, Late = wants.Late }, wants, same: true, ask: false);
+        return (Out(c, who), error);
+    }
+
+    private static WatchEndpoints.WatchBody Asked(CastWants w) => new(["h264"], ["aac"], Tv: true, Height: w.Height, AudioLanguage: w.Audio, BurnLanguage: w.Subtitles); // WATCH-58: what every TV plays
+
+    /// <summary>CAST-10: what follows a video, on the same TV; ask: it waits there for someone to press play. What stood in the way; null: it plays.</summary>
+    private Task<string?> Next(Cast c, CastVideo v, CastNext next, bool ask)
+    {
+        CastWants wants;
+        lock (c.Gate) wants = c.Wants with { Late = 0 };
+        if (next.InstanceId is not null) wants = wants with { Subtitles = wants.AnySubtitles, Audio = wants.AnyAudio };
+        return Move(c, v, next, Asked(wants), wants, same: false, ask);
+    }
+
+    /// <summary>Another video, or this one made anew, takes the place of `from`, unless something else did already.</summary>
+    private async Task<string?> Move(Cast c, CastVideo from, CastNext to, WatchEndpoints.WatchBody body, CastWants wants, bool same, bool ask)
+    {
+        string? why = null;
+        await Do(c, async () =>
+        {
+            if (c.Video!.Session != from.Session) return;
+            CastVideo? made;
+            (made, why) = await Opened(c.User, to.InstanceId ?? from.InstanceId, to.ItemId, body, c.Gone.Token);
+            if (made is null) return;
+            await Save(c); // of the one that was
+            double position;
+            bool gone, play;
+            lock (c.Gate)
+            {
+                if (!(gone = c.Over is not null))
+                {
+                    if (same) made = made with { Next = c.Video.Next }; // a list's was looked up already
+                    else c.Passed.Clear();
+                    (position, play) = same ? (PositionOf(c), c.State != "paused") : (made.Position, !ask);
+                    (c.Video, c.Wants, c.Saved, c.Asking, c.AskedAt) = (made, wants, -1, ask, clock.GetUtcNow());
+                }
+                else (position, play) = (0, false);
+            }
+            if (gone) { sessions.End(made.Session); return; }
+            log.LogInformation("{Device} goes on with {What}.", c.Device.Name, $"{made.Title} {made.Detail}".Trim());
+            try { await Load(c, position, play); }
+            finally { sessions.End(from.Session); } // not before: the TV was still playing it
+        });
+        if (why is null && !same) _ = LookAhead(c);
+        return why;
+    }
+
+    /// <summary>Opens a video as the account would, with its limits, while nobody may be there.</summary>
+    private async Task<(CastVideo? Video, string? Why)> Opened(int user, Guid instance, int item, WatchEndpoints.WatchBody body, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        if (await scope.ServiceProvider.GetRequiredService<HuntarrDb>().Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == user, ct) is not { } account) return (null, "The account it played for is gone.");
+        var answer = (await WatchEndpoints.Open(instance, item, body, Auth.For(account, scope.ServiceProvider), ct) as IValueHttpResult)?.Value;
+        return answer is WatchEndpoints.WatchOut made && sessions.Shown(made.Session) is { } video ? (video, null)
+            : (null, answer is null ? "It can't be opened." : JsonSerializer.SerializeToNode(answer)?["error"]?.GetValue<string>() ?? "It can't be opened.");
+    }
+
+    /// <summary>WATCH-54: what the list goes on with after this movie, or this show's last episode.</summary>
+    private async Task<CastNext?> OnList(Cast c, CastVideo v)
+    {
+        if (c.Wants.List is not { } list) return null;
+        using var scope = scopes.CreateScope();
+        if (await scope.ServiceProvider.GetRequiredService<HuntarrDb>().Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == c.User) is not { } account) return null;
+        return await Media.ListEndpoints.Next(list, v.InstanceId, v.MediaId, Auth.For(account, scope.ServiceProvider), c.Gone.Token) is { } n
+            ? new(n.ItemId, n.Title, n.Detail, n.InstanceId, n.App.ToString().ToLowerInvariant()) : null;
+    }
+
+    /// <summary>So that the remote can name it.</summary>
+    private async Task LookAhead(Cast c)
+    {
+        if (c.Video is not { Next: null } v || c.Wants.List is null) return;
+        try
+        {
+            if (await OnList(c, v) is { } next) lock (c.Gate) if (c.Video.Session == v.Session) c.Video = c.Video with { Next = next };
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { log.LogDebug("Can't tell what the list goes on with: {Reason}", e.Message); } // asked again at the end
     }
 
     /// <summary>PLAY-45: the queue changed. The song that plays goes on when it is still the first.</summary>
     public async Task<CastOut?> Queue(int user, Guid id, List<CastSong> songs, string repeat)
     {
-        if (Find(user, id) is not { Video: null } c) return null;
+        if (Find(new(user), id) is not { Video: null } c) return null;
         bool other;
         lock (c.Gate)
         {
@@ -191,7 +311,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             if (other) (c.State, c.Position, c.Duration, c.Ours, c.Failures) = ("opening", 0, 0, false, 0);
         }
         if (other) _ = Do(c, () => Load(c, 0));
-        return Out(c);
+        return Out(c, new(user));
     }
 
     /// <summary>A command; one that gets no answer is let go: the next look tells how things are.</summary>
@@ -208,7 +328,8 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         finally { c.Doing.Release(); }
     }
 
-    private async Task Load(Cast c, double position)
+    /// <param name="play">No: it waits there, paused.</param>
+    private async Task Load(Cast c, double position, bool play = true)
     {
         string path, type;
         JsonObject about;
@@ -217,7 +338,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         {
             if (sessions.ForTv(v.Session) is not { } stream) { _ = End(c, "failed", "The video isn't there any more. Start it again."); return; }
             (path, type) = (stream.Path, stream.Direct ? "video/mp4" : "application/vnd.apple.mpegurl");
-            about = new() { ["metadataType"] = 0, ["title"] = v.Title, ["subtitle"] = v.Detail };
+            about = new() { ["metadataType"] = 0, ["title"] = v.Title, ["subtitle"] = c.Asking ? $"Still watching? Press play to go on.{(v.Detail is null ? "" : $" {v.Detail}")}" : v.Detail };
             lock (c.Gate) c.Duration = stream.Duration;
         }
         else
@@ -241,7 +362,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         var media = new JsonObject { ["contentId"] = url, ["contentType"] = type, ["streamType"] = "BUFFERED", ["metadata"] = about };
         if (type != "video/mp4" && song is null) (media["hlsSegmentFormat"], media["hlsVideoSegmentFormat"]) = ("ts", "mpeg2_ts");
         // the answer only says that it begins; Heard() gets what comes of it
-        await link.Ask(CastLink.Media, app, new() { ["type"] = "LOAD", ["autoplay"] = true, ["currentTime"] = position, ["media"] = media }, Loading, c.Gone.Token);
+        await link.Ask(CastLink.Media, app, new() { ["type"] = "LOAD", ["autoplay"] = play, ["currentTime"] = position, ["media"] = media }, Loading, c.Gone.Token);
     }
 
     /// <summary>The song's file and an address for it.</summary>
@@ -325,6 +446,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
                 }
                 if (c.Video is null && media.ValueKind == JsonValueKind.Object && media.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number) c.Duration = d.GetDouble();
                 if (state == "PLAYING") c.Failures = 0;
+                if (state == "PLAYING" && c.Asking || state == "PAUSED" && c.State == "playing") (c.Alone, c.Asking) = (0, false); // somebody is there, perhaps with the TV's own remote
                 c.State = state switch { "PLAYING" => "playing", "PAUSED" => "paused", "BUFFERING" or "LOADING" when c.State != "opening" => "waiting", _ => c.State };
                 if (state != "IDLE") goto Said;
                 (c.Ours, url) = (false, c.Url); // that is all for this one
@@ -343,19 +465,48 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
 
     private async Task Finished(Cast c)
     {
+        if (c.Video is { } v)
+        {
+            bool on, ask;
+            lock (c.Gate)
+            {
+                on = c.Wants.AutoNext && !c.SleepEnd && !(c.SleepAt <= clock.GetUtcNow());
+                (c.State, c.Position, c.At) = ("opening", c.Duration, clock.GetUtcNow()); // WATCH-06: watched
+                ask = c.Alone >= Unattended;
+                c.Alone++;
+            }
+            try
+            {
+                if (!on || (v.Next ?? await OnList(c, v)) is not { } next) await End(c, "finished", null);
+                else if (await Next(c, v, next, ask) is { } why) await End(c, "failed", $"The next one doesn't start: {why}");
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                if (c.Over is null) log.LogWarning(e, "{Device} can't go on", c.Device.Name);
+                await End(c, "finished", null);
+            }
+            return;
+        }
         await Listened(c);
         lock (c.Gate)
         {
-            if (c.Video is not null) c.Position = c.Duration; // WATCH-06: watched
-            else
-            {
-                var done = c.Songs[0];
-                if (c.Repeat != "one") c.Songs = [.. c.Songs[1..], .. c.Repeat == "all" ? [done] : Array.Empty<CastSong>()];
-                (c.State, c.Position, c.Duration) = ("opening", 0, 0);
-            }
+            var done = c.Songs[0];
+            if (c.Repeat != "one") c.Songs = [.. c.Songs[1..], .. c.Repeat == "all" ? [done] : Array.Empty<CastSong>()];
+            (c.State, c.Position, c.Duration) = ("opening", 0, 0);
         }
-        if (c.Video is not null || c.Songs.Count == 0) await End(c, "finished", null);
+        if (c.Songs.Count == 0) await End(c, "finished", null);
         else await Do(c, () => Load(c, 0));
+    }
+
+    /// <summary>WATCH-42: the intro or recap that is next to skip itself, and how long until then.</summary>
+    private (SkipPart Part, double In)? Skipping(Cast c)
+    {
+        lock (c.Gate)
+        {
+            if (!c.Wants.AutoSkip || c is not { State: "playing", Over: null, Video: { } v }) return null;
+            var at = PositionOf(c);
+            return v.Skips.Where(p => p.Kind != "credits" && p.To - 1 > at && !c.Passed.Contains(p.From)).OrderBy(p => p.From).Select(p => ((SkipPart, double)?)(p, p.From - at)).FirstOrDefault();
+        }
     }
 
     /// <summary>The TV can't play it: when it never even asked for it, the address is wrong.</summary>
@@ -400,8 +551,17 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
                 CastLink link;
                 string app;
                 lock (c.Gate) (link, app) = (c.Link!, c.App);
-                await Task.WhenAny(Task.Delay(Look, clock, gone), link.Closed);
+                var wait = Skipping(c) is { } soon && soon.In < Look.TotalSeconds ? TimeSpan.FromSeconds(Math.Max(0.2, soon.In + 0.2)) : Look;
+                await Task.WhenAny(Task.Delay(wait, clock, gone), link.Closed);
                 gone.ThrowIfCancellationRequested();
+                DateTimeOffset? sleep, asked;
+                lock (c.Gate) (sleep, asked) = (c.SleepAt, c.Asking ? c.AskedAt : null);
+                if (sleep <= clock.GetUtcNow() || asked + Patience <= clock.GetUtcNow()) { await End(c, "stopped", null); return; } // CAST-10, 11
+                if (Skipping(c) is { In: <= 0, Part: var part })
+                {
+                    lock (c.Gate) c.Passed.Add(part.From);
+                    await Do(c, () => link.Ask(CastLink.Media, app, new() { ["type"] = "SEEK", ["mediaSessionId"] = c.Media, ["currentTime"] = part.To }, Loading, gone));
+                }
                 if (c.Video is { } v) sessions.StillThere(v.Session); // also while it is paused
                 if (link.Closed.IsCompleted)
                 {
@@ -496,9 +656,11 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     {
         CastLink link;
         string session;
+        CastVideo? video;
         lock (c.Gate)
         {
             if (c.Over is not null) return;
+            (video, c.Asking) = (c.Video, false);
             // the place first: PositionOf() stands still once it is over
             (c.Position, c.At) = (PositionOf(c), clock.GetUtcNow());
             (c.State, c.Over, c.Error, c.OverAt, link, session) = ("paused", over, error, clock.GetUtcNow(), c.Link!, c.Session);
@@ -510,7 +672,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         try { if (stop?.Invoke(c) != false && session.Length > 0) await link.Ask(CastLink.Receiver, CastLink.Tv, new() { ["type"] = "STOP", ["sessionId"] = session }, TimeSpan.FromSeconds(3)); }
         catch (IOException) { } // it is off already
         await link.DisposeAsync();
-        if (c.Video is { } v) sessions.End(v.Session);
+        if (video is not null) sessions.End(video.Session);
         if (_casts.Values.All(o => o.Over is not null)) _fetched.Clear();
     }
 

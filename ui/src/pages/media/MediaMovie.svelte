@@ -30,6 +30,7 @@
   import MediaHero from '../../components/media/MediaHero.svelte';
   import MoreLike from '../../components/media/MoreLike.svelte';
   import Overview from '../../components/Overview.svelte';
+  import TvButton from '../../components/TvButton.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
   // MEDIA-11: a movie to watch. Its files are managed in the Radarr library.
@@ -100,6 +101,7 @@
           {@const resume = at ? `Resume from ${clock(at)}` : 'Play'}
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={play} label={`${resume}: ${movie.title}`} text={resume} />
           {#if at}<IconButton labelled sameTab icon={icons.restart} href={`${play}?start=0`} label={`Play from the start: ${movie.title}`} text="Play from the start" />{/if}
+          <TvButton labelled {id} item={Number(movieId)} title={movie.title} />
           <ListButton {id} itemId={movieId} title={movie.title} />
           <Thumbs {id} itemId={movieId} title={movie.title} />
           <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}

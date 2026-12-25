@@ -7,12 +7,12 @@ import type { Cast } from './cast.svelte';
 const page = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
 Object.defineProperty(globalThis, 'localStorage', { value: page.localStorage, configurable: true });
 
-const { apply, cast, castMusic, control, FarAudio, look, music, placeOf, queueChanged, slide } = await import('./cast.svelte');
+const { apply, cast, castMusic, control, FarAudio, look, music, placeOf, queueChanged, slide, tracks, castTitle, lastDevice } = await import('./cast.svelte');
 const { entry, next, player } = await import('./player.svelte');
 const { toasts } = await import('./toast.svelte');
 
 const song = (n: number) => entry({ instanceId: 'i', trackFileId: n, trackId: n, title: `Song ${n}`, artist: 'A', album: 'B', albumUrl: '/', cover: null });
-const there = (over: Partial<Cast> = {}): Cast => ({ id: 'c', device_id: 'd', device: 'Kitchen', state: 'playing', over: null, error: null, position: 10, duration: 200, volume: 0.5, muted: false, video: null, songs_left: 3,
+const there = (over: Partial<Cast> = {}): Cast => ({ id: 'c', device_id: 'd', device: 'Kitchen', state: 'playing', over: null, error: null, position: 10, duration: 200, volume: 0.5, muted: false, video: null, songs_left: 3, by: null, asking: false, sleep_at: null, sleep_end: false,
   song: { key: player.queue[player.index]?.key ?? 'gone', instance_id: 'i', track_file_id: 1, track_id: 1, title: '', artist: '', album: '', cover: null }, ...over });
 let sent: [string, string, Record<string, unknown> | undefined][] = [];
 let answer: (method: string, path: string) => unknown;
@@ -82,6 +82,43 @@ test('its place moves on between two looks, and a command shows at once', async 
   void look(); // what the server says now is from before
   await vi.runAllTimersAsync();
   expect(sent.map(([m, p, b]) => [m, p, b?.value])).toEqual([['POST', '/api/cast/c/pause', 0], ['POST', '/api/cast/c/seek', 40]]);
+});
+
+const film = (): Cast => there({ song: null, video: { instance_id: 'i', item_id: 7, app: 'sonarr', title: 'Bluey', detail: null, poster: null, series_id: 3, subtitle: null, audio_track: 1, skips: [], next: null,
+  subtitles: [{ key: 's2', language: 'en', label: 'English', forced: false, sdh: false, picture: false }], audio_tracks: [{ key: 1, language: 'en', label: 'English' }, { key: 2, language: 'fr', label: 'French' }] } });
+
+test('a title goes to a TV from anywhere, in this account\'s languages (CAST-10, 12)', async () => {
+  localStorage.setItem('rn-huntarr.subtitles', 'en');
+  localStorage.setItem('rn-huntarr.watch-shows', JSON.stringify({ 'i/3': { subtitles: 'de' } }));
+  const opened: Record<string, unknown>[] = [];
+  const cast = globalThis.fetch;
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+    if (!path.includes('/watch/')) return cast(path, init);
+    opened.push(JSON.parse(init!.body as string));
+    return Promise.resolve(new Response('{"session":"s"}', { headers: { 'Content-Type': 'application/json' } }));
+  });
+  answer = film;
+  await castTitle('d', 'i', 7, 3, false);
+  expect(opened[0]).toMatchObject({ tv: true, burn: null, burn_language: 'de' });
+  expect(sent[0][2]).toMatchObject({ device: 'd', session: 's', position: null, wants: { auto_next: true, subtitles: 'de', any_subtitles: 'en' } });
+  expect(lastDevice()).toBe('d');
+  localStorage.clear();
+});
+
+test('what is chosen on the remote is remembered, unless it is someone else\'s (CAST-11, 13)', async () => {
+  answer = film;
+  await tracks({ ...film(), by: 'anna' }, 's2', 2);
+  expect(localStorage.getItem('rn-huntarr.audio')).toBeNull();
+  await tracks(film(), 's2', 2);
+  expect(sent[1]).toEqual(['PUT', '/api/cast/c/tracks', { subtitle: 's2', audio_track: 2 }]);
+  expect([localStorage.getItem('rn-huntarr.subtitles'), localStorage.getItem('rn-huntarr.audio')]).toEqual(['en', 'fr']);
+  localStorage.clear();
+});
+
+test('someone else\'s music is not this player\'s (CAST-13)', () => {
+  apply([there({ by: 'anna' })]);
+  expect(music()).toBeNull();
 });
 
 test('one that failed says why, once', async () => {

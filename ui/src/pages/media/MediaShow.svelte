@@ -37,6 +37,7 @@
   import Story from '../../components/media/Story.svelte';
   import MoreLike from '../../components/media/MoreLike.svelte';
   import Overview from '../../components/Overview.svelte';
+  import TvButton from '../../components/TvButton.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
   import Count from '../../components/Count.svelte';
   import { formatCount } from '../../lib/count';
@@ -226,6 +227,7 @@
         {#if up}
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={`/watch/sonarr/${id}/${up.id}`} text={`${at ? 'Resume' : 'Play'} ${code(up)}`}
             label={`${at ? `Resume from ${clock(at)}` : 'Play'}: ${code(up)}${up.title ? ` · ${up.title}` : ''}`} />
+          <TvButton labelled {id} item={up.id} series={Number(seriesId)} title={`${show.title} ${code(up)}`} />
           <ListButton {id} itemId={seriesId} title={show.title} />
           <Thumbs {id} itemId={seriesId} title={show.title} />
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}

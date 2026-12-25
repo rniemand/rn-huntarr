@@ -4,13 +4,15 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Watch;
 
 namespace RnHuntarr.Cast;
 
-/// <summary>CAST-01..09: Chromecasts. Everyone sees and controls what they started themselves.</summary>
+/// <summary>CAST-01..13: Chromecasts. Everyone sees and controls what they started themselves, and what plays on a shared one.</summary>
 public static class CastEndpoints
 {
-    public sealed record DeviceOut(string Id, string Name, string? Model);
+    /// <param name="Shared">CAST-13: everyone has its remote.</param>
+    public sealed record DeviceOut(string Id, string Name, string? Model, bool Shared);
     /// <param name="Silent">Saved addresses where nothing answers; for admins.</param>
     public sealed record DevicesOut(IEnumerable<DeviceOut> Devices, List<string> Silent);
     /// <param name="Near">An address on the network to look in; null: those RnHuntarr knows.</param>
@@ -21,20 +23,24 @@ public static class CastEndpoints
     public sealed record KeptDevice(string Address, string Id);
     public sealed record KeepBody(List<KeptDevice> Add, List<string> Remove);
     /// <param name="Over">Though it plays something else.</param>
-    /// <param name="After">The video that ended, when this is the next one: only the first page that says so starts it.</param>
-    public sealed record StartBody(string Device, CastVideo? Video = null, List<CastSong>? Songs = null, string Repeat = "off", double Position = 0, bool Over = false, Guid? After = null);
+    /// <param name="Session">A video's stream, opened for a TV just before (WATCH-58).</param>
+    /// <param name="Position">Null: where the account was in the video.</param>
+    public sealed record StartBody(string Device, Guid? Session = null, CastWants? Wants = null, List<CastSong>? Songs = null, string Repeat = "off", double? Position = null, bool Over = false);
+    public sealed record TracksBody(string? Subtitle, int? AudioTrack);
+    public sealed record SharedBody(string Id, bool Shared);
     public sealed record QueueBody(List<CastSong> Songs, string Repeat = "off");
     public sealed record ControlBody(double Value = 0);
 
     public static void MapCastEndpoints(this IEndpointRouteBuilder app)
     {
         var cast = app.MapGroup("/api/cast");
-        cast.MapGet("", (HttpContext ctx, Caster caster) => caster.Of(LikeEndpoints.UserId(ctx)));
+        cast.MapGet("", async (HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) => caster.Of(await Who(ctx, db, ct)));
 
         cast.MapGet("/devices", async ([FromQuery] bool? again, HttpContext ctx, HuntarrDb db, CastDevices devices, CancellationToken ct) =>
         {
             var there = await Look(db, devices, again == true, ct);
-            return new DevicesOut(there.Devices.Select(d => new DeviceOut(d.Id, d.Name, d.Model)), Auth.IsAdmin(ctx) ? there.Silent : []);
+            var shared = (await Who(ctx, db, ct)).Shared.Split(',');
+            return new DevicesOut(there.Devices.Select(d => new DeviceOut(d.Id, d.Name, d.Model, shared.Contains(d.Id))), Auth.IsAdmin(ctx) ? there.Silent : []);
         });
 
         // CAST-08; admins only, as they aren't in UserAccess
@@ -62,15 +68,29 @@ public static class CastEndpoints
             return Results.Ok(new { cast_devices = kept.Addresses });
         });
 
-        cast.MapPost("", async (StartBody body, HttpContext ctx, HuntarrDb db, CastDevices devices, Caster caster, CancellationToken ct) =>
+        // CAST-13; likewise
+        cast.MapPut("/shared", async (SharedBody body, HuntarrDb db, CancellationToken ct) =>
         {
-            if (body.Video is null == body.Songs is null || body.Songs is { } s && !Fine(s) || !double.IsFinite(body.Position)) return Error(400, "Either a video or songs.");
+            if (body.Id.Length is 0 or > 100 || body.Id.Contains(',')) return Error(400, "That isn't a device.");
+            var settings = await db.GeneralSettings.SingleAsync(ct);
+            var shared = settings.CastShared.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(i => i != body.Id).Concat(body.Shared ? [body.Id] : Array.Empty<string>());
+            if (string.Join(',', shared) is var all && all.Length > 4000) return Error(400, "Those are too many devices.");
+            settings.CastShared = all;
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        cast.MapPost("", async (StartBody body, HttpContext ctx, HuntarrDb db, CastDevices devices, Caster caster, WatchSessions sessions, CancellationToken ct) =>
+        {
+            if (body.Session is null == body.Songs is null || body.Songs is { } s && !Fine(s) || body.Position is { } at && !double.IsFinite(at)) return Error(400, "Either a video or songs.");
             // only one that was found: the address of something else is never the request's to give
             if ((await Look(db, devices, false, ct)).Devices.Find(d => d.Id == body.Device) is not { } device) return Error(404, "That TV or speaker isn't there any more. Look again.");
-            var user = LikeEndpoints.UserId(ctx);
-            if (body.After is { } after && !caster.GoesOn(user, after)) return Error(409, "Another page went on already.");
+            CastVideo? video = null;
+            if (body.Session is { } session && (video = sessions.Shown(session)) is null) return Error(404, "The video isn't there any more. Start it again.");
+            var id = LikeEndpoints.UserId(ctx);
+            var user = Auth.Account(ctx) ?? await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, ct);
             var url = await db.GeneralSettings.Select(g => g.CastUrl).SingleAsync(ct);
-            var started = await caster.Start(user, device, body.Video, body.Songs ?? [], body.Repeat, Math.Max(0, body.Position), body.Over, here => Reach(url, ctx, here), ct);
+            var started = await caster.Start(user, device, video, body.Wants ?? new(), body.Songs ?? [], body.Repeat, Math.Max(0, body.Position ?? video?.Position ?? 0), body.Over, here => Reach(url, ctx, here), ct);
             return started.Busy is { } busy ? Results.Json(new { error = $"{device.Name} plays something already: {busy}.", busy }, statusCode: StatusCodes.Status409Conflict)
                 : started.Error is { } error ? Error(502, error) : Results.Ok(started.Cast);
         });
@@ -78,10 +98,16 @@ public static class CastEndpoints
         cast.MapPut("/{id:guid}", async (Guid id, QueueBody body, HttpContext ctx, Caster caster) =>
             !Fine(body.Songs) ? Error(400, "No songs.") : await caster.Queue(LikeEndpoints.UserId(ctx), id, body.Songs, body.Repeat) is { } now ? Results.Ok(now) : Gone());
 
-        cast.MapPost("/{id:guid}/{what}", async (Guid id, string what, ControlBody body, HttpContext ctx, Caster caster) =>
-            what is not ("play" or "pause" or "stop" or "seek" or "volume" or "mute") || !double.IsFinite(body.Value) ? Results.NotFound()
-                : await caster.Control(LikeEndpoints.UserId(ctx), id, what, body.Value) is { } now ? Results.Ok(now) : Gone());
+        // CAST-11
+        cast.MapPut("/{id:guid}/tracks", async (Guid id, TracksBody body, HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) => Said(await caster.Tracks(await Who(ctx, db, ct), id, body.Subtitle, body.AudioTrack)));
+
+        cast.MapPost("/{id:guid}/{what}", async (Guid id, string what, ControlBody body, HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) =>
+            what is not ("play" or "pause" or "stop" or "seek" or "volume" or "mute" or "next" or "sleep") || !double.IsFinite(body.Value) ? Results.NotFound()
+                : Said(await caster.Control(await Who(ctx, db, ct), id, what, body.Value)));
     }
+
+    private static IResult Said((CastOut? Cast, string? Error) said) => said.Cast is null ? Gone() : said.Error is { } error ? Error(409, error) : Results.Ok(said.Cast);
+    private static async Task<CastViewer> Who(HttpContext ctx, HuntarrDb db, CancellationToken ct) => new(LikeEndpoints.UserId(ctx), AgeLimit.Of(ctx), await db.GeneralSettings.Select(g => g.CastShared).SingleAsync(ct));
 
     private static bool Fine(List<CastSong> songs) => songs.Count is > 0 and <= Caster.MostSongs && !songs.Contains(null!);
     private static Task<CastDevices.Saved> Saved(HuntarrDb db, CancellationToken ct) => db.GeneralSettings.Select(g => new CastDevices.Saved(g.CastDevices, g.CastIds)).SingleAsync(ct);

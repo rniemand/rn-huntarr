@@ -127,6 +127,11 @@ public sealed class WatchSessions : IDisposable
     /// <summary>CAST-03: where a TV fetches this stream; null when it isn't one for a TV, or is over.</summary>
     public (string Path, bool Direct, double Duration)? ForTv(Guid id) => Use(id) is { Tv: { } key } s ? ($"/api/tv/{key}/{(s.Folder is null ? "video.mp4" : "index.m3u8")}", s.Folder is null, s.Probe.Duration) : null;
 
+    private readonly ConcurrentDictionary<Guid, Cast.CastVideo> _shown = new();
+    /// <summary>CAST-10: what a TV's stream is of, as the server knows it: a request only names the stream.</summary>
+    public void Shows(Cast.CastVideo video) => _shown[video.Session] = video;
+    public Cast.CastVideo? Shown(Guid id) => _shown.GetValueOrDefault(id);
+
     /// <summary>CAST-03: it plays, or is paused, on a TV.</summary>
     public void StillThere(Guid id) => Use(id);
 
@@ -374,6 +379,7 @@ public sealed class WatchSessions : IDisposable
     {
         if (!_streams.TryRemove(id, out var s)) return false;
         if (s.Tv is not null) _tvs.TryRemove(s.Tv, out _);
+        _shown.TryRemove(id, out _);
         IFfmpegRun? run;
         lock (s.Gate) (run, s.Run, s.Ended) = (s.Run, null, true);
         run?.Kill();

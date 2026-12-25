@@ -14,9 +14,9 @@ public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
     /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21); ShowAudio: that of the shows with their own, by the show's id (WATCH-53);
-    /// Tv: for a TV that fetches it by itself, with every subtitle drawn in, Late seconds later (WATCH-58).</summary>
+    /// Tv: for a TV that fetches it by itself, with every subtitle drawn in, Late seconds later (WATCH-58); BurnLanguage: the language to draw in when no Burn was picked (CAST-10).</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
-        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null, bool Tv = false, double Late = 0);
+        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null, bool Tv = false, double Late = 0, string? BurnLanguage = null);
     public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture)
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
@@ -31,7 +31,7 @@ public static class WatchEndpoints
     public sealed record NextOut(int ItemId, string Code, string? Title);
     /// <summary>WATCH-48: the film after this one in its series.</summary>
     public sealed record FilmOut(int ItemId, string Title, int Year);
-    private sealed record SeriesIn(string? Title, List<ArrImage>? Images);
+    private sealed record SeriesIn(string? Title, List<ArrImage>? Images, string? Certification);
     /// <param name="At">MEDIA-75: when it was reached, on a device that couldn't say so then.</param>
     public sealed record ProgressBody(double Position, double Duration, DateTimeOffset? At = null);
     public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt, List<DateTime> Before); // Before: WATCH-56, the last first
@@ -74,116 +74,7 @@ public static class WatchEndpoints
     public static void MapWatchEndpoints(this IEndpointRouteBuilder app)
     {
         // The item is Sonarr's episode or Radarr's movie; the paths come from the *arr, never the request (WATCH-19).
-        app.MapPost("/api/instances/{id:guid}/watch/{itemId:int}", (Guid id, int itemId, WatchBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
-                ArrCache cache, Ffmpeg ffmpeg, EncodePaths paths, WatchSessions sessions, TimeProvider clock, CancellationToken ct) =>
-            LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
-            {
-                if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
-                var screen = await ScreenTime.Now(ctx, db, clock, ct); // USERS-38
-                if (screen.Why is { } over) return Results.Json(new { error = over, screen_time = true }, statusCode: StatusCodes.Status403Forbidden);
-                string title;
-                string? detail = null, path;
-                List<ArrImage>? images;
-                NextOut? next = null, previous = null;
-                FilmOut? nextFilm = null;
-                int fileId, seriesId = 0;
-                var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                if (instance.App == ArrApp.Sonarr)
-                {
-                    var e = await client.Get<SonarrEpisode>($"episode/{itemId}", ct);
-                    if (!e.HasFile) return Error(StatusCodes.Status404NotFound, "This episode isn't downloaded.");
-                    var file = await client.Get<SonarrEpisodeFile>($"episodefile/{e.EpisodeFileId}", ct);
-                    var show = await Show(cache, instance, client, e.SeriesId, e, ct);
-                    sessions.Items[(id, itemId)] = Items(show, e);
-                    next = WatchPlan.Next(show, e) is { } n ? Named(n) : null;
-                    previous = WatchPlan.Previous(show, e) is { } p ? Named(p) : null;
-                    (fileId, seriesId) = (file.Id, e.SeriesId);
-                    var series = await client.Get<SeriesIn>($"series/{e.SeriesId}", ct);
-                    (title, images) = (series.Title ?? "", series.Images);
-                    (detail, path) = ($"{Named(e).Code}{(string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}")}", file.Path);
-                }
-                else
-                {
-                    var m = await client.Get<RadarrMovieIn>($"movie/{itemId}", ct);
-                    if (m.MovieFile is null) return Error(StatusCodes.Status404NotFound, "This movie isn't downloaded.");
-                    (title, path, fileId, images) = (m.Title, m.MovieFile.Path, m.MovieFile.Id, m.Images);
-                    if (m.Collection is { TmdbId: > 0 })
-                        try
-                        {
-                            nextFilm = WatchPlan.NextFilm((await Media.MediaEndpoints.Films(ctx, cache, instance, client, false, ct)).Value, itemId) is { } film ? new(film.Id, film.Title, film.Year) : null;
-                        }
-                        catch (Exception) when (!ct.IsCancellationRequested) { } // an extra: this film plays without it
-                }
-                path = s.LocalPath(instance.App, path);
-                if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path))) // VENC-05: only video files, whatever the *arr says
-                    return Error(StatusCodes.Status415UnsupportedMediaType, "Not a video file.");
-                path = Path.GetFullPath(path);
-                if (!File.Exists(path)) return Error(StatusCodes.Status404NotFound,
-                    UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone));
-
-                try
-                {
-                    var original = await ffmpeg.Probe(path, ct);
-                    var asked = WatchAudio.Pick(original, body.AudioTrack, seriesId > 0 && body.ShowAudio?.GetValueOrDefault(seriesId) is { } own ? own : body.AudioLanguage);
-                    original = original with { Track = asked };
-                    var track = original.Audio?.Index;
-                    var (play, probe, direct) = (path, original, false);
-                    List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
-                    var subtitles = Look();
-                    var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
-                    var written = body.Tv ? subtitles.Find(t => !t.Picture && t.Key == body.Burn) : null;
-                    (string, double)? words = null;
-                    try { if (written is not null) words = (await sessions.Words(written, ct), double.IsFinite(body.Late) ? Math.Clamp(body.Late, -600, 600) : 0); }
-                    catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
-                    {
-                        return Error(StatusCodes.Status409Conflict, "This subtitle can't be read, so it can't be drawn into the video for the TV. Turn it off, or choose another.");
-                    }
-                    var quality = Array.Find(WatchPlan.Qualities, q => q.Height == body.Height && WatchPlan.Heights(original.Video).Contains(q.Height)); // WATCH-55: kept from another video, which may have been larger
-                    var convert = body.Convert || quality is not null || words is not null || body.Tv && original.Video is { Width: > 1920 } or { Height: > 1088 }; // many TVs and sticks stop at 1080p
-                    if (!convert && burn is null)
-                    {
-                        var copies = instance.App == ArrApp.Radarr ? paths.Versions(path).Select(v => v.Path)
-                            : paths.EncodedFor(instance.App, path) is { } copy ? [copy] : [];
-                        foreach (var file in copies.Prepend(path))
-                        {
-                            MediaProbe found;
-                            try { found = file == path ? original : await ffmpeg.Probe(file, ct); }
-                            catch (EncodeException) { continue; } // a broken copy doesn't stop the original
-                            var same = file == path ? track : WatchAudio.Same(original, found);
-                            if (same is null && asked is not null) continue; // a copy without the sound asked for
-                            if (file != path) found = found with { Track = same };
-                            if (!WatchPlan.Direct(file, found, body.Video ?? [], body.Audio ?? [])) continue;
-                            (play, probe, direct, track) = (file, found, true, same is null ? null : track);
-                            break;
-                        }
-                    }
-                    if (!direct && (probe.Video is null || probe.Duration <= 0))
-                        return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
-                    // WATCH-22: the picture as it is, when the file says where its key frames are
-                    var cuts = !direct && !convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments, body.Hdr) && MatroskaIndex.KeyFrames(path) is { } keys
-                        ? WatchPlan.Cuts(keys, original) : null;
-                    var skips = WatchPlan.Skips(original);
-                    if (s.FindIntros && seriesId > 0) skips = [.. (await IntroFinder.Of(db, id, fileId, path, ct)).Where(f => !skips.Exists(p => p.Kind == f.Kind)).Concat(skips).OrderBy(p => p.From)]; // WATCH-43, 60
-                    var user = LikeEndpoints.UserId(ctx);
-                    var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    var tv = body.Tv ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)) : null;
-                    var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality, tv, words);
-                    if (added is not null) sessions.Opened(user, id, itemId, detail is null ? title : $"{title} {detail}");
-                    return added is not { } session
-                        ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
-                        : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/{(tv is null ? $"watch/{session}" : $"tv/{tv}")}/{(direct ? tv is null ? "file" : "video.mp4" : "index.m3u8")}", title, detail, probe.Duration,
-                            WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm, SearchIndex.Cover(id, images, "poster"), screen.SecondsLeft));
-                }
-                catch (Win32Exception)
-                {
-                    return Error(StatusCodes.Status503ServiceUnavailable, "ffmpeg isn't installed, so videos can't be played. RnHuntarr's Docker image has it.");
-                }
-                catch (EncodeException e)
-                {
-                    return Error(StatusCodes.Status409Conflict, UserAccess.Message(ctx, e.Message, "The server can't read this video."));
-                }
-            }));
+        app.MapPost("/api/instances/{id:guid}/watch/{itemId:int}", (Guid id, int itemId, WatchBody body, HttpContext ctx, CancellationToken ct) => Open(id, itemId, body, ctx, ct));
 
         // WATCH-06: saved for every episode in the file.
         app.MapPut("/api/instances/{id:guid}/watch/{itemId:int}/progress", (Guid id, int itemId, ProgressBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
@@ -307,6 +198,124 @@ public static class WatchEndpoints
         });
 
         app.MapDelete("/api/watch/{session:guid}", (Guid session, WatchSessions sessions) => sessions.End(session) ? Results.NoContent() : Results.NotFound());
+    }
+
+    /// <summary>Starts a stream of an episode or movie: <see cref="WatchOut"/>, or what stands in the way. Also for a TV that goes on by itself (CAST-10), with a context that stands for the account.</summary>
+    internal static Task<IResult> Open(Guid id, int itemId, WatchBody body, HttpContext ctx, CancellationToken ct)
+    {
+        T Get<T>() where T : notnull => ctx.RequestServices.GetRequiredService<T>();
+        var (db, cache, ffmpeg, paths, sessions, clock) = (Get<HuntarrDb>(), Get<ArrCache>(), Get<Ffmpeg>(), Get<EncodePaths>(), Get<WatchSessions>(), Get<TimeProvider>());
+        return LibraryEndpoints.With(null, id, db, Get<ArrClientFactory>(), ct, async (client, instance) =>
+        {
+            if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+            var screen = await ScreenTime.Now(ctx, db, clock, ct); // USERS-38
+            if (screen.Why is { } over) return Results.Json(new { error = over, screen_time = true }, statusCode: StatusCodes.Status403Forbidden);
+            string title;
+            string? detail = null, path, certification;
+            List<ArrImage>? images;
+            NextOut? next = null, previous = null;
+            FilmOut? nextFilm = null;
+            int fileId, seriesId = 0;
+            var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            if (instance.App == ArrApp.Sonarr)
+            {
+                var e = await client.Get<SonarrEpisode>($"episode/{itemId}", ct);
+                if (!e.HasFile) return Error(StatusCodes.Status404NotFound, "This episode isn't downloaded.");
+                var file = await client.Get<SonarrEpisodeFile>($"episodefile/{e.EpisodeFileId}", ct);
+                var show = await Show(cache, instance, client, e.SeriesId, e, ct);
+                sessions.Items[(id, itemId)] = Items(show, e);
+                next = WatchPlan.Next(show, e) is { } n ? Named(n) : null;
+                previous = WatchPlan.Previous(show, e) is { } p ? Named(p) : null;
+                (fileId, seriesId) = (file.Id, e.SeriesId);
+                var series = await client.Get<SeriesIn>($"series/{e.SeriesId}", ct);
+                (title, images, certification) = (series.Title ?? "", series.Images, series.Certification);
+                (detail, path) = ($"{Named(e).Code}{(string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}")}", file.Path);
+            }
+            else
+            {
+                var m = await client.Get<RadarrMovieIn>($"movie/{itemId}", ct);
+                if (m.MovieFile is null) return Error(StatusCodes.Status404NotFound, "This movie isn't downloaded.");
+                (title, path, fileId, images, certification) = (m.Title, m.MovieFile.Path, m.MovieFile.Id, m.Images, m.Certification);
+                if (m.Collection is { TmdbId: > 0 })
+                    try
+                    {
+                        nextFilm = WatchPlan.NextFilm((await Media.MediaEndpoints.Films(ctx, cache, instance, client, false, ct)).Value, itemId) is { } film ? new(film.Id, film.Title, film.Year) : null;
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested) { } // an extra: this film plays without it
+            }
+            path = s.LocalPath(instance.App, path);
+            if (path is null || !EncodePaths.VideoExtensions.Contains(Path.GetExtension(path))) // VENC-05: only video files, whatever the *arr says
+                return Error(StatusCodes.Status415UnsupportedMediaType, "Not a video file.");
+            path = Path.GetFullPath(path);
+            if (!File.Exists(path)) return Error(StatusCodes.Status404NotFound,
+                UserAccess.Message(ctx, $"RnHuntarr can't find {path}. {VideoEndpoints.NotFound(instance.App)}", UserAccess.FileGone));
+
+            try
+            {
+                var original = await ffmpeg.Probe(path, ct);
+                var asked = WatchAudio.Pick(original, body.AudioTrack, seriesId > 0 && body.ShowAudio?.GetValueOrDefault(seriesId) is { } own ? own : body.AudioLanguage);
+                original = original with { Track = asked };
+                var track = original.Audio?.Index;
+                var (play, probe, direct) = (path, original, false);
+                List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
+                var subtitles = Look();
+                var drawn = body.Burn is null ? body.Tv ? WatchSubtitle.Preferred(subtitles, body.BurnLanguage) : null : subtitles.Find(t => t.Key == body.Burn && (t.Picture || body.Tv)); // one that isn't there any more: without
+                var burn = drawn is { Picture: true } ? drawn.Stream : null;
+                var written = drawn is { Picture: false } ? drawn : null;
+                (string, double)? words = null;
+                try { if (written is not null) words = (await sessions.Words(written, ct), double.IsFinite(body.Late) ? Math.Clamp(body.Late, -600, 600) : 0); }
+                catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
+                {
+                    if (body.Burn is null) drawn = null; // nobody picked it: the video goes first
+                    else return Error(StatusCodes.Status409Conflict, "This subtitle can't be read, so it can't be drawn into the video for the TV. Turn it off, or choose another.");
+                }
+                var quality = Array.Find(WatchPlan.Qualities, q => q.Height == body.Height && WatchPlan.Heights(original.Video).Contains(q.Height)); // WATCH-55: kept from another video, which may have been larger
+                var convert = body.Convert || quality is not null || words is not null || body.Tv && original.Video is { Width: > 1920 } or { Height: > 1088 }; // many TVs and sticks stop at 1080p
+                if (!convert && burn is null)
+                {
+                    var copies = instance.App == ArrApp.Radarr ? paths.Versions(path).Select(v => v.Path)
+                        : paths.EncodedFor(instance.App, path) is { } copy ? [copy] : [];
+                    foreach (var file in copies.Prepend(path))
+                    {
+                        MediaProbe found;
+                        try { found = file == path ? original : await ffmpeg.Probe(file, ct); }
+                        catch (EncodeException) { continue; } // a broken copy doesn't stop the original
+                        var same = file == path ? track : WatchAudio.Same(original, found);
+                        if (same is null && asked is not null) continue; // a copy without the sound asked for
+                        if (file != path) found = found with { Track = same };
+                        if (!WatchPlan.Direct(file, found, body.Video ?? [], body.Audio ?? [])) continue;
+                        (play, probe, direct, track) = (file, found, true, same is null ? null : track);
+                        break;
+                    }
+                }
+                if (!direct && (probe.Video is null || probe.Duration <= 0))
+                    return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
+                // WATCH-22: the picture as it is, when the file says where its key frames are
+                var cuts = !direct && !convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments, body.Hdr) && MatroskaIndex.KeyFrames(path) is { } keys
+                    ? WatchPlan.Cuts(keys, original) : null;
+                var skips = WatchPlan.Skips(original);
+                if (s.FindIntros && seriesId > 0) skips = [.. (await IntroFinder.Of(db, id, fileId, path, ct)).Where(f => !skips.Exists(p => p.Kind == f.Kind)).Concat(skips).OrderBy(p => p.From)]; // WATCH-43, 60
+                var user = LikeEndpoints.UserId(ctx);
+                var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
+                var tv = body.Tv ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)) : null;
+                var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality, tv, words);
+                if (added is not null) sessions.Opened(user, id, itemId, detail is null ? title : $"{title} {detail}");
+                if (added is not { } session) return Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.");
+                var (offered, sounds, from, poster) = (SubtitleOut.Of(subtitles), WatchAudio.Of(original), WatchPlan.StartAt(place, probe.Duration), SearchIndex.Cover(id, images, "poster"));
+                if (tv is not null) sessions.Shows(new(session, id, itemId, instance.App.ToString().ToLowerInvariant(), title, detail, poster, seriesId, offered, drawn?.Key, sounds, track, skips,
+                    next is null ? null : new(next.ItemId, next.Code, next.Title), from, seriesId > 0 ? seriesId : itemId, certification));
+                return Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/{(tv is null ? $"watch/{session}" : $"tv/{tv}")}/{(direct ? tv is null ? "file" : "video.mp4" : "index.m3u8")}", title, detail, probe.Duration,
+                        from, next, offered, sounds, track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm, poster, screen.SecondsLeft));
+            }
+            catch (Win32Exception)
+            {
+                return Error(StatusCodes.Status503ServiceUnavailable, "ffmpeg isn't installed, so videos can't be played. RnHuntarr's Docker image has it.");
+            }
+            catch (EncodeException e)
+            {
+                return Error(StatusCodes.Status409Conflict, UserAccess.Message(ctx, e.Message, "The server can't read this video."));
+            }
+        });
     }
 
     /// <summary>A show's episodes: the cached ones only while fresh and, when it is given, knowing this episode's file.</summary>

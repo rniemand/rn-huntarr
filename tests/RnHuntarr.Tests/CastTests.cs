@@ -93,7 +93,7 @@ internal sealed class FakeTv : IDisposable
                     _ = Ends("ERROR");
                     return new() { ["type"] = why };
                 }
-                (Url, State, At) = (url, "PLAYING", (double)said["currentTime"]!);
+                (Url, State, At) = (url, (bool)said["autoplay"]! ? "PLAYING" : "PAUSED", (double)said["currentTime"]!);
                 Media++;
                 break;
             case "PAUSE": State = "PAUSED"; break;
@@ -336,8 +336,8 @@ public sealed class CastTests : IDisposable
         await Start(id, [1]);
         var now = await Until(n => (string)n["state"]! == "playing");
         var caster = _app.Services.GetRequiredService<Caster>();
-        Assert.Empty(caster.Of(12345));
-        Assert.Null(await caster.Control(12345, Guid.Parse((string)now["id"]!), "stop", 0));
+        Assert.Empty(caster.Of(new(12345)));
+        Assert.Null((await caster.Control(new(12345), Guid.Parse((string)now["id"]!), "stop", 0)).Cast);
     }
 
     [Fact]

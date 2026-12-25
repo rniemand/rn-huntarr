@@ -100,40 +100,44 @@ public static class ListEndpoints
         });
 
         // The first title after this one (its movie or show; none: from the start) that this account hasn't watched, and can. 204: there is none.
-        app.MapGet("/api/media/lists/{listId:long}/next", async (long listId, [FromQuery(Name = "instance_id")] Guid? instanceId, [FromQuery(Name = "item_id")] int? itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
-            ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/media/lists/{listId:long}/next", async (long listId, [FromQuery(Name = "instance_id")] Guid? instanceId, [FromQuery(Name = "item_id")] int? itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+            listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct) ? Gone() : await Next(listId, instanceId, itemId, ctx, ct) is { } next ? Results.Ok(next) : Results.NoContent());
+    }
+
+    /// <summary>MEDIA-68, CAST-10; null: nothing is left, or the list is gone.</summary>
+    internal static async Task<NextOnList?> Next(long listId, Guid? instanceId, int? itemId, HttpContext ctx, CancellationToken ct)
+    {
+        var (db, arr, cache) = (ctx.RequestServices.GetRequiredService<HuntarrDb>(), ctx.RequestServices.GetRequiredService<ArrClientFactory>(), ctx.RequestServices.GetRequiredService<ArrCache>());
+        var user = LikeEndpoints.UserId(ctx);
+        if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct)) return null;
+        var items = await (listId == 0 ? db.MediaList.Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).Select(l => new ListItemOut(l.InstanceId, l.ItemId))
+            : db.NamedListItems.Where(i => i.ListId == listId).OrderBy(i => i.Place).ThenByDescending(i => i.Id).Select(i => new ListItemOut(i.InstanceId, i.ItemId))).ToListAsync(ct);
+        if (itemId is not null) items = [.. items.SkipWhile(x => (x.InstanceId, x.ItemId) != (instanceId, itemId)).Skip(1)];
+        if (items.Count == 0) return null;
+        var asked = items.Select(x => x.InstanceId).ToHashSet();
+        var instances = await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && asked.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
+        var progress = (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && asked.Contains(p.InstanceId)).ToListAsync(ct)).ToLookup(p => p.InstanceId);
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        foreach (var x in items)
         {
-            var user = LikeEndpoints.UserId(ctx);
-            if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
-            var items = await (listId == 0 ? db.MediaList.Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).Select(l => new ListItemOut(l.InstanceId, l.ItemId))
-                : db.NamedListItems.Where(i => i.ListId == listId).OrderBy(i => i.Place).ThenByDescending(i => i.Id).Select(i => new ListItemOut(i.InstanceId, i.ItemId))).ToListAsync(ct);
-            if (itemId is not null) items = [.. items.SkipWhile(x => (x.InstanceId, x.ItemId) != (instanceId, itemId)).Skip(1)];
-            if (items.Count == 0) return Results.NoContent();
-            var asked = items.Select(x => x.InstanceId).ToHashSet();
-            var instances = await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && asked.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
-            var progress = (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && asked.Contains(p.InstanceId)).ToListAsync(ct)).ToLookup(p => p.InstanceId);
-            var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-            foreach (var x in items)
+            if (!instances.TryGetValue(x.InstanceId, out var i)) continue;
+            var client = arr.Create(i, settings);
+            try
             {
-                if (!instances.TryGetValue(x.InstanceId, out var i)) continue;
-                var client = arr.Create(i, settings);
-                try
+                if (i.App == ArrApp.Radarr)
                 {
-                    if (i.App == ArrApp.Radarr)
-                    {
-                        if ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == x.ItemId) is not { HasFile: true } m || progress[i.Id].Any(p => p.ItemId == m.Id && p.Watched && p.Position == 0)) continue;
-                        return Results.Ok(new NextOnList(i.App, i.Id, m.Id, m.Title, m.Year > 0 ? $"{m.Year}" : null));
-                    }
-                    if ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == x.ItemId) is not { Statistics.EpisodeFileCount: > 0 } s) continue;
-                    var show = await WatchEndpoints.Show(cache, i, client, s.Id, null, ct);
-                    var rows = progress[i.Id].Where(p => p.SeriesId == s.Id).ToList();
-                    if ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : show.Where(e => e.HasFile).OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).FirstOrDefault()) is not { } e) continue;
-                    return Results.Ok(new NextOnList(i.App, i.Id, e.Id, s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber)));
+                    if ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == x.ItemId) is not { HasFile: true } m || progress[i.Id].Any(p => p.ItemId == m.Id && p.Watched && p.Position == 0)) continue;
+                    return new(i.App, i.Id, m.Id, m.Title, m.Year > 0 ? $"{m.Year}" : null);
                 }
-                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { } // its app doesn't answer: the next one that can play
+                if ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == x.ItemId) is not { Statistics.EpisodeFileCount: > 0 } s) continue;
+                var show = await WatchEndpoints.Show(cache, i, client, s.Id, null, ct);
+                var rows = progress[i.Id].Where(p => p.SeriesId == s.Id).ToList();
+                if ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : show.Where(e => e.HasFile).OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).FirstOrDefault()) is not { } e) continue;
+                return new(i.App, i.Id, e.Id, s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber));
             }
-            return Results.NoContent();
-        });
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { } // its app doesn't answer: the next one that can play
+        }
+        return null;
     }
 
     /// <summary>The list when it's this account's or shared.</summary>

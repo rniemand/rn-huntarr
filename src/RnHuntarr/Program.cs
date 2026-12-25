@@ -110,6 +110,9 @@ builder.Services.AddSingleton<RnHuntarr.Watch.SeekPictures>(); // WATCH-44
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.SeekPictures>());
 builder.Services.AddSingleton<RnHuntarr.Watch.IntroFinder>(); // WATCH-43
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.IntroFinder>());
+builder.Services.AddSingleton<RnHuntarr.Watch.SpokenLines>(); // MEDIA-78
+builder.Services.AddSingleton<RnHuntarr.Watch.LineIndexer>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.LineIndexer>());
 builder.Services.AddSingleton<RnHuntarr.Media.LeavingTitles>(); // CLEAN-09
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.LeavingTitles>());
 builder.Services.AddSingleton<Passkeys>(); // AUTH-09
@@ -202,6 +205,7 @@ RnHuntarr.Media.CleanupEndpoints.MapCleanupEndpoints(app);
 RnHuntarr.Media.LeavingTitles.MapLeavingEndpoints(app);
 RnHuntarr.Media.ProblemEndpoints.MapProblemEndpoints(app);
 RnHuntarr.Media.ListEndpoints.MapListEndpoints(app);
+RnHuntarr.Watch.LineEndpoints.MapLineEndpoints(app);
 app.MapPages();
 
 app.Run();

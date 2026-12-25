@@ -99,6 +99,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         builder.UseSetting("LIBRARY_BACKGROUND", "false"); // likewise
         builder.UseSetting("PLEX_BACKGROUND", "false"); // likewise
         builder.UseSetting("INTROS_BACKGROUND", "false"); // likewise
+        builder.UseSetting("LINES_BACKGROUND", "false"); // likewise
         builder.UseSetting("SEEK_PICTURES_BACKGROUND", "false");
         builder.UseSetting("MEDIA_SCAN_BACKGROUND", "false"); // likewise
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);

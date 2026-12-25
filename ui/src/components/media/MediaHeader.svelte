@@ -16,6 +16,7 @@
   import { songCount } from '../../lib/playlists.svelte';
   import PosterTile from '../PosterTile.svelte';
   import FoundMusic from './FoundMusic.svelte';
+  import FoundLines from './FoundLines.svelte';
   import FoundPeople from './FoundPeople.svelte';
   import MediaTiles from './MediaTiles.svelte';
   import { formatCount } from '../../lib/count';
@@ -72,17 +73,20 @@
   let asking = $state(false);
   let people = $state(0); // MEDIA-60
   let naming = $state(false);
+  let scenes = $state(0); // MEDIA-78
+  let listening = $state(false);
   const all = $derived(videos ? (titles.data?.titles ?? []).filter((t) => t.here) : []);
   const allSingers = $derived(music ? (artists.data?.artists ?? []).map((a) => ({ ...a, title: a.name })) : []);
   const exact = $derived(search(all, text));
   const exactSingers = $derived(search(allSingers, text));
   // LIB-107: nothing has the words: what is named almost like them
-  const none = $derived(!exact.length && !exactSingers.length && !more && !people && !reading && !asking && !naming);
+  const none = $derived(!exact.length && !exactSingers.length && !more && !people && !scenes && !reading && !asking && !naming && !listening);
   const found = $derived(none ? almost(all, text) : exact);
   const singers = $derived(none ? almost(allSingers, text) : exactSingers);
   let guessed = $state(false); // albums named almost like it
   const parts = $derived(none ? [] : [found.length && `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}`,
-    singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`, more, people && `${people} ${people === 1 ? 'person' : 'people'}`].filter(Boolean));
+    singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`, more, people && `${people} ${people === 1 ? 'person' : 'people'}`,
+    scenes && `${scenes} ${scenes === 1 ? 'scene' : 'scenes'}`].filter(Boolean));
   const kinds = $derived(!videos ? 'music' : music ? 'movies, shows and music' : 'movies and shows');
 </script>
 
@@ -110,14 +114,14 @@
 
 {#if searching && (titles.data || artists.data)}
   <h1>Search</h1>
-  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading || asking || naming ? 'Searching…' : found.length || singers.length || guessed ? `Nothing in ${kinds} has “${text.trim()}” in its name. Did you mean one of these?` : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
+  <p class="muted small" role="status">{parts.length ? parts.join(' · ') : reading || asking || naming || listening ? 'Searching…' : found.length || singers.length || guessed ? `Nothing in ${kinds} has “${text.trim()}” in its name. Did you mean one of these?` : `Nothing in ${kinds} has “${text.trim()}” in its name.`}</p>
   <!-- what the page is about comes first -->
   {#if here === '/media/music'}{@render singing()}{/if}
   {#if found.length}
     {#if singers.length || more || guessed}<h2>Movies and shows</h2>{/if}
     <MediaTiles titles={found} kinds />
   {/if}
-  {#if videos}<FoundPeople {text} bind:count={people} bind:busy={naming} />{/if}
+  {#if videos}<FoundPeople {text} bind:count={people} bind:busy={naming} /><FoundLines {text} bind:count={scenes} bind:busy={listening} />{/if}
   {#if here !== '/media/music'}{@render singing()}{/if}
   {#if session.role === 'user' && !reading}<!-- REQ-12 -->
     <p class="ask"><a href={`/media/requests?term=${encodeURIComponent(text.trim())}`} onclick={() => (text = '')}>Ask for “{text.trim()}”</a>{found.length ? ", if it isn't one of these" : ' to be added'}</p>
