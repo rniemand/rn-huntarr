@@ -14,6 +14,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import NamedLists from '../../components/media/NamedLists.svelte';
+  import DownloadVideo from '../../components/media/DownloadVideo.svelte';
   import TitleMenu from '../../components/media/TitleMenu.svelte';
   import Coming from '../../components/media/Coming.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
@@ -112,7 +113,7 @@
           <NamedLists {id} itemId={movieId} title={movie.title} />
           {#if movie.has_file}<Recommend {id} itemId={movieId} title={movie.title} />{/if}
           <ShareTitle path={`/media/movie/${id}/${movieId}`} title={movie.title} />
-          {#if movie.has_file && !session.screenTime}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
+          {#if movie.has_file && !session.screenTime}<DownloadVideo {id} files={[movie.movie_file_id!]} title={movie.title} minutes={movie.runtime ?? 0} original={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} text="Download" />{/if}<!-- USERS-29, MEDIA-74 -->
           {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
           {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
           {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}

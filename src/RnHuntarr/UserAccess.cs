@@ -41,6 +41,7 @@ public static partial class UserAccess
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
+        "GET /api/phone-videos", "DELETE /api/phone-videos/{videoId}", $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}", // MEDIA-74
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music

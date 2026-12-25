@@ -203,7 +203,7 @@ public static partial class WatchPlan
     public static readonly string[] Gpus = ["h264_nvenc", "h264_qsv"];
 
     /// <summary>The encoder and its settings. A GPU's key frames have to be asked to be ones a player can start from.</summary>
-    private static string[] Encoder(string name, Quality quality) => name switch
+    internal static string[] Encoder(string name, Quality quality) => name switch
     {
         "h264_nvenc" => ["-c:v", name, "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0", "-forced-idr", "1", "-pix_fmt", "yuv420p"],
         // by bit rate: not every Intel GPU can go by quality with a limit

@@ -53,6 +53,9 @@ public sealed class WatchSessions : IDisposable
     private readonly string _root;
     private readonly Lazy<Task<string>> _encoder;
 
+    /// <summary>WATCH-14: what videos are converted with here.</summary>
+    public Task<string> Encoder => _encoder.Value;
+
     public WatchSessions(Ffmpeg ffmpeg, TimeProvider clock, AppPaths paths, ILogger<WatchSessions> log)
     {
         (_ffmpeg, _clock, _log) = (ffmpeg, clock, log);

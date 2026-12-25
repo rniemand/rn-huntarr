@@ -47,6 +47,7 @@
     MediaViewing: () => import('./pages/media/MediaViewing.svelte'),
     Offline: () => import('./pages/Offline.svelte'), // PLAY-42
     MediaMessages: () => import('./pages/media/MediaMessages.svelte'), // NOTIFY-23
+    MediaDownloads: () => import('./pages/media/MediaDownloads.svelte'), // MEDIA-74
     MediaThumbs: () => import('./pages/media/MediaThumbs.svelte'),
     MediaFollowing: () => import('./pages/media/MediaFollowing.svelte'),
     MediaCalendar: () => import('./pages/media/MediaCalendar.svelte'),
@@ -253,6 +254,8 @@
       {@render page(lazy.MediaViewing)}
     {:else if route.path === '/media/listening'}
       {@render page(lazy.MediaListening)}
+    {:else if route.path === '/media/downloads'}
+      {@render page(lazy.MediaDownloads)}
     {:else if route.path === '/media/thumbs'}
       {@render page(lazy.MediaThumbs)}
     {:else if route.path === '/media/following'}

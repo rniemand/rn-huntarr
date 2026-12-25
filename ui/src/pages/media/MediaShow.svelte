@@ -19,6 +19,7 @@
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import NamedLists from '../../components/media/NamedLists.svelte';
+  import DownloadVideo from '../../components/media/DownloadVideo.svelte';
   import TitleMenu from '../../components/media/TitleMenu.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
   import Languages from '../../components/media/Languages.svelte';
@@ -257,7 +258,8 @@
           {#if marked && listed.indexOf(marked) > 2}<button type="button" onclick={toNext}>Go to {code(marked)}</button>{/if}
           <IconButton labelled icon={icons.ignore} on={spoilers.hide} onclick={() => hideSpoilers(!spoilers.hide)} text={spoilers.hide ? 'Spoilers hidden' : 'Hide spoilers'}
             label={spoilers.hide ? 'Show the pictures and stories of episodes you have not watched' : 'Hide the pictures and stories of episodes you have not watched, in every show'} /><!-- MEDIA-55 -->
-          {#if !session.screenTime}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/series/${seriesId}/seasons/${open}/download`} label={`Download ${named(open)} as one zip file`} text={open === 0 ? 'Download specials' : 'Download season'} />{/if}<!-- MEDIA-42 -->
+          {#if !session.screenTime}<DownloadVideo {id} files={listed.map((e) => e.episode_file_id)} title={named(open)} minutes={listed.reduce((all, e) => all + (e.runtime || show!.runtime || 0), 0)} show={`${id}/${seriesId}`}
+            original={`/api/instances/${id}/series/${seriesId}/seasons/${open}/download`} text={open === 0 ? 'Download specials' : 'Download season'} />{/if}<!-- MEDIA-42, 74 -->
           <button type="button" disabled={marking !== null} onclick={() => (asking = 'season')}>
             {done(listed) ? 'Mark season as not watched' : 'Mark season as watched'}</button>
         </span>
@@ -281,7 +283,7 @@
               {#if !alike}<Languages of={e} />{/if}
             </div>
             <span class="mark">
-              {#if !session.screenTime}<IconButton plain icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} label={`Download ${code(e)}`} />{/if}
+              {#if !session.screenTime}<DownloadVideo plain {id} files={[e.episode_file_id]} title={code(e)} minutes={e.runtime || show.runtime || 0} show={`${id}/${seriesId}`} original={`/api/instances/${id}/videofiles/${e.episode_file_id}/download`} />{/if}
               {#if upTo(here, e).some((x) => x.episode_file_id !== e.episode_file_id && !isWatched(x))}
                 <IconButton plain icon={icons.watchedUpTo} busy={marking === `to ${e.id}`} disabled={marking !== null} label={`Mark everything up to ${code(e)} as watched`} onclick={() => markUpTo(e)} />
               {/if}

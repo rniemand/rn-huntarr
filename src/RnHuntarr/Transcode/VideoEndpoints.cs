@@ -195,7 +195,7 @@ public static class VideoEndpoints
         });
 
     /// <summary>VENC-05: where the original file or its encoded copy is, when it's there; else the answer that says why not.</summary>
-    private static async Task<(VideoFile? File, string? Path, IResult? Error)> OnDisk(HttpContext ctx, HuntarrDb db, ArrClient client, ArrApp app, int fileId, bool? encoded, string? version,
+    internal static async Task<(VideoFile? File, string? Path, IResult? Error)> OnDisk(HttpContext ctx, HuntarrDb db, ArrClient client, ArrApp app, int fileId, bool? encoded, string? version,
         EncodePaths paths, CancellationToken ct)
     {
         if (await File(db, client, app, fileId, ct) is not { Path: { } source } file) return (null, null, Results.NotFound());

@@ -55,6 +55,7 @@ public static partial class AgeLimit
     {
         $"GET {I}/movies/{{movieId}}", $"GET {I}/series/{{seriesId}}", $"GET {I}/series/{{seriesId}}/episodes", $"GET {I}/series/{{seriesId}}/episodes/{{episodeId}}/picture",
         $"GET {I}/cover/{{**path}}", $"GET {I}/watch/continue", $"POST {I}/watch/{{itemId}}", $"POST {I}/videofiles/{{fileId}}/subtitles", $"GET {I}/videofiles/{{fileId}}/download",
+        $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}",
         $"GET {I}/series-lookup/{{tvdbId}}/image", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         $"POST {I}/videofiles/{{fileId}}/subtitles/file", "PUT /api/media/{id}/follow/{seriesId}", "GET /api/media/{id}/coming/{itemId}", "POST /api/media/{id}/problems/{itemId}", "PUT /api/media/{id}/lists/{listId}/{itemId}",
     };

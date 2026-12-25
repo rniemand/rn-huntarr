@@ -59,7 +59,7 @@ public sealed class WebPushTests
         Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (await Choose(["nonsense"]), await Choose([], "22:00:00"), await Choose([], "22:00:00", "22:00:00")));
         Assert.Equal(HttpStatusCode.NoContent, await Choose(["follows"], "22:00:00", "07:00:00"));
         var choices = (await http.GetFromJsonAsync<JsonNode>("/api/push/choices"))!;
-        Assert.Equal((7, "follows", "22:00:00"), (choices["kinds"]!.AsArray().Count, (string)Assert.Single(choices["muted"]!.AsArray())!, (string)choices["quiet_start"]!));
+        Assert.Equal((8, "follows", "22:00:00"), (choices["kinds"]!.AsArray().Count, (string)Assert.Single(choices["muted"]!.AsArray())!, (string)choices["quiet_start"]!));
 
         push.Send(PushKinds.Follows, me, "Not wanted", "", "/media");
         push.Send(PushKinds.Requests, me, "Dune is ready", "", "/media");

@@ -31,7 +31,7 @@
 - **A show's page** says when the next episode airs, and which ones aren't out yet. **Follow** sends a message to your device when a new episode is ready; that needs an https address.
 - **A movie that isn't here yet** says when it comes out or how far its download is. **Tell me when it's here** sends one message once it is.
 - Mark a movie, episode, season or whole show as watched.
-- Download any movie, episode, album or song.
+- Download any movie, episode, album or song. Movies and episodes also [smaller, for a phone](#the-player).
 
 ## Plex
 
@@ -70,7 +70,9 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
   **Always skip** does it by itself from then on, on this device.
 - **Find intros by their sound** (Settings → General → Video player, off by default) also finds the intro of episodes without such chapters, by comparing the episodes of a season.
   It reads the first minutes of each episode once, in the background; a big library takes hours or days.
-- **Download season** on a show's page saves its episodes as one zip file. **Your thumbs**, from History, lists what you liked and what wasn't for you.
+- **Download** on a movie, episode or season can make a smaller MP4 for a phone or tablet, to watch without a connection. The server converts it first, which can take a while; you get a message when it's ready,
+  and find it under **Downloads** in My Media for 3 days. **The original** saves the file as it is; a season's come as one zip file.
+- **Your thumbs**, from History, lists what you liked and what wasn't for you.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered, and a show's own if you pick another there.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access. **Add a file** saves an SRT file of your own beside the video, for everyone.

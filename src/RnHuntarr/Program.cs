@@ -75,6 +75,8 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.HandBrake>();
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeMemory>(); // VENC-21
 builder.Services.AddSingleton<RnHuntarr.Watch.WatchSessions>(); // WATCH-13
+builder.Services.AddSingleton<RnHuntarr.Watch.PhoneVideos>(); // MEDIA-74
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.PhoneVideos>());
 builder.Services.AddSingleton<RnHuntarr.Watch.Together>(); // WATCH-45
 builder.Services.AddSingleton<RnHuntarr.Media.EpisodePictures>(); // MEDIA-15
 builder.Services.AddSingleton<RnHuntarr.Media.RemovedRows>(); // REQ-16, PROB-06
@@ -180,6 +182,7 @@ app.MapProwlarrEndpoints();
 RnHuntarr.Plex.PlexEndpoints.MapPlexEndpoints(app);
 app.MapEncodingEndpoints();
 app.MapVideoEndpoints();
+RnHuntarr.Watch.PhoneVideoEndpoints.MapPhoneVideoEndpoints(app);
 RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
 RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);
 RnHuntarr.Watch.TogetherEndpoints.MapTogetherEndpoints(app);
