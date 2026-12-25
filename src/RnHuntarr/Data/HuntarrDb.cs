@@ -55,6 +55,8 @@ public class HuntarrDb : DbContext
     public DbSet<TitleAge> TitleAges => Set<TitleAge>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<HeldPush> HeldPushes => Set<HeldPush>();
+    public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
+    public DbSet<ScreenDay> ScreenDays => Set<ScreenDay>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
     public DbSet<CleanupKeep> CleanupKeeps => Set<CleanupKeep>();
     public DbSet<LeavingTitle> LeavingTitles => Set<LeavingTitle>();
@@ -151,6 +153,8 @@ public class HuntarrDb : DbContext
             e.Property(p => p.EndpointHash).HasMaxLength(64);
         });
         b.Entity<HeldPush>().ToTable("held_pushes").HasIndex(p => p.UserId);
+        b.Entity<InboxMessage>().ToTable("inbox_messages").HasIndex(m => m.UserId);
+        b.Entity<ScreenDay>().ToTable("screen_days").HasIndex(d => new { d.UserId, d.Day }).IsUnique();
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });
         b.Entity<HealthHidden>().ToTable("health_hidden").HasKey(h => new { h.InstanceId, h.Key });
         b.Entity<NotificationTarget>().ToTable("notification_targets");

@@ -33,6 +33,10 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
         var (history, state, cache) = (await PruneHistory(db, clock, ct), await PruneState(db, clock, ct), await Arr.ArrCache.Prune(db, clock, ct));
         var (seen, issued) = (clock.GetUtcNow().UtcDateTime - Auth.Sliding, clock.GetUtcNow().UtcDateTime - Auth.Absolute);
         await db.UserSessions.Where(s => s.LastSeenAt < seen || s.CreatedAt < issued || !db.Users.Any(u => u.Id == s.UserId && u.SecurityStamp == s.Stamp)).ExecuteDeleteAsync(ct); // AUTH-08
+        var told = clock.GetUtcNow().UtcDateTime.AddDays(-Notify.Inbox.KeepDays);
+        await db.InboxMessages.Where(m => m.CreatedAt < told).ExecuteDeleteAsync(ct); // NOTIFY-23
+        var days = ScreenTime.Day(clock).AddDays(-7);
+        await db.ScreenDays.Where(d => d.Day < days).ExecuteDeleteAsync(ct); // USERS-38
         var hidden = await Health.HealthMonitor.PruneHidden(db, ct);
         if (await Subtitles.TrackRemover.Prune(db, clock, log, ct) is > 0 and var originals) log.LogInformation("Deleted {Count} originals of files whose audio or subtitles were removed", originals); // SUBS-20
         if (history + state + cache + hidden > 0)

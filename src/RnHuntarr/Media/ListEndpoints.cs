@@ -1,13 +1,19 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Watch;
 
 namespace RnHuntarr.Media;
 
 public sealed record ListBody(string? Name, bool Shared = false);
 public sealed record ListItemOut(Guid InstanceId, int ItemId);
-/// <summary>Owner: whose shared list it is; null for your own. Items: the last added first.</summary>
-public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items);
+/// <summary>Items: the whole list in its new order; none: the last added first again.</summary>
+public sealed record ListOrder(List<ListItemOut>? Items);
+/// <summary>MEDIA-68: what a list plays next: ItemId is a movie, or the episode a show goes on with.</summary>
+public sealed record NextOnList(ArrApp App, Guid InstanceId, int ItemId, string Title, string? Detail);
+/// <summary>Owner: whose shared list it is; null for your own. Items: in the order they were put in (MEDIA-68), else the last added first. Ordered: they were.</summary>
+public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false);
 
 /// <summary>MEDIA-47: lists with a name, next to My List. Only its owner changes a list itself; what is on a shared one, everyone does.</summary>
 public static class ListEndpoints
@@ -16,15 +22,16 @@ public static class ListEndpoints
 
     public static void MapListEndpoints(this IEndpointRouteBuilder app)
     {
+        MapOrder(app);
         app.MapGet("/api/media/lists", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
             var lists = await db.NamedLists.AsNoTracking().Where(l => l.UserId == user || l.Shared).ToListAsync(ct);
             var (ids, owners) = (lists.Select(l => l.Id).ToList(), lists.Select(l => l.UserId).Distinct().ToList());
-            var items = (await db.NamedListItems.AsNoTracking().Where(i => ids.Contains(i.ListId)).OrderByDescending(i => i.Id).ToListAsync(ct)).ToLookup(i => i.ListId);
+            var items = (await db.NamedListItems.AsNoTracking().Where(i => ids.Contains(i.ListId)).OrderBy(i => i.Place).ThenByDescending(i => i.Id).ToListAsync(ct)).ToLookup(i => i.ListId);
             var names = await db.Users.Where(u => owners.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
             return lists.OrderBy(l => l.UserId != user).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"), [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))])).ToList();
+                .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"), [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0))).ToList();
         });
 
         app.MapPost("/api/media/lists", async (ListBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
@@ -58,7 +65,8 @@ public static class ListEndpoints
             var item = db.NamedListItems.AsNoTracking().Where(i => i.ListId == listId && i.InstanceId == id && i.ItemId == itemId);
             if (await item.AnyAsync(ct)) return Results.NoContent();
             if (await db.NamedListItems.CountAsync(i => i.ListId == listId, ct) >= MaxItems) return Full($"This list has {MaxItems} titles, which is the most.");
-            db.NamedListItems.Add(new() { ListId = listId, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+            db.NamedListItems.Add(new() { ListId = listId, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime,
+                Place = After(await db.NamedListItems.Where(i => i.ListId == listId).MaxAsync(i => (int?)i.Place, ct)) });
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException) when (item.Any()) { } // pressed twice
             return Results.NoContent();
@@ -67,6 +75,63 @@ public static class ListEndpoints
         {
             if (!await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
             await db.NamedListItems.Where(i => i.ListId == listId && i.InstanceId == id && i.ItemId == itemId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+    }
+
+    /// <summary>MEDIA-68: a list in an order gets new titles at its end; one that isn't, first.</summary>
+    internal static int After(int? last) => last is > 0 ? last.Value + 1 : 0;
+
+    /// <summary>MEDIA-68: the order of a list, 0 for My List, and what it plays next.</summary>
+    private static void MapOrder(IEndpointRouteBuilder app)
+    {
+        app.MapPut("/api/media/lists/{listId:long}/order", async (long listId, ListOrder body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
+            var places = (body.Items ?? []).Select((x, n) => (Key: (x.InstanceId, x.ItemId), n)).DistinctBy(x => x.Key).ToDictionary(x => x.Key, x => x.n + 1);
+            // one that was added meanwhile comes after the rest
+            int Place(Guid instance, int item) => places.Count == 0 ? 0 : places.GetValueOrDefault((instance, item), places.Count + 1);
+            if (listId == 0) foreach (var x in await db.MediaList.Where(l => l.UserId == user).ToListAsync(ct)) x.Place = Place(x.InstanceId, x.ItemId);
+            else foreach (var x in await db.NamedListItems.Where(i => i.ListId == listId).ToListAsync(ct)) x.Place = Place(x.InstanceId, x.ItemId);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Json(new { error = "The list was changed meanwhile. Try again." }, statusCode: StatusCodes.Status409Conflict); } // something was taken off
+            return Results.NoContent();
+        });
+
+        // The first title after this one (its movie or show; none: from the start) that this account hasn't watched, and can. 204: there is none.
+        app.MapGet("/api/media/lists/{listId:long}/next", async (long listId, [FromQuery(Name = "instance_id")] Guid? instanceId, [FromQuery(Name = "item_id")] int? itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
+            ArrCache cache, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
+            var items = await (listId == 0 ? db.MediaList.Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).Select(l => new ListItemOut(l.InstanceId, l.ItemId))
+                : db.NamedListItems.Where(i => i.ListId == listId).OrderBy(i => i.Place).ThenByDescending(i => i.Id).Select(i => new ListItemOut(i.InstanceId, i.ItemId))).ToListAsync(ct);
+            if (itemId is not null) items = [.. items.SkipWhile(x => (x.InstanceId, x.ItemId) != (instanceId, itemId)).Skip(1)];
+            if (items.Count == 0) return Results.NoContent();
+            var asked = items.Select(x => x.InstanceId).ToHashSet();
+            var instances = await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && asked.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
+            var progress = (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && asked.Contains(p.InstanceId)).ToListAsync(ct)).ToLookup(p => p.InstanceId);
+            var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+            foreach (var x in items)
+            {
+                if (!instances.TryGetValue(x.InstanceId, out var i)) continue;
+                var client = arr.Create(i, settings);
+                try
+                {
+                    if (i.App == ArrApp.Radarr)
+                    {
+                        if ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == x.ItemId) is not { HasFile: true } m || progress[i.Id].Any(p => p.ItemId == m.Id && p.Watched && p.Position == 0)) continue;
+                        return Results.Ok(new NextOnList(i.App, i.Id, m.Id, m.Title, m.Year > 0 ? $"{m.Year}" : null));
+                    }
+                    if ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == x.ItemId) is not { Statistics.EpisodeFileCount: > 0 } s) continue;
+                    var show = await WatchEndpoints.Show(cache, i, client, s.Id, null, ct);
+                    var rows = progress[i.Id].Where(p => p.SeriesId == s.Id).ToList();
+                    if ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : show.Where(e => e.HasFile).OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).FirstOrDefault()) is not { } e) continue;
+                    return Results.Ok(new NextOnList(i.App, i.Id, e.Id, s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber)));
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { } // its app doesn't answer: the next one that can play
+            }
             return Results.NoContent();
         });
     }

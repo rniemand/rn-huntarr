@@ -15,6 +15,7 @@ interface ModeResponse {
   role: Role | null;
   must_change_password: boolean;
   other_accounts: boolean;
+  screen_time: boolean;
 }
 
 export const session = $state({
@@ -26,6 +27,7 @@ export const session = $state({
   role: null as Role | null, // admin for a bypass
   mustChangePassword: false, // USERS-18
   otherAccounts: false, // USERS-06: known to admins and during setup
+  screenTime: false, // USERS-38: this account has one
   /** True while the setup wizard runs past the account step, so it isn't redirected away. */
   wizard: false,
 });
@@ -39,6 +41,7 @@ export async function refreshSession() {
   session.role = m.role;
   session.mustChangePassword = m.must_change_password;
   session.otherAccounts = m.other_accounts;
+  session.screenTime = m.screen_time;
   session.ready = true;
 }
 

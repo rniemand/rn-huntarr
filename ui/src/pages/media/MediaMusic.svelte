@@ -13,6 +13,9 @@
   import { toast } from '../../lib/toast.svelte';
   import type { AlbumCard } from '../../lib/media';
   import MediaRow from '../../components/media/MediaRow.svelte';
+  import MixTile from '../../components/media/MixTile.svelte';
+  import { get } from '../../lib/api';
+  import type { MixCard } from '../../lib/mixes';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -29,6 +32,9 @@
     artists.read.load().catch(failed);
     albums.read.load().catch(() => {}); // MEDIA-36: extra; the artists say what's wrong
   });
+
+  let mixes = $state.raw<MixCard[]>([]); // MEDIA-70: an extra too
+  $effect(() => void get<MixCard[]>('/api/media/mixes').then((m) => (mixes = m)).catch(() => {}));
 
   let sort = $state(savedGallerySort('media-music', sorts)); // USERS-32
   $effect(() => localStorage.setItem(gallerySortKey('media-music'), sort));
@@ -49,6 +55,8 @@
 {#snippet album(a: AlbumCard)}
   <PosterTile square href={`/media/music/${a.instance_id}/${a.artist_id}/${a.id}`} src={a.cover} title={a.title} subtitle={a.artist} detail={a.instance_name ?? ''} />
 {/snippet}
+
+{#snippet mix(m: MixCard)}<MixTile mix={m} />{/snippet}
 
 <MediaHeader>
   <div class="page-head">
@@ -80,13 +88,14 @@
   {:else if !data.artists.length}
     {#if !data.unreachable.length}<p class="muted">No music to play yet. Artists show here once Lidarr has downloaded something of theirs.</p>{/if}
   {:else}
+    {#if !genre}<MediaRow title="Made for you" list={mixes} key={(m) => m.key} card={mix} />{/if}
     {#if albums.data && !genre}
       {@const key = (a: AlbumCard) => `${a.instance_id}/${a.id}`}
       <MediaRow title="Recently played" list={albums.data.recent} {key} card={album} />
       <MediaRow title="Recently added albums" list={albums.data.added} {key} card={album} />
       <MediaRow title="Most played" list={albums.data.most} {key} card={album} />
-      <h2>Artists</h2>
     {/if}
+    {#if (albums.data || mixes.length) && !genre}<h2>Artists</h2>{/if}
     {#if !all.length}<p class="muted">No artist has this genre. <button type="button" class="link" onclick={() => (genre = '')}>Show all</button></p>{/if}
     <Scrubber names={sort ? [] : all.map((a) => a.name)} {items} label="Jump to artists by letter">
       <div class="gallery small-tiles" bind:this={items}>

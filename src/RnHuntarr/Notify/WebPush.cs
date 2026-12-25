@@ -92,36 +92,48 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
         catch (FormatException) { return false; }
     }
     private static string Hash(string endpoint) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)));
-    private static byte[] Payload(string title, string body, string url) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url });
+    /// <param name="request">REQ-27: what an admin can answer from the message.</param>
+    private static byte[] Payload(string title, string body, string url, long? request = null) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url, request });
 
-    /// <summary>Sends to every browser of an account that wants this kind of message, in the background; it never throws. In its quiet hours the message waits (NOTIFY-22).</summary>
+    /// <summary>Puts it on the account's list of messages (NOTIFY-23), and sends it to every browser of an account that wants this kind of message, in the background; it never throws. In its quiet hours the message waits (NOTIFY-22).</summary>
     /// <param name="kind">One of <see cref="PushKinds"/>.</param>
     public void Send(string kind, int user, string title, string body, string url) => Send(kind, db => db.Users.Where(u => u.Id == user), title, body, url);
     /// <summary>REQ-13: to every admin's browsers, but not to those of whoever it is from.</summary>
-    public void SendAdmins(string kind, int from, string title, string body, string url) => Send(kind, db => db.Users.Where(u => u.Id != from && u.Role == UserRole.Admin), title, body, url);
+    public void SendAdmins(string kind, int from, string title, string body, string url, long? request = null) => Send(kind, db => db.Users.Where(u => u.Id != from && u.Role == UserRole.Admin), title, body, url, request);
 
-    private void Send(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url) => _ = Task.Run(async () =>
+    private void Send(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, long? request = null) => _ = Task.Run(async () =>
     {
-        try
-        {
-            var now = clock.GetLocalNow().DateTime;
-            List<PushSubscription> all;
-            using (var scope = scopes.CreateScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-                var users = (await to(db).AsNoTracking().Select(u => new { u.Id, u.MutedPushes, u.QuietStart, u.QuietEnd }).ToListAsync()).Where(u => !PushKinds.Muted(u.MutedPushes).Contains(kind))
-                    .ToDictionary(u => u.Id, u => NotificationTarget.QuietLeft(u.QuietStart, u.QuietEnd, now) is not null);
-                var ids = users.Keys.ToList();
-                all = await db.PushSubscriptions.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToListAsync();
-                foreach (var user in all.Select(p => p.UserId).Distinct().Where(u => users[u]))
-                    db.HeldPushes.Add(new() { UserId = user, Title = title, Body = body, Url = url, CreatedAt = clock.GetUtcNow().UtcDateTime });
-                await db.SaveChangesAsync();
-                all.RemoveAll(p => users[p.UserId]);
-            }
-            await Deliver(all, title, body, url);
-        }
-        catch (Exception e) { log.LogError(e, "Sending a message to an account's browsers failed"); }
+        try { await Deliver(await Keep(kind, to, title, body, url, null), title, body, url, request); }
+        catch (Exception e) { log.LogError(e, "Sending a message to an account failed"); }
     });
+
+    /// <summary>MEDIA-67: from one account to others. It is on their lists when this returns; their devices follow.</summary>
+    public async Task Tell(string kind, List<int> users, string title, string body, string url, int from)
+    {
+        var all = await Keep(kind, db => db.Users.Where(u => users.Contains(u.Id)), title, body, url, from);
+        _ = Task.Run(async () =>
+        {
+            try { await Deliver(all, title, body, url); }
+            catch (Exception e) { log.LogError(e, "Sending a message to an account's browsers failed"); }
+        });
+    }
+
+    /// <summary>NOTIFY-23: on the lists of these accounts, also of who doesn't want this kind on a device. Returns the browsers it goes to now.</summary>
+    private async Task<List<PushSubscription>> Keep(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, int? from)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        var (now, at) = (clock.GetLocalNow().DateTime, clock.GetUtcNow().UtcDateTime);
+        var told = await to(db).AsNoTracking().Select(u => new { u.Id, u.MutedPushes, u.QuietStart, u.QuietEnd }).ToListAsync();
+        db.InboxMessages.AddRange(told.Select(u => new InboxMessage { UserId = u.Id, Kind = kind, Title = title, Body = body, Url = url, FromUser = from, CreatedAt = at }));
+        var quiet = told.Where(u => !PushKinds.Muted(u.MutedPushes).Contains(kind)).ToDictionary(u => u.Id, u => NotificationTarget.QuietLeft(u.QuietStart, u.QuietEnd, now) is not null);
+        var ids = quiet.Keys.ToList();
+        var all = await db.PushSubscriptions.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToListAsync();
+        db.HeldPushes.AddRange(all.Select(p => p.UserId).Distinct().Where(u => quiet[u]).Select(u => new HeldPush { UserId = u, Title = title, Body = body, Url = url, CreatedAt = at }));
+        await db.SaveChangesAsync();
+        all.RemoveAll(p => quiet[p.UserId]);
+        return all;
+    }
 
     /// <summary>NOTIFY-22: more than this many together are one message.</summary>
     public const int HeldEach = 3;
@@ -162,9 +174,9 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
         }
     }
 
-    private Task Deliver(List<PushSubscription> all, string title, string body, string url)
+    private Task Deliver(List<PushSubscription> all, string title, string body, string url, long? request = null)
     {
-        var payload = Payload(title, body.Length > 300 ? body[..300] : body, url);
+        var payload = Payload(title, body.Length > 300 ? body[..300] : body, url, request);
         return Task.WhenAll(all.Select(async one =>
         {
             for (var attempt = 0; await Post(one, payload, CancellationToken.None) is { } error; attempt++)

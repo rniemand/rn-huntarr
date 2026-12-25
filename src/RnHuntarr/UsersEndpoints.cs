@@ -8,9 +8,12 @@ using RnHuntarr.Data;
 namespace RnHuntarr;
 
 public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt,
-    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null, int? AutoMovieProfile = null, int? AutoShowProfile = null, int? RequestsPerMonth = null);
+    DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null, int? AutoMovieProfile = null, int? AutoShowProfile = null, int? RequestsPerMonth = null,
+    int? DailyMinutes = null, TimeOnly? BedStart = null, TimeOnly? BedEnd = null, int WatchedToday = 0); // USERS-38; minutes
 /// <summary>USERS-35: a video being played, with its place in seconds; or, Song, the last one played, in the last 10 minutes.</summary>
 public sealed record PlayingNow(string Title, double Position, double Duration, bool Song = false);
+
+public sealed record ScreenTimeChange(int? DailyMinutes, TimeOnly? BedStart, TimeOnly? BedEnd);
 
 /// <summary>Role: a user unless given (USERS-13).</summary>
 public sealed record NewAccount(string? Username, string? Password, UserRole? Role, int? MaxAge = null);
@@ -39,8 +42,11 @@ public static class UsersEndpoints
             var songs = (await db.TrackPlays.AsNoTracking().Where(p => p.LastPlayedAt > lately)
                 .Join(db.Songs, p => new { p.InstanceId, p.TrackId }, s => new { s.InstanceId, s.TrackId }, (p, s) => new { p.UserId, p.LastPlayedAt, s.Artist, s.Title }).ToListAsync())
                 .ToLookup(p => p.UserId);
+            var day = ScreenTime.Day(clock);
+            var today = await db.ScreenDays.AsNoTracking().Where(d => d.Day == day).ToDictionaryAsync(d => d.UserId, d => d.Seconds);
             return (await db.Users.AsNoTracking().ToListAsync()).OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(u => Dto(u) with
             {
+                WatchedToday = (int)(today.GetValueOrDefault(u.Id) / 60),
                 Playing = [.. watching[u.Id].Select(p => new PlayingNow(p.Title, p.Position, p.Duration)),
                     .. songs[u.Id].OrderByDescending(p => p.LastPlayedAt).Take(1).Select(p => new PlayingNow($"{p.Artist} – {p.Title}", 0, 0, Song: true))],
             }).ToList();
@@ -95,6 +101,17 @@ public static class UsersEndpoints
             return Results.NoContent();
         }));
 
+        users.MapPut("/{id:int}/screen-time", (int id, ScreenTimeChange body, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user => // USERS-38
+        {
+            if (body.DailyMinutes is < 0 or > ScreenTime.MostMinutes) return Results.ValidationProblem(new Dictionary<string, string[]> { ["daily_minutes"] = [$"From 0 to {ScreenTime.MostMinutes} minutes, or none."] });
+            if (body.BedStart.HasValue != body.BedEnd.HasValue) return Results.ValidationProblem(new Dictionary<string, string[]> { ["bed_end"] = ["Set both the start and the end, or neither."] });
+            if (body.BedStart is { } start && start == body.BedEnd) return Results.ValidationProblem(new Dictionary<string, string[]> { ["bed_end"] = ["The end must differ from the start."] });
+            (user.DailyMinutes, user.BedStart, user.BedEnd) = (body.DailyMinutes, body.BedStart, body.BedEnd);
+            await db.SaveChangesAsync();
+            Log(logs).LogInformation("{Admin} changed the screen time of {Username}", Admin(ctx), user.Username);
+            return Results.NoContent();
+        }));
+
         users.MapPut("/{id:int}/requests", (int id, RequestRulesChange body, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user =>
         {
             if (body.RequestsPerMonth is < 0 or > 1000) return Results.ValidationProblem(new Dictionary<string, string[]> { ["requests_per_month"] = ["From 0 to 1000, or none."] });
@@ -140,7 +157,8 @@ public static class UsersEndpoints
     private static readonly string AgeRule = $"An age from 0 to {AgeLimit.Highest}, or none.";
     private const string RoleRule = "Choose admin or user.";
     private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt,
-        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge, AutoMovieProfile: u.AutoMovieProfile, AutoShowProfile: u.AutoShowProfile, RequestsPerMonth: u.RequestsPerMonth);
+        u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge, AutoMovieProfile: u.AutoMovieProfile, AutoShowProfile: u.AutoShowProfile, RequestsPerMonth: u.RequestsPerMonth,
+        DailyMinutes: u.DailyMinutes, BedStart: u.BedStart, BedEnd: u.BedEnd);
     private static string NewStamp() => Guid.NewGuid().ToString("N");
     private static string Admin(HttpContext ctx) => ctx.User.FindFirstValue(ClaimTypes.Name)!;
     private static ILogger Log(ILoggerFactory logs) => logs.CreateLogger("RnHuntarr.Auth");

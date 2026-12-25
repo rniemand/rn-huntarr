@@ -8,7 +8,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, message, post, put } from '../../lib/api';
-  import { lists, loadLists, sharing } from '../../lib/lists.svelte';
+  import { lists, loadLists, nextOnList, sharing } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
   import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
   import { byName } from '../../lib/spoken';
@@ -22,6 +22,7 @@
   import Modal from '../../components/Modal.svelte';
   import MediaBulk from '../../components/media/MediaBulk.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import OrderList from '../../components/media/OrderList.svelte';
   import MediaTiles from '../../components/media/MediaTiles.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import Scrubber from '../../components/Scrubber.svelte';
@@ -74,7 +75,7 @@
   let sort = $state(savedSort in sorts ? savedSort : '');
   $effect(() => localStorage.setItem(sortKey, sort));
 
-  const places = $derived(new Map((named?.items ?? []).map((i, n) => [`${i.instance_id}/${i.item_id}`, n]))); // the last added first
+  const places = $derived(new Map((named?.items ?? []).map((i, n) => [`${i.instance_id}/${i.item_id}`, n]))); // in its order
   const place = (t: MediaTitle) => places.get(`${t.instance_id}/${t.id}`) ?? -1;
   const all = $derived((data?.titles ?? []).filter((t) => (list ? place(t) >= 0 : kind === 'list' ? t.listed : t.kind === kind && t.here)));
   const genres = $derived([...new Set(all.flatMap((t) => t.genres))].sort());
@@ -87,7 +88,7 @@
   const sounds = $derived(byName(all.flatMap((t) => spokenOf(t)?.audio ?? [])));
   const subbed = $derived(byName(all.flatMap((t) => spokenOf(t)?.subtitles ?? [])));
   const kept = $derived(all.filter((t) => keep(t, filter, filesOf(t), spokenOf(t))));
-  const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => (list ? place(a) - place(b) : Date.parse(b.listed ?? '') - Date.parse(a.listed ?? ''))) : sorted(kept, sort));
+  const shown = $derived(kind === 'list' && !sort ? [...kept].sort((a, b) => (list ? place(a) - place(b) : a.place - b.place || Date.parse(b.listed ?? '') - Date.parse(a.listed ?? ''))) : sorted(kept, sort));
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   // MEDIA-28
   const playable = $derived(shown.filter((t) => t.here));
@@ -96,6 +97,23 @@
     navigate(`/media/${t.kind}/${t.instance_id}/${t.id}`);
   }
   const picker = new Picker<string>(); // MEDIA-30
+  // MEDIA-68: a list plays from its first title that isn't watched, and can have an order of its own
+  const ordered = $derived(list ? !!named?.ordered : all.some((t) => t.place > 0));
+  let ordering = $state(false);
+  let starting = $state(false);
+  async function playList() {
+    starting = true;
+    try {
+      const next = await nextOnList(list);
+      if (next) navigate(`/watch/${next.app}/${next.instance_id}/${next.item_id}?list=${list}`);
+      else toast('Nothing on this list is left to watch.', false);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      starting = false;
+    }
+  }
+  const inOrder = $derived([...all].sort((a, b) => (list ? place(a) - place(b) : a.place - b.place || Date.parse(b.listed ?? '') - Date.parse(a.listed ?? ''))));
 
   let act = $state<'new' | 'change' | 'delete' | null>(null);
   let name = $state('');
@@ -145,7 +163,7 @@
         {@render choose('Sound', 'Any sound', sounds, sound, (v) => (sound = v), languageName)}
         {@render choose('Subtitles', 'Any subtitles', subbed, subtitles, (v) => (subtitles = v), languageName)}
         <select aria-label={`Sort ${noun}`} bind:value={sort}>
-          <option value="">{kind === 'list' ? 'Newest on the list' : 'A–Z'}</option>
+          <option value="">{kind === 'list' ? (ordered ? 'Own order' : 'Newest on the list') : 'A–Z'}</option>
           {#each Object.entries(sorts).filter(([k]) => kind === 'list' || k !== 'title') as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         <select aria-label={kind === 'movie' ? 'Length' : 'Length, of a show an episode\'s'} disabled={!long.length} bind:value={length}>
@@ -165,6 +183,10 @@
           {#each Object.entries(seens) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         </div>
+        {#if kind === 'list'}
+          <IconButton labelled tone="primary" icon={icons.play} text="Play" label={`Play ${heading}: starts with the first title you haven't watched, and goes on with the next`} busy={starting} disabled={!all.some((t) => t.here)} onclick={playList} />
+          {#if all.length > 1}<button type="button" onclick={() => (ordering = true)}>Order…</button>{/if}
+        {/if}
         <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!playable.length} onclick={surprise} />
         <button type="button" aria-pressed={picker.on} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>
       {/if}
@@ -202,6 +224,8 @@
     </Scrubber>
   {/if}
 </MediaHeader>
+
+<OrderList bind:open={ordering} {list} titles={inOrder} onsaved={async () => { await (list ? loadLists() : titles.read.load()); sort = ''; }} />
 
 <Modal bind:open={() => act !== null, (v) => { if (!v) act = null; }} title={{ new: 'New list', change: 'Change list', delete: 'Delete list' }[act ?? 'new']}>
   <form onsubmit={submit}>

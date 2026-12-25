@@ -13,6 +13,7 @@
   import { toast } from '../../lib/toast.svelte';
   import { Picker } from '../../lib/pick.svelte';
   import { pickPage } from '../../lib/pick';
+  import SaveOffline from '../../components/SaveOffline.svelte';
   import SongBulk from '../../components/SongBulk.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -73,6 +74,7 @@
           <IconButton labelled icon={icons.queue} text="Queue" label={`Add ${title} to the queue`} onclick={queue} />
           <IconButton labelled icon={icons.playlistAdd} text="Add to playlist" label={`Add ${title} to a playlist`} onclick={() => adder?.show()} />
           <IconButton labelled icon={icons.saveFile} text="Download" label={`Download ${title} as a zip`} href={`/api/instances/${id}/albums/${albumId}/download`} />
+          <SaveOffline songs={() => songs.map(toItem)} name={title} />
         {/if}
         <IconButton labelled tone="warn" icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), title, Number(artistId), album!.artist)}
           label={skipping ? `Shuffle and continuous play skip ${title}. Stop skipping` : `Skip ${title} in Shuffle and continuous play`} />

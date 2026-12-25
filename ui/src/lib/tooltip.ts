@@ -15,6 +15,8 @@ export function tip(node: HTMLElement, title: string) {
     destroy: () => {
       node.removeEventListener('click', hide);
       t.dispose();
+      // a tip that is still fading calls these when it is done, and dispose() took them away (a known Bootstrap error)
+      Object.assign(t, { _activeTrigger: {}, _element: document.createElement('span') });
     },
   };
 }

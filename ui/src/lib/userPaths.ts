@@ -1,7 +1,7 @@
 // USERS-21: where a user goes instead of an address that is for admins. Links in the player, playlists and search are library
 // addresses for everyone, so they need no change.
 const ID = '([0-9a-f-]{36})';
-const own = /^\/(media|liked|rated|recent|disliked|skipped-artists|skipped-albums|queues|user|login|setup)(\/|$)/;
+const own = /^\/(media|liked|rated|recent|saved|disliked|skipped-artists|skipped-albums|queues|user|login|setup)(\/|$)/;
 const library: [RegExp, string][] = [
   [/^\/calendar$/, '/media/calendar'], // CAL-03
   [new RegExp(`^/lidarr/${ID}$`), '/media/music'],

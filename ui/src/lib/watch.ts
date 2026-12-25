@@ -5,7 +5,7 @@ import { unanswered } from './connection.svelte';
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; poster: string | null; duration: number;
   position: number; next: Next | null; subtitles: Subtitle[]; audio_tracks: AudioTrack[]; audio_track: number | null;
   previous: Next | null; series_id: number; file_id: number; heights: number[]; skips: Skip[]; pictures: boolean; chapters: Chapter[];
-  next_film: { item_id: number; title: string; year: number } | null } // position: where to carry on (WATCH-07)
+  next_film: { item_id: number; title: string; year: number } | null; seconds_left: number | null } // seconds_left: USERS-38 // position: where to carry on (WATCH-07)
 
 /** WATCH-33: when the video pauses by itself: in so many minutes, or at the end of this one. */
 export type Sleep = null | 15 | 30 | 60 | 'end';
@@ -165,9 +165,13 @@ export const resumeAt = (p: Pick<Progress, 'position' | 'duration'> | undefined)
 
 let saving: Promise<void> = Promise.resolve();
 
-/** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. */
+/** USERS-38: how much video this account can still watch now; why: there is none left. */
+export interface ScreenTime { seconds_left: number | null; why: string | null }
+/** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. Nothing: this account has no screen time. */
 export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
-  saving = api<void>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => {});
+  const sent = api<ScreenTime | undefined>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => undefined);
+  saving = sent.then(() => {});
+  return sent;
 };
 
 /** MEDIA-24: takes back marking one movie or episode: its place as it was, or none. */

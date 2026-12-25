@@ -13,6 +13,7 @@
   import Skipped from './Skipped.svelte';
   import RatedSongs from './RatedSongs.svelte';
   import RecentSongs from './RecentSongs.svelte';
+  import SavedSongs from './SavedSongs.svelte';
   import AutoRulesFields from '../components/AutoRulesFields.svelte';
   import { newRules, type AutoRules } from '../lib/autoPlaylist';
   import PlaylistView from '../components/PlaylistView.svelte';
@@ -122,6 +123,9 @@
       <li class:on={path === '/recent'}><!-- UI-40 -->
         <a href="/recent"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.history}")`}></span>Recently played</a>
       </li>
+      <li class:on={path === '/saved'}><!-- PLAY-42 -->
+        <a href="/saved"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.toDevice}")`}></span>On this device</a>
+      </li>
       <li class:on={path === '/disliked'}>
         <a href="/disliked"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.dislike}")`}></span>Disliked songs</a>
       </li>
@@ -166,6 +170,8 @@
     {:else if path === '/rated'}
       <h2>Top rated</h2>
       <RatedSongs />
+    {:else if path === '/saved'}
+      <SavedSongs />
     {:else if path === '/recent'}
       <h2>Recently played</h2>
       <RecentSongs />
@@ -222,7 +228,7 @@
   .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
-  li:nth-child(6) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  li:nth-child(7) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
   .find { padding: 0.25rem 0.5rem; }
   .find input { width: 100%; }
   .none { padding: 0.35rem 0.5rem; }

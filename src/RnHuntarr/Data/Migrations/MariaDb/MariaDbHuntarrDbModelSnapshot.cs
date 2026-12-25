@@ -958,6 +958,58 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.InboxMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<int?>("FromUser")
+                        .HasColumnType("int")
+                        .HasColumnName("from_user");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("kind");
+
+                    b.Property<bool>("Read")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("read");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("url");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("inbox_messages", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Instance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1323,6 +1375,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("item_id");
 
+                    b.Property<int>("Place")
+                        .HasColumnType("int")
+                        .HasColumnName("place");
+
                     b.Property<int>("UserId")
                         .HasColumnType("int")
                         .HasColumnName("user_id");
@@ -1477,6 +1533,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<long>("ListId")
                         .HasColumnType("bigint")
                         .HasColumnName("list_id");
+
+                    b.Property<int>("Place")
+                        .HasColumnType("int")
+                        .HasColumnName("place");
 
                     b.HasKey("Id");
 
@@ -2127,6 +2187,35 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ScreenDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<double>("Seconds")
+                        .HasColumnType("double")
+                        .HasColumnName("seconds");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("screen_days", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.SearchedEntity", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -2520,9 +2609,21 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("auto_show_profile");
 
+                    b.Property<TimeSpan?>("BedEnd")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("bed_end");
+
+                    b.Property<TimeSpan?>("BedStart")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("bed_start");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
+
+                    b.Property<int?>("DailyMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("daily_minutes");
 
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("datetime(6)")

@@ -18,6 +18,9 @@
 - **Lists:** make your own beside My List, from a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
 - **My List** for later, and **History** for what you watched and when. Removing something from the history also marks it as not watched.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
+- **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.
+- **Recommend** a title to someone else with an account, from its page, with a note.
+- **The bell** keeps the messages of the last 90 days, also when no device gets them.
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
 - **On a title's page:** the languages it has, who made it, the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
@@ -49,6 +52,11 @@ Every failure is written there. The token is left out, but the text has your ser
 
 Titles are matched by their TMDB and TVDB numbers, so libraries on Plex's old agents don't match. What isn't in Sonarr or Radarr is skipped and
 named in the logs.
+
+## With a TV remote
+
+Open RnHuntarr in the TV's browser. The arrows move between posters and buttons, OK picks, Back goes back. In the player, left and right seek, and up or down goes to
+the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on your Account page (or in Settings if nobody signs in).
 
 ## The player
 

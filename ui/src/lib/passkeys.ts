@@ -45,11 +45,11 @@ export async function addPasskey(username: string, password: string, name: strin
 }
 
 /** False: it was cancelled. */
-export async function signInWithPasskey(): Promise<boolean> {
+export async function signInWithPasskey(keep = false): Promise<boolean> {
   const { challenge } = await post<{ challenge: string }>('/api/auth/passkey/challenge');
   const got = await ask<PublicKeyCredential>(() => navigator.credentials.get({ publicKey: { challenge: decode(challenge), rpId: location.hostname, userVerification: 'required', timeout: 300_000 } }));
   if (!got) return false;
   const answer = got.response as AuthenticatorAssertionResponse;
-  await post('/api/auth/passkey', { id: encode(got.rawId), client_data: encode(answer.clientDataJSON), authenticator_data: encode(answer.authenticatorData), signature: encode(answer.signature) });
+  await post(`/api/auth/passkey${keep ? '?keep=true' : ''}`, { id: encode(got.rawId), client_data: encode(answer.clientDataJSON), authenticator_data: encode(answer.authenticatorData), signature: encode(answer.signature) });
   return true;
 }

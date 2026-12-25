@@ -12,7 +12,8 @@ namespace RnHuntarr.Media;
 /// Listed: when it was put on My List (MEDIA-14); Codec, Uhd: a movie's (MEDIA-19, 20); Started: partway through it (MEDIA-29); Runtime: its minutes, or an episode's (MEDIA-45), 0 when not known.</summary>
 public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
     List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null, bool Started = false, int Runtime = 0,
-    bool Here = true); // MEDIA-66: false: nothing of it is downloaded, but it is on a list
+    bool Here = true, // MEDIA-66: false: nothing of it is downloaded, but it is on a list
+    int Place = 0); // MEDIA-68: on My List, from 1 once that has an order
 /// <summary>MEDIA-19: what a show's files are, the most common first. Uhd: the best any of them is (MEDIA-20).</summary>
 public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, string? Uhd);
 /// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
@@ -87,8 +88,8 @@ public static class MediaEndpoints
                 var movies = await Films(ctx, cache, i, client, refresh, ct);
                 return ([movies], Movies(i, name, movies.Value, progress[i.Id], also));
             });
-            var listed = mine.SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => MediaPlan.Utc(l.CreatedAt));
-            return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var at) ? t with { Listed = at } : t)], Unreachable(ctx.Response, read));
+            var listed = mine.SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => (At: MediaPlan.Utc(l.CreatedAt), l.Place));
+            return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var l) ? t with { Listed = l.At, Place = l.Place } : t)], Unreachable(ctx.Response, read));
         });
 
         // MEDIA-19: apart from the titles, which don't wait for it: Sonarr lists files per show only, so that's a call per show the first time.
@@ -562,7 +563,7 @@ public static class MediaEndpoints
             var user = LikeEndpoints.UserId(ctx);
             if (await App(db, id, ct) is null) return Results.NotFound();
             if (await db.MediaList.AnyAsync(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId, ct)) return Results.NoContent();
-            db.MediaList.Add(new() { UserId = user, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+            db.MediaList.Add(new() { UserId = user, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime, Place = ListEndpoints.After(await db.MediaList.Where(l => l.UserId == user).MaxAsync(l => (int?)l.Place, ct)) });
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException) when (db.MediaList.Any(l => l.UserId == user && l.InstanceId == id && l.ItemId == itemId)) { } // pressed twice
             return Results.NoContent();
@@ -721,7 +722,7 @@ public static class MediaEndpoints
     private static readonly TimeSpan MoreFor = TimeSpan.FromDays(7);
 
     /// <summary>MEDIA-32: an extra of a title, kept for a week; null when its source doesn't answer.</summary>
-    private static async Task<T?> KeptMore<T>(ArrCache cache, Instance i, string key, Func<CancellationToken, Task<T>> fetch, CancellationToken ct) where T : class
+    internal static async Task<T?> KeptMore<T>(ArrCache cache, Instance i, string key, Func<CancellationToken, Task<T>> fetch, CancellationToken ct) where T : class
     {
         try
         {

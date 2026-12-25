@@ -6,6 +6,8 @@
   import { toast } from '../lib/toast.svelte';
   import RatingStars from './RatingStars.svelte';
   import PlayCount from './PlayCount.svelte';
+  import { message } from '../lib/api';
+  import { canSave, isSaved, removeSongs, saveSongs } from '../lib/offline.svelte';
   import LikeButton from './LikeButton.svelte';
   import AddToPlaylist from './AddToPlaylist.svelte';
 
@@ -69,6 +71,10 @@
     {/if}
     {#if playable}<!-- LIB-51 -->
       <a role="menuitem" href={`/api/instances/${item.instanceId}/trackfiles/${item.trackFileId}/stream?download=true`} target="_blank" rel="noopener noreferrer" onclick={() => close()}>Download</a>
+    {/if}
+    {#if playable && canSave}<!-- PLAY-42 -->
+      {@const there = isSaved(item)}
+      <button type="button" role="menuitem" onclick={() => act((s) => { (there ? removeSongs([s]) : saveSongs([entry(s)])).then(() => toast(there ? `Removed ${s.title} from this device.` : `Saved ${s.title} on this device.`), (e) => toast(message(e), false)); })}>{there ? 'Remove from this device' : 'Save on this device'}</button>
     {/if}
     {#each songMenu.extra as x (x.label)}
       <button type="button" role="menuitem" disabled={x.disabled} onclick={() => act(() => x.run())}>{x.label}</button>

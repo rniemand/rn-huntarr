@@ -22,3 +22,55 @@ test('a tapped message opens in a free window, else in a new one (REQ-15)', asyn
   expect(await tap(false)).toEqual(['new /media/problems']);
   expect(await tap()).toEqual(['new /media/problems']);
 });
+
+// PLAY-42: what the page gets for one request, with these saved files and a network that may be gone.
+async function ask(path: string, { range = '', mode = 'cors', online = true }: { range?: string; mode?: string; online?: boolean } = {}) {
+  const on: Record<string, (e: unknown) => void> = {};
+  const files: Record<string, Record<string, string>> = { 'rnh-songs': { '/api/song': '0123456789' }, 'rnh-shell': { '/': 'the page', '/assets/a.js': 'a script' } };
+  const caches = { open: async (name: string) => ({ match: async (at: string) => (files[name][at] === undefined ? undefined : new Response(files[name][at], { headers: { 'Content-Type': 'audio/flac' } })) }) };
+  const network = async () => { if (!online) throw new TypeError('Failed to fetch'); return new Response('from the server'); };
+  new Function('addEventListener', 'caches', 'fetch', 'location', script)((name: string, run: (e: unknown) => void) => (on[name] = run), caches, network, { origin: 'https://rnh' });
+  let answer: Promise<Response> | undefined;
+  on.fetch({ request: { method: 'GET', url: `https://rnh${path}`, mode, headers: new Headers(range ? { Range: range } : {}) }, respondWith: (r: Promise<Response>) => (answer = r) });
+  if (!answer) return 'left alone';
+  const res = await answer.catch(() => null);
+  return res ? `${res.status} ${await res.text()}${res.headers.get('Content-Range') ? ` ${res.headers.get('Content-Range')}` : ''}` : 'no answer';
+}
+test('a saved song comes from the device, also in parts (PLAY-42)', async () => {
+  expect(await ask('/api/song?saved')).toBe('200 0123456789');
+  expect(await ask('/api/song?saved', { range: 'bytes=0-' })).toBe('206 0123456789 bytes 0-9/10');
+  expect(await ask('/api/song?saved', { range: 'bytes=4-6', online: false })).toBe('206 456 bytes 4-6/10');
+  expect(await ask('/api/song?saved', { range: 'bytes=10-' })).toBe('416  bytes */10');
+  expect(await ask('/api/other?saved')).toBe('200 from the server');
+  expect(await ask('/api/song')).toBe('left alone');
+});
+test('the app opens without the server, and only then from the device', async () => {
+  expect(await ask('/media/music', { mode: 'navigate' })).toBe('200 from the server');
+  expect(await ask('/media/music', { mode: 'navigate', online: false })).toBe('200 the page');
+  expect(await ask('/assets/a.js', { online: false })).toBe('200 a script');
+  expect(await ask('/assets/gone.js', { online: false })).toBe('no answer');
+  expect(await ask('/api/media/home', { online: false })).toBe('left alone');
+});
+
+test('an admin answers a request from the message, and the page opens when that fails (REQ-27)', async () => {
+  const run = async (status: number, action: string) => {
+    const did: string[] = [];
+    const on: Record<string, (e: unknown) => void> = {};
+    const registration = { showNotification: async (title: string, o: { body: string; actions?: { action: string }[] }) => void did.push(`${title}: ${o.body}${o.actions ? ` [${o.actions.map((a) => a.action)}]` : ''}`) };
+    const clients = { matchAll: async () => [], openWindow: async (url: string) => void did.push(`new ${url}`) };
+    const fetched = async (url: string, o: { headers: Record<string, string> }) => { did.push(`${url} ${o.headers['X-CSRF-Token']}`); return new Response(null, { status }); };
+    new Function('addEventListener', 'clients', 'registration', 'fetch', 'cookieStore', script)((name: string, r: (e: unknown) => void) => (on[name] = r), clients, registration, fetched, { get: async () => ({ value: 'a%2Bb' }) });
+    let done: Promise<unknown> | undefined;
+    const waitUntil = (p: Promise<unknown>) => (done = p);
+    on.push({ data: { json: () => ({ title: 'anna asks for Heat', body: '', url: '/media/requests', request: 7 }) }, waitUntil });
+    await done;
+    on.notificationclick({ action, notification: { close() {}, title: 'anna asks for Heat', data: { url: '/media/requests', request: 7 } }, waitUntil });
+    await done;
+    return did;
+  };
+  const asked = 'anna asks for Heat:  [approve,decline]';
+  expect(await run(204, 'approve')).toEqual([asked, '/api/media/requests/7/approve?usual=true a+b', 'Approved: anna asks for Heat']);
+  expect(await run(204, 'decline')).toEqual([asked, '/api/media/requests/7/decline a+b', 'Declined: anna asks for Heat']);
+  expect(await run(400, 'approve')).toEqual([asked, '/api/media/requests/7/approve?usual=true a+b', 'new /media/requests']);
+  expect(await run(204, '')).toEqual([asked, 'new /media/requests']);
+});

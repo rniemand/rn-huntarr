@@ -124,7 +124,7 @@ public static class RequestEndpoints
                         logs.CreateLogger("RnHuntarr.Requests").LogWarning("Couldn't add {Title} for {User} by itself, so it waits for an admin: {Error}", title, name, ArrErrors.Describe(e, instance.App));
                     }
                 notify.MediaRequested(name, what, instance, note);
-                push.SendAdmins(PushKinds.NewRequests, user, $"{name} asks for {what}", Asks(note), "/media/requests"); // REQ-13
+                push.SendAdmins(PushKinds.NewRequests, user, $"{name} asks for {what}", Asks(note), "/media/requests", mine.Id); // REQ-13, REQ-27
                 return Results.NoContent();
             }));
 
@@ -233,10 +233,10 @@ public static class RequestEndpoints
         });
 
         // REQ-04: adds it as Discover does (DISC-02, FIND-02). Everyone who asked for it has their answer.
-        app.MapPost("/api/media/requests/{requestId:long}/approve", async (long requestId, DiscoverAdd body, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapPost("/api/media/requests/{requestId:long}/approve", async (long requestId, DiscoverAdd body, bool? usual, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             if (await db.MediaRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct) is not { } request) return Error(StatusCodes.Status404NotFound, "This request was taken back.");
-            return await LibraryEndpoints.With(request.App, request.InstanceId, db, arr, ct, (client, _) => Approve(client, request, body, db, cache, ct));
+            return await LibraryEndpoints.With(request.App, request.InstanceId, db, arr, ct, async (client, _) => await Approve(client, request, usual == true ? await Usual(client, request, LikeEndpoints.UserId(ctx), db, ct) : body, db, cache, ct));
         });
 
         app.MapPost("/api/media/requests/{requestId:long}/decline", async (long requestId, DeclineBody? body, HuntarrDb db, WebPush push, CancellationToken ct) =>
@@ -249,6 +249,20 @@ public static class RequestEndpoints
             await Answer(db, request, false, string.IsNullOrEmpty(reason) ? null : reason);
             return Results.NoContent();
         });
+    }
+
+    private sealed record AddChoice(int? Profile, string? Folder, string? Episodes);
+    /// <summary>REQ-27: what this admin chose last when adding something to this app (the choice the page starts with, kept with the account's preferences), as far as it is still there; else the first of each.</summary>
+    private static async Task<DiscoverAdd> Usual(ArrClient client, MediaRequest request, int user, HuntarrDb db, CancellationToken ct)
+    {
+        var key = $"rn-huntarr.home.discover.{request.InstanceId}";
+        AddChoice? last = null;
+        try { last = await db.UserPrefs.Where(p => p.UserId == user && p.Key == key).Select(p => p.Value).SingleOrDefaultAsync(ct) is { } kept ? System.Text.Json.JsonSerializer.Deserialize<AddChoice>(kept, System.Text.Json.JsonSerializerOptions.Web) : null; }
+        catch (System.Text.Json.JsonException) { }
+        var (profiles, folders) = (client.Get<List<RadarrProfile>>("qualityprofile", ct), client.Get<List<RadarrRootFolder>>("rootfolder", ct));
+        await Task.WhenAll(profiles, folders);
+        return new((profiles.Result.Find(p => p.Id == last?.Profile) ?? profiles.Result.FirstOrDefault())?.Id, folders.Result.Find(f => f.Path == last?.Folder)?.Path,
+            request.App == ArrApp.Sonarr && last?.Episodes is "all" or "firstSeason" or "pilot" or "lastSeason" or "future" or "none" ? last!.Episodes : null);
     }
 
     /// <summary>Adds what was asked for and answers everyone who asked; 204, or why it couldn't be added.</summary>
@@ -338,7 +352,7 @@ public static class RequestEndpoints
         catch (DbUpdateException) when (db.MediaRequests.AsNoTracking().Any(r => r.UserId == user && r.InstanceId == instance.Id && r.Mbid == mbid)) { return Results.NoContent(); } // pressed twice
         var (name, what) = (await db.Users.Where(u => u.Id == user).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone", found.Artist is { Length: > 0 } by ? $"{found.Title} by {by}" : found.Title);
         notify.MediaRequested(name, what, instance, note);
-        push.SendAdmins(PushKinds.NewRequests, user, $"{name} asks for {what}", Asks(note), "/media/requests");
+        push.SendAdmins(PushKinds.NewRequests, user, $"{name} asks for {what}", Asks(note), "/media/requests", mine.Id);
         return Results.NoContent();
     }
 

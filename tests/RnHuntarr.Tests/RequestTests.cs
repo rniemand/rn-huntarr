@@ -64,6 +64,26 @@ public sealed class RequestTests : IAsyncLifetime
     }
     private static async Task<List<JsonNode>> List(HttpClient who) => [.. (await who.GetFromJsonAsync<JsonArray>("/api/media/requests"))!.Select(r => r!)];
 
+    [Fact] // REQ-27
+    public async Task A_request_is_approved_as_this_admin_added_last()
+    {
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) => path switch
+        {
+            "qualityprofile" => Task.FromResult(Json("""[{"id": 4, "name": "Any"}, {"id": 6, "name": "HD"}]""")),
+            "rootfolder" => Task.FromResult(Json("""[{"path": "/a"}, {"path": "/b"}]""")),
+            _ => respond(path, ct),
+        };
+        (await _admin.PutAsJsonAsync("/api/prefs", new Dictionary<string, string> { [$"rn-huntarr.home.discover.{_radarr}"] = """{"profile": 6, "folder": "/b"}""", [$"rn-huntarr.home.discover.{_sonarr}"] = """{"profile": 99, "folder": "/gone", "episodes": "pilot"}""" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, await Ask(_user, 949));
+        var id = (long)Assert.Single(await List(_admin))["id"]!;
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(_user, $"/api/media/requests/{id}/approve?usual=true"));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve?usual=true"));
+        var sent = JsonNode.Parse(_app.Arr.Requests.Last(q => q.Body?.Contains("Heat") == true).Body!)!;
+        Assert.Equal((6, "/b"), ((int)sent["qualityProfileId"]!, (string)sent["rootFolderPath"]!));
+        Assert.True((bool)Assert.Single(await List(_admin))["approved"]!);
+    }
+
     [Fact]
     public async Task An_approved_request_is_added_and_answers_everyone_who_asked()
     {

@@ -48,6 +48,7 @@ public static class VideoEndpoints
                 ArrClientFactory arr, EncodePaths paths, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
+                if (ScreenTime.NoDownload(ctx) is { } refused) return refused; // USERS-38
                 var (_, path, error) = await OnDisk(ctx, db, client, instance.App, fileId, encoded, version, paths, ct);
                 return path is null ? error! : TypedResults.PhysicalFile(path, VideoTypes.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
                     Path.GetFileName(path), enableRangeProcessing: true);
@@ -57,6 +58,7 @@ public static class VideoEndpoints
         app.MapGet("/api/instances/{id:guid}/series/{seriesId:int}/seasons/{season:int}/download", (Guid id, int seriesId, int season, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
             LibraryEndpoints.With(ArrApp.Sonarr, id, db, arr, ct, async (client, _) =>
             {
+                if (ScreenTime.NoDownload(ctx) is { } refused) return refused; // USERS-38
                 var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 var paths = (await client.Get<List<SonarrEpisodeFile>>($"episodefile?seriesId={seriesId}", ct)).Where(f => f.SeasonNumber == season).Select(f => s.LocalPath(ArrApp.Sonarr, f.Path))
                     .OfType<string>().Where(p => EncodePaths.VideoExtensions.Contains(Path.GetExtension(p))).Select(Path.GetFullPath).Order(StringComparer.OrdinalIgnoreCase).ToList();

@@ -1,0 +1,69 @@
+<script lang="ts">
+  import { post, message, ApiError } from '../lib/api';
+  import PasswordField from './PasswordField.svelte';
+  import { signInWithPasskey, whyNot } from '../lib/passkeys';
+
+  // AUTH-01, 03, 09. AUTH-11: keep: next to the account used now, which stays signed in; as: the name to start with.
+  let { keep = false, as = '', busy = $bindable(false), onin }: { keep?: boolean; as?: string; busy?: boolean; onin: () => void } = $props();
+  // svelte-ignore state_referenced_locally
+  let username = $state(as);
+  let password = $state('');
+  let code = $state('');
+  let needCode = $state(false); // AUTH-03: the password was right and 2FA is on
+  let error = $state('');
+
+  // AUTH-09: only where it can work; without one the browser says so
+  const passkeys = !whyNot();
+  async function passkey() {
+    error = '';
+    busy = true;
+    try {
+      if (await signInWithPasskey(keep)) onin();
+    } catch (e) {
+      error = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    error = '';
+    busy = true;
+    try {
+      await post(`/api/auth/login${keep ? '?keep=true' : ''}`, { username, password, code: needCode ? code : undefined });
+      onin();
+    } catch (e) {
+      if (e instanceof ApiError && e.data.two_factor_required) {
+        error = needCode ? message(e) : '';
+        needCode = true;
+        code = '';
+      } else {
+        error = message(e);
+        password = '';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<form onsubmit={submit}>
+  {#if needCode}
+    <p class="muted small">Enter the 6-digit code from your authenticator app.</p>
+    <!-- svelte-ignore a11y_autofocus -->
+    <label>Code <input bind:value={code} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus /></label>
+    <button type="button" class="link small" onclick={() => { needCode = false; password = ''; error = ''; }}>Use another account</button>
+  {:else}
+    <label>Username <input bind:value={username} autocomplete="username" required /></label>
+    <PasswordField label="Password" bind:value={password} autocomplete="current-password" />
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  <button class="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+  {#if passkeys && !needCode}<button type="button" disabled={busy} onclick={passkey}>Sign in with a passkey</button>{/if}
+  <!-- AUTH-10 -->
+  <details class="small muted"><summary>{needCode ? 'Lost your phone?' : 'Forgot your password?'}</summary>
+    <p>An admin can {needCode ? 'turn off two-factor sign-in' : 'give you a new one'} on the Users page.</p>
+    <p>Is it the first account? Start RnHuntarr once with <code>RESET_AUTH=true</code>, then take that out again. It asks for a new first account and keeps everything else.</p>
+  </details>
+</form>

@@ -12,6 +12,7 @@ export interface MediaTitle {
   started: boolean; // MEDIA-29: partway through it
   uhd: string | null; // MEDIA-20: "4K", "HDR" or "4K HDR"; a show's likewise
   runtime: number; // MEDIA-45: minutes, of a show an episode's; 0: not known
+  place: number; // MEDIA-68: on My List, from 1; 0: it has no order
   here: boolean; // MEDIA-66: false: nothing of it is downloaded; it only shows on lists
 }
 export interface Unreachable { name: string; error: string; age: number | null }

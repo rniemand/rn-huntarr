@@ -708,6 +708,11 @@ Also in S28:
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **PLAY-42:** `sw.js` answers only addresses with `?saved`, so nothing else goes through it, and slices the cached file itself: `<audio>` asks for ranges and the Cache API keeps whole files only. The app's own files are kept from the first saved song on (list: `offline.json`, written by the build), and read from the cache only when the server doesn't answer. Tried on localhost by stopping the server; not on a phone.
+- **PLAY-41:** the next song becomes the current one when the overlap starts, and the old `<audio>` stays in the page until it is over. The elements must keep their order there: one that is moved stops.
+- **UI-82:** listens in the capture phase, as both players use the arrow keys. Tried with a keyboard, not on a TV.
+- **USERS-38:** time is counted from the player's progress reports, never more than has passed since the last one, so seeking costs nothing.
+- **REQ-27:** the service worker reads the CSRF token from `cookieStore`; Firefox and Safari without it open the page.
 - **MEDIA-63..66, REQ-24..26, PROB-08, NOTIFY-20..22, PLAY-40, QUEUE-25, 26:** a movie waited for is a row in `followed_shows` like a followed show; the instance says which it is, and it goes once told. Messages held back in quiet hours are deleted before they are sent, one round at a time, so none comes twice. Loudness is measured when a player asks, not in a background job: reading a whole library through ffmpeg would take days of disk use for songs nobody plays. A page takes the queue over only when it has nothing unsaved of its own, so going out of view sends that first.
 - **PLEX-09:** the artwork is put over the lists where they are read (`AllSeries`, `AllMovies`, `OneSeries`), so every page and the search use it without knowing. A picture that fails redirects to the *arr's own cover address.
 - **PLEX-07:** `watch_progress.plex_at` holds the `updated_at` that Plex knows, so a row is a play to send when the two differ: the player and the watched marks needn't know about Plex. Plex's calls (`/:/scrobble`, `/:/progress`) take no date and answer nothing, so the item is read again for the time it got.

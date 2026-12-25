@@ -2,13 +2,15 @@
   import { tick } from 'svelte';
   import { api, get, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { about, first, keyOf, near, nearDay, onDay, playing, upNext, type MediaCard, type MediaTitle } from '../../lib/media';
+  import { about, first, keyOf, near, nearDay, onDay, playing, upNext, type AlbumCard, type MediaCard, type MediaTitle } from '../../lib/media';
   import { poller } from '../../lib/poll';
+  import { albums, loadSources, sources } from '../../lib/titles.svelte';
+  import { session } from '../../lib/session.svelte';
   import { spoilers } from '../../lib/spoilers.svelte';
   import { because, home } from '../../lib/titles.svelte';
   import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
-  import { resumeAt, saved } from '../../lib/watch';
+  import { resumeAt, saved, type ScreenTime } from '../../lib/watch';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -30,6 +32,16 @@
     saved().then(() => home.read.load()).catch((e) => (home.data ? toast(message(e), false) : (error = message(e))));
     saved().then(() => because.read.load()).catch(() => {}); // MEDIA-37: an extra: Home is whole without it
   });
+
+  // MEDIA-71: the albums played last, or without any the newest
+  $effect(() => {
+    loadSources().then(() => { if (sources.list!.some((s) => s.app === 'lidarr')) return albums.read.load(); }).catch(() => {});
+  });
+  const listened = $derived(albums.data?.recent.length ? albums.data.recent : (albums.data?.added ?? []));
+  // USERS-38
+  let screen = $state<ScreenTime | null>(null);
+  $effect(() => (session.screenTime ? poller(() => get<ScreenTime>('/api/media/screen-time').then((s) => (screen = s)), 60_000).start() : undefined));
+  const time = (seconds: number) => { const m = Math.ceil(seconds / 60); return [m >= 60 && `${Math.floor(m / 60)} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(' '); };
 
   let rooms = $state.raw<RoomState[]>([]); // WATCH-45
   $effect(() => poller(() => get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)), 30_000).start());
@@ -90,6 +102,9 @@
     progress={c.position > 0 ? { item_id: c.id, position: c.position, duration: c.duration, watched: false } : undefined} />
 {/snippet}
 
+{#snippet album(a: AlbumCard)}
+  <PosterTile square href={`/media/music/${a.instance_id}/${a.artist_id}/${a.id}`} src={a.cover} title={a.title} subtitle={a.artist} />
+{/snippet}
 {#snippet like(t: MediaTitle)}
   <PosterTile href={`/media/${t.kind}/${t.instance_id}/${t.id}`} src={t.poster} title={t.title} subtitle={String(t.year || '')} />
 {/snippet}
@@ -97,6 +112,7 @@
 <MediaHeader>
   <h1 class="unseen">My Media</h1>
   <MediaUnreachable list={data?.unreachable} />
+  {#if screen?.why}<p class="note">{screen.why}</p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now.</p>{/if}
   {#each rooms as r (r.code)}
     <p class="together"><span><strong>{names(r.members.map((m) => m.name))}</strong> {r.members.length > 1 ? 'are' : 'is'} watching <strong>{r.title}</strong></span>
       <IconButton labelled sameTab icon={icons.users} href={linkTo(r)} label={`Join ${names(r.members.map((m) => m.name))}: ${r.title}`} text="Watch along" /></p>
@@ -121,6 +137,7 @@
     </MediaHero>
     {#each rows.list.filter((r) => r.shown) as { id } (id)}<!-- MEDIA-61 -->
     {#if id === 'continue'}<MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
+    {:else if id === 'music'}<MediaRow title={albums.data?.recent.length ? 'Recently played music' : 'New music'} href="/media/music" list={listened.slice(0, 20)} key={(a) => `${a.instance_id}/${a.id}`} card={album} />
     {:else if id === 'list'}<MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     {:else if id === 'aired'}<MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />
     {:else if id === 'soon'}<MediaRow title="Coming soon" list={data.soon} {key} card={soon} /><!-- MEDIA-34 -->

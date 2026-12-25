@@ -21,7 +21,8 @@ public static class WatchEndpoints
     }
     /// <summary>FileId: the *arr's, to fetch a subtitle for (WATCH-25); Heights: the sizes it can be converted to (WATCH-27); Skips: WATCH-29/30; SeriesId: 0 for a movie (WATCH-35); Pictures: the seek bar has them (WATCH-38).</summary>
     public sealed record WatchOut(Guid Session, string Mode, string Url, string Title, string? Detail, double Duration, double Position, NextOut? Next, List<SubtitleOut> Subtitles,
-        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters, FilmOut? NextFilm, string? Poster);
+        List<WatchAudio> AudioTracks, int? AudioTrack, NextOut? Previous, int FileId, List<int> Heights, List<SkipPart> Skips, int SeriesId, bool Pictures, List<ChapterOut> Chapters, FilmOut? NextFilm, string? Poster,
+        int? SecondsLeft = null); // USERS-38
     /// <summary>WATCH-40: From: seconds into the video.</summary>
     public sealed record ChapterOut(double From, string? Title);
     /// <summary>An episode to play: Code is S01E02.</summary>
@@ -36,10 +37,12 @@ public static class WatchEndpoints
     {
         // The item is Sonarr's episode or Radarr's movie; the paths come from the *arr, never the request (WATCH-19).
         app.MapPost("/api/instances/{id:guid}/watch/{itemId:int}", (Guid id, int itemId, WatchBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr,
-                ArrCache cache, Ffmpeg ffmpeg, EncodePaths paths, WatchSessions sessions, CancellationToken ct) =>
+                ArrCache cache, Ffmpeg ffmpeg, EncodePaths paths, WatchSessions sessions, TimeProvider clock, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, instance) =>
             {
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
+                var screen = await ScreenTime.Now(ctx, db, clock, ct); // USERS-38
+                if (screen.Why is { } over) return Results.Json(new { error = over, screen_time = true }, statusCode: StatusCodes.Status403Forbidden);
                 string title;
                 string? detail = null, path;
                 List<ArrImage>? images;
@@ -124,7 +127,7 @@ public static class WatchEndpoints
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
                         : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
-                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm, SearchIndex.Cover(id, images, "poster")));
+                            WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm, SearchIndex.Cover(id, images, "poster"), screen.SecondsLeft));
                 }
                 catch (Win32Exception)
                 {
@@ -161,6 +164,7 @@ public static class WatchEndpoints
                         if (await db.WatchedTimes.SingleOrDefaultAsync(t => t.UserId == user && t.InstanceId == id && t.ItemId == itemId && t.Day == day, ct) is not { } spent)
                             db.WatchedTimes.Add(spent = new() { UserId = user, InstanceId = id, ItemId = itemId, SeriesId = items.Series, Day = day });
                         spent.Seconds += seconds;
+                        await ScreenTime.Add(db, user, seconds, clock, ct); // USERS-38
                     }
                     foreach (var item in items.Ids)
                     {
@@ -174,7 +178,7 @@ public static class WatchEndpoints
                 }
                 try { await Save(); }
                 catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the first save from another browser got in between
-                return Results.NoContent();
+                return await ScreenTime.Now(ctx, db, clock, ct) is { SecondsLeft: not null } screen ? Results.Ok(screen) : Results.NoContent();
             }));
 
         app.MapGet("/api/instances/{id:guid}/watch", (Guid id, [FromQuery(Name = "series_id")] int? seriesId, HttpContext ctx, HuntarrDb db) =>

@@ -6,6 +6,7 @@
   import { get, message } from '../lib/api';
   import { session } from '../lib/session.svelte';
   import { date, matches } from '../lib/library';
+  import SaveOffline from '../components/SaveOffline.svelte';
   import { toItem, savedOf, fresh, shufflePlay, type SavedTrack } from '../lib/savedTracks';
   import { dragSongs } from '../lib/playlists.svelte';
   import * as icons from '../lib/icons';
@@ -121,6 +122,7 @@
         label="Continuous play: random liked songs, non-stop, until you turn it off in the player" disabled={!playable.length} onclick={continuous} />
       <IconButton plain icon={icons.queue} text="Queue" label="Add the liked songs to the queue" disabled={!playable.length}
         onclick={() => { enqueue(fresh(playable)); toast(`Added ${formatCount(playable.length)} ${playable.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
+      <SaveOffline plain songs={() => playable} name="the liked songs" />
     </div>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">

@@ -6,6 +6,8 @@
   import { session, refreshSession, startAfresh, returnKey } from './lib/session.svelte';
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
+  import { keepApp, rememberUser, savedSongs } from './lib/offline.svelte';
+  import Remote from './components/Remote.svelte';
   import Login from './pages/Login.svelte';
   import NewPassword from './pages/NewPassword.svelte';
   import Placeholder from './pages/Placeholder.svelte';
@@ -40,6 +42,8 @@
     MediaHistory: () => import('./pages/media/MediaHistory.svelte'),
     MediaListening: () => import('./pages/media/MediaListening.svelte'),
     MediaViewing: () => import('./pages/media/MediaViewing.svelte'),
+    Offline: () => import('./pages/Offline.svelte'), // PLAY-42
+    MediaMessages: () => import('./pages/media/MediaMessages.svelte'), // NOTIFY-23
     MediaThumbs: () => import('./pages/media/MediaThumbs.svelte'),
     MediaFollowing: () => import('./pages/media/MediaFollowing.svelte'),
     MediaCalendar: () => import('./pages/media/MediaCalendar.svelte'),
@@ -73,7 +77,7 @@
     refreshSession().then(() => { if (was && !session.authenticated) startAfresh(); }, () => {}); // USERS-24
   });
 
-  refreshSession().catch((e) => (loadError = message(e)));
+  refreshSession().then(() => { rememberUser(session.username); if (session.username) keepApp().catch(() => {}); }).catch((e) => (loadError = message(e))); // PLAY-42
   // UI-24: signed in on this page (not when it loaded): bring in the user's prefs, reloading if they differ from this browser's.
   $effect(() => {
     if (!session.ready) return;
@@ -161,7 +165,10 @@
   {/await}
 {/snippet}
 
-{#if loadError}
+<Remote />
+{#if loadError && savedSongs().length}
+  {@render page(lazy.Offline)}
+{:else if loadError}
   <main class="center"><p class="error" role="alert">Can't reach RnHuntarr: {loadError}
     <button type="button" onclick={() => location.reload()}>Try again</button></p></main>
 {:else if !session.ready}
@@ -215,7 +222,7 @@
       {@render page(lazy.User)}
     {:else if route.path === '/users' && session.mode === 'login' && session.role === 'admin'}
       {@render page(lazy.Users)}
-    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/disliked' || route.path === '/skipped-artists' || route.path === '/skipped-albums' || /^\/queues(\/\d+)?$/.test(route.path)}
+    {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/saved' || route.path === '/disliked' || route.path === '/skipped-artists' || route.path === '/skipped-albums' || /^\/queues(\/\d+)?$/.test(route.path)}
       {@render page(lazy.MySongs, { path: route.path })}
     {:else if route.path === '/media'}
       {@render page(lazy.MediaHome)}
@@ -245,6 +252,8 @@
       {@render page(lazy.MediaProblems)}
     {:else if route.path === '/media/requests'}
       {@render page(lazy.MediaRequests)}
+    {:else if route.path === '/media/messages'}
+      {@render page(lazy.MediaMessages)}
     {:else if route.path === '/media/music'}
       {@render page(lazy.MediaMusic)}
     {:else if musicMatch}

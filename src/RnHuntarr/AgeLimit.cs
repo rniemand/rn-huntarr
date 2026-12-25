@@ -81,6 +81,7 @@ public static partial class AgeLimit
                     var movie = i.App == ArrApp.Radarr;
                     var id = Route(movie ? "movieId" : "seriesId");
                     if (id == 0 && movie) id = Route("seriesId"); // NOTIFY-20: following has one route
+                    if (id == 0 && ctx.Request.RouteValues.ContainsKey("listId")) id = Route("itemId"); // MEDIA-47: the show itself, not an episode
                     if (id == 0 && Route("fileId") is > 0 and var file)
                         id = movie ? (await client.Get<RadarrMovieFile>($"moviefile/{file}", ct)).MovieId : (await client.Get<SonarrEpisodeFile>($"episodefile/{file}", ct)).SeriesId;
                     else if (id == 0 && Route("itemId") is > 0 and var item) id = movie ? item : (await client.Get<SonarrEpisode>($"episode/{item}", ct)).SeriesId;

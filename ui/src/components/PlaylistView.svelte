@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import SongBulk from './SongBulk.svelte';
+  import SaveOffline from './SaveOffline.svelte';
   import { pickRows, pickPage } from '../lib/pick';
   import LoadError from './LoadError.svelte';
   import { toast } from '../lib/toast.svelte';
@@ -277,6 +278,7 @@
       onclick={() => shufflePlay(playable.map(toItem))} />
     <IconButton plain icon={icons.queue} text="Queue" label={`Add “${savedName}” to the queue`} disabled={!playable.length}
       onclick={() => { enqueue(fresh(playable.map(toItem))); toast(`Added ${songCount(playable.length)} to the queue.`); }} />
+    <SaveOffline plain songs={() => playable.map(toItem)} name={`“${savedName}”`} />
     {#if rules}
       <IconButton plain icon={icons.refresh} text="Fill again" label={`Look up the songs of “${savedName}” again`} disabled={busy} onclick={() => { load(); onchange(); }} />
     {:else}

@@ -31,6 +31,7 @@ under **Configuration → Users**, with a name, a role and a first password that
 
 - Everyone has their own likes, playlists, ratings, watch progress and My List. Playlists and lists can be shared.
 - **Requests:** someone asks for a movie, show, artist or album under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. When several ask for the same, one answer does for all. A [notification](dashboard.md#notifications) can tell you.
+  **Answer several** does more at once, and the message on your device has **Approve** and **Decline** (not on iPhones and iPads). Both use the quality and folder you chose last.
   A show can be asked for by season, also one that is here already. The page shows how far each download is.
   Under **Users → Requests** you can let someone's requests for movies and shows be added at once (music always waits for you), with a quality you choose, and set how many they may make in a month.
 - **Messages on a phone:** on the Requests page or their Account page, someone can have a message sent to their device when their request is ready or declined, a problem they reported is solved, a show or artist they follow has a new episode or album, or something they are watching is about to be deleted, also while RnHuntarr is closed. As an admin you can get one for each new request and report.
@@ -41,6 +42,8 @@ under **Configuration → Users**, with a name, a role and a first password that
 - **Age limit:** for a child's account, set the highest age under **Users**. Movies and shows above it can't be found, played, downloaded or asked for,
   and neither can those without an age rating in Sonarr or Radarr. Music isn't limited. Other accounts see the whole library.
   To allow or hide one title whatever its rating, use the age button on its page in My Media.
+- **Screen time:** under **Users**, set how many minutes of video an account may watch a day, and a bedtime. The player shows what is left and stops when it's over. Such an account can't download videos. Music isn't limited.
+- **Switch account:** on a shared tablet or TV, change to another account from the bottom of the side panel, without signing out. Add each one there once, with its password. An admin's account always asks for the password, and so does leaving a child's account (one with an age limit or screen time). Anyone who uses the device can open the others. Signing out signs out all of them.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.
 - For people outside your home, set up a [reverse proxy](installation.md#reverse-proxy) with HTTPS.

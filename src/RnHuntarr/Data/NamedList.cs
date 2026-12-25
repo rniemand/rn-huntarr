@@ -18,4 +18,5 @@ public sealed class NamedListItem
     public Guid InstanceId { get; set; }
     public int ItemId { get; set; } // Radarr's movie or Sonarr's series, as the instance's app says
     public DateTime CreatedAt { get; set; }
+    public int Place { get; set; } // MEDIA-68: as on My List
 }

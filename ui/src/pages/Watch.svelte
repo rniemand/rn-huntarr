@@ -8,10 +8,11 @@
   import { clock } from '../lib/scrub.svelte';
   import { Party } from '../lib/party.svelte';
   import { linkTo, names, type RoomState } from '../lib/together';
+  import { nextOnList, type NextOnList } from '../lib/lists.svelte';
   import { toast } from '../lib/toast.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -42,11 +43,17 @@
   let saved: number | null = null; // WATCH-06: the place the server has; null before the first stream
   let resumed = $state(0); // WATCH-07: carried on from here: Start over is offered
   let at = $state(0); // `place`, for what shows with it
-  const skip = $derived(skippable(shown.skips, at, shown.duration, !!shown.next)); // WATCH-29/30
+  const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
+  // WATCH-54: played from a list: after a movie, or a show's last episode, its next title takes over
+  let list = $state<number | null>(null);
+  let upcoming = $state.raw<NextOnList | null>(null);
+  const following = $derived(shown.next ? named(shown.next) : upcoming ? `${upcoming.title}${upcoming.detail ? ` · ${upcoming.detail}` : ''}` : null);
+  const skip = $derived(skippable(shown.skips, at, shown.duration, !!following)); // WATCH-29/30
   let straight = -Infinity; // WATCH-47: when direct play was last tried again
   let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
   let closed = false;
   let playing = ''; // the item this is about: `item` is already the next one while this one is put away
+  let playingIn = ''; // and its instance: a list's next title can be in another (WATCH-54)
   let offer: ReturnType<typeof setTimeout> | undefined;
   let left = $state<number | null>(null); // WATCH-09: seconds until the next episode, once this one ended; 0: it doesn't start by itself
   let subtitle = $state<string | null | undefined>(); // WATCH-15: the key of the one shown; undefined: not chosen yet, null: off
@@ -61,7 +68,17 @@
   function save() {
     if (!stream || saved === null || place === saved) return;
     saved = place;
-    saveProgress(id, playing, place, shown.duration);
+    void saveProgress(playingIn, playing, place, shown.duration).then((t) => { if (t && !closed) limited(t); });
+  }
+
+  // USERS-38: the video stops once this account's time is over
+  let screen = $state<number | null>(null); // seconds left
+  function limited(t: ScreenTime) {
+    screen = t.seconds_left;
+    if (!t.why || error) return;
+    [left, resumed] = [null, 0];
+    fail(t.why);
+    video?.pause(); // a file that plays as it is goes on by itself, also behind the message
   }
 
   function startOver() {
@@ -133,11 +150,18 @@
   }
 
   // WATCH-09: the next episode takes this one's place in the history, so Close still goes back to the page this was opened from.
-  const named = (n: Next) => `${n.code}${n.title ? ` · ${n.title}` : ''}`;
-  const go = (to: Pick<Next, 'item_id' | 'title'> & { code?: string } | null) => { if (to) navigate(`/watch/${app}/${id}/${to.item_id}${party?.heard ? `?together=${party.heard.state.code}` : ''}`, true); };
-  const goNext = () => go(shown.next);
+  const go = (to: Pick<Next, 'item_id' | 'title'> & { code?: string; app?: string; instance_id?: string } | null) => {
+    if (to) navigate(`/watch/${to.app ?? app}/${to.instance_id ?? id}/${to.item_id}${party?.heard ? `?together=${party.heard.state.code}` : list !== null ? `?list=${list}` : ''}`, true);
+  };
+  $effect(() => {
+    upcoming = null;
+    if (!stream || shown.next || list === null || party) return;
+    const mine = stream;
+    nextOnList(list, { instance: id, item: shown.series_id || Number(item) }).then((n) => { if (stream === mine) upcoming = n; }).catch(() => {}); // without it the list just ends here
+  });
+  const goNext = () => go(shown.next ?? upcoming);
   let auto = $state(autoNext()); // WATCH-32
-  const wait = () => (auto && shown.next ? 10 : 0);
+  const wait = () => (auto && following ? 10 : 0);
   // WATCH-33
   let sleep = $state<Sleep>(null);
   let sleepAt = $state(0);
@@ -290,6 +314,7 @@
       if (closed || mine !== attempt || !video) return endStream(started.session);
       stream = started;
       shown = started;
+      screen = started.seconds_left;
       readOwn();
       if (subtitle === undefined) {
         subtitle = preferred(started.subtitles, languageOf('subtitles', show))?.key ?? null;
@@ -395,14 +420,14 @@
 
   // Each episode or movie starts afresh.
   $effect(() => {
-    void item;
+    void [app, id, item];
     untrack(() => {
       drop();
       if (playing && video) { // the last one stops now, not when this one is there
         video.removeAttribute('src');
         video.load();
       }
-      playing = item;
+      [playing, playingIn] = [item, id];
       convert = false;
       straight = -Infinity;
       subtitle = undefined;
@@ -414,7 +439,9 @@
       still = false;
       [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
       fromStart = new URLSearchParams(location.search).get('start') === '0';
-      if (fromStart) history.replaceState(history.state, '', location.pathname); // once: a reload carries on
+      const asked = new URLSearchParams(location.search).get('list');
+      list = asked && /^\d+$/.test(asked) ? Number(asked) : null;
+      if (fromStart) history.replaceState(history.state, '', location.pathname + (list === null ? '' : `?list=${list}`)); // once: a reload carries on
       const code = new URLSearchParams(location.search).get('together');
       if (code && !party && video) join(code);
       void open();
@@ -440,7 +467,7 @@
   <video bind:this={video} playsinline preload="auto" hidden={!!error}
     ontimeupdate={(e) => { if (stream && e.currentTarget.currentTime > 0 && !e.currentTarget.seeking) { place = e.currentTarget.currentTime; at = place; if (!e.currentTarget.paused) renewals = 0; if (Math.abs(place - (saved ?? 0)) >= 10) save(); } }}
     onseeking={(e) => { left = null; if (stream && e.currentTarget.currentTime > 0) at = place = e.currentTarget.currentTime; }}
-    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); asking = auto && !!shown.next && alone >= unattended; left = asking || sleep === 'end' ? 0 : wait(); if (sleep === 'end') setSleep(null); }}
+    onpause={save} onseeked={save} onended={() => { if (!stream) return; place = shown.duration; save(); asking = auto && !!following && alone >= unattended; left = asking || sleep === 'end' ? 0 : wait(); if (sleep === 'end') setSleep(null); }}
     onplaying={() => { left = null; if (resumed) { clearTimeout(offer); offer = setTimeout(() => (resumed = 0), 8000); } }}
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
@@ -454,6 +481,9 @@
     {#if party && !error && (party.blocked || waitingFor)}
       <div class="resumed" role="status">{#if party.blocked}You are in. <button type="button" onclick={() => void video?.play().catch(() => {})}>Play along</button>{:else}<span class="pad">Waiting for {waitingFor}…</span>{/if}</div>
     {/if}
+    {#if screen !== null && screen <= 300 && !error}
+      <div class="resumed" role="status"><span class="pad">{screen < 60 ? 'Less than a minute' : `${Math.round(screen / 60)} ${Math.round(screen / 60) === 1 ? 'minute' : 'minutes'}`} left for now</span></div><!-- USERS-38 -->
+    {/if}
     {#if resumed && !error}
       <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
     {/if}
@@ -463,13 +493,13 @@
     {#if skip && left === null && !error}
       <span class="skip-part">
         {#if part && !skips}<button type="button" title="Intros and recaps, on this device" onclick={() => setSkips(true)}>Always skip</button>{/if}
-        <button type="button" onclick={skipPart}>{skip.label}</button>
+        <button type="button" onclick={skipPart}>{skip.to === null && !shown.next ? 'Next on the list' : skip.label}</button>
       </span>
     {/if}
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
-      next={shown.next && named(shown.next)} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
+      next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} {height} kept={shown.mode !== 'converted'} onheight={resize}
@@ -482,11 +512,11 @@
   <ReportProblem bare bind:open={reporting} {id} itemId={report.item} title={report.title} about={report.about} first={report.first} />
   {#if left !== null && !error}
     <div class="problem next">
-      {#if shown.next}
-        {#if asking}<p role="alert">Still watching? {unattended + 1} episodes have played with nobody touching anything.</p>{/if}
-        <p role="status">Next: <strong>{named(shown.next)}</strong></p>
+      {#if following}
+        {#if asking}<p role="alert">Still watching? {unattended + 1} videos have played with nobody touching anything.</p>{/if}
+        <p role="status">{shown.next ? 'Next' : 'Next on the list'}: <strong>{following}</strong></p>
         {#if left}<p class="muted">Starts in {left} s</p>{/if}
-        <label class="check"><input type="checkbox" checked={auto} onchange={(e) => setAuto(e.currentTarget.checked)} /> Play the next episode by itself</label>
+        <label class="check"><input type="checkbox" checked={auto} onchange={(e) => setAuto(e.currentTarget.checked)} /> Play the next {shown.next ? 'episode' : 'one'} by itself</label>
         <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left ? (left = null) : close())}>{left ? 'Cancel' : 'Close'}</button>
       {:else}
         <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>

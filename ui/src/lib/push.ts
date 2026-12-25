@@ -36,6 +36,12 @@ export async function pushOn(): Promise<PushState> {
   return 'on';
 }
 
+/** AUTH-11: another account uses this browser now: its messages come here, and no longer those of the last one. */
+export async function pushMove() {
+  const on = await current();
+  if (on) await tell(on);
+}
+
 export async function pushOff() {
   const on = await current();
   if (!on) return;

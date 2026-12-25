@@ -28,6 +28,11 @@ public sealed class User
     /// <summary>USERS-36: the age whose movies and shows a user may see; null: all of them. Nothing for an admin.</summary>
     public int? MaxAge { get; set; }
 
+    /// <summary>USERS-38: how many minutes of video a user may watch in a day, and from when to when none, in the server's time; null: no limit. Nothing for an admin.</summary>
+    public int? DailyMinutes { get; set; }
+    public TimeOnly? BedStart { get; set; }
+    public TimeOnly? BedEnd { get; set; }
+
     /// <summary>REQ-14: the quality a request of this account is added in by itself, a profile of the first Radarr and Sonarr; null: an admin answers it.</summary>
     public int? AutoMovieProfile { get; set; }
     public int? AutoShowProfile { get; set; }

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { near, notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
-  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, here: true, ...more });
+  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, place: 0, here: true, ...more });
 const names = (list: MediaTitle[]) => list.map((t) => t.title);
 
 test('sorts by title with accents among their letters, and by a value with ties and missing ones after', () => {

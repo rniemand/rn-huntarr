@@ -16,6 +16,8 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - **Shuffle** a number of random songs from the whole library.
 - **Pick songs** by genre, artist or maximum length.
 - **Continuous play** keeps adding random songs, so the music never runs out. The button beside My Songs starts it.
+- **Made for you** on the Music page has mixes from what you play, like and rate. A click plays one, with other songs each time.
+- **An artist's page** shows the songs of theirs you play most, and similar artists you have.
 - **Radio** goes on from the current song with more by the same artist or in the same genre.
 - **Skip an artist or album** so shuffle and continuous play leave it out.
 
@@ -28,6 +30,13 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - Save the current queue as a playlist.
 
 These are your own: every [account](accounts.md) has its own likes, ratings and playlists, apart from those that are shared.
+
+## Without a connection
+
+**Save on this device** on an album, a playlist, your liked songs or in a song's menu keeps the songs in this browser. **My Songs → On this device** lists
+them. When RnHuntarr can't be reached, open it as always: you get those songs and the player. This needs an HTTPS address, and
+the device's own free space. On an iPhone or iPad, add RnHuntarr to the Home Screen first, or Safari may remove the songs after a week without use.
+What you play without a connection isn't counted.
 
 ## Lyrics
 
@@ -42,6 +51,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 
 - Sleep timer, playback speed, repeat, and dragging the queue into order.
 - **Even volume** (in the ⋮ menu) turns loud songs down, so all sound about as loud. A song you play for the first time may need a moment to be measured. Not on iPhones and iPads.
+- **Crossfade** (in the ⋮ menu) lets songs overlap by 3, 6 or 10 seconds, except songs of one album in a row. Not on iPhones and iPads.
 - **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.
 - Clearing or replacing the queue can be undone.
 - Download a song or a whole album.

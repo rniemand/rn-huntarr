@@ -269,8 +269,10 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
         Assert.Equal(1, await Queue(10));
         await Set(new { keep_languages = "English" }); // French was to stay when this was asked
         await _http.PostAsync("/api/encoding/resume", null);
-        for (var i = 0; i < 200 && File.ReadAllText(_movies[1].Path) != "fre,eng,-"; i++) await Task.Delay(25);
+        for (var i = 0; i < 200 && Now() != "fre,eng,-"; i++) await Task.Delay(25);
         Assert.Equal("fre,eng,-", File.ReadAllText(_movies[1].Path));
+
+        string? Now() { try { return File.ReadAllText(_movies[1].Path); } catch (IOException) { return null; } } // for a moment there is no file: the old one moves away before the new one comes
     }
 
     [Fact] // SUBS-20

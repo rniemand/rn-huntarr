@@ -7,7 +7,11 @@ namespace RnHuntarr.Arr;
 /// <summary>QUEUE-24: what the songs of a playlist that fills itself have in common; null or false: doesn't matter.
 /// NotPlayedDays: not played by this user for so long, never included. Order: "random", "rating", "played" (the most played first) or "newest" (by the album's year).</summary>
 public sealed record AutoRules(string? Genre = null, int? MinRating = null, bool Liked = false, int? NotPlayedDays = null, int? FromYear = null, int? ToYear = null,
-    string? Order = null, int Limit = 100);
+    string? Order = null, int Limit = 100)
+{
+    /// <summary>MEDIA-70: liked, or rated four stars or more. For mixes only, so never kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Favourite { get; init; }
+}
 
 /// <summary>QUEUE-24: finds an automatic playlist's songs in the songs table (SONG-01), each time it is opened.</summary>
 public static class AutoPlaylist
@@ -43,6 +47,8 @@ public static class AutoPlaylist
         }
         if (r.MinRating is { } least) songs = songs.Where(s => db.TrackRatings.Any(x => x.UserId == user && x.InstanceId == s.InstanceId && x.TrackId == s.TrackId && x.Rating >= least));
         if (r.Liked) songs = songs.Where(s => db.LikedTracks.Any(x => x.UserId == user && x.InstanceId == s.InstanceId && x.TrackId == s.TrackId));
+        if (r.Favourite) songs = songs.Where(s => db.LikedTracks.Any(x => x.UserId == user && x.InstanceId == s.InstanceId && x.TrackId == s.TrackId)
+            || db.TrackRatings.Any(x => x.UserId == user && x.InstanceId == s.InstanceId && x.TrackId == s.TrackId && x.Rating >= 4));
         if (r.NotPlayedDays is { } days)
         {
             var since = now.AddDays(-days);

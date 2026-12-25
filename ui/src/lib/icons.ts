@@ -123,6 +123,13 @@ export { default as fillScreen } from 'bootstrap-icons/icons/aspect-ratio.svg?ur
 export { default as fullScreen } from 'bootstrap-icons/icons/fullscreen.svg?url';
 export { default as fullScreenExit } from 'bootstrap-icons/icons/fullscreen-exit.svg?url';
 export { default as report } from 'bootstrap-icons/icons/flag.svg?url'; // PROB-01
+export { default as crossfade } from 'bootstrap-icons/icons/intersect.svg?url'; // PLAY-41
+export { default as toDevice } from 'bootstrap-icons/icons/phone.svg?url'; // PLAY-42
+export { default as onDevice } from 'bootstrap-icons/icons/phone-fill.svg?url';
+export { default as recommend } from 'bootstrap-icons/icons/send.svg?url'; // MEDIA-67
+export { default as switchUser } from 'bootstrap-icons/icons/people.svg?url'; // AUTH-11
+export { default as up } from 'bootstrap-icons/icons/arrow-up.svg?url';
+export { default as down } from 'bootstrap-icons/icons/arrow-down.svg?url';
 export { default as follow } from 'bootstrap-icons/icons/bell.svg?url'; // NOTIFY-17
 export { default as followOn } from 'bootstrap-icons/icons/bell-fill.svg?url';
 export { default as leaving } from 'bootstrap-icons/icons/hourglass-split.svg?url'; // CLEAN-08

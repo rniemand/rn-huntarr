@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { takeOver, player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
+  import { takeOver, player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, type QueueItem, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -34,6 +34,8 @@
   import { canTurnDown, even, gain, loudness, measure, setEven } from '../lib/loudness.svelte';
   import { savePrefs } from '../lib/prefs';
   import { swipe, type Swipe } from '../lib/swipe';
+  import { streamOf } from '../lib/offline.svelte';
+  import { blends, crossfades, levels, savedCrossfade, saveCrossfade } from '../lib/crossfade';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
@@ -47,7 +49,10 @@
   // PLAY-14: the player draws its own controls; the <audio> element only plays.
   let time = $state(0); // read from <audio>, never bound to it: a binding would carry it into the next song's element
   let duration = $state(0);
-  const seconds = (a: HTMLMediaElement) => (Number.isFinite(a.duration) ? a.duration : 0); // Infinity while a stream's length isn't known
+  // PLAY-42: looked up once: a song that is saved while it plays would start again at its new address
+  const addresses = new Map<string, string>();
+  const address = (q: QueueItem) => addresses.get(q.key) ?? (addresses.set(q.key, untrack(() => streamOf(q))), addresses.get(q.key)!);
+  const lengthOf = (a: HTMLMediaElement) => (Number.isFinite(a.duration) ? a.duration : 0); // Infinity while a stream's length isn't known
   $effect(() => {
     if (track?.key) time = 0; // a new song starts at 0 on the seek bar too
   });
@@ -118,7 +123,7 @@
   // A preloaded element already has its metadata when it becomes current.
   $effect(() => {
     const a = audio;
-    if (a && a.readyState >= 1) untrack(() => { duration = seconds(a); loaded(); });
+    if (a && a.readyState >= 1) untrack(() => { duration = lengthOf(a); loaded(); });
   });
   $effect(() => {
     if (!track) showQueue = false; // the queue emptied
@@ -146,6 +151,7 @@
       listened(audio.currentTime - time);
       time = audio.currentTime;
     }
+    fadeOver();
     if (audio && Date.now() - savedAt > 5000) {
       savedAt = Date.now();
       savePosition(audio.currentTime);
@@ -211,10 +217,46 @@
   let muted = $state(false);
   $effect(() => {
     if (!audio) return; // a new element per song: it gets the volume too
-    audio.volume = volume * (evens && track ? gain(loudness(track)) : 1);
+    audio.volume = level(track) * (fading ? levels(fadeLeft, fading.seconds).into : 1);
     audio.muted = muted;
   });
   $effect(() => localStorage.setItem(volumeKey, String(volume)));
+  const level = (song: QueueItem | null) => volume * (evens && song ? gain(loudness(song)) : 1);
+
+  // PLAY-41: the song that is ending while the next one, by then the current one, already plays
+  let crossfade = $state(savedCrossfade());
+  let fading = $state.raw<{ song: QueueItem; to: string; seconds: number } | null>(null);
+  let fadeLeft = $state(0); // seconds of it
+  function fadeOver() {
+    const following = player.queue[player.index + 1];
+    if (!evenable || !crossfade || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
+    const left = (duration - audio.currentTime) / rate;
+    if (left > crossfade || left < 0.5 || (elements[following.key]?.readyState ?? 0) < 3) return; // the next one isn't here yet: it starts after this one, as without
+    [fading, fadeLeft] = [{ song: track, to: following.key, seconds: left }, left];
+    heard.key = '';
+    finished();
+  }
+  $effect(() => {
+    if (!fading) return;
+    const old = elements[fading.song.key];
+    if (track?.key !== fading.to || !old || sleep === 'end') return void (fading = null); // another song was picked meanwhile
+    if (player.paused) return old.pause();
+    if (old.paused) old.play().catch(() => (fading = null));
+    const [song, seconds] = [fading.song, fading.seconds];
+    const step = () => {
+      fadeLeft = old.ended ? 0 : (lengthOf(old) - old.currentTime) / rate;
+      old.volume = untrack(() => level(song)) * levels(fadeLeft, seconds).out;
+      old.muted = untrack(() => muted);
+      if (fadeLeft <= 0.05) fading = null;
+    };
+    const t = setInterval(step, 50);
+    return () => clearInterval(t);
+  });
+  function setCrossfade(to: number) {
+    choosing = '';
+    saveCrossfade((crossfade = to));
+    toast(to ? `Crossfade: songs overlap by ${to} seconds, but not those of one album.` : 'Crossfade is off.');
+  }
   // PLAY-40: this song's loudness and that of the next few, so they are known when they start
   const evenable = canTurnDown();
   const evens = $derived(evenable && even.on);
@@ -268,8 +310,8 @@
   const sleepTime = () => new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const sleepName = () => (sleep === null ? 'Sleep timer is off' : sleep === 'end' ? 'The music stops after this song' : `The music stops at ${sleepTime()}`);
   // PLAY-35: both are picked from a list
-  let choosing = $state<'' | 'sleep' | 'speed'>('');
-  function choose(what: 'sleep' | 'speed') {
+  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade'>('');
+  function choose(what: 'sleep' | 'speed' | 'crossfade') {
     more?.hidePopover();
     choosing = what;
   }
@@ -563,7 +605,8 @@
     {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
     {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
-    {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}{/if}
+    {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}
+      {@render moreItem(icons.crossfade, 'Crossfade…', () => choose('crossfade'), crossfade ? `${crossfade} s` : 'Off', crossfade > 0)}{/if}
     <hr />
     {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`, true)}
     {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track!.instanceId}`)}
@@ -671,12 +714,12 @@
 {/if}
 
 {#if track}
-  {#each upcoming ? [track, upcoming] : [track] as q (q.key)}
+  {#each [fading?.song, track, upcoming].filter((q) => !!q) as q (q.key)}<!-- in this order: one that moves in the page stops -->
     {@const live = q.key === track.key}
     <audio bind:this={elements[q.key]} preload={live ? 'metadata' : 'auto'}
-      src={`/api/instances/${q.instanceId}/trackfiles/${q.trackFileId}/stream`}
-      onloadedmetadata={(e) => { if (live) { duration = seconds(e.currentTarget); loaded(); } }}
-      ondurationchange={(e) => { if (live) duration = seconds(e.currentTarget); }}
+      src={address(q)}
+      onloadedmetadata={(e) => { if (live) { duration = lengthOf(e.currentTarget); loaded(); } }}
+      ondurationchange={(e) => { if (live) duration = lengthOf(e.currentTarget); }}
       ontimeupdate={() => live && progress()}
       onplay={() => { if (live) player.paused = false; }}
       onplaying={() => { if (live) failures = 0; if (live && track && track.key !== lastPlayed) { lastPlayed = track.key; played(track); } }}
@@ -690,10 +733,13 @@
 
 <Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
 
-<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'speed' ? 'Playback speed' : 'Sleep timer'}>
+<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
+  {#if choosing === 'crossfade'}<p class="muted small">How long the end of a song and the start of the next one overlap. Songs of one album after another don't.</p>{/if}
   <div class="choices">
     {#if choosing === 'speed'}
       {#each rates as r (r)}<button type="button" class:primary={r === rate} aria-pressed={r === rate} onclick={() => setRate(r)}>{r}×</button>{/each}
+    {:else if choosing === 'crossfade'}
+      {#each crossfades as s (s)}<button type="button" class:primary={s === crossfade} aria-pressed={s === crossfade} onclick={() => setCrossfade(s)}>{s ? `${s} seconds` : 'Off'}</button>{/each}
     {:else}
       {#each sleepSteps as s (s)}<button type="button" class:primary={s === sleep} aria-pressed={s === sleep} onclick={() => setSleep(s)}>{sleepChoice(s)}</button>{/each}
     {/if}

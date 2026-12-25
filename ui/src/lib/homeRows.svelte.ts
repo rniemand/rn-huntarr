@@ -1,5 +1,5 @@
 // MEDIA-61: which rows Home has, and in what order; follows the user to any browser (UI-24).
-export const homeRows = { continue: 'Continue watching', list: 'My List', aired: 'Recently aired shows', soon: 'Coming soon', leaving: 'Leaving soon', because: 'Because you watched…',
+export const homeRows = { continue: 'Continue watching', music: 'Music', list: 'My List', aired: 'Recently aired shows', soon: 'Coming soon', leaving: 'Leaving soon', because: 'Because you watched…',
   movies: 'Recently added movies', episodes: 'Recently added episodes' } as const;
 export type HomeRow = keyof typeof homeRows;
 export interface RowChoice { id: HomeRow; shown: boolean }
@@ -21,7 +21,7 @@ export function saveRows(list: RowChoice[]) {
   if (text === all.join(',')) localStorage.removeItem(key);
   else localStorage.setItem(key, text);
 }
-export function moved(list: RowChoice[], from: number, by: 1 | -1): RowChoice[] {
+export function moved<T>(list: T[], from: number, by: 1 | -1): T[] {
   const out = [...list];
   [out[from], out[from + by]] = [out[from + by], out[from]];
   return out;

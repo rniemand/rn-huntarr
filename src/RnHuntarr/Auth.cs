@@ -10,9 +10,9 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
-/// <summary>Role: null when not signed in; OtherAccounts: besides the first (USERS-06), told to an admin and during setup only.</summary>
+/// <summary>Role: null when not signed in; OtherAccounts: besides the first (USERS-06), told to an admin and during setup only; ScreenTime: this account has one (USERS-38).</summary>
 public sealed record AuthModeInfo(string Mode, bool Authenticated, bool SetupRequired, string? Username, UserRole? Role = null,
-    bool MustChangePassword = false, bool OtherAccounts = false);
+    bool MustChangePassword = false, bool OtherAccounts = false, bool ScreenTime = false);
 
 public sealed record Credentials(string? Username, string? Password, string? Code = null);
 
@@ -253,6 +253,7 @@ public static partial class Auth
     public static void MapAuthEndpoints(this WebApplication app)
     {
         var auth = app.MapGroup("/api/auth").AllowAnonymous();
+        Accounts.MapAccountEndpoints(auth);
 
         auth.MapGet("/mode", async (HttpContext ctx, HuntarrDb db) =>
         {
@@ -264,7 +265,7 @@ public static partial class Auth
             var admin = IsAdmin(ctx);
             return new AuthModeInfo(mode, ctx.User.Identity?.IsAuthenticated == true, setup, account?.Username,
                 account?.Role ?? (admin ? UserRole.Admin : null), account?.MustChangePassword == true,
-                (setup || admin) && await db.Users.AnyAsync(u => u.Id != User.FirstId));
+                (setup || admin) && await db.Users.AnyAsync(u => u.Id != User.FirstId), RnHuntarr.ScreenTime.Has(account));
         });
 
         // AUTH-02: only while there is no first account (USERS-05).
@@ -326,6 +327,7 @@ public static partial class Auth
         auth.MapPost("/logout", async (HttpContext ctx, HuntarrDb db, IAntiforgery antiforgery) =>
         {
             if (SessionId(ctx.User) is { } session) await db.UserSessions.Where(s => s.Id == session).ExecuteDeleteAsync();
+            await Accounts.Forget(ctx, db); // AUTH-11
             await ctx.SignOutAsync();
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity());
             IssueCsrfToken(ctx, antiforgery);
@@ -358,18 +360,25 @@ public static partial class Auth
     internal static async Task SignIn(HttpContext ctx, User user, TimeProvider clock)
     {
         var (db, now, old) = (ctx.RequestServices.GetRequiredService<HuntarrDb>(), clock.GetUtcNow().UtcDateTime, SessionId(ctx.User));
+        if (await Accounts.Keep(ctx, db, user)) old = null; // AUTH-11
         // The same account again in this browser, as after a new name: what it is asking at this moment with the old cookie still counts.
         var again = old is not null && await db.UserSessions.AnyAsync(s => s.Id == old && s.UserId == user.Id && s.Stamp == user.SecurityStamp);
         var session = new UserSession { Id = again ? old!.Value : Guid.NewGuid(), UserId = user.Id, Stamp = user.SecurityStamp, Device = Device(ctx.Request.Headers.UserAgent.ToString()), Address = ctx.Connection.RemoteIpAddress?.ToString(), CreatedAt = now, LastSeenAt = now };
         if (old is not null) await db.UserSessions.Where(s => s.Id == old).ExecuteDeleteAsync(); // this browser's last one
         db.UserSessions.Add(session);
         await db.SaveChangesAsync();
+        await Resume(ctx, user, session);
+    }
+
+    /// <summary>The cookie for this session; AUTH-11: of one that was there already, which ends when it would have.</summary>
+    internal static async Task Resume(HttpContext ctx, User user, UserSession session)
+    {
         var identity = new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.Username),
             new Claim(StampClaim, user.SecurityStamp),
-            new Claim(IssuedClaim, clock.GetUtcNow().UtcTicks.ToString()),
+            new Claim(IssuedClaim, session.CreatedAt.Ticks.ToString()),
             new Claim(SessionClaim, session.Id.ToString()),
         ], CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity);

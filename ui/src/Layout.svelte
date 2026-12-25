@@ -8,7 +8,7 @@
   import { mySongs } from './lib/playlists.svelte';
   import { playContinuous } from './lib/player.svelte';
   import { session, logout } from './lib/session.svelte';
-  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, continuous, search, home, logs, scheduling, settings, user, users, playlist, jobs, library, media, cleanup, calendar, add } from './lib/icons';
+  import { tv, film, music, download, sliders, binoculars, github, docker, sun, moon, themeSystem, signOut, switchUser, continuous, search, home, logs, scheduling, settings, user, users, playlist, jobs, library, media, cleanup, calendar, add } from './lib/icons';
   import type { InstanceStatus } from './lib/settings';
   import { encoding, loadEncoding } from './lib/encoding.svelte';
   import { appLevel, loadHealth } from './lib/health.svelte';
@@ -20,6 +20,9 @@
   import { loadRequests, news, newsText } from './lib/requests.svelte';
   import { mediaNews, newsLabel } from './lib/mediaNews.svelte';
   import IconButton from './components/IconButton.svelte';
+  import Bell from './components/Bell.svelte';
+  import SwitchAccount from './components/SwitchAccount.svelte';
+  import { loadUnread } from './lib/inbox.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
   import ConnectionBanner from './components/ConnectionBanner.svelte';
@@ -46,6 +49,7 @@
   let menuButton: HTMLButtonElement;
   let sidebar: HTMLElement;
   let globalSearch: GlobalSearch;
+  let switcher: SwitchAccount;
   let version = $state('');
   const admin = session.role === 'admin'; // USERS-20, 23: the rest is not shown to users, nor asked for
 
@@ -114,6 +118,10 @@
   const answers = session.mode === 'login';
   if (answers) requestsPoll.run();
   $effect(() => (answers ? requestsPoll.start() : undefined));
+  // NOTIFY-23
+  const messagesPoll = poller(() => loadUnread(), 60000);
+  messagesPoll.run();
+  $effect(() => messagesPoll.start());
   // PROB-02/04: open problems for an admin, solved ones for whoever reported them
   const problemsPoll = poller(() => loadProblems(), 60000);
   problemsPoll.run();
@@ -209,6 +217,7 @@
   <header class="topbar" bind:offsetHeight={topbarHeight}>
     <button class="menu" bind:this={menuButton} aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen ? closeMenu() : openMenu())}>☰</button>
     <span class="brand">RnHuntarr</span>
+    <Bell />
     <IconButton icon={home} label="Home" href={homePath} sameTab /><!-- always one tap from Home, without opening the menu -->
     <IconButton icon={search} label="Search" onclick={() => globalSearch.show()} />
   </header>
@@ -217,6 +226,7 @@
     <!-- UI-20: search sits beside the name, icon only (like Sign out) -->
     <div class="brand-row">
       <a class="brand" href={homePath}>RnHuntarr</a>
+      {#if !narrow.current}<Bell plain />{/if}
       <IconButton plain icon={search} label="Search (/ or Ctrl+Space)" onclick={() => { menuOpen = false; globalSearch.show(); }} />
     </div>
     {#if admin}
@@ -271,7 +281,7 @@
     {/each}
     {/if}
     {#snippet link(href: string, label: string, icon: string)}
-      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{:else if href === mediaPath && asked > 0}<span class="badge count" aria-label={newsLabel(fromMedia, admin)}>{formatCount(asked)}</span>{/if}</a>
+      <a class="item" {href} class:active={route.path === href || (href === mediaPath && /^\/media(\/|$)/.test(route.path)) || (href === mySongs.path && /^\/(liked|rated|recent|saved|disliked|skipped|queues)/.test(route.path))}><span class="icon" aria-hidden="true" style:mask-image={`url("${icon}")`}></span>{label}{#if href === '/jobs' && jobCount > 0}<span class="badge count" aria-label={`${formatCount(jobCount)} waiting or running`}>{formatCount(jobCount)}</span>{:else if href === mediaPath && asked > 0}<span class="badge count" aria-label={newsLabel(fromMedia, admin)}>{formatCount(asked)}</span>{/if}</a>
     {/snippet}
     {#each links as [href, label, icon] (href)}
       {#if href === mySongs.path}
@@ -304,6 +314,7 @@
       {#if session.mode === 'login' && session.username}
         <div class="user">
           <a class="username" href="/user" class:active={route.path === '/user'} title="Your account">{session.username}</a><!-- UI-21: the account page -->
+          <IconButton plain icon={switchUser} label="Switch account" onclick={() => switcher.show()} /><!-- AUTH-11 -->
           <IconButton plain icon={signOut} label="Sign out" onclick={() => logout()} />
         </div>
       {/if}
@@ -315,6 +326,7 @@
   {/if}
 
   <GlobalSearch bind:this={globalSearch} />
+  <SwitchAccount bind:this={switcher} />
   <Toasts />
   <SongMenu />
   <HealthDialog />

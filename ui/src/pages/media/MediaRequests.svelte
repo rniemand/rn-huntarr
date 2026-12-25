@@ -169,6 +169,25 @@
   let status = $state('');
   const shown = $derived(together(filterRequests(list, search, status)));
   const many = $derived(list.length > 5 || !!search || !!status);
+  // REQ-27: several at once, each as what was added last to its app
+  let choosing = $state(false);
+  let ticked = $state<number[]>([]); // the first request of each entry
+  const waiting = $derived(shown.filter((all) => waits(all[0])));
+  const chosenOnes = $derived(waiting.filter((all) => ticked.includes(all[0].id)));
+  let sure = $state<'' | 'approve' | 'decline'>('');
+  async function answerAll(e: SubmitEvent) {
+    e.preventDefault();
+    const [yes, chosen] = [sure === 'approve', chosenOnes.map((all) => all[0])];
+    working = -1;
+    const lost: string[] = [];
+    for (const r of chosen) // one after another: each adds to the same app
+      await post(`/api/media/requests/${r.id}/${yes ? 'approve?usual=true' : 'decline'}`, yes ? {} : { reason }).catch((err) => lost.push(`${named(r)}: ${message(err)}`));
+    [working, sure, ticked, choosing] = [null, '', [], false];
+    const done = chosen.length - lost.length;
+    if (done) toast(`${yes ? 'Approved' : 'Declined'} ${done} ${done === 1 ? 'request' : 'requests'}.`);
+    if (lost.length) toast(`Not ${yes ? 'approved' : 'declined'}: ${lost.join(' ')}`, false);
+    await load();
+  }
 </script>
 
 <MediaHeader>
@@ -221,11 +240,22 @@
       </div>
       {#if !shown.length}<p class="muted" role="status">No requests match. <button type="button" class="link" onclick={() => ([search, status] = ['', ''])}>Show all</button></p>{/if}
     {/if}
+    {#if admin && waiting.length > 1}
+      <div class="several">
+        <button type="button" class="small" aria-pressed={choosing} onclick={() => { choosing = !choosing; ticked = []; }}>{choosing ? 'Done' : 'Answer several'}</button>
+        {#if choosing}
+          <label class="check all"><input type="checkbox" checked={chosenOnes.length === waiting.length} indeterminate={chosenOnes.length > 0 && chosenOnes.length < waiting.length} onchange={(e) => (ticked = e.currentTarget.checked ? waiting.map((all) => all[0].id) : [])} /> All {waiting.length}</label>
+          <button type="button" class="primary small" disabled={!chosenOnes.length || working !== null} onclick={() => (sure = 'approve')}>Approve {chosenOnes.length || ''}</button>
+          <button type="button" class="small" disabled={!chosenOnes.length || working !== null} onclick={() => { [sure, reason] = ['decline', '']; }}>Decline {chosenOnes.length || ''}</button>
+        {/if}
+      </div>
+    {/if}
     <ul>
       {#each shown as all (all[0].id)}
         {@const r = all[0]}
         {@const [text, tone] = stateOf(r)}
         <li>
+          {#if choosing && waits(r)}<input type="checkbox" class="tick" bind:group={ticked} value={r.id} aria-label={`Select ${named(r)}`} />{/if}
           {#if r.poster}<img class:square={r.mbid} src={r.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={r.mbid}></span>{/if}
           <div class="what">
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
@@ -235,7 +265,9 @@
             {#if r.progress !== null && !r.ready}<progress value={r.progress} aria-label={`Download of ${named(r)}`}></progress>{/if}
             {#if r.reason && (r.item_id === null || r.seasons)}<span class="small">“{r.reason}”</span>{/if}
           </div>
-          {#if admin && waits(r)}
+          {#if admin && waits(r) && choosing}
+            <!-- answered together -->
+          {:else if admin && waits(r)}
             <div class="acts">
             <button type="button" class="primary" disabled={working !== null} aria-label={`Approve ${named(r)}`} onclick={() => approve(r)}>Approve</button>
             <button type="button" disabled={working !== null} aria-label={`Decline ${named(r)}`} onclick={() => { [declining, reason] = [r, '']; }}>Decline</button>
@@ -291,6 +323,18 @@
   {/if}
 </Modal>
 
+<Modal bind:open={() => sure !== '', (v) => { if (!v) sure = ''; }} title={`${sure === 'decline' ? 'Decline' : 'Approve'} ${chosenOnes.length} ${chosenOnes.length === 1 ? 'request' : 'requests'}`}>
+  <form class="approve" onsubmit={answerAll}>
+    <p class="names">{chosenOnes.map((all) => named(all[0])).join(', ')}</p>
+    {#if sure === 'approve'}<p class="muted small">Each is added with the quality profile, folder and episodes you chose last for its app, and searched for.</p>
+    {:else}<label>Why (they see this; you can leave it out)<input bind:value={reason} maxlength="300" /></label>{/if}
+    <div class="buttons">
+      <button type="button" onclick={() => (sure = '')}>Cancel</button>
+      <button class={sure === 'decline' ? 'danger' : 'primary'} disabled={working !== null}>{working !== null ? 'Working…' : sure === 'decline' ? 'Decline' : 'Approve and add'}</button>
+    </div>
+  </form>
+</Modal>
+
 <Modal bind:open={() => declining !== null, (v) => { if (!v) declining = null; }} title={declining ? `Decline ${named(declining)}` : 'Decline'}>
   <form class="approve" onsubmit={decline}>
     <label>Why (they see this; you can leave it out)<input bind:value={reason} maxlength="300" placeholder="Already on Netflix" /></label>
@@ -310,6 +354,11 @@
   .tools { margin-bottom: 0.5rem; }
   .tools input { flex: 0 1 18rem; min-width: 10rem; }
   .tools select { width: auto; }
+  .names { max-height: 30vh; margin: 0; overflow-y: auto; overflow-wrap: anywhere; }
+  .several { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.75rem 0; }
+  .all { margin: 0; }
+  .all input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+  .tick { flex: none; margin: 0; }
   fieldset { border: 0; margin: 0; padding: 0; }
   .seasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.4rem; margin-top: 0.5rem; max-height: 50vh; overflow-y: auto; }
   progress { width: min(15rem, 100%); }

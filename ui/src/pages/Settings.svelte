@@ -13,6 +13,7 @@
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
+  import RemoteToggle from '../components/RemoteToggle.svelte';
   import Modal from '../components/Modal.svelte';
   import NotifyTargets from '../components/NotifyTargets.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
@@ -336,6 +337,7 @@
   <!-- Panels are hidden, not removed, so every tab's fields stay in the form. -->
   <form class="settings" onsubmit={save}>
     <div class="panel" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden={tab !== 'general'}>
+    {#if session.mode !== 'login'}<section class="card"><RemoteToggle /></section>{/if}<!-- else on the Account page -->
     <fieldset class="card">
       <legend>System</legend>
       <SearchFields fields={system} bind:value={draft} errors={fieldErrors} idPrefix="settings" />

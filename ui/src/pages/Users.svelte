@@ -13,11 +13,11 @@
 
   // USERS-12..15: the accounts, and adding and changing the others.
   // USERS-36: up to what age's movies and shows an account sees
-  interface Account { auto_movie_profile: number | null; auto_show_profile: number | null; requests_per_month: number | null; max_age: number | null; id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
-  type Act = 'add' | 'role' | 'age' | 'requests' | 'password' | 'twofa' | 'remove';
+  interface Account { daily_minutes: number | null; bed_start: string | null; bed_end: string | null; watched_today: number; auto_movie_profile: number | null; auto_show_profile: number | null; requests_per_month: number | null; max_age: number | null; id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
+  type Act = 'add' | 'role' | 'age' | 'screen' | 'requests' | 'password' | 'twofa' | 'remove';
 
   const roles: Record<Role, string> = { admin: 'Admin', user: 'User' };
-  const titles: Record<Act, string> = { add: 'Add user', role: 'Change role', age: 'Set age limit', requests: 'Set request rules', password: 'Reset password', twofa: 'Turn off two-factor sign-in', remove: 'Remove account' };
+  const titles: Record<Act, string> = { add: 'Add user', role: 'Change role', age: 'Set age limit', screen: 'Set screen time', requests: 'Set request rules', password: 'Reset password', twofa: 'Turn off two-factor sign-in', remove: 'Remove account' };
 
   let accounts = $state<Account[] | null>(null);
   let loadError = $state('');
@@ -74,10 +74,15 @@
       error = message(e);
     }
   }
+  // USERS-38
+  let time = $state<{ limited: boolean; hours: number; minutes: number; bed: boolean; from: string; until: string }>({ limited: false, hours: 2, minutes: 0, bed: false, from: '20:00', until: '07:00' });
+  const length = (m: number) => [m >= 60 && `${Math.floor(m / 60)} h`, (m % 60 || !m) && `${m % 60} min`].filter(Boolean).join(' ');
+  const screenTime = (a: Account) => [a.daily_minutes !== null && `${length(a.daily_minutes)} a day`, a.bed_start && a.bed_end && `not ${a.bed_start.slice(0, 5)}–${a.bed_end.slice(0, 5)}`].filter(Boolean).join(', ') || 'No limit';
   const auto = (a: Account) => [a.auto_movie_profile && 'movies', a.auto_show_profile && 'shows'].filter(Boolean).join(' and ');
 
   function open(what: Act, account: Account | null = null) {
     [act, who, username, role, maxAge, password, shown, error, fields] = [what, account, '', 'user', account?.max_age ?? null, random(), false, '', {}];
+    if (what === 'screen') { const m = account!.daily_minutes; time = { limited: m !== null, hours: Math.floor((m ?? 120) / 60), minutes: (m ?? 120) % 60, bed: !!account!.bed_start, from: account!.bed_start?.slice(0, 5) ?? '20:00', until: account!.bed_end?.slice(0, 5) ?? '07:00' }; }
     if (what === 'requests') { rules = { movie: account!.auto_movie_profile, show: account!.auto_show_profile, most: account!.requests_per_month }; void loadProfiles(); }
   }
 
@@ -88,6 +93,7 @@
     try {
       if (act === 'add') await post('/api/users', { username: name, role, password, max_age: role === 'user' ? maxAge : null });
       else if (act === 'age') await put(`${path}/max-age`, { max_age: maxAge });
+      else if (act === 'screen') await put(`${path}/screen-time`, { daily_minutes: time.limited ? (time.hours || 0) * 60 + (time.minutes || 0) : null, bed_start: time.bed ? `${time.from}:00` : null, bed_end: time.bed ? `${time.until}:00` : null });
       else if (act === 'requests') await put(`${path}/requests`, { auto_movie_profile: rules.movie, auto_show_profile: rules.show, requests_per_month: rules.most ?? null });
       else if (act === 'role') await put(`${path}/role`, { role: otherRole });
       else if (act === 'password') await put(`${path}/password`, { password });
@@ -97,6 +103,7 @@
         add: `${name} can sign in now, and chooses a new password first.`,
         role: `${name} is now ${otherRole === 'admin' ? 'an admin' : 'a user'}.`,
         age: maxAge === null ? `${name} sees every movie and show now.` : `${name} sees only movies and shows for age ${maxAge} and under now.`,
+        screen: `Changed the screen time of ${name}.`,
         requests: `Changed what ${name} can ask for.`,
         password: `${name} has to sign in with the new password, and then change it.`,
         twofa: `${name} signs in without a code now.`,
@@ -128,7 +135,7 @@
     <p class="small muted">Users can play and download your music, shows and movies. Admins can do everything, like you.</p>
     <div class="table-wrap">
       <table class="small stack">
-        <thead><tr><th>Name</th><th>Role</th><th>Age limit</th><th>Requests</th><th>Two-factor</th><th>Password</th><th>Last here</th><th>Added</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Role</th><th>Age limit</th><th>Screen time</th><th>Requests</th><th>Two-factor</th><th>Password</th><th>Last here</th><th>Added</th><th></th></tr></thead>
         <tbody>
           {#each accounts as a (a.id)}
             {@const own = a.username === session.username}
@@ -136,6 +143,7 @@
               <td class="primary">{a.username}{#if own}{' '}<span class="badge muted">You</span>{/if}</td>
               <td><span class="badge" class:good={a.role === 'admin'} class:muted={a.role === 'user'}>{roles[a.role]}</span></td>
               <td data-label="Age limit">{a.role === 'admin' || a.max_age === null ? 'None' : a.max_age === 0 ? 'All ages' : a.max_age}</td>
+              <td data-label="Screen time">{#if a.role === 'user'}{screenTime(a)}{#if a.watched_today}{' '}<span class="muted">Today {length(a.watched_today)}</span>{/if}{:else}None{/if}</td>
               <td data-label="Requests">{a.role === 'admin' ? '' : [auto(a) ? `Adds ${auto(a)} at once` : 'An admin answers', a.requests_per_month !== null && `${a.requests_per_month} a month`].filter(Boolean).join(', ')}</td>
               <td data-label="Two-factor">{a.two_factor_enabled ? 'On' : 'Off'}</td>
               <td data-label="Password">{a.must_change_password ? 'Not changed yet' : 'Own'}</td>
@@ -151,6 +159,7 @@
                 {:else}
                   <button type="button" class="link" onclick={() => open('role', a)} aria-label={`Change the role of ${a.username}`}>Change role</button>
                   {#if a.role === 'user'}<button type="button" class="link" onclick={() => open('age', a)} aria-label={`Set the age limit of ${a.username}`}>Age limit</button>
+                    <button type="button" class="link" onclick={() => open('screen', a)} aria-label={`Set the screen time of ${a.username}`}>Screen time</button>
                     <button type="button" class="link" onclick={() => open('requests', a)} aria-label={`Set the request rules of ${a.username}`}>Requests</button>{/if}
                   <button type="button" class="link" onclick={() => open('password', a)} aria-label={`Reset the password of ${a.username}`}>Reset password</button>
                   {#if a.two_factor_enabled}
@@ -206,6 +215,25 @@
     {:else if act === 'age'}
       <p>What <strong>{who?.username}</strong> may see:</p>
       {@render ageLimit()}
+    {:else if act === 'screen'}
+      <p>How long <strong>{who?.username}</strong> may watch movies and shows. Music doesn't count, and nothing else changes.</p>
+      <label class="check"><input type="checkbox" bind:checked={time.limited} /> At most a certain time each day</label>
+      {#if time.limited}
+        <div class="time">
+          <label>Hours <input type="number" min="0" max="24" step="1" required bind:value={time.hours} /></label>
+          <label>Minutes <input type="number" min="0" max="59" step="1" required bind:value={time.minutes} /></label>
+        </div>
+      {/if}
+      {#if fields.daily_minutes}<p class="error small" role="alert">{fields.daily_minutes[0]}</p>{/if}
+      <label class="check"><input type="checkbox" bind:checked={time.bed} /> Not at night</label>
+      {#if time.bed}
+        <div class="time">
+          <label>From <input type="time" required bind:value={time.from} /></label>
+          <label>Until <input type="time" required bind:value={time.until} /></label>
+        </div>
+      {/if}
+      {#if fields.bed_end}<p class="error small" role="alert">{fields.bed_end[0]}</p>{/if}
+      <p class="small muted">By the server's clock. A video that plays stops when the time is over, and keeps its place. An account with a screen time can't download videos: those would play without it.</p>
     {:else if act === 'requests'}
       <p>What happens when <strong>{who?.username}</strong> asks for something that isn't here:</p>
       {#if !profiles && !error}<p role="status"><span class="spinner"></span> Loading…</p>{/if}
@@ -245,10 +273,12 @@
 <style>
   .card { max-width: 70rem; }
   .playing { display: block; min-width: 11rem; }
-  .row-acts { white-space: nowrap; }
-  .row-acts > * + * { margin-left: 0.75rem; }
+  .time { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; }
+  .time input { width: 8rem; }
+  .row-acts { min-width: 11.5rem; }
+  .row-acts > * { margin-right: 0.75rem; white-space: nowrap; }
   td .badge { margin-left: 0.25rem; }
   td > .badge:first-child { margin-left: 0; }
   .pw-acts { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
-  @media (max-width: 600px) { .row-acts { white-space: normal; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; } .row-acts > * + * { margin-left: 0; } }
+  @media (max-width: 600px) { .row-acts { min-width: 0; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; } .row-acts > * { margin-right: 0; } }
 </style>

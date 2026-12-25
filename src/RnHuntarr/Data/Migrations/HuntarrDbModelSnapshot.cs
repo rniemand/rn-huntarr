@@ -920,6 +920,56 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("hunt_skips", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.InboxMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<int?>("FromUser")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("from_user");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.Property<bool>("Read")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("read");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("url");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("inbox_messages", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.Instance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1273,6 +1323,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("item_id");
 
+                    b.Property<int>("Place")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("place");
+
                     b.Property<int>("UserId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("user_id");
@@ -1420,6 +1474,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<long>("ListId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("list_id");
+
+                    b.Property<int>("Place")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("place");
 
                     b.HasKey("Id");
 
@@ -2037,6 +2095,33 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("schedule_runs", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.ScreenDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("day");
+
+                    b.Property<double>("Seconds")
+                        .HasColumnType("REAL")
+                        .HasColumnName("seconds");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("screen_days", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.SearchedEntity", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -2408,9 +2493,21 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("auto_show_profile");
 
+                    b.Property<TimeOnly?>("BedEnd")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("bed_end");
+
+                    b.Property<TimeOnly?>("BedStart")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("bed_start");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
+
+                    b.Property<int?>("DailyMinutes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("daily_minutes");
 
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("TEXT")

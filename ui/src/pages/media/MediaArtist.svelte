@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { message } from '../../lib/api';
+  import { get, message } from '../../lib/api';
+  import type { ArtistMore } from '../../lib/mixes';
   import { Cached } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { albumOrders, savedAlbumOrder, sortAlbums } from '../../lib/library';
-  import type { ArtistPage } from '../../lib/media';
-  import { enqueue, playNow } from '../../lib/player.svelte';
+  import { openSongMenu } from '../../lib/songMenu.svelte';
+  import type { ArtistPage, MediaArtist } from '../../lib/media';
+  import { current, enqueue, player, playNow } from '../../lib/player.svelte';
   import { songCount } from '../../lib/playlists.svelte';
-  import { artistSongs, shufflePlay, toSaved } from '../../lib/savedTracks';
+  import { artistSongs, shufflePlay, toItem, toSaved, type SavedTrack } from '../../lib/savedTracks';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleArtist } from '../../lib/skipped.svelte';
   import { toast } from '../../lib/toast.svelte';
   import AddToPlaylist from '../../components/AddToPlaylist.svelte';
@@ -14,6 +16,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import MediaRow from '../../components/media/MediaRow.svelte';
+  import PlayCount from '../../components/PlayCount.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import Overview from '../../components/Overview.svelte';
@@ -28,6 +32,14 @@
   const data = new Cached<ArtistPage>(() => `/api/media/${id}/artists/${artistId}`, (a) => (artist = a));
   const load = (refresh = false) => data.load(refresh).catch((e) => (artist ? toast(message(e), false) : (error = message(e))));
   $effect(() => void load());
+
+  let more = $state.raw<ArtistMore | null>(null); // MEDIA-69: an extra: the page is whole without it
+  $effect(() => void get<ArtistMore>(`/api/media/${id}/artists/${artistId}/more`).then((m) => (more = m)).catch(() => {}));
+  const here = (s: SavedTrack) => current()?.instanceId === s.instance_id && current()?.trackId === s.track_id;
+  function playFrom(s: SavedTrack) {
+    if (here(s)) player.paused = !player.paused;
+    else playNow(more!.played.map(toItem), more!.played.indexOf(s));
+  }
 
   loadSkipped();
   const skipping = $derived(isArtistSkipped(id, Number(artistId)));
@@ -61,6 +73,10 @@
   }
 </script>
 
+{#snippet singer(a: MediaArtist)}
+  <PosterTile square href={`/media/music/${a.instance_id}/${a.id}`} src={a.poster} title={a.name} subtitle={songCount(a.songs)} />
+{/snippet}
+
 <MediaHeader>
   <CacheNotice meta={data.meta} app="Lidarr" />
   {#if error}
@@ -85,6 +101,20 @@
           label={skipping ? `Shuffle and continuous play skip ${name}. Stop skipping` : `Skip ${name} in Shuffle and continuous play`} />
       {/snippet}
     </LibraryHead>
+    {#if more?.played.length}
+      <h2>Your most played</h2>
+      <ol class="played">
+        {#each more.played as s (s.track_id)}
+          {@const on = here(s) && !player.paused}
+          <li class:current={here(s)} oncontextmenu={(e) => openSongMenu(e, toItem(s))}>
+            <IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${s.title}`} onclick={() => playFrom(s)} />
+            <span class="what"><strong>{s.title}</strong> <span class="muted small">{s.album}</span></span>
+            <span class="muted small"><PlayCount item={toItem(s)} />×</span>
+            <IconButton plain icon={icons.more} label={`More for ${s.title}`} onclick={(e) => openSongMenu(e, toItem(s))} />
+          </li>
+        {/each}
+      </ol>
+    {/if}
     {#if albums.length}
       <div class="section-head"><h2>Albums</h2>
         {#if albums.length > 1}
@@ -102,10 +132,15 @@
     {:else}
       <p class="muted">Nothing of {name} is downloaded.</p>
     {/if}
+    {#if more}<MediaRow title="Similar artists" list={more.similar} key={(a) => String(a.id)} card={singer} />{/if}
   {/if}
 </MediaHeader>
 
 <style>
   .facts { margin: 0; }
+  .played { list-style: none; margin: 0 0 1.5rem; padding: 0; columns: 24rem 2; column-gap: 2rem; }
+  .played li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; break-inside: avoid; border-bottom: 1px solid var(--border); }
+  .played .current strong { color: var(--accent); }
+  .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 480px) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

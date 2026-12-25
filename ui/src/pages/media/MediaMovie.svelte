@@ -19,6 +19,7 @@
   import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
+  import Recommend from '../../components/media/Recommend.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
   import TitleAge from '../../components/media/TitleAge.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -92,6 +93,7 @@
           {#if at}<IconButton labelled sameTab icon={icons.restart} href={`${play}?start=0`} label={`Play from the start: ${movie.title}`} text="Play from the start" />{/if}
           <ListButton {id} itemId={movieId} title={movie.title} />
           <Thumbs {id} itemId={movieId} title={movie.title} />
+          <Recommend {id} itemId={movieId} title={movie.title} />
           <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}
             label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
         {/if}
@@ -99,7 +101,7 @@
           <FollowButton movie {id} itemId={movieId} title={movie.title} />
           <ListButton {id} itemId={movieId} title={movie.title} />
         {/if}
-        {#if movie.has_file}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
+        {#if movie.has_file && !session.screenTime}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
         {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
         {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
         {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}
