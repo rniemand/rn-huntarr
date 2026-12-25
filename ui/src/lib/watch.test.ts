@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { chapterAt, cueLookOf, isOwn, languageOf, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
+import { chapterAt, cueLookOf, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -76,4 +76,13 @@ test('the quality chosen last stays on this device (WATCH-55)', () => {
   saveHeight(null);
   expect([savedHeight(), store.size]).toEqual([null, 0]);
   vi.unstubAllGlobals();
+});
+
+test('offers the next size down when the server or the connection cannot keep up (WATCH-05)', () => {
+  expect(lowerHeight([1080, 720, 480], null)).toBe(720);
+  expect(lowerHeight([1080, 720, 480], 720)).toBe(480);
+  expect(lowerHeight([720, 480], 1080)).toBe(720); // kept from another video, larger than this one
+  expect(lowerHeight([1080, 720, 480], 480)).toBeNull();
+  expect(lowerHeight([480], null)).toBeNull();
+  expect(lowerHeight([], null)).toBeNull();
 });

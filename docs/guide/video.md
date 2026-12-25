@@ -15,13 +15,13 @@
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
-- **Lists:** make your own beside My List, from a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
+- **Lists:** make your own beside My List, from **More** on a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
 - **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched.
 - **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
-- **Share** on a title's page sends its link; whoever opens it needs an account here.
+- **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.
-- **Recommend** a title to someone else with an account, from its page, with a note.
+- **Recommend** a title to someone else with an account, from **More** on its page, with a note.
 - **The bell** keeps the messages of the last 90 days, also when no device gets them.
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
@@ -64,7 +64,8 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 ## The player
 
 - **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself, and asks whether you're
-  still watching when nobody has touched anything for a few episodes. After a film in a series it offers the next one you have.
+  still watching when nobody has touched anything for a few episodes. After a film in a series it offers the next one you have;
+  after any other, a few you haven't watched that are like it. You can give the film a thumb there too.
 - **Skip intro**, **Skip recap** and **Next episode** at the credits, when the file has chapters with such names.
   **Always skip** does it by itself from then on, on this device.
 - **Find intros by their sound** (Settings → General → Video player, off by default) also finds the intro of episodes without such chapters, by comparing the episodes of a season.
@@ -84,6 +85,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Watch together:** press the button at the top and send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
   Pausing, seeking and the next episode then go for everyone, and players wait for one that has to load. Subtitles, sound and quality stay your own.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection. Kept on this device.
+  When the server can't keep up, **Play in lower quality** goes a size down for now.
 
 | Key | Does |
 |---|---|

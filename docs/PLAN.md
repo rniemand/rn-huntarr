@@ -708,6 +708,7 @@ Also in S28:
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **MEDIA-73, WATCH-57, WATCH-05:** the buttons behind More stay built while its popover is closed (`display: contents`, its buttons hidden), as a dialog inside something with `display: none` doesn't show. The lower size is one below the largest offered while none is chosen: that is what a video is converted to.
 - **WATCH-56:** `watch_progress` keeps meaning "the last time", so everything that reads it (watched marks, Plex, cleanup, suggestions) is unchanged; only History and Your viewing add `past_viewings`. A row that is watched with position 0 is a finished viewing; a new one starts at 0.1 s so the two differ. Undo puts a place back at its old moment, which also removes the entry kept for it.
 - **PLAY-43:** a whole file is made before anything is sent: an MP4 needs its index in front, and iPhones only play audio that answers ranges. The copy's last access time says when it was played, not its write time: that is the ETag, and changing it between two ranges would start the song again.
 - **REQ-28:** Sonarr answers an IMDb number of a movie with an error or nothing, so an error there counts as nothing found. Tried with made-up answers, not with a real Sonarr or Radarr.

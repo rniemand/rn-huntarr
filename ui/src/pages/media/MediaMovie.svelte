@@ -13,6 +13,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import NamedLists from '../../components/media/NamedLists.svelte';
+  import TitleMenu from '../../components/media/TitleMenu.svelte';
   import Coming from '../../components/media/Coming.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
   import Languages from '../../components/media/Languages.svelte';
@@ -99,7 +101,6 @@
           {#if at}<IconButton labelled sameTab icon={icons.restart} href={`${play}?start=0`} label={`Play from the start: ${movie.title}`} text="Play from the start" />{/if}
           <ListButton {id} itemId={movieId} title={movie.title} />
           <Thumbs {id} itemId={movieId} title={movie.title} />
-          <Recommend {id} itemId={movieId} title={movie.title} />
           <IconButton labelled icon={progress?.watched ? icons.inFormat : icons.markWatched} busy={marking} onclick={mark}
             label={progress?.watched ? 'Mark as not watched' : 'Mark as watched'} text={progress?.watched ? 'Watched' : 'Mark as watched'} />
         {/if}
@@ -107,12 +108,16 @@
           <FollowButton movie {id} itemId={movieId} title={movie.title} />
           <ListButton {id} itemId={movieId} title={movie.title} />
         {/if}
-        {#if movie.has_file && !session.screenTime}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
-        <ShareTitle path={`/media/movie/${id}/${movieId}`} title={movie.title} />
-        {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
-        {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
-        {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}
-        {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
+        <TitleMenu title={movie.title}><!-- MEDIA-73 -->
+          <NamedLists {id} itemId={movieId} title={movie.title} />
+          {#if movie.has_file}<Recommend {id} itemId={movieId} title={movie.title} />{/if}
+          <ShareTitle path={`/media/movie/${id}/${movieId}`} title={movie.title} />
+          {#if movie.has_file && !session.screenTime}<IconButton labelled icon={icons.saveFile} href={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} label={`Download ${movie.title}`} text="Download" />{/if}<!-- USERS-29 -->
+          {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
+          {#if movie.has_file}<ReportProblem {id} itemId={movieId} title={movie.title} />{/if}
+          {#if session.role === 'admin'}<TitleAge {id} itemId={movieId} title={movie.title} />{/if}
+          {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.film} href={`/radarr/${id}/${movieId}`} label="Open in the Radarr library" text="In Radarr" />{/if}
+        </TitleMenu>
       </div>
     </MediaHero>
     <MoreLike {id} itemId={movieId} bind:trailer bind:makers />

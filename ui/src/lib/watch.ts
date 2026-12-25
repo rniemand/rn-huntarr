@@ -65,6 +65,8 @@ export const saveAutoSkip = (on: boolean) => localStorage.setItem(skipKey, on ? 
 
 /** WATCH-55: the quality chosen last, on this device: a phone on mobile data and a TV differ. null: as each video plays best. */
 const heightKey = 'rn-huntarr.watch-height';
+/** WATCH-05: the next size down, while one is converted to `height`; null: as it plays best, which when converted is the largest of them. */
+export const lowerHeight = (heights: number[], height: number | null) => heights.find((h) => h < (height ?? heights[0])) ?? null;
 export const savedHeight = () => { const was = Number(localStorage.getItem(heightKey)); return was > 0 ? was : null; };
 export const saveHeight = (height: number | null) => (height ? localStorage.setItem(heightKey, String(height)) : localStorage.removeItem(heightKey));
 

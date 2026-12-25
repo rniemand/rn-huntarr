@@ -18,6 +18,8 @@
   import LoadError from '../../components/LoadError.svelte';
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import NamedLists from '../../components/media/NamedLists.svelte';
+  import TitleMenu from '../../components/media/TitleMenu.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
   import Languages from '../../components/media/Languages.svelte';
   import Makers from '../../components/media/Makers.svelte';
@@ -222,20 +224,23 @@
         {#if up}
           <IconButton labelled sameTab tone="primary" icon={icons.play} href={`/watch/sonarr/${id}/${up.id}`} text={`${at ? 'Resume' : 'Play'} ${code(up)}`}
             label={`${at ? `Resume from ${clock(at)}` : 'Play'}: ${code(up)}${up.title ? ` · ${up.title}` : ''}`} />
-          {#if lucky.length > 1}<IconButton labelled icon={icons.dice} onclick={random} label={`Play an episode of ${show.title} at random`} text="Random episode" />{/if}
           <ListButton {id} itemId={seriesId} title={show.title} />
           <Thumbs {id} itemId={seriesId} title={show.title} />
           <IconButton labelled icon={done(here) ? icons.inFormat : icons.markWatched} busy={marking === 'show'} onclick={() => (asking = 'show')}
             label={done(here) ? 'Mark the show as not watched' : 'Mark the show as watched'} text={done(here) ? 'Watched' : 'Mark as watched'} />
         {/if}
         {#if !up}<ListButton {id} itemId={seriesId} title={show.title} />{/if}
-        {#if here.some(isWatched)}<IconButton labelled icon={icons.again} busy={marking === 'again'} onclick={() => (again = true)} text="Watch again" label={`Watch ${show.title} again from the first episode`} />{/if}
-        {#if up}<Recommend {id} itemId={seriesId} title={show.title} />{/if}
-        <ShareTitle path={`/media/show/${id}/${seriesId}`} title={show.title} />
         <FollowButton {id} itemId={seriesId} title={show.title} />
-        {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
-        {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
-        {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
+        <TitleMenu title={show.title}><!-- MEDIA-73 -->
+          <NamedLists {id} itemId={seriesId} title={show.title} />
+          {#if up && lucky.length > 1}<IconButton labelled icon={icons.dice} onclick={random} label={`Play an episode of ${show.title} at random`} text="Random episode" />{/if}
+          {#if here.some(isWatched)}<IconButton labelled icon={icons.again} busy={marking === 'again'} onclick={() => (again = true)} text="Watch again" label={`Watch ${show.title} again from the first episode`} />{/if}
+          {#if up}<Recommend {id} itemId={seriesId} title={show.title} />{/if}
+          <ShareTitle path={`/media/show/${id}/${seriesId}`} title={show.title} />
+          {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
+          {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}
+          {#if session.role === 'admin'}<IconButton labelled sameTab icon={icons.tv} href={`/sonarr/${id}/${seriesId}`} label="Open in the Sonarr library" text="In Sonarr" />{/if}<!-- USERS-29 -->
+        </TitleMenu>
       </div>
     </MediaHero>
 

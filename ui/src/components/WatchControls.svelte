@@ -6,18 +6,19 @@
   import Shortcuts from './Shortcuts.svelte';
   import { clock, Scrub } from '../lib/scrub.svelte';
   import { message } from '../lib/api';
+  import { session } from '../lib/session.svelte';
   import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
-  import { chapterAt, chapterName, cueLooks, cueSizes, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Spoken, type Subtitle } from '../lib/watch';
+  import { chapterAt, chapterName, cueLooks, cueSizes, lowerHeight, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Spoken, type Subtitle } from '../lib/watch';
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
   import TogetherMenu from './TogetherMenu.svelte';
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
+  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
     converted: boolean; failed: boolean; next: string | null; follows: string; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void; single: Spoken[]; oneverywhere: (what: Spoken) => void;
-    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
+    audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; onlower: (to: number) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
     filled: boolean; onfilled: (on: boolean) => void; pictures: string | null; party: Party | null; onstart: () => void; onleave: () => void } = $props();
 
@@ -61,6 +62,8 @@
     const t = setTimeout(() => (slow = true), 15_000);
     return () => clearTimeout(t);
   });
+
+  const lower = $derived(lowerHeight(heights, height));
 
   // Not only once it's ready: an iPhone saving power loads nothing before Play is tapped.
   const toggle = () => { if (!video.paused) video.pause(); else video.play().catch(() => {}); };
@@ -279,7 +282,10 @@
 {#if busy && !failed && !(paused && ready && !video.seeking)}
   <div class="wait" role="status">
     <span class="spinner" aria-label="Loading"></span>
-    {#if slow}<p>The server can't convert this video fast enough to play it. Encoding it first makes a copy that plays without converting.</p>{/if}
+    {#if slow}
+      <p>{kept ? "The video isn't arriving fast enough to play it." : "The server can't convert this video fast enough to play it."}{#if !kept && session.role === 'admin'}{' '}Encoding it first makes a copy that plays without converting.{/if}</p>
+      {#if lower}<button type="button" class="primary" onclick={() => onlower(lower)}>Play in lower quality ({lower}p)</button>{/if}
+    {/if}
   </div>
 {/if}
 
@@ -474,6 +480,7 @@
   .wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1rem; text-align: center; pointer-events: none; }
   .wait .spinner { width: 3rem; height: 3rem; border-width: 4px; }
   .wait p { margin: 0; max-width: 30rem; padding: 0.6rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.75); }
+  .wait button { position: relative; z-index: 1; min-height: 2.75rem; pointer-events: auto; }
   .over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; transition: opacity 0.2s;
     text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
   .over.away { opacity: 0; }

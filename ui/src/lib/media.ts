@@ -39,6 +39,8 @@ export interface MediaCard {
 export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; aired: MediaCard[]; soon: MediaCard[]; unreachable: Unreachable[];
   leaving: MediaCard[] } // CLEAN-10
 
+/** WATCH-57: what to offer when a film is over. */
+export const afterFilm = (more: Pick<MediaMore, 'similar'>) => more.similar.filter((t) => !t.watched && !t.started).slice(0, 4);
 export const keyOf = (t: Pick<MediaTitle, 'instance_id' | 'id'>) => `${t.instance_id}/${t.id}`;
 export const playing = (c: MediaCard) => `/watch/${c.kind === 'movie' ? 'radarr' : 'sonarr'}/${c.instance_id}/${c.id}`;
 /** A show opens at the season of its card's episodes; one on My List has none, so its page picks. */

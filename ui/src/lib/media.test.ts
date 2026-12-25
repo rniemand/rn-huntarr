@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { near, notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { afterFilm, near, notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, place: 0, here: true, ...more });
@@ -118,4 +118,9 @@ test('episodes that are not here are still to come, without a date, or missing',
   const e = (id: number, air_date_utc: string | null, has_file = false) => ({ id, has_file, air_date_utc });
   const { coming, undated, missing } = notHere([e(1, '2024-01-01T00:00:00Z', true), e(2, '2024-01-02T00:00:00Z'), e(3, '2024-03-01T00:00:00Z'), e(4, '2024-02-01T00:00:00Z'), e(5, null)], Date.parse('2024-01-15T00:00:00Z'));
   expect([coming, undated, missing].map((list) => list.map((x) => x.id))).toEqual([[4, 3], [5], [2]]);
+});
+
+test('after a film: at most four like it, none watched or begun (WATCH-57)', () => {
+  const similar = [title('Seen', { watched: true }), title('Begun', { started: true }), ...['A', 'B', 'C', 'D', 'E'].map((n) => title(n))];
+  expect(names(afterFilm({ similar }))).toEqual(['A', 'B', 'C', 'D']);
 });

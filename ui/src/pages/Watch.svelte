@@ -10,7 +10,9 @@
   import { linkTo, names, type RoomState } from '../lib/together';
   import { nextOnList, type NextOnList } from '../lib/lists.svelte';
   import { toast } from '../lib/toast.svelte';
+  import AfterFilm from '../components/media/AfterFilm.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
+  import Toasts from '../components/Toasts.svelte';
   import WatchControls from '../components/WatchControls.svelte';
   import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
@@ -258,9 +260,9 @@
   }
 
   /** WATCH-27: from the same place. */
-  function resize(to: number | null) {
+  function resize(to: number | null, keep = true) {
     height = to;
-    saveHeight(to);
+    if (keep) saveHeight(to); // WATCH-05: not one taken because this video was too much: the next one may do better
     void open();
   }
 
@@ -503,7 +505,7 @@
       next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
-      heights={shown.heights} height={height && shown.heights.includes(height) ? height : null} kept={shown.mode !== 'converted'} onheight={resize}
+      heights={shown.heights} height={height && shown.heights.includes(height) ? height : null} kept={shown.mode !== 'converted'} onheight={resize} onlower={(to) => resize(to, false)}
       {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}
       {party} onstart={together} onleave={apart}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
@@ -521,6 +523,7 @@
         <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left ? (left = null) : close())}>{left ? 'Cancel' : 'Close'}</button>
       {:else}
         <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>
+        {#if app === 'radarr'}<AfterFilm {id} itemId={item} title={shown.title} similar={!shown.next_film} />{/if}
         {#if shown.next_film}<!-- WATCH-48 -->
           {@const film = shown.next_film}
           <p>Next in the series: <strong>{film.title}{film.year ? ` (${film.year})` : ''}</strong></p>
@@ -535,6 +538,7 @@
   {#if error}
     <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={() => { still = false; retry(); }}>Try again</button></div>
   {/if}
+  <Toasts />
 </main>
 
 <style>
@@ -569,7 +573,9 @@
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   @media (max-width: 480px) { .offers { bottom: calc(10.75rem + env(safe-area-inset-bottom)); } }
   .problem { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(40rem, 100% - 2rem); text-align: center; overflow-wrap: anywhere; }
-  .next { max-width: 24rem; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
+  .next { max-width: 24rem; max-height: calc(100% - 1rem); overflow-y: auto; padding: 1rem; border-radius: var(--radius); background: rgb(0 0 0 / 0.85); }
+  .next:has(:global(ul)) { max-width: 28rem; }
+  .watch > :global(.toasts) { top: calc(4.5rem + env(safe-area-inset-top)); bottom: auto; } /* clear of the controls */
   .next p { margin: 0 0 0.75rem; }
   .next .check { justify-content: center; margin-bottom: 0.75rem; }
 </style>
