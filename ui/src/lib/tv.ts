@@ -8,7 +8,7 @@ export const HLS = 'application/vnd.apple.mpegurl';
 export const onlyHere = (host: string) => /^(localhost|.*\.localhost|127\..*|\[::1\])$/.test(host);
 
 /** Shows the browser's list of TVs; what to say when that doesn't work, '' when it was only closed. Call it straight from a click. */
-export async function pickTv(video: HTMLVideoElement): Promise<string> {
+export async function pickTv(video: HTMLMediaElement): Promise<string> {
   const airplay = video as AirPlayVideo;
   if (airplay.webkitShowPlaybackTargetPicker) {
     airplay.webkitShowPlaybackTargetPicker();
@@ -20,15 +20,15 @@ export async function pickTv(video: HTMLVideoElement): Promise<string> {
   } catch (e) {
     const name = e instanceof DOMException ? e.name : '';
     if (name === 'NotAllowedError' || name === 'AbortError') return '';
-    if (name === 'NotFoundError') return 'No TV was found. It has to be on, and on the same network as this device.';
-    return "This browser can't send this video to a TV.";
+    if (name === 'NotFoundError') return 'No TV or speaker was found. It has to be on, and on the same network as this device.';
+    return "This browser can't send this to a TV or speaker.";
   }
 }
 
-export const isOnTv = (video: HTMLVideoElement) => !!(video as AirPlayVideo).webkitCurrentPlaybackTargetIsWireless || video.remote?.state === 'connected';
+export const isOnTv = (video: HTMLMediaElement) => !!(video as AirPlayVideo).webkitCurrentPlaybackTargetIsWireless || video.remote?.state === 'connected';
 
 /** Calls back when the video goes to a TV or comes back. */
-export function watchTv(video: HTMLVideoElement, changed: () => void) {
+export function watchTv(video: HTMLMediaElement, changed: () => void) {
   const airplay = 'webkitcurrentplaybacktargetiswirelesschanged';
   video.addEventListener(airplay, changed);
   for (const e of ['connect', 'disconnect']) video.remote?.addEventListener(e, changed);

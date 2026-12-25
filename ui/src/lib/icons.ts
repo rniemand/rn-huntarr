@@ -116,6 +116,8 @@ export { default as downloading } from 'bootstrap-icons/icons/cloud-arrow-down-f
 export { default as queued } from 'bootstrap-icons/icons/cloud-fill.svg?url';
 export { default as pending } from 'bootstrap-icons/icons/clock-fill.svg?url';
 export { default as back10 } from 'bootstrap-icons/icons/arrow-counterclockwise.svg?url'; // WATCH-03
+export { default as whatSaid } from 'bootstrap-icons/icons/chat-quote.svg?url'; // WATCH-59
+export { default as pickTogether } from 'bootstrap-icons/icons/people.svg?url'; // MEDIA-77
 export { default as forward10 } from 'bootstrap-icons/icons/arrow-clockwise.svg?url';
 export { default as night } from 'bootstrap-icons/icons/ear.svg?url'; // WATCH-39
 export { default as calendarLink } from 'bootstrap-icons/icons/calendar-plus.svg?url'; // CAL-02

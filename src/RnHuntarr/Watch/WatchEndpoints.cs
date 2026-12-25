@@ -128,7 +128,7 @@ public static class WatchEndpoints
                     var cuts = !direct && !convert && burn is null && WatchPlan.KeepsPicture(path, original, body.Video ?? [], body.HevcSegments, body.Hdr) && MatroskaIndex.KeyFrames(path) is { } keys
                         ? WatchPlan.Cuts(keys, original) : null;
                     var skips = WatchPlan.Skips(original);
-                    if (s.FindIntros && seriesId > 0 && !skips.Exists(p => p.Kind == "intro") && await IntroFinder.Of(db, id, fileId, path, ct) is { } intro) skips = [.. skips.Append(intro).OrderBy(p => p.From)]; // WATCH-43
+                    if (s.FindIntros && seriesId > 0) skips = [.. (await IntroFinder.Of(db, id, fileId, path, ct)).Where(f => !skips.Exists(p => p.Kind == f.Kind)).Concat(skips).OrderBy(p => p.From)]; // WATCH-43, 60
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
                     var tv = body.Tv ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)) : null;
@@ -237,6 +237,8 @@ public static class WatchEndpoints
         tvs.MapMethods("index.m3u8", read, (string key, WatchSessions sessions) => sessions.OfTv(key) is { } session ? Playlist(session, sessions) : Ended());
         tvs.MapMethods("{n:int}.ts", read, async (string key, int n, WatchSessions sessions, HttpContext ctx, CancellationToken ct) =>
             sessions.OfTv(key) is { } session ? await Segment(session, n, sessions, ctx, ct) : Ended());
+        tvs.MapMethods("song", read, (string key, SpeakerSongs songs) => songs.Of(key) is { } song && File.Exists(song.Path) // PLAY-45
+            ? TypedResults.PhysicalFile(song.Path, song.Type, enableRangeProcessing: true) : Ended());
         tvs.MapMethods("{**file}", ["OPTIONS"], (HttpContext ctx) =>
         {
             (ctx.Response.Headers.AccessControlAllowMethods, ctx.Response.Headers.AccessControlAllowHeaders) = ("GET, HEAD", "Range, Content-Type, Accept-Encoding");

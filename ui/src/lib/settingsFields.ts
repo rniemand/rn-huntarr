@@ -118,9 +118,9 @@ export const playing: Field<Key>[] = [
   // WATCH-44
   { key: 'video_seek_pictures_ahead', label: 'Make them for every video beforehand', type: 'bool',
     help: 'With pictures on the seek bar on: ffmpeg makes them for every episode and movie in the background, the newest first, so they show at once. It reads each file whole, once: a big library takes days. They take about 3 MB for a film and 1 MB for an episode in the config folder.' },
-  // WATCH-43
-  { key: 'find_intros', label: 'Find intros by their sound', type: 'bool',
-    help: 'For episodes whose file doesn\'t name its intro: compares the sound of a season\'s episodes, so the player can offer to skip it. Reads the first minutes of each episode once, in the background. A big library takes hours or days.' },
+  // WATCH-43, 60
+  { key: 'find_intros', label: 'Find intros and credits by their sound', type: 'bool',
+    help: 'For episodes whose file doesn\'t name them: compares the sound of a season\'s episodes, so the player can offer to skip the intro, and the next episode at the credits. Reads the first and last minutes of each episode once, in the background. A big library takes hours or days.' },
 ];
 // ENC-01: re-encoding Lidarr files; every option starts off.
 export const encodingOn: Field<Key>[] = [

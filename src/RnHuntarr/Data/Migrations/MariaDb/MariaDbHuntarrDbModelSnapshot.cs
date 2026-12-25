@@ -347,6 +347,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("file_id");
 
+                    b.Property<double>("CreditsFrom")
+                        .HasColumnType("double")
+                        .HasColumnName("credits_from");
+
+                    b.Property<double>("CreditsTo")
+                        .HasColumnType("double")
+                        .HasColumnName("credits_to");
+
+                    b.Property<int>("CreditsTried")
+                        .HasColumnType("int")
+                        .HasColumnName("credits_tried");
+
                     b.Property<double>("From")
                         .HasColumnType("double")
                         .HasColumnName("from");

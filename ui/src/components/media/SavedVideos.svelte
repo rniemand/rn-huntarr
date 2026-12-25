@@ -2,7 +2,8 @@
   import { message } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { sizeText } from '../../lib/offline.svelte';
-  import { isWhole, partsOf, removeVideo, savedVideos, saveVideos, stopVideos, videos, type SavedVideo } from '../../lib/savedVideos.svelte';
+  import { isWhole, partsOf, removeVideo, savedVideos, saveVideos, stopVideos, tellPlaces, videos, type SavedVideo } from '../../lib/savedVideos.svelte';
+  import { ahead, catchUpShows, dropShow, keptShows, leaveOut, type KeptShow } from '../../lib/keepAhead.svelte';
   import { clock } from '../../lib/scrub.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../IconButton.svelte';
@@ -19,10 +20,18 @@
   const part = (v: SavedVideo) => v.done / partsOf(v);
   const says = (v: SavedVideo) => [`${v.height}p`, sizeText(v.size), !isWhole(v) ? (videos.saving === v.id ? `${Math.floor(part(v) * 100)}% saved` : videos.saving !== null ? 'waiting for its turn' : `stopped at ${Math.floor(part(v) * 100)}%`)
     : v.place > 30 && v.place < v.duration * 0.9 ? `stopped at ${clock(v.place)}` : v.watched ? 'watched' : '', v.bare && 'without subtitles'].filter(Boolean).join(' · ');
+  // MEDIA-76
+  $effect(() => { videos.playing = playing?.id ?? null; });
+  function closed() {
+    playing = videos.playing = null;
+    if (!away) void tellPlaces().then(() => catchUpShows(true)).catch(() => {});
+  }
+  const doing = (s: KeptShow) => s.problem || (s.waiting ? `The server is making ${s.waiting === 1 ? 'an episode' : `${s.waiting} episodes`} smaller; saved here while RnHuntarr is open` : ahead.busy ? 'Looking for new episodes…' : 'Up to date');
   async function remove(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
     try {
+      leaveOut(removing!);
       await removeVideo(removing!.id);
       removing = null;
     } catch (e) {
@@ -35,7 +44,20 @@
 
 {#if videos.saving !== null}<p role="status">Saving on this device… Keep RnHuntarr open. <button type="button" class="link" onclick={stopVideos}>Stop</button></p>
 {:else if list.some((v) => !isWhole(v)) && !away}<p>{#if videos.error}<span class="error" role="alert">{videos.error}</span>{:else}Not everything is saved yet.{/if} <button type="button" class="link" onclick={() => saveVideos().catch(failed)}>Go on saving</button></p>{/if}
-<ul class="card">
+{#if keptShows().length}
+  <ul class="card">
+    {#each keptShows() as s (`${s.instance}/${s.series}`)}
+      <li>
+        <div class="what">
+          <strong>{s.count === 1 ? 'The next episode' : `The next ${s.count} episodes`} of <a href={`/media/show/${s.instance}/${s.series}`}>{s.title}</a></strong>
+          <span class="small" class:muted={!s.problem} class:error={!!s.problem} role="status">{doing(s)}</span>
+        </div>
+        <button type="button" disabled={ahead.busy} onclick={() => dropShow(s).catch(failed)} title="What it saved here goes too">Stop keeping</button>
+      </li>
+    {/each}
+  </ul>
+{/if}
+{#if list.length}<ul class="card">
   {#each list as v (v.id)}
     <li>
       <div class="what">
@@ -47,8 +69,8 @@
       <IconButton icon={icons.clear} label={`Remove ${v.title} from this device`} onclick={() => (removing = v)} />
     </li>
   {/each}
-</ul>
-{#if playing}<SavedPlayer video={playing} onclose={() => (playing = null)} />{/if}
+</ul>{/if}
+{#if playing}<SavedPlayer video={playing} onclose={closed} />{/if}
 
 <Modal bind:open={() => removing !== null, (o) => { if (!o) removing = null; }} title="Remove from this device">
   <form onsubmit={remove}>

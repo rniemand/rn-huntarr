@@ -19,6 +19,7 @@
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
   import NamedLists from '../../components/media/NamedLists.svelte';
+  import KeepAhead from '../../components/media/KeepAhead.svelte';
   import DownloadVideo from '../../components/media/DownloadVideo.svelte';
   import TitleMenu from '../../components/media/TitleMenu.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
@@ -234,6 +235,7 @@
         <FollowButton {id} itemId={seriesId} title={show.title} />
         <TitleMenu title={show.title}><!-- MEDIA-73 -->
           <NamedLists {id} itemId={seriesId} title={show.title} />
+          {#if up && !session.screenTime}<KeepAhead {id} itemId={seriesId} title={show.title} minutes={show.runtime} />{/if}<!-- MEDIA-76 -->
           {#if up && lucky.length > 1}<IconButton labelled icon={icons.dice} onclick={random} label={`Play an episode of ${show.title} at random`} text="Random episode" />{/if}
           {#if here.some(isWatched)}<IconButton labelled icon={icons.again} busy={marking === 'again'} onclick={() => (again = true)} text="Watch again" label={`Watch ${show.title} again from the first episode`} />{/if}
           {#if up}<Recommend {id} itemId={seriesId} title={show.title} />{/if}

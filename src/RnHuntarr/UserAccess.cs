@@ -42,11 +42,12 @@ public static partial class UserAccess
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
         "GET /api/phone-videos", "DELETE /api/phone-videos/{videoId}", $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}/subtitles", // MEDIA-74
+        "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music
         "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
-        $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/trackfiles/{{fileId}}/loudness", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
+        $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/trackfiles/{{fileId}}/loudness", $"POST {I}/trackfiles/{{fileId}}/speaker", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
         $"GET {I}/shuffle", $"GET {I}/song-filters", $"GET {I}/songs/{{trackId}}/genres", $"POST {I}/lyrics/{{trackId}}/lookup",
         // songs lists
         "GET /api/likes", "GET /api/likes/tracks", $"PUT {I}/likes/{{trackId}}", $"DELETE {I}/likes/{{trackId}}",

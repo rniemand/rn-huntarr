@@ -105,11 +105,11 @@ public partial class Ffmpeg(IConfiguration config)
         return output.Split('\n').Select(l => double.TryParse(l.Trim().TrimEnd(','), CultureInfo.InvariantCulture, out var t) ? t : (double?)null).Max();
     }
 
-    /// <summary>WATCH-43: a sound track's fingerprint (Chromaprint), a number for each <see cref="Watch.IntroFinder.Step"/>, of its first seconds.</summary>
-    public virtual async Task<uint[]> Fingerprint(string path, int stream, double seconds, CancellationToken ct)
+    /// <summary>WATCH-43: a sound track's fingerprint (Chromaprint), a number for each <see cref="Watch.IntroFinder.Step"/>, of so many seconds from <paramref name="from"/> on.</summary>
+    public virtual async Task<uint[]> Fingerprint(string path, int stream, double from, double seconds, CancellationToken ct)
     {
         var start = new ProcessStartInfo(FfmpegExe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var a in (string[])["-v", "error", "-nostdin", "-threads", "1", "-t", seconds.ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
+        foreach (var a in (string[])["-v", "error", "-nostdin", "-threads", "1", "-ss", from.ToString("0.###", CultureInfo.InvariantCulture), "-t", seconds.ToString("0.###", CultureInfo.InvariantCulture), "-i", $"file:{path}",
             "-map", $"0:{stream}", "-ac", "1", "-ar", "11025", "-f", "chromaprint", "-fp_format", "raw", "-"]) start.ArgumentList.Add(a);
         using var p = Process.Start(start) ?? throw new Win32Exception($"Can't start {FfmpegExe}.");
         using var bytes = new MemoryStream();

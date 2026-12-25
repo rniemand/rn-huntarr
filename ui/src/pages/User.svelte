@@ -11,6 +11,7 @@
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
   import RemoteToggle from '../components/RemoteToggle.svelte';
+  import InstallApp from '../components/InstallApp.svelte';
   import PushToggle from '../components/media/PushToggle.svelte';
 
   // AUTH-04: change username, change password, 2FA on/off. UI-12: Account / Two-factor tabs; each change in a static modal.
@@ -170,6 +171,7 @@
         </div>
       </section>
       <section class="card rows"><RemoteToggle /></section>
+      <InstallApp always /><!-- UI-83 -->
       <PushToggle choices /><!-- REQ-17 -->
     {:else if tab === 'passkeys'}
       <p class="muted">Sign in with your fingerprint, face or the PIN of your device. A passkey stands in for your password and the two-factor code, and works only at the address it was made for.</p>

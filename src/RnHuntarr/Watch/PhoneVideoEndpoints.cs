@@ -7,8 +7,8 @@ using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Watch;
 
-/// <summary>AudioLanguage: the one this account's player goes by.</summary>
-public sealed record PhoneVideoBody(int Height, string? AudioLanguage = null);
+/// <summary>AudioLanguage: the one this account's player goes by; Quiet: no message once it is made, as the app asked by itself (MEDIA-76).</summary>
+public sealed record PhoneVideoBody(int Height, string? AudioLanguage = null, bool Quiet = false);
 /// <summary>State: waiting, making, ready or failed; Progress: 0 to 1; Size: the most it can be, until it is ready; File: where to save it from.</summary>
 public sealed record PhoneVideoOut(long Id, string Title, string Url, int Height, long Size, string State, double? Progress, string? Error, DateTime? KeptUntil, string? File, Guid InstanceId, int ItemId);
 public sealed record PhoneSubtitleOut(string? Language, string Label, bool Forced, bool Sdh, string Text);
@@ -53,7 +53,7 @@ public static class PhoneVideoEndpoints
                 var video = new PhoneVideo
                 {
                     UserId = user, InstanceId = id, FileId = fileId, ItemId = item, Title = title, Path = path, Height = size.Height, Track = track, Key = key,
-                    Url = $"/media/{(instance.App == ArrApp.Radarr ? "movie" : "show")}/{id}/{file!.MediaId}", Size = PhoneVideos.Estimate(probe, original.Length, size), CreatedAt = clock.GetUtcNow().UtcDateTime,
+                    Url = $"/media/{(instance.App == ArrApp.Radarr ? "movie" : "show")}/{id}/{file!.MediaId}", Size = PhoneVideos.Estimate(probe, original.Length, size), CreatedAt = clock.GetUtcNow().UtcDateTime, Told = body.Quiet,
                 };
                 await videos.Files.WaitAsync(ct);
                 try

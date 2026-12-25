@@ -708,6 +708,10 @@ Also in S28:
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **PLAY-45:** a TV or speaker belongs to one media element, and the player has one for each song, so while it is on a single one plays the queue. Its next address is asked for ahead, as a song that ends has no click to wait with. Tried in Edge without a device: it offers its list for an `<audio>` as it does for a `<video>`. Not tried with a real TV or speaker.
+- **MEDIA-76:** a video that couldn't be made isn't asked for again every few minutes: it stays under Downloads as failed, and removing it there tries again. What is kept is told apart from what was saved by hand by the show that brought it.
+- **MEDIA-77:** polled, not a stream of events: a phone whose screen goes dark drops a stream at once, and the others would then agree without that person.
+- **WATCH-60:** the ends of episodes that were compared for their intro already are read once, as their row says nothing was tried for credits yet.
 - **WATCH-58:** Google's own Cast script would also do converted videos in every Chrome, but it is a third party's code with the run of the page, which the CSP rules out. What hls.js plays can't go to a TV: it has no address. A TV shows none of the page's own subtitle tracks, so text ones are drawn in by ffmpeg's `subtitles` filter; `setpts` puts the film's clock right for it, as ffmpeg counts from where it starts. The image's font has Latin, Greek, Cyrillic, Arabic and Hebrew, not Chinese, Japanese, Korean or Thai.
 - **QUEUE-27:** matching is by names only: another player's paths are its own, and a path from here has the names in it as well. A name can hold " - ", so each place to split is tried and the library decides which is right.
 - **NOTIFY-24:** a tap on a notification doesn't say which message it was, and Safari's service worker can't read the CSRF cookie to mark it. So the page marks what is about it, which also covers walking there. A message read on another device leaves the number on this one until it opens or gets the next message: browsers demand a visible notification for each push.

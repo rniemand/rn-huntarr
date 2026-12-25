@@ -7,6 +7,7 @@ import type { PhoneVideo } from './phoneVideos.svelte';
 export interface SavedSubtitle { language: string | null; label: string; forced: boolean; sdh: boolean }
 export interface SavedVideo { id: number; file: string; instance: string; item: number; title: string; url: string; height: number; size: number;
   /** Parts here; all of them: it plays. */ done: number; subtitles: SavedSubtitle[]; /** its subtitles couldn't be read */ bare?: boolean;
+  /** MEDIA-76: `instance/series`: a show that keeps its next episodes here brought it, and takes it away again */ kept?: string;
   place: number; duration: number; watched: boolean; /** when it was over, until RnHuntarr knows */ over?: string | null; /** when the place was reached */ at: string | null; /** RnHuntarr knows the place */ told: boolean }
 
 const VIDEOS = 'rnh-videos'; // as in sw.js
@@ -16,7 +17,7 @@ const ROOM = 100e6; // for the app itself and what else a page keeps
 type Lists = Record<string, SavedVideo[]>;
 const read = (): Lists => { try { return JSON.parse(localStorage.getItem(videosKey) ?? '{}') ?? {}; } catch { return {}; } };
 
-export const videos = $state<{ lists: Lists; saving: number | null; error: string }>({ lists: read(), saving: null, error: '' });
+export const videos = $state<{ lists: Lists; saving: number | null; error: string; playing: number | null }>({ lists: read(), saving: null, error: '', playing: null });
 export const savedVideos = () => videos.lists[who()] ?? [];
 export const partsOf = (v: Pick<SavedVideo, 'size'>) => Math.ceil(v.size / PART);
 export const isWhole = (v: SavedVideo) => v.done >= partsOf(v);
@@ -36,7 +37,7 @@ let stop: AbortController | null = null;
 export const stopVideos = () => stop?.abort();
 
 /** Adds them to what is to be saved here, and saves until nothing is left. */
-export async function saveVideos(list: PhoneVideo[] = []) {
+export async function saveVideos(list: PhoneVideo[] = [], kept?: string) {
   if (!canSave) throw new Error("This browser doesn't let RnHuntarr keep videos.");
   if (videos.saving === null) await navigator.serviceWorker.register('/sw.js').catch((e) => { throw new Error(e instanceof TypeError && !navigator.onLine ? "Can't reach RnHuntarr." : "This browser doesn't let RnHuntarr keep videos."); });
   const user = who();
@@ -45,7 +46,7 @@ export async function saveVideos(list: PhoneVideo[] = []) {
   const needed = [...fresh.map((v) => v.size), ...savedVideos().map((v) => v.size - Math.min(v.size, v.done * PART))].reduce((a, b) => a + b, 0);
   if (free?.quota && free.quota - (free.usage ?? 0) < needed + ROOM) throw new Error('This device has too little room for that.');
   change(user, (l) => [...l, ...fresh.map((v) => ({ id: v.id, file: v.file!, instance: v.instance_id, item: v.item_id, title: v.title, url: v.url, height: v.height, size: v.size, done: 0, subtitles: [],
-    place: 0, duration: 0, watched: false, at: null, told: true }))]);
+    place: 0, duration: 0, watched: false, at: null, told: true, ...(kept && { kept }) }))]);
   if (videos.saving !== null) return; // what saves now goes on with these
   const run = () => saveAll(user);
   if (!navigator.locks) return run();

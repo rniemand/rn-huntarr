@@ -148,6 +148,13 @@ export function preferred(tracks: Subtitle[], language: string | null): Subtitle
   return tracks.filter((t) => t.language && t.language === language).sort((a, b) => cost(a) - cost(b))[0] ?? null;
 }
 
+/** WATCH-59: the subtitles to go with a moment that wasn't heard: in one of these languages, the first that has any, else whatever there is. No pictures: those need the video converted. */
+export function forMoment(tracks: Subtitle[], languages: (string | null | undefined)[]): Subtitle | null {
+  const texts = tracks.filter((t) => !t.picture && !t.forced);
+  for (const l of languages) { const found = preferred(texts, l ?? null); if (found) return found; }
+  return texts[0] ?? null;
+}
+
 /** WATCH-13: also as the page goes away. One that already ended is fine. */
 export const endStream = (session: string) => void api('DELETE', `/api/watch/${session}`).catch(() => {});
 

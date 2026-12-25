@@ -15,7 +15,7 @@
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import Toasts from '../components/Toasts.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, forMoment, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -293,9 +293,35 @@
     void open();
   }
 
+  // WATCH-59: "What did they say?": back a little, with subtitles until the place where it was asked
+  let said = $state.raw<{ key: string; from: number; to: number } | null>(null);
+  const moment = $derived(tv || party ? null : forMoment(shown.subtitles, [languageOf('subtitles', show), shown.audio_tracks.find((t) => t.key === shown.audio_track)?.language]));
+  const reads = $derived(shown.subtitles.some((t) => t.key === subtitle && !t.forced)); // they show anyway
+  function whatSaid() {
+    if (!video || !stream) return;
+    const now = video.currentTime;
+    const from = Math.max(0, now - 10);
+    if (!reads && moment) said = { key: moment.key, from, to: said?.to ?? now + 1 };
+    left = null;
+    video.currentTime = from;
+    video.play().catch(() => {});
+  }
+  $effect(() => {
+    if (said && subtitleState !== LOADING && (at > said.to || at < said.from - 1)) said = null;
+  });
+  /** The first time the server has to read them out of the file: if that part went by meanwhile, it plays once more. */
+  function arrived() {
+    if (!said || !video || video.currentTime < said.from + 2) return;
+    if (video.currentTime < said.to + 20) return void (video.currentTime = said.from);
+    said = null;
+    toast('The subtitles are ready now. Ask again to see them.');
+  }
+
+  const LOADING = 'Loading…';
   /** WATCH-18: the text of the chosen subtitle: it can take a while, and playing doesn't wait for it. */
-  const text = $derived(stream && subtitle && !burned && stream.subtitles.some((t) => t.key === subtitle) ? `/api/watch/${stream.session}/subtitles/${subtitle}` : null);
-  $effect(() => { subtitleState = text ? 'Loading…' : ''; });
+  const reading = $derived(said?.key ?? (burned ? null : subtitle));
+  const text = $derived(stream && reading && stream.subtitles.some((t) => t.key === reading) ? `/api/watch/${stream.session}/subtitles/${reading}` : null);
+  $effect(() => { subtitleState = text ? LOADING : ''; });
   function showing(el: Element) {
     const { track } = el as HTMLTrackElement;
     track.mode = 'showing';
@@ -320,11 +346,16 @@
   }
   async function unread(url: string) {
     const { error: why } = await whyNot(url);
-    if (url === text) subtitleState = why;
+    if (url !== text) return;
+    subtitleState = why;
+    if (!said) return;
+    said = null;
+    toast(why, false);
   }
 
   function drop() {
     save();
+    said = null;
     party?.loading();
     // before the video goes: Chrome goes on showing the last line of a track that's taken away after it
     for (const track of video?.textTracks ?? []) track.mode = 'disabled';
@@ -511,7 +542,7 @@
     onerror={() => { if (stream?.mode === 'repackaged') reopen(); /* hls.js only logs it */ else if (stream && !hls) void failed(stream.url, () => {}); }}>
     {#key text}
       {#if text}
-        <track kind="subtitles" src={text} default label="Subtitles" onload={() => { subtitleState = ''; moved = 0; retime(); raise(); }} onerror={() => void unread(text)}
+        <track kind="subtitles" src={text} default label="Subtitles" onload={() => { subtitleState = ''; moved = 0; retime(); raise(); arrived(); }} onerror={() => void unread(text)}
           {@attach showing} />
       {/if}
     {/key}
@@ -547,7 +578,7 @@
       {party} onstart={together} onleave={apart}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
-      {late} onlate={shift} {tv} {onTv} ontv={setTv} />
+      onsaid={reads || moment ? whatSaid : null} {late} onlate={shift} {tv} {onTv} ontv={setTv} />
   {/if}
   <ReportProblem bare bind:open={reporting} {id} itemId={report.item} title={report.title} about={report.about} first={report.first} />
   {#if left !== null && !error}

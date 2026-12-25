@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { chapterAt, cueLookOf, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
+import { chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -85,4 +85,11 @@ test('offers the next size down when the server or the connection cannot keep up
   expect(lowerHeight([1080, 720, 480], 480)).toBeNull();
   expect(lowerHeight([480], null)).toBeNull();
   expect(lowerHeight([], null)).toBeNull();
+});
+
+test('the subtitles for a moment that was not heard (WATCH-59)', () => {
+  const list = [track('a', 'en', { forced: true }), track('b', 'en', { picture: true }), track('c', 'fr'), track('d', 'en')];
+  expect(forMoment(list, ['nl', 'en'])?.key).toBe('d');
+  expect(forMoment(list, [null, undefined])?.key).toBe('c');
+  expect(forMoment(list.slice(0, 2), ['en'])).toBeNull();
 });

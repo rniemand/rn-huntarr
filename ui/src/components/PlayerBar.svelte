@@ -7,7 +7,7 @@
   import { toast } from '../lib/toast.svelte';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RatingStars from './RatingStars.svelte';
-  import { message } from '../lib/api';
+  import { message, post } from '../lib/api';
   import { whyNot } from '../lib/watch';
   import { connection } from '../lib/connection.svelte';
   import Modal from './Modal.svelte';
@@ -28,6 +28,7 @@
   import { toSaved } from '../lib/savedTracks';
   import { played } from '../lib/recent.svelte';
   import { countPlay } from '../lib/plays.svelte';
+  import { canTv, isOnTv, onlyHere, pickTv, watchTv } from '../lib/tv';
   import { Picker } from '../lib/pick.svelte';
   import { pickPage } from '../lib/pick';
   import { matches } from '../lib/library';
@@ -54,6 +55,49 @@
   const addresses = new Map<string, string>();
   const address = (q: QueueItem) => addresses.get(q.key) ?? (addresses.set(q.key, untrack(() => streamOf(q))), addresses.get(q.key)!);
   const lengthOf = (a: HTMLMediaElement) => (Number.isFinite(a.duration) ? a.duration : 0); // Infinity while a stream's length isn't known
+  // PLAY-45: on a TV or speaker. That goes with one element, so then a single one plays the whole queue, from addresses it can fetch without signing in.
+  let speaker = $state(false); // a song it can fetch is, or is being, opened
+  let there = $state(false); // it plays there
+  let speakerProblem = $state('');
+  let speakerUrls = $state<Record<string, string>>({});
+  const source = $derived.by(() => (speaker && track ? speakerUrls[track.key] : undefined));
+  let speakerReady = $state(false); // the browser only offers its list for a song that is loading
+  const asked = new Set<string>();
+  function setSpeaker(on: boolean) {
+    player.position = time; // the other element goes on from here
+    asked.clear();
+    [speaker, there, speakerReady, speakerUrls, speakerProblem, fading] = [on, false, false, {}, '', null];
+  }
+  async function askSpeaker(q: QueueItem) {
+    if (asked.has(q.key)) return;
+    asked.add(q.key);
+    try {
+      const { url } = await post<{ url: string }>(`/api/instances/${q.instanceId}/trackfiles/${q.trackFileId}/speaker`);
+      if (speaker) speakerUrls[q.key] = url;
+    } catch (e) {
+      asked.delete(q.key);
+      if (speaker && track?.key === q.key) void failed();
+      else if (speaker) speakerProblem = message(e);
+    }
+  }
+  $effect(() => {
+    if (!speaker) return;
+    for (const q of [track, player.queue[player.index + 1]]) if (q) untrack(() => void askSpeaker(q));
+  });
+  $effect(() => {
+    if (!speaker || !audio) return;
+    const a = audio;
+    return watchTv(a, () => {
+      const was = there;
+      there = isOnTv(a);
+      if (!was || there || a.readyState === 0) return; // between two songs it may let go for a moment
+      setSpeaker(false);
+      player.paused = true; // it was stopped there: not out loud here
+    });
+  });
+  $effect(() => {
+    if (!track) speaker = there = false;
+  });
   $effect(() => {
     if (track?.key) time = 0; // a new song starts at 0 on the seek bar too
   });
@@ -116,6 +160,7 @@
   $effect(() => {
     const a = audio;
     if (!a) return;
+    void source; // another song in the same element: it starts paused
     if (player.paused) return void (a.paused || a.pause());
     // PLAY-28: an element that failed (here, or while it preloaded) plays nothing until it loads again: try once more, from the same place
     if (a.error) untrack(() => { player.position ||= time; a.load(); });
@@ -174,6 +219,17 @@
   async function failed() {
     const song = track;
     if (!song) return;
+    if (speaker && speakerUrls[song.key]) { // PLAY-45: paused so long that its address ended, or RnHuntarr was started again: a new one, once
+      const old = speakerUrls[song.key];
+      const answers = await fetch(old, { method: 'HEAD' }).then((r) => r.ok, () => true);
+      if (!speaker || track?.key !== song.key) return;
+      if (!answers) {
+        player.position = time;
+        delete speakerUrls[song.key];
+        asked.delete(song.key);
+        return void askSpeaker(song);
+      }
+    }
     const { status, error } = await whyNot(`/api/instances/${song.instanceId}/trackfiles/${song.trackFileId}/stream`);
     const reason = status === 200 ? "Your browser can't play this file." : error;
     const reached = status !== 0; // else no other song would play either
@@ -230,7 +286,7 @@
   let fadeLeft = $state(0); // seconds of it
   function fadeOver() {
     const following = player.queue[player.index + 1];
-    if (!evenable || !crossfade || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
+    if (!evenable || speaker || !crossfade || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
     const left = (duration - audio.currentTime) / rate;
     if (left > crossfade || left < 0.5 || (elements[following.key]?.readyState ?? 0) < 3) return; // the next one isn't here yet: it starts after this one, as without
     [fading, fadeLeft] = [{ song: track, to: following.key, seconds: left }, left];
@@ -260,7 +316,7 @@
   }
   // PLAY-40: this song's loudness and that of the next few, so they are known when they start
   const evenable = canTurnDown();
-  const evens = $derived(evenable && even.on);
+  const evens = $derived(evenable && even.on && !speaker);
   $effect(() => {
     if (evens && !player.paused) void measure(player.queue.slice(player.index, player.index + 4).map(({ instanceId, trackFileId }) => ({ instanceId, trackFileId })));
   });
@@ -311,8 +367,8 @@
   const sleepTime = () => new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const sleepName = () => (sleep === null ? 'Sleep timer is off' : sleep === 'end' ? 'The music stops after this song' : `The music stops at ${sleepTime()}`);
   // PLAY-35: both are picked from a list
-  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade' | 'quality'>('');
-  function choose(what: 'sleep' | 'speed' | 'crossfade' | 'quality') {
+  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade' | 'quality' | 'speaker'>('');
+  function choose(what: 'sleep' | 'speed' | 'crossfade' | 'quality' | 'speaker') {
     more?.hidePopover();
     choosing = what;
   }
@@ -595,7 +651,7 @@
 
 <!-- PLAY-32, 36: everything but the everyday controls, by name -->
 {#snippet moreMenuButton()}
-  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
+  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1 || speaker} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
   </button>
 {/snippet}
@@ -612,6 +668,7 @@
     {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
     {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
+    {#if canTv}{@render moreItem(icons.cast, 'Play on a TV or speaker…', () => choose('speaker'), there ? 'Playing there' : speaker ? 'Ready' : 'Off', speaker)}{/if}
     {@render moreItem(icons.quality, 'Music quality…', () => choose('quality'), qualityName(), music.quality !== 'original')}
     {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}
       {@render moreItem(icons.crossfade, 'Crossfade…', () => choose('crossfade'), crossfade ? `${crossfade} s` : 'Off', crossfade > 0)}{/if}
@@ -722,11 +779,11 @@
 {/if}
 
 {#if track}
-  {#each [fading?.song, track, upcoming].filter((q) => !!q) as q (q.key)}<!-- in this order: one that moves in the page stops -->
+  {#each (speaker ? [track] : [fading?.song, track, upcoming]).filter((q) => !!q) as q (speaker ? 'speaker' : q.key)}<!-- in this order: one that moves in the page stops -->
     {@const live = q.key === track.key}
     <audio bind:this={elements[q.key]} preload={live ? 'metadata' : 'auto'}
-      src={address(q)}
-      onloadedmetadata={(e) => { if (live) { duration = lengthOf(e.currentTarget); loaded(); } }}
+      src={speaker ? speakerUrls[q.key] : address(q)}
+      onemptied={() => (speakerReady = false)} onloadedmetadata={(e) => { speakerReady = true; if (live) { duration = lengthOf(e.currentTarget); loaded(); } }}
       ondurationchange={(e) => { if (live) duration = lengthOf(e.currentTarget); }}
       ontimeupdate={() => live && progress()}
       onplay={() => { if (live) player.paused = false; }}
@@ -741,11 +798,25 @@
 
 <Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
 
-<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'quality' ? 'Music quality' : choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
+<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'speaker' ? 'Play on a TV or speaker' : choosing === 'quality' ? 'Music quality' : choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
   {#if choosing === 'crossfade'}<p class="muted small">How long the end of a song and the start of the next one overlap. Songs of one album after another don't.</p>{/if}
   {#if choosing === 'quality'}<p class="muted small">Original plays the file as it is. Smaller uses about a fifth of the data of a FLAC; the first time, a song takes a few seconds to start. For this device only.</p>{/if}
+  {#if choosing === 'speaker'}
+    {#if onlyHere(location.hostname)}
+      <p>A TV or speaker fetches the music from RnHuntarr itself, and can't reach “{location.hostname}”. Open RnHuntarr by its address on your network first.</p>
+    {:else}
+      <p class="muted small">With AirPlay or a Chromecast on the same network. This device becomes the remote; keep RnHuntarr open. Crossfade and even volume are off meanwhile.</p>
+    {/if}
+    {#if speakerProblem}<p class="error" role="alert">{speakerProblem}</p>{/if}
+  {/if}
   <div class="choices">
-    {#if choosing === 'quality'}
+    {#if choosing === 'speaker'}
+      {#if !speaker}<button type="button" class="primary" disabled={onlyHere(location.hostname)} onclick={() => setSpeaker(true)}>Get the music ready</button>
+      {:else}
+        <button type="button" class="primary" disabled={!speakerReady} onclick={async () => { speakerProblem = ''; if (audio) speakerProblem = await pickTv(audio); }}>{!speakerReady ? 'Getting it ready…' : there ? 'Choose another one, or stop' : 'Choose a TV or speaker'}</button>
+        {#if !there}<button type="button" onclick={() => setSpeaker(false)}>Play it here after all</button>{/if}
+      {/if}
+    {:else if choosing === 'quality'}
       {#each qualities() as [q, name] (q)}<button type="button" class:primary={q === music.quality} aria-pressed={q === music.quality} onclick={() => pickQuality(q)}>{name}</button>{/each}
     {:else if choosing === 'speed'}
       {#each rates as r (r)}<button type="button" class:primary={r === rate} aria-pressed={r === rate} onclick={() => setRate(r)}>{r}×</button>{/each}

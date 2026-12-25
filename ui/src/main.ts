@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import './app.css';
+import './lib/install.svelte'; // UI-83: the browser says early that it can install the app
 import { hideBroken } from './lib/images';
 import { pullPrefs } from './lib/prefs';
 

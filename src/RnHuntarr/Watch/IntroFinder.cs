@@ -6,8 +6,8 @@ using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Watch;
 
-/// <summary>WATCH-43: finds the intro of episodes whose files don't name it: the stretch of sound that a season's episodes share. It takes the files the media scan
-/// knows, one at a time, and only while the setting is on, as it reads the first minutes of each.</summary>
+/// <summary>WATCH-43: finds the intro of episodes whose files don't name it: the stretch of sound that a season's episodes share. WATCH-60: and the credits, the
+/// same way from the last minutes. It takes the files the media scan knows, one at a time, and only while the setting is on, as it reads those minutes of each.</summary>
 public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, TimeProvider clock, IConfiguration config, BackgroundJobs jobs, ILogger<IntroFinder> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
@@ -29,15 +29,15 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
             while (true)
             {
                 try { await jobs.Run(BackgroundJobs.Intros, () => Pass(ct), ct); }
-                catch (Win32Exception) { log.LogWarning("ffmpeg isn't installed, so intros can't be found. RnHuntarr's Docker image has it."); }
-                catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Finding intros failed; trying again later"); }
+                catch (Win32Exception) { log.LogWarning("ffmpeg isn't installed, so intros and credits can't be found. RnHuntarr's Docker image has it."); }
+                catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Finding intros and credits failed; trying again later"); }
                 await Task.Delay(Interval, clock, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
-    /// <summary>Every season with episodes not compared yet. Returns how many intros it found.</summary>
+    /// <summary>Every season with episodes not compared yet. Returns how many intros and credits it found.</summary>
     public async Task<int> Pass(CancellationToken ct)
     {
         if (!await On(ct)) return 0;
@@ -48,49 +48,61 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
         foreach (var gone in known.Keys.Where(k => !there.Contains(k)))
             await Use(db => db.EpisodeIntros.Where(i => i.InstanceId == gone.InstanceId && i.FileId == gone.FileId).ExecuteDeleteAsync(ct));
 
+        bool Changed(Item f) => known.GetValueOrDefault((f.InstanceId, f.FileId)) is not { } i || i.Size != f.Size || i.ModifiedMs != f.ModifiedMs;
+        bool Needs(Item f, int all, bool credits) => all > 1 && (Changed(f) || known[(f.InstanceId, f.FileId)] is var i
+            && (credits ? i.CreditsTo == 0 && i.CreditsTried < Math.Min(Enough, all - 1) : i.To == 0 && i.Tried < Math.Min(Enough, all - 1)));
         var seasons = files.GroupBy(f => (f.InstanceId, f.MediaId, f.Season)).Select(g => g.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList())
-            .Select(s => (Files: s, New: s.Where(f => s.Count > 1 && (known.GetValueOrDefault((f.InstanceId, f.FileId)) is not { } i || i.Size != f.Size || i.ModifiedMs != f.ModifiedMs
-                || i.To == 0 && i.Tried < Math.Min(Enough, s.Count - 1))).ToList())).Where(s => s.New.Count > 0).ToList();
+            .Select(s => (Files: s, New: ((bool[])[false, true]).SelectMany(credits => s.Where(f => Needs(f, s.Count, credits)).Select(f => (File: f, Credits: credits))).ToList()))
+            .Where(s => s.New.Count > 0).ToList();
         var (found, done) = (0, 0);
         foreach (var (season, fresh) in seasons)
         {
             jobs.Progress(BackgroundJobs.Intros, done++, seasons.Count);
-            var prints = new Dictionary<int, uint[]?>();
-            async Task<uint[]?> Print(Item f)
+            var prints = new Dictionary<(int, bool), Print?>();
+            async Task<Print?> PrintOf(Item f, bool credits)
             {
-                if (prints.TryGetValue(f.FileId, out var had)) return had;
-                return prints[f.FileId] = await Fingerprint(f.Path, ct);
+                if (prints.TryGetValue((f.FileId, credits), out var had)) return had;
+                return prints[(f.FileId, credits)] = await Fingerprint(f.Path, credits, ct);
             }
-            foreach (var file in fresh)
+            foreach (var (file, credits) in fresh)
             {
                 if (!File.Exists(file.Path)) continue; // perhaps only a disk that isn't mounted
                 if (!await On(ct)) return found; // turned off meanwhile
                 var at = season.IndexOf(file);
                 var (tried, matches) = (0, new List<(double From, double To)>());
-                if (await Print(file) is { } mine)
+                var mine = await PrintOf(file, credits);
+                if (mine is not null)
                     foreach (var other in season.Where(f => f != file).OrderBy(f => Math.Abs(season.IndexOf(f) - at)).Take(Others))
-                        if (await Print(other) is { } its)
+                        if (await PrintOf(other, credits) is { } its)
                         {
                             tried++;
-                            if (Shared(mine, its) is { } match) matches.Add(match);
+                            if (Shared(mine.Sound, its.Sound, credits ? LongestCredits : Longest) is { } match) matches.Add(match);
                         }
-                var intro = Agreed(matches, tried);
-                if (intro is not null) found++;
+                var part = Agreed(matches, tried);
+                if (part is not null) found++;
+                var (from, to) = part is { } p ? (p.From + mine!.From, p.To + mine.From) : (0, 0);
+                if (credits && to > 0 && to > mine!.Duration - 10) to = mine.Duration; // the last sound of all: nothing comes after them
+                if (mine is null) tried = Enough; // it can't be read: not again until the file changes
                 await Use(async db =>
                 {
                     if (await db.EpisodeIntros.FindAsync([file.InstanceId, file.FileId], ct) is not { } row) db.EpisodeIntros.Add(row = new() { InstanceId = file.InstanceId, FileId = file.FileId });
-                    (row.Size, row.ModifiedMs, row.From, row.To, row.Tried) = (file.Size, file.ModifiedMs, intro?.From ?? 0, intro?.To ?? 0, mineUnreadable() ? Enough : tried);
+                    if (row.Size != file.Size || row.ModifiedMs != file.ModifiedMs) (row.From, row.To, row.Tried, row.CreditsFrom, row.CreditsTo, row.CreditsTried) = (0, 0, 0, 0, 0, 0); // what was true of another file
+                    (row.Size, row.ModifiedMs) = (file.Size, file.ModifiedMs);
+                    if (credits) (row.CreditsFrom, row.CreditsTo, row.CreditsTried) = (from, to, tried);
+                    else (row.From, row.To, row.Tried) = (from, to, tried);
                     return await db.SaveChangesAsync(ct);
                 });
-                bool mineUnreadable() => prints[file.FileId] is null; // not again until the file changes
             }
         }
-        if (seasons.Count > 0) log.LogInformation("Compared the sound of {Seasons} seasons: found {Found} intros", seasons.Count, found);
+        if (seasons.Count > 0) log.LogInformation("Compared the sound of {Seasons} seasons: found {Found} intros and credits", seasons.Count, found);
         return found;
     }
 
-    /// <summary>The first 40% of an episode, 10 minutes at most; null when it can't be read.</summary>
-    private async Task<uint[]?> Fingerprint(string path, CancellationToken ct)
+    /// <summary>From: where in the video it begins, in seconds; Duration: the video's.</summary>
+    private sealed record Print(uint[] Sound, double From, double Duration);
+
+    /// <summary>The first 40% of an episode, 10 minutes at most, or its last quarter, 8 minutes at most; null when it can't be read.</summary>
+    private async Task<Print?> Fingerprint(string path, bool credits, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(Timeout);
@@ -98,7 +110,10 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
         {
             if (!File.Exists(path)) return null;
             var probe = await ffmpeg.Probe(path, limit.Token);
-            return probe.DefaultAudio is { } audio ? await ffmpeg.Fingerprint(path, audio.Index, Math.Min(600, probe.Duration * 0.4), limit.Token) : null;
+            if (probe.DefaultAudio is not { } audio) return null;
+            var length = credits ? Math.Min(480, probe.Duration * 0.25) : Math.Min(600, probe.Duration * 0.4);
+            var from = credits ? probe.Duration - length : 0;
+            return new(await ffmpeg.Fingerprint(path, audio.Index, from, length, limit.Token), from, probe.Duration);
         }
         catch (EncodeException e) { log.LogDebug("No sound to compare in {Path}: {Error}", path, e.Message); return null; }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { log.LogDebug("Reading the sound of {Path} took too long", path); return null; }
@@ -107,13 +122,13 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
 
     /// <summary>What a fingerprint's numbers are apart, in seconds.</summary>
     public const double Step = 1365 / 11025.0;
-    private const double Shortest = 15, Longest = 150;
+    private const double Shortest = 15, Longest = 150, LongestCredits = 300;
     /// <summary>Of a number's 32 bits, how many may differ in the same sound encoded twice; other sound differs in about 16.</summary>
     private const int Differ = 6;
     private const int Gap = (int)(3.5 / Step);
 
     /// <summary>The longest stretch, in the first one's time, that both have, wherever it is in each; null: none as long as an intro.</summary>
-    public static (double From, double To)? Shared(uint[] a, uint[] b)
+    public static (double From, double To)? Shared(uint[] a, uint[] b, double longest = Longest)
     {
         // how far apart the two have it: where the same numbers are. One that is there often is silence or a steady tone, and says nothing
         var places = b.Select((v, j) => (v, j)).GroupBy(x => x.v).Where(g => g.Count() <= 20).ToDictionary(g => g.Key, g => g.Select(x => x.j).ToList());
@@ -134,7 +149,7 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
         }
         // a number is about the 2.5 s after it: skipping a moment less is better than a moment of the story
         var (start, end) = (best.From * Step + 1, best.To * Step - 2);
-        return end - start is >= Shortest and <= Longest ? (start, end) : null;
+        return end - start >= Shortest && end - start <= longest ? (start, end) : null;
     }
 
     /// <summary>The stretch two others agree on: one shared with a single episode can be a scene shown again. With only one or two to compare with, one will do.</summary>
@@ -146,10 +161,10 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
             .OrderByDescending(m => m.By).ThenByDescending(m => m.Match.To - m.Match.From).Select(m => ((double, double)?)m.Match).FirstOrDefault();
     }
 
-    /// <summary>The intro found in a file, while it is still that file.</summary>
-    public static async Task<SkipPart?> Of(HuntarrDb db, Guid instance, int fileId, string path, CancellationToken ct) =>
-        await db.EpisodeIntros.AsNoTracking().SingleOrDefaultAsync(i => i.InstanceId == instance && i.FileId == fileId && i.To > 0, ct) is { } intro && new FileInfo(path).Length == intro.Size
-            ? new("intro", intro.From, intro.To) : null;
+    /// <summary>The intro and credits found in a file, while it is still that file.</summary>
+    public static async Task<List<SkipPart>> Of(HuntarrDb db, Guid instance, int fileId, string path, CancellationToken ct) =>
+        await db.EpisodeIntros.AsNoTracking().SingleOrDefaultAsync(i => i.InstanceId == instance && i.FileId == fileId, ct) is { } row && new FileInfo(path).Length == row.Size
+            ? [.. ((SkipPart[])[new("intro", row.From, row.To), new("credits", row.CreditsFrom, row.CreditsTo)]).Where(p => p.To > 0)] : [];
 
     private Task<bool> On(CancellationToken ct) => Use(db => db.GeneralSettings.Select(s => s.FindIntros).SingleAsync(ct));
     private async Task<T> Use<T>(Func<HuntarrDb, Task<T>> use)

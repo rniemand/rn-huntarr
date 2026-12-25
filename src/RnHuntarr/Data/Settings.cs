@@ -120,7 +120,7 @@ public sealed class GeneralSettings : IValidatableObject
     public bool RemovalAutoAudio { get; set; }
     public bool RemovalAutoSubtitles { get; set; }
     public bool RemovalAutoDub { get; set; }
-    /// <summary>WATCH-43: intros are found by comparing the sound of a season's episodes, for files that don't name theirs.</summary>
+    /// <summary>WATCH-43, 60: intros and credits are found by comparing the sound of a season's episodes, for files that don't name theirs.</summary>
     public bool FindIntros { get; set; }
     /// <summary>REQ-11: the key RnHuntarr signs its messages to browsers with, made when it is first needed.</summary>
     [JsonIgnore] public string PushKey { get; set; } = "";

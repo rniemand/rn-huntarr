@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 using RnHuntarr.Engine.Strategies;
+using RnHuntarr.Transcode;
 
 namespace RnHuntarr.Arr;
 
@@ -607,6 +608,31 @@ public static partial class LibraryEndpoints
                         statusCode: StatusCodes.Status404NotFound);
                 if (light == true && download != true && await songs.Of(path, ct) is { } copy) return TypedResults.PhysicalFile(copy, "audio/mp4", enableRangeProcessing: true); // PLAY-43
                 return TypedResults.PhysicalFile(path, type, download == true ? System.IO.Path.GetFileName(path) : null, enableRangeProcessing: true);
+            }));
+
+        // PLAY-45: an address a TV or speaker can fetch the song at. What only some of them play is sent as the smaller copy: a Chromecast has no
+        // ALAC, APE or WMA, and an .m4a can be either.
+        app.MapPost("/api/instances/{id:guid}/trackfiles/{fileId:int}/speaker", (Guid id, int fileId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, LightSongs songs, SpeakerSongs speaker,
+                Ffmpeg ffmpeg, CancellationToken ct) =>
+            With(ArrApp.Lidarr, id, db, arr, ct, async (client, _) =>
+            {
+                var path = (await client.Get<LidarrTrackFile>($"trackfile/{fileId}", ct)).Path;
+                if (path is null || !AudioTypes.TryGetValue(System.IO.Path.GetExtension(path), out var type))
+                    return Results.Json(new { error = "Not an audio file RnHuntarr can play." }, statusCode: StatusCodes.Status415UnsupportedMediaType);
+                path = System.IO.Path.GetFullPath(path);
+                if (!File.Exists(path))
+                    return Results.Json(new { error = UserAccess.Message(ctx, $"RnHuntarr can't find {path}. Mount your music folder in RnHuntarr at the same path Lidarr uses.", UserAccess.FileGone) },
+                        statusCode: StatusCodes.Status404NotFound);
+                if (!await Everywhere(path) && await songs.Of(path, ct) is { } copy) (path, type) = (copy, "audio/mp4");
+                return Results.Ok(new { url = $"/api/tv/{speaker.Add(path, type)}/song" });
+
+                async Task<bool> Everywhere(string file)
+                {
+                    var kind = System.IO.Path.GetExtension(file).ToLowerInvariant();
+                    if (kind is not (".m4a" or ".mp4" or ".m4b")) return kind is ".mp3" or ".flac" or ".ogg" or ".opus" or ".wav" or ".aac";
+                    try { return (await ffmpeg.Probe(file, ct)).DefaultAudio?.Codec == "aac"; }
+                    catch (Exception e) when (e is EncodeException or System.ComponentModel.Win32Exception) { return true; } // then there is no copy either
+                }
             }));
 
         // PLAY-40: null when it can't be told; the player then plays it as it is.

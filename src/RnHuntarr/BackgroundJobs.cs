@@ -33,7 +33,7 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
         new(Lyrics, "Missing lyrics", "Looks up songs without lyrics on LRCLIB, one every 30 seconds.", LyricsFinder.Interval, "LYRICS_BACKGROUND"),
         new(Library, "Library lists", "Loads the Sonarr, Radarr and Lidarr libraries ahead, so their pages open at once.", LibraryWarmer.Interval, "LIBRARY_BACKGROUND"),
         new(MediaScan, "Media scan", "Reads the video, audio and subtitle tracks of every episode and movie file.", MediaScanner.Interval, "MEDIA_SCAN_BACKGROUND"),
-        new(Intros, "Intros", "Compares the sound of a season's episodes to find their intro, when that is on in Settings → General → Video player.", Watch.IntroFinder.Interval, "INTROS_BACKGROUND"),
+        new(Intros, "Intros and credits", "Compares the sound of a season's episodes to find their intro and credits, when that is on in Settings → General → Video player.", Watch.IntroFinder.Interval, "INTROS_BACKGROUND"),
         new(SeekPictures, "Pictures on the seek bar", "Makes the video player's seek bar pictures for every episode and movie, when that is on in Settings → General → Video player.", Watch.SeekPictures.Interval, "SEEK_PICTURES_BACKGROUND"),
         new(Leaving, "Leaving soon", "Deletes the movies and shows whose day in Leaving soon has come, unless somebody kept them.", LeavingTitles.Interval),
         new(Prune, "Daily clean-up", "Deletes old history and cached data nobody uses any more.", DailyPruner.Interval),

@@ -8,6 +8,7 @@
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import { catchUp, keepApp, rememberUser, savedSongs } from './lib/offline.svelte';
   import { savedVideos, tellPlaces } from './lib/savedVideos.svelte';
+  import { catchUpShows } from './lib/keepAhead.svelte'; // MEDIA-76
   import { catchUpPlays } from './lib/plays.svelte';
   import { connection } from './lib/connection.svelte';
   import Remote from './components/Remote.svelte';
@@ -49,6 +50,7 @@
     Offline: () => import('./pages/Offline.svelte'), // PLAY-42
     MediaMessages: () => import('./pages/media/MediaMessages.svelte'), // NOTIFY-23
     MediaDownloads: () => import('./pages/media/MediaDownloads.svelte'), // MEDIA-74
+    MediaPick: () => import('./pages/media/MediaPick.svelte'), // MEDIA-77
     MediaThumbs: () => import('./pages/media/MediaThumbs.svelte'),
     MediaFollowing: () => import('./pages/media/MediaFollowing.svelte'),
     MediaCalendar: () => import('./pages/media/MediaCalendar.svelte'),
@@ -86,7 +88,7 @@
   // PLAY-44: what was missed while RnHuntarr was out of reach, or this app closed
   $effect(() => {
     if (!session.ready || !session.authenticated || !session.username || session.mustChangePassword || connection.lost) return;
-    const run = () => { if (!document.hidden) void tellPlaces().then(catchUpPlays).then(() => catchUp()).catch(() => {}); };
+    const run = () => { if (!document.hidden) void tellPlaces().then(catchUpPlays).then(() => Promise.all([catchUp(), catchUpShows()])).catch(() => {}); };
     const t = setTimeout(run, 5000); // the page first
     document.addEventListener('visibilitychange', run);
     return () => { clearTimeout(t); document.removeEventListener('visibilitychange', run); };
@@ -257,6 +259,8 @@
       {@render page(lazy.MediaListening)}
     {:else if route.path === '/media/downloads'}
       {@render page(lazy.MediaDownloads)}
+    {:else if route.path === '/media/pick'}
+      {@render page(lazy.MediaPick)}
     {:else if route.path === '/media/thumbs'}
       {@render page(lazy.MediaThumbs)}
     {:else if route.path === '/media/following'}

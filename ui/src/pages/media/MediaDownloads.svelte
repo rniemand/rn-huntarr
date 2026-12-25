@@ -9,6 +9,7 @@
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import Modal from '../../components/Modal.svelte';
+  import { keptShows } from '../../lib/keepAhead.svelte';
   import SavedVideos from '../../components/media/SavedVideos.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
 
@@ -51,7 +52,7 @@
 
 <MediaHeader>
   <h1>Downloads</h1>
-  {#if savedVideos().length}
+  {#if savedVideos().length || keptShows().length}
     <h2>On this device</h2>
     <SavedVideos />
     {#if list?.length}<h2>On the server</h2>{/if}
@@ -61,7 +62,7 @@
   {:else if !list}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !list.length}
-    {#if !savedVideos().length}<p class="muted">Nothing here. Press Download on a movie, an episode or a season to have it made smaller for your phone.</p>{/if}
+    {#if !savedVideos().length && !keptShows().length}<p class="muted">Nothing here. Press Download on a movie, an episode or a season to have it made smaller for your phone.</p>{/if}
   {:else}
     <p class="muted small">{canSave ? 'Save in RnHuntarr plays here without a connection. Save as a file is for other apps, or to copy it elsewhere.' : 'Save them to your phone or tablet to watch without a connection. Saving inside RnHuntarr needs it opened at an https address.'} Each is kept on the server for 3 days.</p>
     {#if canSave && fresh.length > 1}<p><button type="button" onclick={() => keep(fresh)}>Save all {fresh.length} in RnHuntarr ({sizeText(fresh.reduce((n, v) => n + v.size, 0))})</button></p>{/if}

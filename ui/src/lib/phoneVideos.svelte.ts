@@ -16,9 +16,9 @@ export const sizes = [
 /** The most bytes that many minutes can take. */
 export const estimate = (minutes: number, kbits: number) => minutes * 60 * kbits * 125;
 
-/** show: `instance/series`, whose own language goes before the usual one; null for a movie. */
-export const askPhoneVideo = (instance: string, file: number, height: number, show: string | null) =>
-  post<PhoneVideo>(`/api/instances/${instance}/videofiles/${file}/phone`, { height, audio_language: languageOf('audio', show) });
+/** quiet: no message once it is made (MEDIA-76). show: `instance/series`, whose own language goes before the usual one; null for a movie. */
+export const askPhoneVideo = (instance: string, file: number, height: number, show: string | null, quiet = false) =>
+  post<PhoneVideo>(`/api/instances/${instance}/videofiles/${file}/phone`, { height, audio_language: languageOf('audio', show), quiet });
 
 /** What the dialog says once they are asked for. */
 export function askedText(asked: Pick<PhoneVideo, 'state'>[]) {

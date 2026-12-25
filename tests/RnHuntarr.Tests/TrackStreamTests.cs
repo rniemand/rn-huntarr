@@ -128,6 +128,30 @@ public sealed class TrackStreamTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/api/instances/{await Create("sonarr")}/trackfiles/1/stream")).StatusCode);
     }
 
+    [Fact] // PLAY-45
+    public async Task A_speaker_gets_a_song_without_a_sign_in()
+    {
+        var id = await Create("lidarr");
+        var url = (string)(await (await _http.PostAsJsonAsync($"/api/instances/{id}/trackfiles/1/speaker", new { })).Content.ReadFromJsonAsync<JsonNode>())!["url"]!;
+        Assert.Matches("^/api/tv/[0-9a-f]{64}/song$", url);
+        var speaker = _app.Api(signIn: false);
+        using var part = await speaker.SendAsync(new(HttpMethod.Get, url) { Headers = { Range = new RangeHeaderValue(2, 4) } });
+        Assert.Equal((HttpStatusCode.PartialContent, "aC-", "audio/flac", "*"), (part.StatusCode, await part.Content.ReadAsStringAsync(), part.Content.Headers.ContentType!.MediaType, part.Headers.GetValues("Access-Control-Allow-Origin").Single()));
+        Assert.Equal(HttpStatusCode.NotFound, (await speaker.GetAsync($"/api/tv/{new string('0', 64)}/song")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await speaker.PostAsJsonAsync($"/api/instances/{id}/trackfiles/1/speaker", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await _http.PostAsJsonAsync($"/api/instances/{id}/trackfiles/2/speaker", new { })).StatusCode);
+
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var songs = new Arr.SpeakerSongs(clock);
+        var key = songs.Add("a", "audio/mpeg");
+        clock.Advance(TimeSpan.FromHours(2));
+        Assert.NotNull(songs.Of(key));
+        clock.Advance(TimeSpan.FromHours(2)); // since it was last asked for
+        Assert.NotNull(songs.Of(key));
+        clock.Advance(TimeSpan.FromHours(3.1));
+        Assert.Null(songs.Of(key));
+    }
+
     [Fact] // PLAY-43
     public async Task A_lighter_song_is_made_once_and_one_that_is_small_plays_as_it_is()
     {

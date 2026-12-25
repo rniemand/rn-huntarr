@@ -66,6 +66,29 @@ public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? 
 /// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
 public static class MediaEndpoints
 {
+    /// <summary>MEDIA-04: every title this account may see, with how far it is in each.</summary>
+    internal static async Task<MediaTitles> Titles(HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, bool? refresh, CancellationToken ct)
+    {
+        var progress = await Progress(db, ctx, ct);
+        var mine = await Listed(db, ctx, ct);
+        var user = LikeEndpoints.UserId(ctx);
+        var onLists = (await db.NamedListItems.AsNoTracking().Where(x => db.NamedLists.Any(l => l.Id == x.ListId && (l.UserId == user || l.Shared))).Select(x => new { x.InstanceId, x.ItemId }).Distinct().ToListAsync(ct))
+            .ToLookup(x => x.InstanceId, x => x.ItemId);
+        var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
+        {
+            var also = mine[i.Id].Select(l => l.ItemId).Concat(onLists[i.Id]).ToHashSet(); // MEDIA-66
+            if (i.App == ArrApp.Sonarr)
+            {
+                var shows = await Series(ctx, cache, i, client, refresh, ct);
+                return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct), progress[i.Id], also));
+            }
+            var movies = await Films(ctx, cache, i, client, refresh, ct);
+            return ([movies], Movies(i, name, movies.Value, progress[i.Id], also));
+        });
+        var listed = mine.SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => (At: MediaPlan.Utc(l.CreatedAt), l.Place));
+        return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var l) ? t with { Listed = l.At, Place = l.Place } : t)], Unreachable(ctx.Response, read));
+    }
+
     public static void MapMediaEndpoints(this IEndpointRouteBuilder app)
     {
         // Where a user's app finds the libraries (/api/status is for admins).
@@ -73,27 +96,7 @@ public static class MediaEndpoints
             .OrderBy(i => i.App).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Select(i => new MediaSource(i.Id, i.App, i.Name, i.Primary)));
 
         // shortcut: every title in one answer, filtered in the browser, as the library pages do; page it if huge libraries make it slow.
-        app.MapGet("/api/media/titles", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
-        {
-            var progress = await Progress(db, ctx, ct);
-            var mine = await Listed(db, ctx, ct);
-            var user = LikeEndpoints.UserId(ctx);
-            var onLists = (await db.NamedListItems.AsNoTracking().Where(x => db.NamedLists.Any(l => l.Id == x.ListId && (l.UserId == user || l.Shared))).Select(x => new { x.InstanceId, x.ItemId }).Distinct().ToListAsync(ct))
-                .ToLookup(x => x.InstanceId, x => x.ItemId);
-            var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
-            {
-                var also = mine[i.Id].Select(l => l.ItemId).Concat(onLists[i.Id]).ToHashSet(); // MEDIA-66
-                if (i.App == ArrApp.Sonarr)
-                {
-                    var shows = await Series(ctx, cache, i, client, refresh, ct);
-                    return ([shows], Shows(i, name, shows.Value, await Left(cache, i, client, shows.Value, progress[i.Id], ct), progress[i.Id], also));
-                }
-                var movies = await Films(ctx, cache, i, client, refresh, ct);
-                return ([movies], Movies(i, name, movies.Value, progress[i.Id], also));
-            });
-            var listed = mine.SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => (At: MediaPlan.Utc(l.CreatedAt), l.Place));
-            return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var l) ? t with { Listed = l.At, Place = l.Place } : t)], Unreachable(ctx.Response, read));
-        });
+        app.MapGet("/api/media/titles", (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) => Titles(ctx, db, arr, cache, refresh, ct));
 
         // MEDIA-19: apart from the titles, which don't wait for it: Sonarr lists files per show only, so that's a call per show the first time.
         // No cache headers: they would make the page ask Sonarr for every show again. Imports refresh what they touch (CACHE-05).

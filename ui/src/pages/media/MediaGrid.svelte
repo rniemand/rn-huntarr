@@ -188,6 +188,7 @@
           {#if all.length > 1}<button type="button" onclick={() => (ordering = true)}>Order…</button>{/if}
         {/if}
         <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!playable.length} onclick={surprise} />
+        {#if kind !== 'list'}<IconButton labelled sameTab icon={icons.pickTogether} href={`/media/pick?kind=${kind}`} text="Pick together" label={`Pick one of the ${noun} with others, each on their own device`} />{/if}<!-- MEDIA-77 -->
         <button type="button" aria-pressed={picker.on} onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>
       {/if}
       <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={titles.read.reloading} onclick={() => titles.read.load(true).catch(failed)} />

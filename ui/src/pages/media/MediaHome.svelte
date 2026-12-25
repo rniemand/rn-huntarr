@@ -23,6 +23,7 @@
   import Story from '../../components/media/Story.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
   import { formatCount } from '../../lib/count';
+  import InstallApp from '../../components/InstallApp.svelte';
 
   // MEDIA-05..08: what to go on with, and what's new.
   const data = $derived(home.data);
@@ -45,6 +46,8 @@
 
   let rooms = $state.raw<RoomState[]>([]); // WATCH-45
   $effect(() => poller(() => get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)), 30_000).start());
+  let picks = $state.raw<{ code: string; kind: string; members: { name: string }[] }[]>([]); // MEDIA-77
+  $effect(() => poller(() => get<typeof picks>('/api/media/picks').then((r) => { picks = r; }), 15_000).start());
 
   // MEDIA-49: coming back to the app or tab reads the rows again; nothing moves while someone is looking
   $effect(() => {
@@ -112,10 +115,15 @@
 <MediaHeader>
   <h1 class="unseen">My Media</h1>
   <MediaUnreachable list={data?.unreachable} />
+  {#if data}<InstallApp />{/if}<!-- UI-83 -->
   {#if screen?.why}<p class="note">{screen.why}</p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now.</p>{/if}
   {#each rooms as r (r.code)}
     <p class="together"><span><strong>{names(r.members.map((m) => m.name))}</strong> {r.members.length > 1 ? 'are' : 'is'} watching <strong>{r.title}</strong></span>
       <IconButton labelled sameTab icon={icons.users} href={linkTo(r)} label={`Join ${names(r.members.map((m) => m.name))}: ${r.title}`} text="Watch along" /></p>
+  {/each}
+  {#each picks as p (p.code)}
+    <p class="together"><span><strong>{names(p.members.map((m) => m.name))}</strong> {p.members.length > 1 ? 'are' : 'is'} choosing a {p.kind} to watch</span>
+      <IconButton labelled sameTab icon={icons.pickTogether} href={`/media/pick?code=${p.code}`} label={`Choose with ${names(p.members.map((m) => m.name))}`} text="Join in" /></p>
   {/each}
   {#if error}
     <LoadError text={error} />
