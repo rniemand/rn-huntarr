@@ -1713,6 +1713,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("instance_id");
 
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasColumnType("TEXT")

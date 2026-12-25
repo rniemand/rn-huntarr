@@ -10,7 +10,8 @@ namespace RnHuntarr.Watch;
 /// <summary>AudioLanguage: the one this account's player goes by.</summary>
 public sealed record PhoneVideoBody(int Height, string? AudioLanguage = null);
 /// <summary>State: waiting, making, ready or failed; Progress: 0 to 1; Size: the most it can be, until it is ready; File: where to save it from.</summary>
-public sealed record PhoneVideoOut(long Id, string Title, string Url, int Height, long Size, string State, double? Progress, string? Error, DateTime? KeptUntil, string? File);
+public sealed record PhoneVideoOut(long Id, string Title, string Url, int Height, long Size, string State, double? Progress, string? Error, DateTime? KeptUntil, string? File, Guid InstanceId, int ItemId);
+public sealed record PhoneSubtitleOut(string? Language, string Label, bool Forced, bool Sdh, string Text);
 
 /// <summary>MEDIA-74: asking for a movie or episode as a smaller MP4, and saving it once it is made. Each account sees its own.</summary>
 public static class PhoneVideoEndpoints
@@ -47,10 +48,11 @@ public static class PhoneVideoEndpoints
                 if (probe.Video is null || probe.Duration <= 0) return Error(StatusCodes.Status409Conflict, "This file has no video RnHuntarr can read.");
 
                 var (user, original, track) = (LikeEndpoints.UserId(ctx), new FileInfo(path), WatchAudio.Pick(probe, null, body.AudioLanguage));
+                var (title, item) = await About(client, instance.App, file!, ct);
                 var key = PhoneVideos.KeyOf(original, size.Height, track);
                 var video = new PhoneVideo
                 {
-                    UserId = user, InstanceId = id, FileId = fileId, Title = await Title(client, instance.App, file!, ct), Path = path, Height = size.Height, Track = track, Key = key,
+                    UserId = user, InstanceId = id, FileId = fileId, ItemId = item, Title = title, Path = path, Height = size.Height, Track = track, Key = key,
                     Url = $"/media/{(instance.App == ArrApp.Radarr ? "movie" : "show")}/{id}/{file!.MediaId}", Size = PhoneVideos.Estimate(probe, original.Length, size), CreatedAt = clock.GetUtcNow().UtcDateTime,
                 };
                 await videos.Files.WaitAsync(ct);
@@ -81,12 +83,28 @@ public static class PhoneVideoEndpoints
         app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/phone/{videoId:long}", async (Guid id, int fileId, long videoId, HttpContext ctx, HuntarrDb db, PhoneVideos videos, CancellationToken ct) =>
         {
             if (ScreenTime.NoDownload(ctx) is { } refused) return refused;
-            var user = LikeEndpoints.UserId(ctx);
-            var video = await db.PhoneVideos.AsNoTracking().SingleOrDefaultAsync(v => v.Id == videoId && v.UserId == user && v.InstanceId == id && v.FileId == fileId && v.ReadyAt != null, ct);
-            if (video is null || !File.Exists(videos.FileOf(video.Key))) return Error(StatusCodes.Status404NotFound, "This video isn't there any more. Ask for it again.");
+            if (await Ready(id, fileId, videoId, ctx, db, videos, ct) is not { } video) return Gone;
             var name = string.Concat($"{video.Title.Replace(" · ", " - ")} {video.Height}p.mp4".Select(c => "\\/:*?\"<>|".Contains(c) || char.IsControl(c) ? '_' : c));
             return TypedResults.PhysicalFile(videos.FileOf(video.Key), "video/mp4", name, enableRangeProcessing: true);
         });
+
+        // MEDIA-75: what is in the file as WebVTT, for browsers that show no subtitles of an MP4.
+        app.MapGet("/api/instances/{id:guid}/videofiles/{fileId:int}/phone/{videoId:long}/subtitles", async (Guid id, int fileId, long videoId, HttpContext ctx, HuntarrDb db, PhoneVideos videos, CancellationToken ct) =>
+        {
+            if (ScreenTime.NoDownload(ctx) is { } refused) return refused;
+            if (await Ready(id, fileId, videoId, ctx, db, videos, ct) is not { } video) return Gone;
+            try { return Results.Ok(await videos.Subtitles(videos.FileOf(video.Key), ct)); }
+            catch (Exception e) when (e is Win32Exception or EncodeException) { return Error(StatusCodes.Status409Conflict, "The subtitles of this video can't be read."); }
+        });
+    }
+
+    private static readonly IResult Gone = Error(StatusCodes.Status404NotFound, "This video isn't there any more. Ask for it again.");
+    /// <summary>This account's, once it is made.</summary>
+    private static async Task<PhoneVideo?> Ready(Guid id, int fileId, long videoId, HttpContext ctx, HuntarrDb db, PhoneVideos videos, CancellationToken ct)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        var video = await db.PhoneVideos.AsNoTracking().SingleOrDefaultAsync(v => v.Id == videoId && v.UserId == user && v.InstanceId == id && v.FileId == fileId && v.ReadyAt != null, ct);
+        return video is not null && File.Exists(videos.FileOf(video.Key)) ? video : null;
     }
 
     private static IResult Error(int status, string error) => Results.Json(new { error }, statusCode: status);
@@ -95,20 +113,20 @@ public static class PhoneVideoEndpoints
     {
         var progress = v is { ReadyAt: null, Error: null } ? videos.Progress(v.Key) : null;
         return new(v.Id, v.Title, v.Url, v.Height, v.Size, v.Error is not null ? "failed" : v.ReadyAt is not null ? "ready" : progress is null ? "waiting" : "making", progress, v.Error,
-            v.ReadyAt is { } at ? DateTime.SpecifyKind(at + PhoneVideos.Kept, DateTimeKind.Utc) : null, v.ReadyAt is null ? null : $"/api/instances/{v.InstanceId}/videofiles/{v.FileId}/phone/{v.Id}");
+            v.ReadyAt is { } at ? DateTime.SpecifyKind(at + PhoneVideos.Kept, DateTimeKind.Utc) : null, v.ReadyAt is null ? null : $"/api/instances/{v.InstanceId}/videofiles/{v.FileId}/phone/{v.Id}", v.InstanceId, v.ItemId);
     }
 
-    private static async Task<string> Title(ArrClient client, ArrApp app, VideoFile file, CancellationToken ct)
+    private static async Task<(string Title, int Item)> About(ArrClient client, ArrApp app, VideoFile file, CancellationToken ct)
     {
         if (app == ArrApp.Radarr)
         {
             var m = await client.Get<RadarrMovieIn>($"movie/{file.MediaId}", ct);
-            return m.Year > 0 ? $"{m.Title} ({m.Year})" : m.Title;
+            return (m.Year > 0 ? $"{m.Title} ({m.Year})" : m.Title, m.Id);
         }
         var show = (await client.Get<SonarrSeriesTitle>($"series/{file.MediaId}", ct)).Title ?? "Episode";
         var episodes = (await client.Get<List<SonarrEpisode>>($"episode?seriesId={file.MediaId}", ct)).Where(e => e.EpisodeFileId == file.Id).OrderBy(e => e.EpisodeNumber).ToList();
-        if (episodes.Count == 0) return show;
+        if (episodes.Count == 0) return (show, 0);
         var code = $"S{episodes[0].SeasonNumber:00}{string.Join("-", episodes.Select(e => $"E{e.EpisodeNumber:00}"))}";
-        return $"{show} {code}{(string.IsNullOrEmpty(episodes[0].Title) ? "" : $" · {episodes[0].Title}")}";
+        return ($"{show} {code}{(string.IsNullOrEmpty(episodes[0].Title) ? "" : $" · {episodes[0].Title}")}", episodes[0].Id);
     }
 }

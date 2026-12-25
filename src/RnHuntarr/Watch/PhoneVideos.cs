@@ -93,6 +93,23 @@ public sealed class PhoneVideos(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Watc
             }
     }
 
+    /// <summary>MEDIA-75: an MP4's subtitles as WebVTT, all in one pass over the file.</summary>
+    public async Task<List<PhoneSubtitleOut>> Subtitles(string mp4, CancellationToken ct)
+    {
+        var all = WatchSubtitle.Of(mp4, await ffmpeg.Probe(mp4, ct), []);
+        if (all.Count == 0) return [];
+        var dir = Directory.CreateTempSubdirectory("rnh-subtitles-").FullName;
+        try
+        {
+            string At(int i) => Path.Combine(dir, $"{i}.vtt");
+            await ffmpeg.Encode(["-v", "error", "-nostdin", "-i", $"file:{mp4}", .. all.SelectMany((s, i) => new[] { "-map", $"0:{s.Stream}", "-f", "webvtt", $"file:{At(i)}" })], null, ct);
+            var made = new List<PhoneSubtitleOut>();
+            foreach (var (s, i) in all.Select((s, i) => (s, i))) made.Add(new(s.Language, s.Label, s.Forced, s.Sdh, await File.ReadAllTextAsync(At(i), ct)));
+            return made;
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     private static byte[]? Read(Stream file, long at, int count)
     {
         var bytes = new byte[count];

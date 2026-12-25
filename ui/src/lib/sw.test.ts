@@ -26,7 +26,8 @@ test('a tapped message opens in a free window, else in a new one (REQ-15)', asyn
 // PLAY-42: what the page gets for one request, with these saved files and a network that may be gone.
 async function ask(path: string, { range = '', mode = 'cors', online = true }: { range?: string; mode?: string; online?: boolean } = {}) {
   const on: Record<string, (e: unknown) => void> = {};
-  const files: Record<string, Record<string, string>> = { 'rnh-songs': { '/api/song': '0123456789' }, 'rnh-shell': { '/': 'the page', '/assets/a.js': 'a script' } };
+  const files: Record<string, Record<string, string>> = { 'rnh-songs': { '/api/song': '0123456789' }, 'rnh-videos': { '/api/v/info': '{"size":10,"part":4}', '/api/v/part/0': '0123', '/api/v/part/1': '4567', '/api/v/part/2': '89', '/api/v/subtitles/0': 'WEBVTT',
+    '/api/lost/info': '{"size":10,"part":4}' }, 'rnh-shell': { '/': 'the page', '/assets/a.js': 'a script' } };
   const caches = { open: async (name: string) => ({ match: async (at: string) => (files[name][at] === undefined ? undefined : new Response(files[name][at], { headers: { 'Content-Type': 'audio/flac' } })) }) };
   const network = async () => { if (!online) throw new TypeError('Failed to fetch'); return new Response('from the server'); };
   new Function('addEventListener', 'caches', 'fetch', 'location', script)((name: string, run: (e: unknown) => void) => (on[name] = run), caches, network, { origin: 'https://rnh' });
@@ -43,6 +44,16 @@ test('a saved song comes from the device, also in parts (PLAY-42)', async () => 
   expect(await ask('/api/song?saved', { range: 'bytes=10-' })).toBe('416  bytes */10');
   expect(await ask('/api/other?saved')).toBe('200 from the server');
   expect(await ask('/api/song')).toBe('left alone');
+});
+test('a saved video comes from its parts, one for each answer (MEDIA-75)', async () => {
+  expect(await ask('/api/v?saved', { range: 'bytes=0-', online: false })).toBe('206 0123 bytes 0-3/10');
+  expect(await ask('/api/v?saved', { range: 'bytes=5-9' })).toBe('206 567 bytes 5-7/10');
+  expect(await ask('/api/v?saved', { range: 'bytes=8-' })).toBe('206 89 bytes 8-9/10');
+  expect(await ask('/api/v?saved', { range: 'bytes=0-1' })).toBe('206 01 bytes 0-1/10');
+  expect(await ask('/api/v?saved', { range: 'bytes=10-' })).toBe('416  bytes */10');
+  expect(await ask('/api/v?saved')).toBe('200 0123456789');
+  expect(await ask('/api/v/subtitles/0?saved', { online: false })).toBe('200 WEBVTT');
+  expect(await ask('/api/lost?saved', { range: 'bytes=0-' })).toBe('404 '); // the browser threw it away
 });
 test('the app opens without the server, and only then from the device', async () => {
   expect(await ask('/media/music', { mode: 'navigate' })).toBe('200 from the server');

@@ -10,6 +10,9 @@ const SONGS = 'rnh-songs'; // as in sw.js
 const SHELL = 'rnh-shell';
 // Not named rn-huntarr.*: what is on this device is not the account's on another one, and stays when another account signs in here.
 const listKey = 'rnh-offline';
+/** MEDIA-75: the videos here (savedVideos.svelte.ts); they need the app as well. */
+export const videosKey = 'rnh-offline-videos';
+const hasVideos = () => localStorage.getItem(videosKey) !== null;
 const userKey = 'rnh-offline-user';
 const keptKey = 'rnh-offline-lists';
 
@@ -55,8 +58,10 @@ function changeKept(run: (lists: KeptList[]) => KeptList[]) {
 }
 
 /** The app itself: its page, scripts and styles; hls.js only plays video. What an older build left goes. */
-export async function keepApp() {
-  if (!canSave || !savedSongs().length) return;
+/** needed: something is about to be saved. */
+export async function keepApp(needed = false) {
+  if (!canSave) return;
+  if (!needed && !Object.keys(read()).length && !hasVideos()) return void (await caches.delete(SHELL));
   const { files } = (await (await fetch('/offline.json', { cache: 'no-store' })).json()) as { files: string[] };
   const cache = await caches.open(SHELL);
   const had = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
@@ -123,7 +128,7 @@ async function takeOff(songs: Song[]) {
   const cache = await caches.open(SONGS);
   const kept = new Set(left.flatMap((s) => [pathOf(s), s.cover ? coverPath(s.cover) : '']));
   for (const r of await cache.keys()) if (!kept.has(new URL(r.url).pathname)) await cache.delete(r);
-  if (!left.length) await caches.delete(SHELL);
+  if (!left.length && !hasVideos()) await caches.delete(SHELL);
 }
 
 /** What leaves this device when a list no longer has it: what it brought, unless another list here did too. */

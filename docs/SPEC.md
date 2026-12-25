@@ -1329,6 +1329,11 @@ A place to pick something and play it, in the style of Plex or Jellyfin, over th
   - Each is kept for 3 days under `CONFIG_DIR/phone-videos`. Accounts that ask for the same share the file, not the list. All together take at most 30 GB, 2 GB of the disk stays free, and an account can have 50 waiting.
   - An age limit (USERS-36) and screen time (USERS-38) stop them as they stop the original.
   - `POST /api/instances/{id}/videofiles/{file}/phone` `{height, audio_language}`, `GET …/phone/{video}` saves it; `GET /api/phone-videos`, `DELETE /api/phone-videos/{video}`.
+- **MEDIA-75** (at the user's request; as PLAY-42) **Save in RnHuntarr** on the Downloads page keeps such a video in the browser's storage, to play without a connection; **Save all** takes every one that is ready. The file itself can still be saved for other apps. **On this device**, on the same page, plays and removes them; they stay when the server's copy goes after its 3 days.
+  - A video is saved in parts of 8 MB, one video after the other, with the screen kept on. After a break it goes on with the part it was at (**Go on saving**). A device with too little room refuses before it starts.
+  - It plays with the browser's own controls, with the subtitles in the file, the language chosen as in the player (WATCH-15). The place is kept on the device and told to RnHuntarr when that answers, unless the video was watched elsewhere later: `PUT …/watch/{item}/progress` takes `at`, at most a year back. Playing starts at the later of the two places.
+  - While RnHuntarr is out of reach the app opens with the saved videos and songs. Each account sees its own; signing out hides them. Needs https (or localhost).
+  - `GET /api/instances/{id}/videofiles/{file}/phone/{video}/subtitles`: the subtitles as WebVTT.
 - **MEDIA-08** A row scrolls sideways by touch, trackpad, keyboard and, with a mouse, arrow buttons at its ends. Its heading links to the full page.
 
 ### Movies and Shows

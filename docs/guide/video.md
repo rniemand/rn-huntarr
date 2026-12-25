@@ -71,7 +71,8 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Find intros by their sound** (Settings → General → Video player, off by default) also finds the intro of episodes without such chapters, by comparing the episodes of a season.
   It reads the first minutes of each episode once, in the background; a big library takes hours or days.
 - **Download** on a movie, episode or season can make a smaller MP4 for a phone or tablet, to watch without a connection. The server converts it first, which can take a while; you get a message when it's ready,
-  and find it under **Downloads** in My Media for 3 days. **The original** saves the file as it is; a season's come as one zip file.
+  and find it under **Downloads** in My Media for 3 days. There, **Save in RnHuntarr** keeps it on your device: it then plays in RnHuntarr without a connection, and where you stopped is passed on later.
+  Keep RnHuntarr open while it saves. This needs an https address. **The original** saves the file as it is; a season's come as one zip file.
 - **Your thumbs**, from History, lists what you liked and what wasn't for you.
 - **Audio track and subtitles,** from inside the file or beside it. Your languages are remembered, and a show's own if you pick another there.
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same

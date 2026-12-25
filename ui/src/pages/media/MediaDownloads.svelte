@@ -1,13 +1,15 @@
 <script lang="ts">
   import { api, message } from '../../lib/api';
-  import { sizeText } from '../../lib/offline.svelte';
+  import { canSave, sizeText } from '../../lib/offline.svelte';
   import { loadPhoneVideos, phoneVideos, type PhoneVideo } from '../../lib/phoneVideos.svelte';
+  import { savedAs, savedVideos, saveVideos } from '../../lib/savedVideos.svelte';
   import { poller } from '../../lib/poll';
   import { toast } from '../../lib/toast.svelte';
   import * as icons from '../../lib/icons';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import Modal from '../../components/Modal.svelte';
+  import SavedVideos from '../../components/media/SavedVideos.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
 
   // MEDIA-74: what this account asked for as a smaller video: being made, or ready to save.
@@ -15,6 +17,8 @@
   let removing = $state<PhoneVideo | null>(null);
   let busy = $state(false);
   const list = $derived(phoneVideos.list);
+  const fresh = $derived((list ?? []).filter((v) => v.file && !savedAs(v.id))); // MEDIA-75
+  const keep = (what: PhoneVideo[]) => saveVideos(what).catch((e) => toast(message(e), false));
   const poll = poller(async () => {
     try {
       await loadPhoneVideos();
@@ -47,14 +51,20 @@
 
 <MediaHeader>
   <h1>Downloads</h1>
+  {#if savedVideos().length}
+    <h2>On this device</h2>
+    <SavedVideos />
+    {#if list?.length}<h2>On the server</h2>{/if}
+  {/if}
   {#if error}
     <LoadError text={error} />
   {:else if !list}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !list.length}
-    <p class="muted">Nothing here. Press Download on a movie, an episode or a season to have it made smaller for your phone.</p>
+    {#if !savedVideos().length}<p class="muted">Nothing here. Press Download on a movie, an episode or a season to have it made smaller for your phone.</p>{/if}
   {:else}
-    <p class="muted small">Save them to your phone or tablet to watch without a connection. Each is kept here for 3 days.</p>
+    <p class="muted small">{canSave ? 'Save in RnHuntarr plays here without a connection. Save as a file is for other apps, or to copy it elsewhere.' : 'Save them to your phone or tablet to watch without a connection. Saving inside RnHuntarr needs it opened at an https address.'} Each is kept on the server for 3 days.</p>
+    {#if canSave && fresh.length > 1}<p><button type="button" onclick={() => keep(fresh)}>Save all {fresh.length} in RnHuntarr ({sizeText(fresh.reduce((n, v) => n + v.size, 0))})</button></p>{/if}
     <ul class="card">
       {#each list as v (v.id)}
         <li>
@@ -63,7 +73,8 @@
             <span class="small" class:muted={v.state !== 'failed'} class:error={v.state === 'failed'}>{says(v)}</span>
             {#if v.state === 'making'}<progress max="1" value={v.progress ?? 0} aria-label={`Making ${v.title}`}></progress>{/if}
           </div>
-          {#if v.file}<IconButton labelled sameTab tone="primary" icon={icons.saveFile} href={v.file} label={`Save ${v.title}`} text="Save" />{/if}
+          {#if v.file && canSave && !savedAs(v.id)}<IconButton labelled tone="primary" icon={icons.toDevice} label={`Save ${v.title} in RnHuntarr on this device`} text="Save in RnHuntarr" onclick={() => keep([v])} />{/if}
+          {#if v.file}<IconButton labelled={!canSave} sameTab tone={canSave ? undefined : 'primary'} icon={icons.saveFile} href={v.file} label={`Save ${v.title} as a file`} text={canSave ? 'As a file' : 'Save'} />{/if}
           <IconButton icon={icons.clear} label={v.state === 'ready' || v.state === 'failed' ? `Remove ${v.title}` : `Stop making ${v.title}`} onclick={() => (removing = v)} />
         </li>
       {/each}
@@ -83,9 +94,9 @@
 
 <style>
   ul { list-style: none; margin: 0; padding: 0; max-width: 60rem; }
-  li { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1rem; }
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.75rem 1rem; }
   li + li { border-top: 1px solid var(--border); }
-  .what { flex: 1; min-width: 0; display: grid; gap: 0.25rem; overflow-wrap: anywhere; }
+  .what { flex: 1 1 14rem; min-width: 0; display: grid; gap: 0.25rem; overflow-wrap: anywhere; }
   .what a { color: inherit; text-decoration: none; }
   .what a:hover { text-decoration: underline; }
   progress { width: 100%; accent-color: var(--accent); }

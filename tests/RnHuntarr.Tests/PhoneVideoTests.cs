@@ -23,10 +23,16 @@ public sealed class PhoneVideoTests : IAsyncLifetime
         public Func<IReadOnlyList<string>, string?> Fails = _ => null;
         public TaskCompletionSource Go = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public override Task<MediaProbe> Probe(string path, CancellationToken ct) =>
-            File.ReadAllText(path) == "broken" ? throw new EncodeException($"can't read {path}") : Task.FromResult(Film());
+            path.EndsWith(".mp4", StringComparison.Ordinal) ? Task.FromResult(new MediaProbe(6000, [new(0, "video", "h264"), new(1, "audio", "aac"), new(2, "subtitle", "mov_text", Language: "ara"), new(3, "subtitle", "mov_text", Language: "eng")]))
+            : File.ReadAllText(path) == "broken" ? throw new EncodeException($"can't read {path}") : Task.FromResult(Film());
         public override async Task Encode(IReadOnlyList<string> args, Action<TimeSpan>? progress, CancellationToken ct)
         {
             if (args.Contains("lavfi")) throw new EncodeException("no GPU");
+            if (args.Contains("webvtt"))
+            {
+                foreach (var (a, i) in args.Select((a, i) => (a, i)).Where(x => x.a == "-map")) await File.WriteAllTextAsync(args[i + 4]["file:".Length..], $"WEBVTT {args[i + 1]}", ct);
+                return;
+            }
             if (Fails(args) is { } error) throw new EncodeException(error);
             progress?.Invoke(TimeSpan.FromSeconds(3000));
             await Go.Task.WaitAsync(ct);
@@ -63,6 +69,7 @@ public sealed class PhoneVideoTests : IAsyncLifetime
             "series" => Json("""[{"id": 7, "title": "Bluey", "certification": "TV-Y", "statistics": {"episodeFileCount": 1}}]"""),
             "series/7" => Json("""{"id": 7, "title": "Bluey"}"""),
             "episodefile/71" => Json($$"""{"id": 71, "seriesId": 7, "seasonNumber": 1, "path": {{At("bluey.mkv")}} }"""),
+            "episode/1" => Json("""{"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "Hospital", "hasFile": true, "episodeFileId": 71}"""),
             "episode?seriesId=7" => Json("""[{"id": 1, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "title": "Hospital", "hasFile": true, "episodeFileId": 71}]"""),
             _ => Json("[]"),
         });
@@ -157,6 +164,31 @@ public sealed class PhoneVideoTests : IAsyncLifetime
 
         await Db(db => db.Users.Where(u => u.Username == "kid").ExecuteUpdateAsync(u => u.SetProperty(x => x.DailyMinutes, 60)));
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), ((await Ask(_kid, movie: false)).Status, (await _kid.GetAsync(link)).StatusCode)); // USERS-38
+    }
+
+    [Fact]
+    public async Task A_device_gets_the_subtitles_too_and_tells_later_how_far_it_was_watched()
+    {
+        _ffmpeg.Go.SetResult();
+        await Ask(_kid, movie: false);
+        await Until(_kid, "ready");
+        var video = (await List(_kid))[0]!;
+        Assert.Equal((_sonarr, 1), ((Guid)video["instance_id"]!, (int)video["item_id"]!));
+        var subtitles = (await _kid.GetFromJsonAsync<JsonArray>($"{video["file"]}/subtitles"))!;
+        Assert.Equal(["Arabic WEBVTT 0:2", "English WEBVTT 0:3"], subtitles.Select(s => $"{s!["label"]} {s["text"]}"));
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"{video["file"]}/subtitles")).StatusCode);
+
+        // MEDIA-75: only what is later than what the server has counts
+        var now = _clock.GetUtcNow();
+        async Task<HttpStatusCode> Tell(double place, DateTimeOffset? at) => (await _kid.PutAsJsonAsync($"/api/instances/{_sonarr}/watch/1/progress", new { position = place, duration = 6000, at })).StatusCode;
+        async Task<(double, DateTimeOffset)> Place() { var p = (await _kid.GetFromJsonAsync<JsonArray>($"/api/instances/{_sonarr}/watch"))![0]!; return ((double)p["position"]!, DateTimeOffset.Parse((string)p["updated_at"]!, System.Globalization.CultureInfo.InvariantCulture)); }
+        Assert.Equal(HttpStatusCode.NoContent, await Tell(100, now.AddHours(-3)));
+        Assert.Equal((100, now.AddHours(-3)), await Place());
+        await Tell(50, now.AddHours(-4));
+        Assert.Equal(100, (await Place()).Item1);
+        await Tell(200, now.AddHours(2)); // the device's clock is ahead
+        Assert.Equal((200, now), await Place());
+        Assert.Equal(HttpStatusCode.BadRequest, await Tell(300, now.AddYears(-2)));
     }
 
     [Fact]

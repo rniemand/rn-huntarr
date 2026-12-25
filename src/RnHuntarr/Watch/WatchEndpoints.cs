@@ -30,7 +30,8 @@ public static class WatchEndpoints
     /// <summary>WATCH-48: the film after this one in its series.</summary>
     public sealed record FilmOut(int ItemId, string Title, int Year);
     private sealed record SeriesIn(string? Title, List<ArrImage>? Images);
-    public sealed record ProgressBody(double Position, double Duration);
+    /// <param name="At">MEDIA-75: when it was reached, on a device that couldn't say so then.</param>
+    public sealed record ProgressBody(double Position, double Duration, DateTimeOffset? At = null);
     public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt, List<DateTime> Before); // Before: WATCH-56, the last first
 
     public static void MapWatchEndpoints(this IEndpointRouteBuilder app)
@@ -146,6 +147,10 @@ public static class WatchEndpoints
             {
                 if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                 if (body.Position < 0 || body.Duration <= 0) return Error(StatusCodes.Status400BadRequest, "A place needs a position and a duration.");
+                var now = clock.GetUtcNow().UtcDateTime;
+                var late = body.At?.UtcDateTime is { } then && then < now; // a device's clock can be ahead
+                if (late) now = body.At!.Value.UtcDateTime;
+                if (clock.GetUtcNow().UtcDateTime - now > LikeEndpoints.LatePlay) return Error(StatusCodes.Status400BadRequest, "That is too long ago.");
                 (int Series, List<int> Ids) items = (0, [itemId]);
                 if (instance.App == ArrApp.Sonarr && !sessions.Items.TryGetValue((id, itemId), out items)) // RnHuntarr restarted meanwhile
                 {
@@ -153,14 +158,14 @@ public static class WatchEndpoints
                     sessions.Items[(id, itemId)] = items = Items(await Show(cache, instance, client, e.SeriesId, e, ct), e);
                 }
                 var user = LikeEndpoints.UserId(ctx);
-                sessions.Reached(user, id, itemId, body.Position, body.Duration);
-                var now = clock.GetUtcNow().UtcDateTime;
+                if (!late) sessions.Reached(user, id, itemId, body.Position, body.Duration);
                 async Task Save()
                 {
                     var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && items.Ids.Contains(p.ItemId)).ToListAsync(ct);
+                    if (late && rows.Exists(p => p.UpdatedAt > now)) return; // watched elsewhere since
                     if (rows.Find(p => p.ItemId == itemId) is { } last && Media.Viewing.Between(last.Position, last.UpdatedAt, body.Position, now) is > 0 and var seconds) // MEDIA-41
                     {
-                        var day = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+                        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, clock.LocalTimeZone));
                         if (await db.WatchedTimes.SingleOrDefaultAsync(t => t.UserId == user && t.InstanceId == id && t.ItemId == itemId && t.Day == day, ct) is not { } spent)
                             db.WatchedTimes.Add(spent = new() { UserId = user, InstanceId = id, ItemId = itemId, SeriesId = items.Series, Day = day });
                         spent.Seconds += seconds;

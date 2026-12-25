@@ -7,6 +7,8 @@ public sealed class PhoneVideo
     public int UserId { get; set; }
     public Guid InstanceId { get; set; }
     public int FileId { get; set; }
+    /// <summary>MEDIA-75: the movie or (first) episode, whose place is saved. 0: made before that was kept.</summary>
+    public int ItemId { get; set; }
     /// <summary>The movie's or show's page.</summary>
     public string Url { get; set; } = "";
     /// <summary>"Alien (1979)", "Bluey S01E02 · Hospital"</summary>

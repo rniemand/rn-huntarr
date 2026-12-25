@@ -7,6 +7,7 @@
   import Layout from './Layout.svelte';
   import { pullPrefs, prefsPulled, forgetPrefs } from './lib/prefs';
   import { catchUp, keepApp, rememberUser, savedSongs } from './lib/offline.svelte';
+  import { savedVideos, tellPlaces } from './lib/savedVideos.svelte';
   import { catchUpPlays } from './lib/plays.svelte';
   import { connection } from './lib/connection.svelte';
   import Remote from './components/Remote.svelte';
@@ -85,7 +86,7 @@
   // PLAY-44: what was missed while RnHuntarr was out of reach, or this app closed
   $effect(() => {
     if (!session.ready || !session.authenticated || !session.username || session.mustChangePassword || connection.lost) return;
-    const run = () => { if (!document.hidden) void catchUpPlays().then(() => catchUp()).catch(() => {}); };
+    const run = () => { if (!document.hidden) void tellPlaces().then(catchUpPlays).then(() => catchUp()).catch(() => {}); };
     const t = setTimeout(run, 5000); // the page first
     document.addEventListener('visibilitychange', run);
     return () => { clearTimeout(t); document.removeEventListener('visibilitychange', run); };
@@ -99,7 +100,7 @@
 
   // REQ-15: a tapped message asks for a window that isn't playing a video, then opens its page there
   navigator.serviceWorker?.addEventListener('message', ({ data, ports }: MessageEvent<{ free?: boolean; open?: string }>) => {
-    if (data.free && !route.path.startsWith('/watch/')) ports[0].postMessage(true);
+    if (data.free && !route.path.startsWith('/watch/') && !document.querySelector('dialog[open] video')) ports[0].postMessage(true);
     if (data.open) openView(data.open);
   });
 
@@ -178,7 +179,7 @@
 {/snippet}
 
 <Remote />
-{#if loadError && savedSongs().length}
+{#if loadError && (savedSongs().length || savedVideos().length)}
   {@render page(lazy.Offline)}
 {:else if loadError}
   <main class="center"><p class="error" role="alert">Can't reach RnHuntarr: {loadError}

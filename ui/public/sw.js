@@ -1,5 +1,6 @@
-// REQ-11: shows RnHuntarr's messages. PLAY-42: plays the songs saved on this device, and opens the app while the server is out of reach.
+// REQ-11: shows RnHuntarr's messages. PLAY-42, MEDIA-75: plays the songs and videos saved on this device, and opens the app while the server is out of reach.
 const SONGS = 'rnh-songs';
+const VIDEOS = 'rnh-videos';
 const SHELL = 'rnh-shell';
 addEventListener('install', () => skipWaiting()); // else a new version waits until every tab is closed
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
@@ -44,9 +45,13 @@ addEventListener('notificationclick', (e) => {
 
 /** PLAY-42: a saved song, or the part of it that is asked for: <audio> asks in ranges, and a cache only keeps whole files. */
 async function saved(request) {
-  const kept = await (await caches.open(SONGS)).match(new URL(request.url).pathname);
-  if (!kept) return fetch(request);
+  const path = new URL(request.url).pathname;
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') ?? '');
+  const videos = await caches.open(VIDEOS);
+  const info = await videos.match(`${path}/info`);
+  if (info) return video(videos, path, await info.json(), range);
+  const kept = (await (await caches.open(SONGS)).match(path)) ?? (await videos.match(path)); // or a video's subtitles
+  if (!kept) return fetch(request);
   if (!range) return kept;
   const file = await kept.blob();
   const from = Number(range[1]);
@@ -54,6 +59,22 @@ async function saved(request) {
   if (from > to) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${file.size}` } });
   return new Response(file.slice(from, to + 1), { status: 206, headers: { 'Content-Type': kept.headers.get('Content-Type') ?? '', 'Accept-Ranges': 'bytes',
     'Content-Range': `bytes ${from}-${to}/${file.size}`, 'Content-Length': String(to + 1 - from) } });
+}
+/** MEDIA-75: a video is kept in parts. An answer ends with its part, whatever was asked for: <video> then asks for what follows, and nothing large is ever read at once. */
+async function video(cache, path, { size, part }, range) {
+  const at = async (n) => { const kept = await cache.match(`${path}/part/${n}`); return kept && kept.blob(); };
+  if (!range) {
+    const all = await Promise.all(Array.from({ length: Math.ceil(size / part) }, (_, n) => at(n)));
+    return all.every(Boolean) ? new Response(new Blob(all), { headers: { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(size) } }) : new Response(null, { status: 404 });
+  }
+  const from = Number(range[1]);
+  const n = Math.floor(from / part);
+  const to = Math.min(range[2] ? Number(range[2]) : Infinity, size - 1, (n + 1) * part - 1);
+  if (from > to) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  const file = await at(n);
+  if (!file) return new Response(null, { status: 404 });
+  return new Response(file.slice(from - n * part, to + 1 - n * part), { status: 206, headers: { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes',
+    'Content-Range': `bytes ${from}-${to}/${size}`, 'Content-Length': String(to + 1 - from) } });
 }
 /** The app itself, as it was last read: only when nobody answers. Behind a proxy that says so with an error of its own. */
 async function shell(request, path) {

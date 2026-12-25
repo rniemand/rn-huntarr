@@ -3,7 +3,7 @@ import { get, post } from './api';
 import { languageOf } from './watch';
 
 export interface PhoneVideo { id: number; title: string; url: string; height: number; size: number; state: 'waiting' | 'making' | 'ready' | 'failed'; progress: number | null; error: string | null;
-  kept_until: string | null; file: string | null }
+  instance_id: string; item_id: number; kept_until: string | null; file: string | null }
 
 export const phoneVideos = $state<{ list: PhoneVideo[] | null }>({ list: null });
 export const loadPhoneVideos = async () => void (phoneVideos.list = await get<PhoneVideo[]>('/api/phone-videos'));

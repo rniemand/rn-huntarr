@@ -1782,6 +1782,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasColumnType("longtext")
